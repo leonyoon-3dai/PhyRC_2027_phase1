@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="277" viewBox="0 0 720 277" role="img" aria-labelledby="title desc">
+  <title id="title">PhyRC demonstration collection and proposed policy improvement</title>
+  <desc id="desc">During demonstration collection, GPT-6.2 sends joint commands to two robots in Isaac Sim. Camera views and robot state feed back to the agent. In the proposed experiment, verified recoveries train a policy using behavior cloning and residual reinforcement learning. Failures on held-out initial states feed the next round of recovery trials.</desc>
+  <defs>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#222"/>
+    </marker>
+  </defs>
+  <rect width="720" height="277" fill="#fff"/>
+  <g font-family="Times New Roman, Liberation Serif, Times, serif" fill="#171717">
+    <text x="22" y="27" font-size="21"><tspan font-weight="bold">(a)</tspan><tspan dx="8" font-style="italic">Demonstration collection</tspan></text>
+    <g fill="none" stroke="#222" stroke-width="1.4">
+      <rect x="62" y="50" width="172" height="42"/>
+      <rect x="447" y="50" width="238" height="42"/>
+      <path d="M234 71 H445" marker-end="url(#tip)"/>
+      <path d="M566 92 V119 H148 V94" marker-end="url(#tip)"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="148" y="77" font-size="22">GPT-6.2 agent</text>
+      <text x="566" y="77" font-size="21">Two robots in Isaac Sim</text>
+      <text x="348" y="60" font-size="18" font-style="italic">joint commands</text>
+      <text x="357" y="141" font-size="18" font-style="italic">camera views and robot state</text>
+    </g>
+    <text x="22" y="180" font-size="21"><tspan font-weight="bold">(b)</tspan><tspan dx="8" font-style="italic">Recursive self-improvement (proposed)</tspan></text>
+    <g text-anchor="middle" font-size="20">
+      <text x="98" y="207">Verified recovery</text>
+      <text x="98" y="228">demonstrations</text>
+      <text x="356" y="207">Behavior cloning</text>
+      <text x="356" y="228">and residual RL</text>
+      <text x="614" y="207">Evaluate from</text>
+      <text x="614" y="228">held-out states</text>
+    </g>
+    <g fill="none" stroke="#222" stroke-width="1.4" marker-end="url(#tip)">
+      <path d="M181 212 H266"/>
+      <path d="M446 212 H531"/>
+      <path d="M614 234 V249 H98 V236"/>
+    </g>
+    <text x="356" y="269" text-anchor="middle" font-style="italic" font-size="18">replay new failures</text>
+  </g>
+</svg>

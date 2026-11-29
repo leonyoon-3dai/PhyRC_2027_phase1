@@ -1,14 +1,16 @@
 # Codex 실행 인계
 
-**시연 45까지 수집을 마쳤다.** 다음 시연은 사용자가 [README의 후보](README.md#다음-실험-후보--영상-검토-후-선택)를 검토하고 출발 슬롯과 방법을 선택한 뒤 실행한다. 복원·정착 후 새 0전이에서 양쪽 파지와 작업 팔의 손목을 다시 확인한다. [시연 영상과 종료 슬롯](docs/gallery/README.md) · [44·45 분기 분석](docs/gallery/20261127-demo44-45-branches/README.md) · [새 서버 준비](docs/active/start.md)
+**시연 45까지 수집을 마쳤다.** 다음 시연은 사용자가 [다음 수집 후보](docs/gallery/20261127-demo44-45-branches/README.md#next-collection)를 검토하고 출발 슬롯과 방법을 선택한 뒤 실행한다. 복원·정착 후 새 0전이에서 양쪽 파지와 작업 팔의 손목을 다시 확인한다. [시연 영상과 종료 슬롯](docs/gallery/README.md) · [44·45 분기 분석](docs/gallery/20261127-demo44-45-branches/README.md) · [새 서버 준비](docs/active/start.md)
+
+저장소 첫 화면은 공개 소개용 영문으로 유지한다. 시연 결과와 실패 분석, 다음 수집 계획은 한국어로 기록한다.
 
 ## 필요한 파일만 읽기
 
 | 지금 할 일 | 읽을 파일 |
 |---|---|
-| 가장 최근 종료 전이, 출발점과 다음 시연 후보 | [시연 37–45 결과](docs/gallery/README.md#시연-분석), [README](README.md) |
+| 가장 최근 종료 전이, 출발점과 다음 시연 후보 | [시연 37–45 결과](docs/gallery/README.md#시연-분석), [다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |
 | 시연 33·34 동시 실행, 브라우저 주소 전달, 성능 점검 | [동시 실행 기록](docs/active/20261127-demo33-34-plan.ko.md) |
-| 시작점·목표·실행 여부 확인 | [README](README.md), [새 서버 준비](docs/active/start.md) |
+| 시작점·목표·실행 여부 확인 | [다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection), [새 서버 준비](docs/active/start.md) |
 | 움직임·의미 라벨·득점 판정 선택 | [실험 계획](docs/active/experiment.md) |
 | 클립 게시, HOLD, 웹 피드백, QC·데이터 내보내기 | [수집 절차](docs/active/collection.md) |
 | 시연 25·26의 BC·RL·RSI 학습, GPU 배치, 공식 평가 준비 | [50점 착의 정책 연구](docs/active/20261126-dressing-policy-research.ko.md) |

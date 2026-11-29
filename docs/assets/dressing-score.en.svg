@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="168" viewBox="0 0 680 168" role="img" aria-labelledby="score-title score-desc">
+  <title id="score-title">Eight dressing milestones, 50 raw points</title>
+  <desc id="score-desc">Five points each for shirt pickup, first sleeve, opposite shoulder, second sleeve, left upper arm coverage, and right upper arm coverage. Ten points each for the head passing through the neck opening and the shirt facing forward.</desc>
+  <rect width="680" height="168" fill="#fff"/>
+  <g font-family="Times New Roman, Liberation Serif, Times, serif" fill="#151515">
+    <text x="20" y="25" font-size="22" font-weight="bold">Raw score</text>
+    <text x="660" y="25" text-anchor="end" font-size="21">50 points</text>
+    <rect x="20" y="40" width="384" height="27" fill="#eee"/>
+    <rect x="404" y="40" width="256" height="27" fill="#505050"/>
+    <rect x="20" y="40" width="640" height="27" fill="none" stroke="#222" stroke-width="1.2"/>
+    <path d="M84 40v27 M148 40v27 M212 40v27 M276 40v27 M340 40v27 M404 40v27" fill="none" stroke="#555" stroke-width="1"/>
+    <path d="M532 40v27" stroke="#fff" stroke-width="1"/>
+    <g text-anchor="middle" font-size="18">
+      <text x="52" y="60">5</text><text x="116" y="60">5</text><text x="180" y="60">5</text>
+      <text x="244" y="60">5</text><text x="308" y="60">5</text><text x="372" y="60">5</text>
+      <g fill="#fff"><text x="468" y="60">10</text><text x="596" y="60">10</text></g>
+    </g>
+    <text x="20" y="91" font-size="19" font-style="italic">5 points each</text>
+    <text x="416" y="91" font-size="19" font-style="italic">10 points each</text>
+    <g font-size="20">
+      <text x="20" y="115">Shirt pickup</text>
+      <text x="20" y="137">First sleeve</text>
+      <text x="20" y="159">Opposite shoulder</text>
+      <text x="214" y="115">Second sleeve</text>
+      <text x="214" y="137">Left upper arm</text>
+      <text x="214" y="159">Right upper arm</text>
+      <text x="416" y="115">Head through neckline</text>
+      <text x="416" y="137">Shirt facing forward</text>
+    </g>
+  </g>
+</svg>
