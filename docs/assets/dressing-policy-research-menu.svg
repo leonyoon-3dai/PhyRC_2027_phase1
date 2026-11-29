@@ -1,7 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 222 40" width="222" height="40" role="img" aria-label="50-point research plan">
-  <rect x=".5" y=".5" width="221" height="39" rx="7" fill="#eef2fa" stroke="#b9c7e4"/>
-  <g fill="none" stroke="#365182" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M14 27l6-6 4 3 7-10m-5 0h5v5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="36" viewBox="0 0 212 36" role="img" aria-labelledby="title">
+  <title id="title">50-point research plan</title>
+  <rect x=".75" y=".75" width="210.5" height="34.5" rx="1.5" fill="#faf9f6" stroke="#393d41" stroke-width="1.5"/>
+  <g fill="none" stroke="#34393e" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 11.5h8.5 M22 13v6.5h-9.5v4h12.5"/>
+    <rect x="10.5" y="10" width="3" height="3" fill="#faf9f6"/>
+    <rect x="20.5" y="10" width="3" height="3" fill="#faf9f6"/>
+    <path d="m24.5 21 3 2.5-3 2.5"/>
   </g>
-  <text x="44" y="25" font-family="system-ui,sans-serif" font-weight="600" font-size="14" fill="#273e68">50-point research plan</text>
+  <text x="37" y="23.2" font-family="Georgia, Liberation Serif, serif" font-size="16.5" fill="#202429">50-point research plan</text>
 </svg>

@@ -1,10 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 169 40" width="169" height="40" role="img" aria-label="Collection notes">
-  <rect x=".5" y=".5" width="168" height="39" rx="7" fill="#245346" stroke="#183d34"/>
-  <g fill="none" stroke="#eff6f4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M16 20h5l7-7h4M21 20l7 7h4"/>
-    <circle cx="15" cy="20" r="1.5"/>
-    <circle cx="33" cy="13" r="1.5"/>
-    <circle cx="33" cy="27" r="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="166" height="36" viewBox="0 0 166 36" role="img" aria-labelledby="title">
+  <title id="title">Collection notes</title>
+  <rect x=".75" y=".75" width="164.5" height="34.5" rx="1.5" fill="#faf9f6" stroke="#393d41" stroke-width="1.5"/>
+  <g fill="none" stroke="#34393e" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12.5 9.5h10l4 4v13h-14z M22.5 9.5v4h4 M16 17.5h7 M16 21h7"/>
   </g>
-  <text x="45" y="25" font-family="system-ui,sans-serif" font-weight="600" font-size="14" fill="#ffffff">Collection notes</text>
+  <text x="37" y="23.2" font-family="Georgia, Liberation Serif, serif" font-size="16.5" fill="#202429">Collection notes</text>
 </svg>

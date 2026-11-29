@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 201 40" width="201" height="40" role="img" aria-label="Results and analysis">
-  <rect x=".5" y=".5" width="200" height="39" rx="7" fill="#eff6f4" stroke="#b4cec6"/>
-  <g fill="none" stroke="#245346" stroke-width="1.5" stroke-linecap="round">
-    <path d="M15 13v14h17M19 23v-4m5 4v-7m5 7v-9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="194" height="36" viewBox="0 0 194 36" role="img" aria-labelledby="title">
+  <title id="title">Results and analysis</title>
+  <rect x=".75" y=".75" width="192.5" height="34.5" rx="1.5" fill="#faf9f6" stroke="#393d41" stroke-width="1.5"/>
+  <g fill="none" stroke="#34393e" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11.5 10.5v15h18 M14.5 21l4.5-6 4 3 5-7"/>
   </g>
-  <text x="44" y="25" font-family="system-ui,sans-serif" font-weight="600" font-size="14" fill="#183d34">Results and analysis</text>
+  <text x="37" y="23.2" font-family="Georgia, Liberation Serif, serif" font-size="16.5" fill="#202429">Results and analysis</text>
 </svg>
