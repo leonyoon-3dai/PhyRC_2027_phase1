@@ -12,7 +12,7 @@
 - **The task.** Two Hello Robot Stretch 4 robots dress a seated manikin in NVIDIA Isaac Sim. Each hand must emerge from a separate sleeve, with the head through the neckline and the shirt facing forward.
 - **Organizer footage.** [Front and rear views (32×)](docs/videos/Back_Front_32x.mp4) / [Overhead video (8×)](https://emprise.cs.cornell.edu/phyrc/assets/c27/media/teleop-overhead.mp4) / [Official challenge](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)
 
-[![Raw scoring: six 5-point milestones for pickup, sleeves, shoulder and upper arms; 10 points each for the head through the neckline and correct shirt orientation](docs/assets/dressing-score.en.svg)](docs/competition/EVALUATION.md)
+[![Illustrated raw score from 0 to 50 points: pickup, sleeves, shoulder, upper arms, neckline and shirt orientation](docs/project/assets/score-roadmap-20261104/score-roadmap.en.svg)](docs/competition/EVALUATION.md)
 
 ## Research toward 50/50
 
