@@ -30,3 +30,5 @@ nav a.mobile-link{border:1px solid #8ea996;border-radius:4px;padding:5px 9px;whi
 nav a.gallery-link{color:#d0efae;font-weight:700;white-space:nowrap}
 .open-gallery{display:inline-block;margin:6px 0 6px 10px;font-weight:600}
 @media(max-width:540px){header nav{justify-content:flex-end;flex-wrap:wrap;row-gap:3px}header nav a{white-space:nowrap}}
+
+.viewport .media-preload{opacity:0;pointer-events:none}

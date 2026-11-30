@@ -39,29 +39,88 @@ for(const side of ['left','right']){
  el.querySelector('.expand').onclick=()=>document.fullscreenElement ? document.exitFullscreen() : view.requestFullscreen?.();
  el.querySelector('.statusline button').onclick=()=>show(side);$('#lanes').append(el);
  const toggle=document.createElement('button');toggle.className='media-switch';toggle.hidden=true;
- const panel={el,view,toggle,seq:0,frameOnly:false};toggle.onclick=()=>{panel.frameOnly=!panel.frameOnly;refresh()};view.append(toggle);
+ const panel={el,view,toggle,label:view.querySelector('.feedlabel'),frameOnly:false};
+ toggle.onclick=()=>{panel.frameOnly=!panel.frameOnly;refresh()};view.append(toggle);
  panels.set(side,panel);
 }
-function clearMedia(p){p.seq++;p.media?.remove();p.media=null;p.stamp=null;p.pending=null;text(p.view.querySelector('.feedlabel'),'5-CAM')}
-async function media(p,l){
- const clip=!!l.clip&&!p.frameOnly, file=clip?l.clip:l.frame;
- if(!file)return;
- const name=String(file).split('/').pop();
- if(name!==l.lane+(clip?'.mp4':'.jpg')) return;
- const ver=(clip?l.clip_version:l.frame_version)??l.step;
- const stamp=[l.run_id,name,ver].join('/');
- if(p.stamp===stamp||p.pending===stamp)return;
- const seq=++p.seq;p.pending=stamp;
- const next=document.createElement(clip?'video':'img');
- try{
-  const url='/live/'+name+'?v='+encodeURIComponent(stamp);
-  if(clip){next.muted=true;next.autoplay=true;next.loop=true;next.playsInline=true;next.preload='auto';await new Promise((ok,fail)=>{next.onloadeddata=ok;next.onerror=fail;next.src=url})}
-  else{next.alt='공개 카메라 5분할 최신 관측';next.src=url;await next.decode()}
-  if(seq!==p.seq)return;
-  p.view.prepend(next);p.media?.remove();p.media=next;p.stamp=stamp;
-  if(clip)next.play().catch(()=>{next.controls=true});
-  text(p.view.querySelector('.feedlabel'),clip?'5-CAM / 최근 구간 반복':'5-CAM / 최근 관측');
- }catch{}finally{if(seq===p.seq)p.pending=null}
+function releaseMedia(node){
+ if(!node)return;
+ node.onload=node.onerror=node.onloadeddata=node.onended=node.ontimeupdate=null;
+ node.remove();
+ node.removeAttribute('src');
+ if(node instanceof HTMLVideoElement){node.pause();node.load()}
+}
+function discardPending(p){
+ if(!p.next)return;
+ clearTimeout(p.next.timer);
+ releaseMedia(p.next.node);
+ p.next=null;
+ if(p.media instanceof HTMLVideoElement)p.media.loop=true;
+}
+function clearMedia(p){
+ discardPending(p);releaseMedia(p.media);
+ p.media=null;p.stamp=null;p.failedStamp=null;p.frameOnly=false;
+ text(p.label,'5-CAM');
+}
+function presentMedia(p,item){
+ if(p.next!==item)return;
+ const {node,stamp,lastStep}=item;
+ const previous=p.media;
+ p.next=null;p.media=node;p.stamp=stamp;
+ node.classList.remove('media-preload');
+ releaseMedia(previous);
+ if(!(node instanceof HTMLVideoElement)){
+  text(p.label,'5-CAM / 최신 관측');
+  return;
+ }
+ const updateLabel=()=>{
+  const at=Math.min(lastStep,Math.floor(node.currentTime*20));
+  text(p.label,'스텝 '+at+' · 0–'+lastStep+' 반복');
+ };
+ node.ontimeupdate=updateLabel;
+ node.onended=()=>{
+  if(p.next?.ready)presentMedia(p,p.next);
+  else {node.loop=true;node.currentTime=0;node.play().catch(()=>{node.controls=true})}
+ };
+ node.onerror=()=>{
+  p.stamp=null;
+  if(p.next?.ready)presentMedia(p,p.next);
+ };
+ if(lastStep===0){text(p.label,'스텝 0');return}
+ updateLabel();node.loop=true;
+ node.play().catch(()=>{node.controls=true});
+}
+function media(p,l){
+ const hasFrame=l.frame===l.lane+'.jpg';
+ const replay=!p.frameOnly && Number.isSafeInteger(l.step) && (l.step>0 || (l.step===0 && hasFrame))
+  && /^atlas-demo[0-9]{4,}-a[0-9]{2,}$/.test(l.run_id);
+ if(!replay && !(p.frameOnly && hasFrame))return;
+ const stamp=replay?l.run_id+'/replay/'+l.step:l.run_id+'/frame/'+(l.frame_version??l.step);
+ if(p.next && p.next.replay!==replay)discardPending(p);
+ if(p.stamp===stamp || p.next || (stamp===p.failedStamp && Date.now()<p.retryAt))return;
+ const url=replay?'/live/replay/'+l.run_id+'/'+l.step+'.mp4':'/live/'+l.frame+'?v='+encodeURIComponent(stamp);
+ const node=document.createElement(replay?'video':'img');
+ const item={node,stamp,replay,lastStep:l.step,ready:false};p.next=item;
+ function failed(){
+  if(p.next!==item)return;
+  discardPending(p);p.failedStamp=stamp;p.retryAt=Date.now()+5000;
+  if(!p.media)text(p.label,replay?'0스텝 영상 준비 중':'관측 준비 중');
+ }
+ function ready(){
+  if(p.next!==item)return;
+  clearTimeout(item.timer);
+  item.ready=true;
+  // Finish the current pass, then show the longer recording from its first frame.
+  const playing=p.media;
+  if(replay && playing instanceof HTMLVideoElement && !playing.paused && !playing.error){
+   playing.loop=false;
+  }else presentMedia(p,item);
+ }
+ node.className='media-preload';node.onerror=failed;
+ if(replay){node.muted=true;node.playsInline=true;node.preload='auto';node.onloadeddata=ready}
+ else{node.alt='공개 카메라 5분할 관측';node.onload=ready}
+ item.timer=setTimeout(failed,45000);
+ p.view.prepend(node);node.src=url;
 }
 function recoverySummary(recovery){
  if(!recovery?.last_status)return null;
@@ -113,7 +172,7 @@ function refresh(){
   const summary=(l.reason && (reasons[l.reason]||l.reason))||(l.recovery?.active && recoverySummary(l.recovery))||progress;
   status.classList.toggle('attention',l.recovery?.active===true || l.repeated_failures>=2);
   text(status.querySelector('span'),summary);status.querySelector('span').title=summary;
-  p.toggle.hidden=!(l.clip && l.frame); text(p.toggle,p.frameOnly?'최근 구간 재생':'최신 관측 보기');
+  p.toggle.hidden=!(l.step>0 && l.frame); text(p.toggle,p.frameOnly?'0스텝부터 재생':'최신 관측 보기');
   media(p,l);
  }
  const freshPerf=perf.sampled_at&&Date.now()/1000-perf.sampled_at<45;

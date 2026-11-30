@@ -7,10 +7,15 @@ from pathlib import Path
 import re
 import time
 import sqlite3
+import subprocess
+import sys
 
 from aiohttp import web
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from participant.ops.atlas_media import replay
+
 OUT = ROOT / "output"
 UI = Path(__file__).resolve().parent
 ARCHIVE = ROOT / "docs/gallery/pilot45"
@@ -20,6 +25,8 @@ if len(KEY) < 32:
 DATA = {"sampled_at": None, "gpu": None, "lanes": {}}
 WINDOW = {}
 RUNS = {}
+REPLAY_LOCK = asyncio.Lock()
+REPLAY_JOBS = {}
 
 
 async def sample(app):
@@ -81,6 +88,28 @@ async def lifecycle(app):
         pass
 
 
+async def replay_file(run, step):
+    path = OUT / 'atlas-replay' / run / f'{step}.mp4'
+    if path.is_file():
+        return path
+    key = run, step
+    async def render():
+        try:
+            async with REPLAY_LOCK:
+                return await asyncio.to_thread(replay, OUT, run, step)
+        except KeyError:
+            raise web.HTTPNotFound() from None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise web.HTTPServiceUnavailable(headers={'Retry-After': '2'}) from None
+        finally:
+            REPLAY_JOBS.pop(key, None)
+    if key not in REPLAY_JOBS:
+        if len(REPLAY_JOBS) >= 4:
+            raise web.HTTPServiceUnavailable(headers={'Retry-After': '2'})
+        REPLAY_JOBS[key] = asyncio.create_task(render())
+    return await asyncio.shield(REPLAY_JOBS[key])
+
+
 async def get(request):
     if not hmac.compare_digest(request.headers.get("X-PhyRC-Origin-Key", ""), KEY):
         raise web.HTTPNotFound()
@@ -96,6 +125,8 @@ async def get(request):
         path = OUT / "atlas-live" / Path(route).name
     elif re.fullmatch(r"/live/runs/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(mp4|gif)", route):
         path = OUT / "atlas-live/runs" / Path(route).name
+    elif match := re.fullmatch(r"/live/replay/(atlas-demo[0-9]{4,}-a[0-9]{2,})/(0|[1-9][0-9]{0,5})\.mp4", route):
+        path = await replay_file(match[1], int(match[2]))
     elif re.fullmatch(r"/pilot45-media/[1-9][0-9]?\.(mp4|gif|json)", route):
         path = OUT / "pilot45-media" / Path(route).name
     elif route in ("/pilot45", "/pilot45/"):

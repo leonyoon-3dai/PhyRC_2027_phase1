@@ -17,7 +17,8 @@ export default {
       'Content-Type':type, 'Cache-Control':'private, no-cache', 'Referrer-Policy':'no-referrer'
     }});
   }
-  if (!/^\/(?:|index\.html|mobile\.html|app\.js|style\.css|live\/(?:runs\/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(?:mp4|gif)|state\.json|performance\.json|(?:left|right)\.(?:mp4|jpg))|pilot45(?:\/[\w.-]*)?|pilot45-media\/[1-9][0-9]?\.(?:mp4|gif|json))$/.test(url.pathname)) return new Response(null,{status:404});
+  const replay = /^\/live\/replay\/atlas-demo[0-9]{4,}-a[0-9]{2,}\/(?:0|[1-9][0-9]{0,5})\.mp4$/.test(url.pathname);
+  if (!replay && !/^\/(?:|index\.html|mobile\.html|app\.js|style\.css|live\/(?:runs\/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(?:mp4|gif)|state\.json|performance\.json|(?:left|right)\.(?:mp4|jpg))|pilot45(?:\/[\w.-]*)?|pilot45-media\/[1-9][0-9]?\.(?:mp4|gif|json))$/.test(url.pathname)) return new Response(null,{status:404});
   const target=new URL(env.PHYRC_ORIGIN);
   target.pathname=url.pathname;target.search=url.search;
   const headers=new Headers({'X-PhyRC-Origin-Key':env.PHYRC_ORIGIN_KEY});
@@ -27,7 +28,7 @@ export default {
    if(upstream.status>=500 || (upstream.status>=300 && upstream.status<400 && upstream.status!==304))throw Error('origin');
    const out=new Headers();
    for(const k of ['content-type','content-range','content-length','accept-ranges','last-modified','etag'])if(upstream.headers.has(k))out.set(k,upstream.headers.get(k));
-   out.set('Cache-Control','private, no-store');out.set('X-Content-Type-Options','nosniff');out.set('Referrer-Policy','no-referrer');
+   out.set('Cache-Control',replay && [200,206,304].includes(upstream.status) ? 'private, max-age=3600, immutable' : 'private, no-store');out.set('X-Content-Type-Options','nosniff');out.set('Referrer-Policy','no-referrer');
    return new Response(upstream.body,{status:upstream.status,headers:out});
   } catch {
    return new Response('GPU 서버와 연결을 확인하고 있습니다. 잠시 후 다시 열어 주세요.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
