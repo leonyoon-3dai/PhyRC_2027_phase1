@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="186" height="36" viewBox="0 0 186 36" role="img" aria-labelledby="title">
+  <title id="title">휴대폰 관제실 열기</title>
+  <rect x=".75" y=".75" width="184.5" height="34.5" rx="2" fill="#213d31" stroke="#142922" stroke-width="1.5"/>
+  <g fill="none" stroke="#d2ebbc" stroke-width="1.5" stroke-linecap="round">
+    <rect x="12" y="7" width="12" height="21" rx="2"/>
+    <path d="M16 10h4m-3 15h2m141-2 9-9m-7 0h7v7"/>
+  </g>
+  <text x="36" y="23" font-family="sans-serif" font-size="15" fill="#fff">휴대폰 관제실 열기</text>
+</svg>

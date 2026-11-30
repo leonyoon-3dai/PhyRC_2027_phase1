@@ -51,6 +51,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                    checkpoint_rejected=None):
     schema = dict(action_schema, required=[*action_schema['required'], 'observation_review'],
                   properties=dict(action_schema['properties'], observation_review=REVIEW_SCHEMA))
+    atlas = None
+    if getattr(args, 'atlas_goal', None):
+        from participant.collection.atlas import Progress, GUIDE, SCHEMA
+        atlas = Progress(args.atlas_goal)
+        schema['required'].append('atlas_observation')
+        schema['properties']['atlas_observation'] = SCHEMA
+        task += '\n\n' + GUIDE
     study_stop = getattr(args, 'slot_study_stop_step', None)
     action_limit = study_stop or args.max_steps
     supervised_close = args.until_full_score_or_feedback
@@ -90,8 +97,11 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         boundaries = checkpoint_control.boundaries(step, end) if checkpoint_control else (end,)
         first_action = len(web.actions)
         for boundary_step in boundaries:
+            dispatched = time.monotonic()
             obs, active = apply_action(sim, obs, manifest, event, web, action, boundary_step - step,
                                        kind, index, intent, allow_end=True)
+            if atlas:
+                manifest['last_dispatch_wall_s'] = time.monotonic() - dispatched
             acknowledged_step = manifest['simulation_steps']
             persist()
             check_interrupt()
@@ -123,6 +133,10 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                   + json.dumps(dict(current_step=manifest['simulation_steps'], recent_actions=recent_actions,
                                     recent_visual_reviews=recent_visual_reviews),
                                ensure_ascii=False, allow_nan=False))
+        if atlas and atlas.repeated_failures >= 2:
+            prompt += (f'\n{atlas.repeated_failures} consecutive camera reviews indicate {atlas.failure_mode}. '
+                       'Keep the retained support, change one approach angle, edge or tension variable, and '
+                       'name the visible difference to check after this action. Do not repeat the failed maneuver.')
         if direction:
             prompt += '\nHuman direction from the reviewed public clip: ' + direction
         prompt += '\nPublic interface: ' + json.dumps(interface, allow_nan=False)
@@ -148,9 +162,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 result = normalize_result(result)
             decision = dict(result['decision'])
             summary = validate_summary(decision.pop('observation_review'))
+            endpoint, observation = None, None
+            atlas_data = decision.pop('atlas_observation') if atlas else None
             if supervised_close and decision['tool'] != 'act':
                 raise ValueError('expected an act decision in supervisor-terminated collection')
             action = validate_decision(decision)
+            if atlas:
+                observation, endpoint = atlas.observe(atlas_data, manifest['simulation_steps'], summary['labels'])
         except Exception as exc:
             consecutive_failures += 1
             usage = token_usage.record(call, result, call_failed=True)
@@ -176,7 +194,15 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         event(dict(type='decision', decision_index=index, model_call_index=call, **result,
                    actor_started_monotonic_s=begun, actor_ended_monotonic_s=actor_ended,
                    usage_accounting=usage, human_guided=bool(direction), method='gpt_only'))
-        return decision, action, summary, index
+        if observation:
+            manifest['last_actor_wall_s'] = actor_ended - begun
+            if observation['decisions_without_advance'] == 0:
+                manifest['last_progress_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            manifest['atlas_progress'] = dict(observation, analysis=summary['analysis'],
+                                              next_plan=summary['next_prompt'], labels=summary['labels'])
+            event(dict(type='atlas_observation', **manifest['atlas_progress']))
+            persist()
+        return decision, action, summary, index, endpoint
 
     def boundary(reason, summary, terminal=None):
         nonlocal hold_count, start, actions, direction, obs
@@ -201,7 +227,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         # This transaction linearizes an intervention arriving during clip publication.
         if active and terminal != 'full_score':
             status = decide_boundary(journal, run, hold, bool(terminal),
-                                     require_feedback=supervised_close and terminal == 'actor_error')
+                                     require_feedback=supervised_close and not atlas and terminal == 'actor_error')
         else:
             status = 'closing'
             set_control_state(journal, run, status)
@@ -243,6 +269,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             receipt['close_reason'] = terminal
             receipt['task_outcome'] = {
                 'model_finish_episode': 'visually_complete_unverified',
+                'bilateral_elbow_visual': 'visual_target_met', 'visual_plateau': 'stagnated',
                 'actor_error': 'technical_failure', 'human_finish': 'human_finished',
                 'human_feedback': 'human_finished', 'full_score': 'full_score',
             }.get(terminal, 'incomplete')
@@ -288,7 +315,9 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 if boundary('actor_error', None, terminal) == 'closed':
                     return obs
                 continue
-            decision, action, summary, index = proposal
+            decision, action, summary, index, endpoint = proposal
+            if endpoint and boundary(endpoint, summary, endpoint) == 'closed':
+                return obs
             step = manifest['simulation_steps']
             requested_action, model_steps = action, decision['steps']
             if gentle and decision['tool'] == 'act':

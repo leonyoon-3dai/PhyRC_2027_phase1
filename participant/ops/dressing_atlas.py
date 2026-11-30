@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Continuous fresh-reset two-lane collection. Public projections contain only review data."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from participant.collection.atlas import failure_mode
+from tools.review_wide_media import wide_clip, wide_panel
+from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback
+from PIL import Image
+
+OUT = ROOT / 'output'
+ATLAS = OUT / 'atlas'
+LIVE = OUT / 'atlas-live'
+LEDGER = ATLAS / 'campaign.json'
+PYTHON = ROOT / '.venv/bin/python'
+MODEL, EFFORT = 'gpt-6.2-astra', 'ultra'
+SIDES = ('left', 'right')
+PLANS = (
+    ('R0 지지 · R1 바깥 밑단 재파지', 'R0 supports the right side. R1 adjusts to a separately visible outer yellow hem fold by the left hand, checks a short lift, and leads elbowward. Alternate sides once the supporting wrist is visibly retained.'),
+    ('반대편 지지 · 한 손목씩 소매 입구 정렬', 'Keep a supported left wrist with R1 while R0 aligns the free rim in front of the right fingertips from an oblique view. Check both wrists before pulling. Alternate short forearm advances to settle the near cuff toward each elbow.'),
+    ('입구 재형성 · 베이스 각도 수정', 'Use two table-supported free lips with slack. If pickup or wrist passage stalls, alter the free base approach angle first, then approach the same visible opening side-on while the other grip supports the cloth.'),
+)
+FULL = 'After durable bilateral elbow coverage, trace the actual collar over the crown, seat each shoulder, check both hands through distinct cuffs and the V-neck facing forward. Preserve confirmed grips and clear the head and face. Continue to full dressing.'
+STOP = '양 손목·팔꿈치를 두 시점에서 연속 2회 확인 또는 최고 단계 20분 정체·4결정 이상. 공식 50점은 즉시 종료.'
+FULL_STOP = '공식 50점 또는 최고 단계 20분 정체·4결정 이상.'
+DRAIN = ATLAS / 'drain.json'
+MEDIA_VERSIONS = {}
+PROGRESS_ENDS = {'visual_plateau', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def read(path):
+    try:
+        return json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return {}
+
+
+def write(path, data):
+    tmp = path.with_suffix('.part')
+    with tmp.open('w') as stream:
+        json.dump(data, stream, ensure_ascii=False, indent=2)
+        stream.flush()
+        os.fsync(stream.fileno())
+    tmp.replace(path)
+
+
+def run_id(demo, attempt):
+    return f'atlas-demo{demo:04d}-a{attempt:02d}'
+
+
+def fresh(side, demo, method, goal, attempt=1):
+    return dict(lane=side, demo=demo, attempt=attempt, run_id=run_id(demo, attempt), method=method,
+                goal=goal, seed=43 + 97 * ((demo - 1) // 2), status='queued', reason=None,
+                started_at=None, updated_at=stamp(), model=MODEL, effort=EFFORT)
+
+
+def confirmed(row):
+    return (row.get('qc') and row.get('evaluation_valid') and row.get('reset_verified')
+            and row['reason'] in ('full_score', 'bilateral_elbow_visual'))
+
+
+def phase(history):
+    seeds = {r['actual_seed'] for r in history if confirmed(r)}
+    return 'full_dressing' if len(seeds) >= 3 else 'elbows'
+
+
+def decision(history, current):
+    """Keep the lane's successful method; after a plateau use the other lane's success or rotate."""
+    if confirmed(current):
+        return current['method']
+    for row in reversed(history):
+        if row['lane'] != current['lane'] and confirmed(row):
+            return row['method']
+    return (current['method'] + 1) % len(PLANS)
+
+
+def physics_lane(side):
+    return ROOT / '.runtime/study-lanes' / f'atlas-{side}'
+
+
+def prepare_runtime():
+    for name in ('collections', 'operator-traces'):
+        folder = OUT / name
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(folder.stat().st_mode | (0o050 if name == 'operator-traces' else 0o070))
+    OUT.chmod(OUT.stat().st_mode | 0o070)
+    # Staging + rename avoids partially copied lanes on reboot. Reuse shader caches and assets across runs.
+    with (ROOT / 'cache/runtime.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        for side in SIDES:
+            target = physics_lane(side)
+            if target.is_dir():
+                continue
+            tmp = target.with_name(target.name + '-preparing')
+            tmp.mkdir(parents=True, exist_ok=True)
+            for name in ('PhyRC_Sim', 'RCareWorld-2.0'):
+                subprocess.run(['cp', '-a', '--reflink=auto', str(ROOT / '.runtime' / name) + '/.',
+                                str(tmp / name)], check=True)
+            tmp.rename(target)
+    return subprocess.check_output(['nvidia-smi', '--query-gpu=uuid', '--format=csv,noheader'],
+                                   text=True).splitlines()[0].strip()
+
+
+def alive(row):
+    if not row.get('pid'):
+        return False
+    try:
+        words = Path(f"/proc/{row['pid']}/cmdline").read_bytes().split(b'\x00')
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return row['run_id'].encode() in words and b'participant.collection.codex_client' in words
+
+
+def launch(row, history, gpu):
+    spec = ATLAS / 'runs' / row['run_id']
+    spec.mkdir(parents=True, exist_ok=False)
+    task = (ROOT / 'participant/collection/prompts/atlas_fresh.txt').read_text() + '\n' + PLANS[row['method']][1]
+    if row['goal'] == 'full_dressing':
+        task += '\n' + FULL
+    else:
+        task += '\nThis collection ends at stable bilateral elbow coverage from the fresh table. Keep that state for the next observation.'
+    previous = next((r for r in reversed(history) if r['lane'] == row['lane'] and r.get('observation')), None)
+    if previous:
+        # Only public scene interpretations cross the actor boundary. Score/seed/QC stay with supervisor.
+        task += '\nEarlier fresh-reset attempt, public-camera interpretation only. Recheck in the new scene: ' + previous['observation'][:1200]
+    if row.get('feedback'):
+        task += '\nOperator direction on visible robot motion: ' + row['feedback']
+    (spec / 'task.txt').write_text(task)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(
+        ('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_')) and k != 'GARMENT_X_OFFSETS'}
+    env.update(PYTHONPATH='.:src/PhyRC_Sim', PHYRC_STUDY_GPU_UUID=gpu, PHYRC_STUDY_LANE='atlas-' + row['lane'],
+               PATH=str(ROOT / '.runtime/codex-0.166.0/node_modules/.bin') + os.pathsep + env['PATH'])
+    cmd = [str(PYTHON), '-m', 'participant.collection.codex_client', '--run-id', row['run_id'],
+           '--mode', 'dressing', '--gpt-only', '--until-full-score-or-feedback', '--model', MODEL, '--effort', EFFORT,
+           '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
+           '--named-actions', '--wrist-depth-panel', '--segment-review-dir', 'output/segment-review',
+           '--segment-decisions', '4', '--segment-steps', '80', '--post-action-settle-steps', '0',
+           '--max-steps', '18000', '--model-timeout', '180', '--checkpoint-step', 'finish',
+           '--gpt-task-prompt', str(spec / 'task.txt'), '--atlas-goal', row['goal']]
+    with (spec / 'client.log').open('xb') as log:
+        child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+    row.update(pid=child.pid, started_at=stamp(), status='starting', updated_at=stamp())
+    return child
+
+
+def published(row):
+    db = OUT / 'segment-review/journal.sqlite3'
+    if not db.exists():
+        return {}
+    try:
+        with sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=1) as conn:
+            entry = conn.execute('SELECT payload FROM segments WHERE run=? ORDER BY rowid DESC LIMIT 1',
+                                 (row['run_id'],)).fetchone()
+            return json.loads(entry[0]) if entry else {}
+    except sqlite3.OperationalError:
+        return {}
+
+
+def media(source, dest, version):
+    if not source.is_file():
+        return None, None
+    if MEDIA_VERSIONS.get(dest) != version or not dest.is_file():
+        tmp = dest.with_suffix('.part')
+        tmp.unlink(missing_ok=True)
+        if source.suffix == '.jpg':
+            with Image.open(source) as image:
+                wide_panel(image).save(tmp, format='JPEG', quality=95, subsampling=0)
+        else:
+            cache = ATLAS / 'wide-cache' / dest.stem
+            wide = wide_clip(source, cache)
+            os.link(wide, tmp)
+            # Raw review clips remain immutable in the journal.
+            for stale in cache.glob('*.mp4'):
+                if stale != wide:
+                    stale.unlink()
+        tmp.replace(dest)
+        MEDIA_VERSIONS[dest] = version
+    return dest.name, version
+
+
+def project(row):
+    trace = OUT / 'operator-traces' / row['run_id']
+    attempt = read(trace / 'attempt.json')
+    progress = attempt.get('atlas_progress', {})
+    review = published(row)
+    step = attempt.get('simulation_steps', 0)
+    frames = trace / 'segment-frames'
+    # A single action contains at most 20 new observations; the client commits the step after its ACK.
+    latest = next((n for n in range(step + 20, step - 1, -1) if (frames / f'{n:06d}.jpg').is_file()), None)
+    if latest is not None:
+        frame, fv = media(frames / f'{latest:06d}.jpg', LIVE / (row['lane'] + '.jpg'), f"{row['run_id']}-{latest}")
+    else:
+        frame, fv = None, None
+    clip, cv = None, None
+    if review and review['end_step'] > review['start_step']:
+        sid = review['segment_id']
+        clip, cv = media(OUT / 'segment-review/media' / row['run_id'] / (sid + '.mp4'),
+                         LIVE / (row['lane'] + '.mp4'), f"{row['run_id']}-{sid}")
+    info = dict(row, step=step, stage=progress.get('milestone'), status=row['status'],
+                plan=PLANS[row['method']][0], next_plan=progress.get('next_plan') or PLANS[row['method']][0],
+                stop_conditions=STOP if row['goal'] == 'elbows' else FULL_STOP,
+                observation=progress.get('analysis', review.get('analysis')), evidence=progress.get('evidence'),
+                covered=progress.get('covered', []), labels=progress.get('labels', []), score=review.get('score_after'),
+                actor_calls=attempt.get('actor_calls_attempted', 0), last_actor_wall_s=attempt.get('last_actor_wall_s'),
+                last_dispatch_wall_s=attempt.get('last_dispatch_wall_s'), last_progress_at=attempt.get('last_progress_at'),
+                frame=frame, frame_version=fv, clip=clip, clip_version=cv)
+    if row['status'] in ('starting','running') and attempt:
+        info.update(status='running' if latest is not None else 'starting',
+                    activity=attempt.get('activity'), updated_at=stamp())
+    if progress and row.get('last_report_step') != progress['step']:
+        mode = failure_mode(progress['milestone'], progress['labels'], progress['covered'])
+        row['repeated_failures'] = (row.get('repeated_failures', 0)+1 if mode and mode == row.get('failure_mode')
+                                    else int(bool(mode)))
+        row['failure_mode'] = mode
+        row.setdefault('history', []).append(dict(step=progress['step'], text=progress['analysis']))
+        row['history'] = row['history'][-5:]
+        row['last_report_step'] = progress['step']
+    info.update(history=row.get('history', []), failure_mode=row.get('failure_mode'),
+                repeated_failures=row.get('repeated_failures', 0))
+    return info
+
+
+def closeout(row, info):
+    capture = OUT / 'collections' / row['run_id']
+    report = read(capture / 'validation.json')
+    if not report and (capture / 'capture.json').is_file():
+        with (ATLAS / 'runs' / row['run_id'] / 'validation.log').open('a') as log:
+            subprocess.run([str(PYTHON), '-m', 'participant.collection.validate_capture', str(capture),
+                            '--output', str(capture / 'validation.json')], cwd=ROOT, stdout=log,
+                           stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONPATH='.:src/PhyRC_Sim'))
+        report = read(capture / 'validation.json')
+    attempt = read(OUT / 'operator-traces' / row['run_id'] / 'attempt.json')
+    reason = attempt.get('autonomous_control', {}).get('close_reason', 'technical_interruption')
+    evaluated = (report.get('episodes') or [{}])[0].get('evaluation', {})
+    reset = read(capture / 'run_metadata.json').get('collection_start', {})
+    if reason == 'human_finish' and row.get('drain_requested'):
+        reason = 'planned_shutdown'
+    n = report.get('validated_transitions')
+    raw = read(capture / 'capture.json')
+    clean = bool(attempt.get('activity') == 'closed' and attempt.get('finished') and
+                 attempt.get('simulator_returncode') == 0 and raw.get('complete') is True and n and
+                 n == report.get('total_transitions') == raw.get('steps') == attempt.get('simulation_steps'))
+    if reason == 'full_score' and evaluated.get('raw_points') != 50:
+        reason = 'score_verification_failed'
+    if reason in PROGRESS_ENDS and (not clean or not report.get('quality_passed') or not evaluated.get('valid')):
+        reason = 'validation_failed'
+    row.update(status='closed', updated_at=stamp(), reason=reason, qc=bool(clean and report.get('quality_passed')),
+               dressing_success=evaluated.get('dressing_success'),
+               evaluation_valid=evaluated.get('valid'), reset_verified=reset.get('verified_after_reset') is True,
+               actual_seed=reset.get('episode_seed'), score=evaluated.get('raw_points'),
+               step=info['step'], observation=info.get('observation'), stage=info.get('stage'))
+
+
+def successor(row, history):
+    technical = row['reason'] not in PROGRESS_ENDS
+    planned = row['reason'] == 'planned_shutdown'
+    method = row['method'] if technical else decision(history, row)
+    new = fresh(row['lane'], row['demo'] if technical else row['demo'] + 2,
+                method, phase(history), row['attempt'] + 1 if technical else 1)
+    lane_history = [x for x in history if x['lane'] == row['lane']]
+    review_start = max((i for i, x in enumerate(lane_history) if x.get('feedback')), default=0)
+    recent = [x for x in lane_history[review_start:] if x['reason'] in PROGRESS_ENDS][-3:]
+    errors = [r for r in history if r['demo'] == row['demo']
+              and r['reason'] not in (PROGRESS_ENDS | {'planned_shutdown'})]
+    if technical and not planned and len(errors) >= 2:
+        new.update(status='technical_hold', reason=row['reason'])
+    elif len(recent) == 3 and all(x['reason'] == 'visual_plateau' for x in recent):
+        new.update(status='feedback_requested', reason='3회 연속 정체. 마지막 지지점·접근 각도와 손목 구간을 검토하고 다음 교정을 입력하세요.')
+    return new
+
+
+def sync_media(history, workers):
+    # One low-priority ffmpeg job at a time; collection and the other lane continue.
+    for rid, process in list(workers.items()):
+        if process.poll() is not None:
+            if process.returncode:
+                next(r for r in history if r['run_id'] == rid)['media_error'] = '전체 영상 변환 실패'
+            del workers[rid]
+    for row in history:
+        rid = row['run_id']
+        if not row.get('qc'):
+            continue
+        for ext, key in (('mp4', 'video'), ('gif', 'gif')):
+            relative = f'runs/{rid}.{ext}'
+            if (LIVE / relative).is_file():
+                row[key] = relative
+            elif key in row:
+                row.pop(key)
+                row.pop('media_error', None)
+        if not workers and not row.get('gif') and not row.get('media_error'):
+            with (ATLAS / 'runs' / rid / 'media.log').open('a') as log:
+                workers[rid] = subprocess.Popen([str(PYTHON), str(ROOT / 'participant/ops/atlas_media.py'), rid],
+                                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+
+
+def drain_run(row):
+    journal = OUT / 'segment-review'
+    if not (journal / 'journal.sqlite3').is_file():
+        return
+    rid = row['run_id']
+    try:
+        state = control_state(journal, rid)
+        if state == 'running':
+            request_intervention(journal, {'run_id': rid, 'id': 'scheduled-shutdown'})
+        elif state == 'held':
+            held = get_segment(journal, rid)
+            if held and not held.get('claimed_feedback_id'):
+                submit_feedback(journal, {'run_id': rid, 'segment_id': held['segment_id'],
+                                         'id': 'scheduled-shutdown', 'action': 'finish', 'text': ''})
+        row['drain_requested'] = True
+    except Conflict:
+        pass  # A concurrently completed boundary already owns this request.
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--feedback', nargs=2, metavar=('LANE', 'DIRECTION'),
+                        help='Resume a held lane with public-camera guidance')
+    migration = parser.add_mutually_exclusive_group()
+    migration.add_argument('--drain', action='store_true', help='Gracefully close and validate both lanes, waiting for completion')
+    migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
+    args = parser.parse_args()
+    os.umask(0o027)
+    ATLAS.mkdir(parents=True, exist_ok=True)
+    LIVE.mkdir(parents=True, exist_ok=True)
+    if args.drain:
+        if not DRAIN.exists():
+            write(DRAIN, {'requested_at': stamp()})
+        while not read(LIVE / 'state.json').get('drained'):
+            time.sleep(2)
+        print('Atlas drained; closed captures and ledger are ready to snapshot.')
+        return
+    if args.resume:
+        DRAIN.unlink(missing_ok=True)
+        return
+    if args.feedback:
+        side, direction = args.feedback
+        if side not in SIDES or not direction.strip() or len(direction) > 1500:
+            parser.error('Specify left/right and a short public-camera instruction.')
+        write(ATLAS / (side + '-feedback.json'), {'direction': direction.strip()})
+        return
+    lock = (ATLAS / 'scheduler.lock').open('a')
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    data = read(LEDGER)
+    if not data:
+        if any((ATLAS / 'runs').glob('atlas-demo*')) or any((OUT / 'collections').glob('atlas-demo*')):
+            raise RuntimeError('Restore output/atlas/campaign.json before resuming existing captures')
+        data = dict(dataset='PhyRC Dressing Atlas', slug='phyrc-dressing-atlas', schema=1, completed=[],
+                    lanes=[fresh(side, i+1, i, 'elbows') for i, side in enumerate(SIDES)])
+        write(LEDGER, data)
+    initial = [project(row) for row in data['lanes']]
+    write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
+                                    updated_at=stamp(), lanes=initial, completed=data['completed']))
+    gpu = prepare_runtime()
+    children, media_workers, validations = {}, {}, {}
+    qc_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix='atlas-qc')
+    while True:
+        before = json.dumps(data)
+        draining = DRAIN.exists()
+        states = []
+        for i, row in enumerate(data['lanes']):
+            rid = row['run_id']
+            if row['status'] in ('technical_hold','feedback_requested'):
+                reply = ATLAS / (row['lane'] + '-feedback.json')
+                message = read(reply)
+                if message:
+                    row.update(status='queued', feedback=message['direction'], reason=None)
+                    write(LEDGER, data)
+                    reply.unlink(missing_ok=True)
+            if row['status'] == 'queued' and not draining:
+                # If the scheduler died between launch and commit, adopt the exact process.
+                existing = ATLAS / 'runs' / rid
+                if existing.is_dir():
+                    pid = next((int(p.name) for p in Path('/proc').glob('[0-9]*')
+                                if alive(dict(row, pid=int(p.name)))), None)
+                    row.update(status='starting', pid=pid)
+                elif shutil.disk_usage(OUT).free < 15 * 1024**3:
+                    row.update(status='technical_hold', reason='저장 공간 15 GiB 미만')
+                else:
+                    children[rid] = launch(row, data['completed'], gpu)
+                    write(LEDGER, data)
+            if rid in children and children[rid].poll() is not None:
+                del children[rid]
+            if draining and row['status'] in ('starting','running'):
+                drain_run(row)
+            info = project(row)
+            if row['status'] in ('starting', 'running') and not alive(row):
+                row.update(status='validating', updated_at=stamp())
+            if row['status'] == 'validating' and rid not in validations:
+                closed = dict(row)
+                validations[rid] = (qc_workers.submit(closeout, closed, info), closed)
+            if rid in validations and validations[rid][0].done():
+                future, row = validations.pop(rid)
+                future.result()
+                data['completed'].append(dict(row))
+                data['lanes'][i] = successor(row, data['completed'])
+                write(LEDGER, data)
+                info = project(data['lanes'][i])
+            states.append(info)
+        sync_media(data['completed'], media_workers)
+        if before != json.dumps(data):
+            write(LEDGER, data)
+        drained = draining and not validations and not media_workers and all(
+            r['status'] in ('queued','technical_hold','feedback_requested') for r in data['lanes'])
+        write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
+                                        draining=draining, drained=drained, updated_at=stamp(),
+                                        lanes=states, completed=data['completed']))
+        time.sleep(2)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Pin the private Atlas campaign, reviewed media and validated captures to one Hub revision."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+BASE = '21e3f8c256144cba65fbcd9dda56c94e23600a0e'
+REPO = 'leonayoon/phyrc-dressing-atlas'
+RUN = r'atlas-demo[0-9]{4,}-a[0-9]{2,}'
+WORK = ROOT / 'output/atlas-backup'
+API = HfApi()
+SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|tools/[\w.-]+|tests/test_dressing_atlas\.py|config/[\w.-]+|\.gitignore|run\.sh)')
+TEXT = {'.md', '.py', '.json', '.sh', '.js', '.mjs', '.html', '.css', '.txt', '.service', '.timer', '.svg'}
+FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain)\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT)
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def safe(name):
+    if name in ('', '.', '..') or Path(name).is_absolute() or '..' in Path(name).parts:
+        raise ValueError(f'Invalid snapshot member {name}')
+    if name.startswith('source/'):
+        relative = name.removeprefix('source/')
+        return SOURCE.fullmatch(relative) and (Path(relative).suffix in TEXT or relative == '.gitignore')
+    return FILES.fullmatch(name)
+
+
+def private_info(revision=None):
+    info = API.dataset_info(REPO, revision=revision, expand=['private', 'sha'])
+    if info.private is not True:
+        raise ValueError('Private dataset required for Atlas snapshots')
+    return info
+
+
+def download(name, revision):
+    return Path(hf_hub_download(REPO, name, repo_type='dataset', revision=revision))
+
+
+def source_names():
+    modified = git('diff', '--name-only', '-z', BASE)
+    added = git('ls-files', '--others', '--exclude-standard', '-z')
+    for name in sorted(set((modified + added).decode().split('\0')) - {''}):
+        if safe('source/' + name):
+            path = ROOT / name
+            if not path.is_file():
+                raise ValueError(f'Cannot store a deleted source file: {name}')
+            yield name
+
+
+def snapshot(previous, tmp):
+    files = dict(previous.get('files', {}))
+    ops = []
+    def add(name, path, expected=None):
+        if not safe(name):
+            raise ValueError(f'Unexpected Atlas artifact {name}')
+        if path.is_symlink() or path.resolve() != path.absolute() or not path.is_file():
+            raise ValueError(f'Expected a regular file: {path}')
+        sha = expected or digest(path)
+        row = {'sha256': sha, 'bytes': path.stat().st_size, 'mode': path.stat().st_mode & 0o777}
+        if files.get(name) != row:
+            ops.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=str(path)))
+            files[name] = row
+
+    def copy_small(name, src):
+        if src.resolve() != src.absolute() or not src.is_file():
+            raise ValueError(f'Unexpected linked source {src}')
+        target = tmp / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        if target.suffix == '.jsonl':
+            data = target.read_bytes()
+            if data and not data.endswith(b'\n'):
+                target.write_bytes(data[:data.rfind(b'\n') + 1])
+        elif target.suffix == '.json':
+            json.loads(target.read_bytes())
+        add(name, target)
+
+    for relative in source_names():
+        copy_small('source/' + relative, ROOT / relative)
+    ledger = ROOT / 'output/atlas/campaign.json'
+    if ledger.is_file():
+        copy_small('output/atlas/campaign.json', ledger)
+    elif 'output/atlas/campaign.json' in files:
+        raise ValueError('Restore this campaign before backing up on an empty host')
+    marker = 'output/atlas/drain.json'
+    if (ROOT / marker).is_file():
+        copy_small(marker, ROOT / marker)
+    elif marker in files:
+        ops.append(CommitOperationDelete(path_in_repo=marker))
+        del files[marker]
+    for task in ROOT.glob('output/atlas/runs/atlas-demo*-a*/task.txt'):
+        copy_small(task.relative_to(ROOT).as_posix(), task)
+
+    def sqlite_snapshot(name):
+        db = ROOT / name
+        if not db.is_file() or db.resolve() != db.absolute():
+            raise ValueError(f'Expected a regular SQLite database: {name}')
+        target = tmp / db.name
+        with sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True) as src, sqlite3.connect(target) as dest:
+            src.backup(dest)
+            if dest.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                raise ValueError(f'SQLite consistency check failed: {name}')
+        add(name, target)
+        return target
+
+    performance = 'output/atlas-performance/samples.sqlite3'
+    if (ROOT / performance).exists():
+        sqlite_snapshot(performance)
+    review = 'output/segment-review/journal.sqlite3'
+    if (ROOT / review).exists():
+        journal = sqlite_snapshot(review)
+        with sqlite3.connect(journal) as dest:
+            rows = list(dest.execute('SELECT run,segment,digest FROM segments'))
+        if any(not re.fullmatch(RUN, run) for run, _, _ in rows):
+            raise ValueError('Use an isolated Atlas review journal')
+        for run, seg, sha in rows:
+            name = f'output/segment-review/media/{run}/{seg}.mp4'
+            if name not in files:
+                if not safe(name) or digest(ROOT / name) != sha:
+                    raise ValueError(f'Reviewed clip hash differs: {run}/{seg}')
+                add(name, ROOT / name, sha)
+    for trace in sorted(ROOT.glob('output/operator-traces/atlas-demo*-a*')):
+        run = trace.name
+        if not re.fullmatch(RUN, run):
+            continue
+        metadata = ROOT / 'output/collections' / run / 'run_metadata.json'
+        if metadata.exists():
+            copy_small(metadata.relative_to(ROOT).as_posix(), metadata)
+        for basename in ['attempt.json', 'prompt.txt', 'decisions.jsonl']:
+            src = trace / basename
+            if src.exists():
+                copy_small(src.relative_to(ROOT).as_posix(), src)
+        groups = {}
+        for frame in sorted((trace / 'segment-frames').glob('*.jpg')):
+            if not re.fullmatch(r'\d{6,}\.jpg', frame.name):
+                raise ValueError(f'Unexpected frame: {frame.name}')
+            groups.setdefault(int(frame.stem) // 256, []).append(frame)
+        for number, frames in groups.items():
+            name = f'runs/{run}/frames-{number:05d}.zip'
+            if files.get(name, {}).get('count') == len(frames):
+                continue
+            target = tmp / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(target, 'x') as archive:
+                for frame in frames:
+                    archive.write(frame, frame.name)
+            add(name, target)
+            files[name]['count'] = len(frames)
+    return files, ops
+
+
+def verified_captures(files, operations, tmp):
+    from preserve_collection import preserve
+    for path in sorted(ROOT.glob('output/collections/atlas-demo*-a*/validation.json')):
+        run = path.parent.name
+        name = f'runs/{run}/capture.tar.gz'
+        if not safe(name) or name in files or json.loads(path.read_bytes()).get('quality_passed') is not True:
+            continue
+        receipt = preserve(ROOT, run, f'{run}-archive', validation=path, pack=True,
+                           staging_parent=tmp / 'captures')
+        archive = ROOT / receipt['archive_relative_path']
+        if digest(archive) != receipt['archive_sha256']:
+            raise ValueError(f'Archive checksum differs for {run}')
+        operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=str(archive)))
+        files[name] = {'sha256': receipt['archive_sha256'], 'bytes': archive.stat().st_size,
+                       'mode': 0o600, 'transitions': receipt['validated_transitions']}
+
+
+def sync():
+    info = private_info()
+    exists = API.file_exists(REPO, 'snapshot.json', repo_type='dataset', revision=info.sha)
+    manifest_path = download('snapshot.json', info.sha) if exists else None
+    prev = json.loads(manifest_path.read_bytes()) if exists else {}
+    tip = WORK / 'revision'
+    intent = WORK / 'pending-sha256'
+    if exists and (not tip.exists() or tip.read_text().strip() != info.sha):
+        if intent.exists() and intent.read_text().strip() == digest(manifest_path):
+            tip.write_text(info.sha + '\n')
+            intent.unlink()
+        else:
+            raise ValueError('Remote snapshot advanced. Restore its revision before writing from this host.')
+    with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        tmp = Path(directory)
+        files, ops = snapshot(prev, tmp)
+        # Publish the ledger and reviewed media even when a closed capture fails archival checks.
+        capture_error = None
+        try:
+            verified_captures(files, ops, tmp)
+        except Exception as exc:
+            capture_error = exc
+        if ops or not exists:
+            manifest = {'schema': 'phyrc-atlas-snapshot-v1', 'base_commit': BASE, 'files': files}
+            manifest_bytes = json.dumps(manifest, sort_keys=True, indent=2).encode()
+            ops.append(CommitOperationAdd(path_in_repo='snapshot.json', path_or_fileobj=manifest_bytes))
+            pending_intent = intent.with_suffix('.tmp')
+            pending_intent.write_text(hashlib.sha256(manifest_bytes).hexdigest() + '\n')
+            pending_intent.replace(intent)
+            commit = API.create_commit(REPO, repo_type='dataset', parent_commit=info.sha, operations=ops,
+                                       commit_message='Checkpoint Atlas campaign, verified evidence and source')
+            if download('snapshot.json', commit.oid).read_bytes() != ops[-1].path_or_fileobj:
+                raise ValueError('Remote snapshot readback differs')
+            pending = tip.with_suffix('.tmp')
+            pending.write_text(commit.oid + '\n')
+            pending.replace(tip)
+            intent.unlink(missing_ok=True)
+            print(f'Private revision {commit.oid}, {len(files)} artifacts', flush=True)
+        if capture_error:
+            raise capture_error
+
+
+def restore(revision):
+    revision = private_info(revision).sha
+    manifest = json.loads(download('snapshot.json', revision).read_bytes())
+    if manifest.get('schema') != 'phyrc-atlas-snapshot-v1' or manifest.get('base_commit') != BASE:
+        raise ValueError('Unexpected Atlas snapshot')
+    if git('rev-parse', 'HEAD').decode().strip() != BASE:
+        raise ValueError(f'Use a separate clean checkout of {BASE}')
+    def place(src, dest, sha, mode):
+        if dest.resolve() != dest.absolute():
+            raise ValueError(f'Unexpected linked destination {dest}')
+        if dest.exists():
+            if digest(dest) == sha:
+                return
+            rel = dest.relative_to(ROOT).as_posix()
+            if rel.startswith('output/') or subprocess.run(['git', 'diff', '--quiet', BASE, '--', rel], cwd=ROOT).returncode or not git('ls-files', '--', rel):
+                raise FileExistsError(f'Destination differs: {rel}')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+            with src.open('rb') as reader:
+                shutil.copyfileobj(reader, tmp)
+        target = Path(tmp.name)
+        target.chmod(mode & 0o777)
+        target.replace(dest)
+
+    for name, row in sorted(manifest['files'].items()):
+        if not safe(name):
+            raise ValueError(f'Invalid snapshot member {name}')
+        src = download(name, revision)
+        if src.stat().st_size != row['bytes'] or digest(src) != row['sha256']:
+            raise ValueError(f'Checksum mismatch {name}')
+        if name.endswith('/capture.tar.gz'):
+            with tempfile.TemporaryDirectory(dir=WORK) as temp:
+                stage = Path(temp) / 'capture'
+                subprocess.run([sys.executable, str(ROOT / 'participant/ops/artifacts.py'), 'restore',
+                                str(stage), '--archive', str(src)], check=True)
+                for path in (stage / 'output').rglob('*'):
+                    if path.is_file():
+                        place(path, ROOT / path.relative_to(stage), digest(path), 0o640)
+        elif name.endswith('.zip'):
+            run = name.split('/')[1]
+            dest_dir = ROOT / 'output/operator-traces' / run / 'segment-frames'
+            with zipfile.ZipFile(src) as archive:
+                for member in archive.namelist():
+                    if not re.fullmatch(r'\d{6,}\.jpg', member):
+                        raise ValueError('Unexpected frame member')
+                    data = archive.read(member)
+                    with tempfile.NamedTemporaryFile(dir=WORK) as tmp:
+                        tmp.write(data)
+                        tmp.flush()
+                        place(Path(tmp.name), dest_dir / member, hashlib.sha256(data).hexdigest(), 0o640)
+        else:
+            place(src, ROOT / name.removeprefix('source/'), row['sha256'], row['mode'])
+    (WORK / 'revision').write_text(revision + '\n')
+    print(f'Restored {revision}', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=('sync', 'watch', 'restore'))
+    parser.add_argument('--revision', default='main')
+    args = parser.parse_args()
+    WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (WORK / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.command == 'restore':
+            restore(args.revision)
+        elif args.command == 'sync':
+            sync()
+        else:
+            while True:
+                try:
+                    sync()
+                except Exception as exc:
+                    print(f'Backup pending: {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
+                time.sleep(120)

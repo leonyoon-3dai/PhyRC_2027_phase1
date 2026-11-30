@@ -1,5 +1,7 @@
 # PhyRC 2027 | Cooperative Robot Dressing
 
+[![휴대폰 관제실 열기](docs/assets/mobile-observatory-menu.svg)](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [휴대폰 접속 안내](docs/active/atlas-mobile.ko.md) · [한국어 수집 계획](README.ko.md)
+
 [![Collection notes](docs/assets/demo44-45-branches-menu.svg)](#dressing-atlas-collection)
 [![Demo videos](docs/assets/demonstration-videos-menu.svg)](docs/gallery/README.md#demo-videos)
 [![Results and analysis](docs/assets/demonstration-analysis-menu.svg)](docs/gallery/README.md#results-and-analysis)
@@ -7,23 +9,30 @@
 
 ## Dressing Atlas collection
 
-**[Watch both runs (owner sign-in)](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)** · [Collection PR #2](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/pull/2) · [한국어 수집 안내](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/README.ko.md) · [Review future experiments](#review-after-collection)
+### Atlas 3 and 4 · faster grasp and wrist diagnosis
 
-| Collection | What the record covers |
+The first pair closed at a safe action boundary on November 30. Both fresh resets used seed 43. Each passed full capture QC and received 5/50 for pickup, with zero sleeve points and final dressing success false. [Run evidence and experiment protocol](docs/active/atlas-rapid-review.ko.md)
+
+| Completed run | What the cameras and decision history showed | Wall time including startup |
+| --- | --- | --- |
+| **Atlas 1 · 274 steps** | Three slips and 19 successive observations at one supported grasp. The cloth was eventually raised at the table. | 32m 54s · 8.33 steps/min |
+| **Atlas 2 · 254 steps** | The hand and sleeve exit stayed occluded across repeated angle and lift changes. A preliminary one-wrist label subsequently disappeared. | 33m 28s · 7.59 steps/min |
+
+| Next fresh-reset run | Matched comparison at the grasp |
 | --- | --- |
-| **Dressing Atlas** | New numbering from Atlas 1 and 2. Each lane starts from a fresh reset with its own Isaac Sim episode and GPT-6.2 Astra (Ultra) session. The first pair requested seed 43. The Nov 30, 2026 PR recorded actions from both actors and verified the initial settings and video playback. The server ledger holds each run’s evaluation after closeout. [Collection snapshot](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/README.ko.md) |
-| **Dressing Pilot 45** | Earlier demos 1–45 retain their original numbers and branch history. There are 43 preserved recordings with 40,191 five-camera observation boundaries. Pilot 33–34 have plans only. Pilot 39 ends at the interruption at step 163. [GitHub gallery](docs/gallery/README.md#demo-videos) · [Full GIFs and seekable MP4s (owner sign-in)](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) |
+| **Atlas 3 · left** | Test whether the same fold follows a short lift and remains between the jaws after settling. |
+| **Atlas 4 · right** | Change the proof motion to a short pull in the intended dressing direction. Check the same fold after settling. |
 
-**First Atlas pair.** In Atlas 1 (left), R0 supports the shirt while R1 regrips the outer yellow hem near the left hand. In Atlas 2 (right), R1 supports the shirt while R0 aligns the sleeve opening with the right fingertips. Pilot 25 is the visual reference for bilateral coverage. Its evaluator awarded 5/50 for pickup. Both sleeve exits remained unconfirmed. [Pilot 25 evidence](docs/active/20261126-demo25-27-analysis.ko.md)
+**Decision rule.** Both runs request seed 43 and use GPT-6.2-Astra Ultra, the same wrist-then-elbow target and a 320-transition budget. A separate visual reviewer sees the predeclared prediction and the public before, action-end and settled views, without the actor’s conclusion. Unverified grasps or occluded wrists do not promote the stage. Two unsuccessful probes at the same gate trigger a one-variable recovery. A third unsuccessful probe closes the run. A separate cutoff closes the run after six nonadvancing decisions, or four minutes with at least two nonadvancing decisions. Record the actual seed, last supported landmark, stop reason, review latency, official components and QC before adopting a method. [Experiment details and limitations](docs/active/atlas-rapid-review.ko.md)
 
-<details>
-<summary>서버 Codex 인계 · 현재 수집 조건과 결과 확인</summary>
+**What comes next.** Keep verified support while testing the other hand. Reproduce bilateral wrist and elbow coverage from three distinct verified starts before moving the collection target to the neck, both shoulders and a 50-point finish. The 3/4 pair tests the cost and reliability of a grasp check. A single pair cannot establish a success rate. [Collection and restore](docs/active/atlas-server.ko.md) · [Live monitoring](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)
 
-- **현재 실행 기준.** 각 레인은 접촉이 불확실할 때 2–5전이, 파지와 경로가 안정되면 12–20전이씩 진행한다. 양 손목과 양 팔꿈치를 두 카메라 이상에서 연속 두 결정 동안 확인하면 양팔 시각 목표를 기록한다. 최고 단계가 20분간 갱신되지 않고 진전 없는 결정이 4회 이상이면 해당 회차를 마감한다. 같은 레인에서 정체가 3회 연속이면 사용자 피드백을 요청한다. 실제 시드 3개에서 양팔 목표(또는 50점)와 리셋·QC·평가 유효성이 확인되면 목·어깨 단계로 넘어간다. [PR의 판정 기준](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/participant/collection/atlas.py) · [다음 회차 선택](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/participant/ops/dressing_atlas.py#L74-L98)
-- **지금 볼 항목.** 관제실에서 좌우 레인의 마지막 관측 시각, 최근 5카메라 클립, 다음 행동, 전이/분, 모델 대기와 시뮬레이터 처리 시간을 함께 본다. 레인별 시연 번호와 실행 ID를 대조한다. [관제실 안내](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/docs/active/atlas-observatory.ko.md)
-- **마감 후 볼 항목.** 서버의 `output/atlas/campaign.json`에서 실행별 종료 사유(`reason`), 실제 시드(`actual_seed`), 리셋 확인(`reset_verified`), `qc`, `evaluation_valid`를 확인한다. 검증된 점수(`score`), `dressing_success`, 마지막으로 영상에서 유지된 부위를 나란히 본다. 11월 30일 PR 스냅샷에는 Atlas 마감 점수가 공개되지 않았다. [마감 필드](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/participant/ops/dressing_atlas.py#L240-L268) · [서버 보존·복원 안내](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/b5a9579e496f63534893a210af79c48de2925c74/docs/active/atlas-server.ko.md)
+| Collection | Contents |
+| --- | --- |
+| **PhyRC Dressing Atlas** | Fresh-start experiments with independent simulator and actor sessions per lane. Live displays, archived observations and performance data are owner-only. [Korean collection guide](README.ko.md) · [Private dataset](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas) |
+| **PhyRC Dressing Pilot 45** | Earlier demos 1–45 retain their original numbers and lineage. The 43 preserved recordings include 40,191 five-camera boundaries. Pilot 33–34 have plans only. Pilot 39 ends at the interruption at step 163. [Archive notes](docs/gallery/pilot45/README.ko.md) · [Full GIFs and seekable MP4s](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) |
 
-</details>
+Pilot 25 is the operator-selected reference for bilateral wrist and elbow coverage. Its local evaluator awarded 5/50 for pickup. Both sleeve exits remained unconfirmed in the historical camera review. [Pilot 25 evidence](docs/active/20261126-demo25-27-analysis.ko.md)
 
 ## The challenge
 
@@ -49,7 +58,7 @@
 
 ## Review after collection
 
-The current Atlas campaign already carries visual observations into subsequent attempts and can switch methods after a plateau. Review completed Atlas runs before choosing a change to the collector. The checks below are proposals for a later comparison.
+The four checks below informed the Atlas 3/4 comparison. After each pair, reconcile the blinded review, settled visual evidence and closeout evaluation before deciding how to change the next method.
 
 <details>
 <summary>다음 수집 방법을 결정할 때 · 기존 영상 검증과 비교 실험</summary>

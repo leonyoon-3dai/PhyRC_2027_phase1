@@ -1,6 +1,6 @@
 # Codex 실행 인계
 
-**시연 45까지 수집을 마쳤다.** 다음 시연은 사용자가 [다음 수집 후보](docs/gallery/20261127-demo44-45-branches/README.md#next-collection)를 검토하고 출발 슬롯과 방법을 선택한 뒤 실행한다. 복원·정착 후 새 0전이에서 양쪽 파지와 작업 팔의 손목을 다시 확인한다. [시연 영상과 종료 슬롯](docs/gallery/README.md) · [44·45 분기 분석](docs/gallery/20261127-demo44-45-branches/README.md) · [새 서버 준비](docs/active/start.md)
+활성 수집은 PhyRC Dressing Atlas입니다. 두 fresh-reset 시연은 GPT-6.2-Astra ultra로만 제어합니다. 같은 서버의 활성 서비스를 먼저 확인하고 ledger와 단일 제어원을 유지합니다. 과거 1–45와 과거 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [수집·종료 조건](README.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
 저장소 첫 화면은 공개 소개용 영문으로 유지한다. 시연 결과와 실패 분석, 다음 수집 계획은 한국어로 기록한다.
 
@@ -17,7 +17,7 @@
 | 물리 변경·공식 점수 확인 | [공식 변경](docs/active/upstream.md), [정책 계약](config/policy_interface.json) |
 | 특정 슬롯, 원본, 이전 실패 또는 백업 요청 | [보관 목차](docs/ARCHIVE.md)에서 해당 항목만 연다. 보관 문서의 당시 실행 지시는 이력이다. |
 
-## 다음 시연
+## Pilot 45 당시의 수집 방식
 
 - 활성 경로는 `participant.collection.codex_client`의 구간 검토 모드와 격리된 `exec` actor다. 시연 7–13 본 실행은 `gpt-6.2-sol`의 `ultra`를 사용했다. 다음 모델과 시작점은 사용자 지시를 따르고, 연결 실패는 그대로 기록한다. 한 환경에는 제어원 하나만 둔다.
 - 새 시연은 고유 run ID를 사용한다. 새 reset 또는 사용자가 지정한 근사 체크포인트의 복원·정착 후에는 0전이부터 센다. 행동 재생 분기는 종료·전수 검증된 원본의 허용 행동을 지정 전이까지 실행한다. 슬롯 복원은 로컬 연구와 훈련 초기화에 사용한다. 분기마다 실제 카메라 장면을 다시 판정하고 새 행동 범위를 명시한다. 연습 배치는 평균 수평 거리가 최소인 두 테이블 중 인덱스 2(+X 중앙)와 시드 43이다. 실제 reset에서 인덱스와 셔츠–마네킹 정적·동적 마찰 0.35를 검사한다.

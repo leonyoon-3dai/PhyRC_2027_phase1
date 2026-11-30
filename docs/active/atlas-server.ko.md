@@ -1,0 +1,48 @@
+# Dressing Atlas 서버 복원
+
+기준 Git 커밋은 `21e3f8c256144cba65fbcd9dda56c94e23600a0e`이며, 새 수집기·페이지 소스와 캠페인 이력은 [비공개 Atlas 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)에 함께 저장합니다. 같은 서버에서 서비스 재시작 시 기존 작업 디렉터리와 ledger를 그대로 사용합니다. 시뮬레이터와 저장소 소스를 다시 준비하는 아래 절차는 빈 서버용입니다. Ubuntu x86_64, RTX GPU, NVIDIA Container Toolkit·Docker, FFmpeg(libx264), xauth, Node/npm, uv가 필요합니다. [환경 검증 기록](atlas-environment.json)에 기록한 서버는 L40 46,068 MiB, 시스템 RAM 70 GiB, 드라이버 595.91.07입니다.
+
+## 새 서버에서 소스와 이력 복원
+
+아래 명령을 저장소의 상위 디렉터리에서 실행합니다. 이전 호스트의 수집과 백업을 먼저 마감하고 가장 최근 백업의 revision을 기록합니다. 작업 중단 후 새 서버에서는 보존된 시연 번호와 시도 이력을 이어갑니다. 열려 있던 HDF5는 검증된 종료 기록에 포함되지 않으므로 해당 시연은 새 reset과 시도 ID를 사용합니다.
+
+```bash
+git clone https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
+cd PhyRC_2027_phase1
+git checkout --detach 21e3f8c256144cba65fbcd9dda56c94e23600a0e
+command -v hf >/dev/null || uv tool install huggingface_hub==2.5.0
+hf auth whoami || hf auth login
+atlas_revision=$(hf datasets info leonayoon/phyrc-dressing-atlas --expand sha --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+atlas_restorer=$(hf download leonayoon/phyrc-dressing-atlas source/scripts/atlas_backup.py --repo-type dataset --revision "$atlas_revision" --quiet)
+install -m 755 "$atlas_restorer" scripts/atlas_backup.py
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python huggingface_hub==2.5.0
+.venv/bin/python scripts/atlas_backup.py restore --revision "$atlas_revision"
+participant/ops/bootstrap.sh --install
+.runtime/codex-0.166.0/node_modules/.bin/codex login status || .runtime/codex-0.166.0/node_modules/.bin/codex login --device-auth
+participant/ops/start_atlas_backup.sh
+participant/ops/start_dressing_atlas.sh
+.venv/bin/python participant/ops/dressing_atlas.py --resume
+```
+
+## 백업 범위와 확인
+
+백업 서비스는 120초 간격으로 변경을 확인합니다. 캠페인 번호·목표·시도 이력, 실행 프롬프트, 공개 카메라 JPEG, 리뷰 저널과 클립, 누적 GPU·처리속도 측정 SQLite, 정책 소스를 revision 하나로 고정합니다. 전수 QC를 통과한 종료 시연은 기존 보존 절차의 HDF5, 감독 평가, 체크포인트, 검증 리포트와 소스 스냅샷을 묶어 해시와 함께 올립니다. 계정 인증과 수집기 내부 세션 로그는 서버에 둡니다. `output/atlas-backup/revision`은 마지막으로 원격 읽기까지 확인한 revision입니다. 서비스 오류는 재시도와 함께 journal에 남습니다. 구간 수집 중 서버를 갑자기 잃으면 마지막 업로드 이후의 자료가 유실될 수 있습니다.
+
+```bash
+systemctl status phyrc-atlas-backup.service --no-pager
+journalctl -u phyrc-atlas-backup.service -n 10 --no-pager
+cat output/atlas-backup/revision
+```
+
+계획된 이전 시 drain 명령이 현재 행동 경계를 기다리고 두 시연을 마감해 QC를 끝낼 때까지 기다립니다. 종료 후 마지막 백업을 실행해 revision을 남깁니다.
+
+```bash
+.venv/bin/python participant/ops/dressing_atlas.py --drain
+sudo systemctl stop phyrc-dressing-atlas.service
+sudo systemctl stop phyrc-atlas-backup.service
+.venv/bin/python scripts/atlas_backup.py sync
+cat output/atlas-backup/revision
+```
+
+기존 고화질 Pilot 영상은 [갤러리](../gallery/pilot45/README.ko.md)의 원본·변환 절차를 따릅니다. HTTPS 게시 및 새 호스트 연결 절차는 저장소 첫 페이지에서 확인합니다.

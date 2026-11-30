@@ -160,6 +160,8 @@ def parse_arguments(argv=None):
                    help='Start a new local collection on the positive-X central table with checkpoint-2 friction')
     p.add_argument('--user-guided', action='store_true',
                    help='Enable trusted hold/resume/checkpoint control; idle/EOF preserve live state')
+    p.add_argument('--close-on-disconnect', action='store_true',
+                   help='Close an interrupted autonomous campaign capture at its last observed boundary')
     p.add_argument('--gpt-only', action='store_true',
                    help='Enable trusted segment review and retain GPT action provenance until human feedback')
     p.add_argument('--initial-slot', type=Path,
@@ -167,6 +169,8 @@ def parse_arguments(argv=None):
     p.add_argument('--checkpoint-dir', type=Path,
                    help='Trusted checkpoint output root (default OUTPUT/checkpoints)')
     args = p.parse_args(argv)
+    if args.close_on_disconnect and not args.gpt_only:
+        p.error('disconnect closure requires autonomous collection')
     if args.gpt_only:
         if args.source != 'gpt':
             p.error('--gpt-only requires --source gpt')
@@ -352,6 +356,9 @@ def main():
                 now = time.perf_counter()
                 if protocol_failed:
                     automatic_hold('protocol_closed')
+                    if args.close_on_disconnect:
+                        reason = 'protocol_closed'
+                        break
                 if operator._hold_id is None and now - last_request >= args.input_timeout:
                     if args.user_guided:
                         automatic_hold('input_timeout')
@@ -379,6 +386,8 @@ def main():
                     if args.user_guided:
                         automatic_hold('input_closed')
                         save_supervisor_state('input_closed')
+                        if args.close_on_disconnect:
+                            break
                         continue
                     break
                 request_count += 1
