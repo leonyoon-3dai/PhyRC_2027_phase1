@@ -1,10 +1,12 @@
 # PhyRC 2027 | Cooperative Robot Dressing
 
-[![Collection notes](docs/assets/demo44-45-branches-menu.svg)](#dressing-atlas-collection)
-[![Demo videos](docs/assets/demonstration-videos-menu.svg)](docs/gallery/README.md#demo-videos)
-[![Results and analysis](docs/assets/demonstration-analysis-menu.svg)](docs/gallery/README.md#results-and-analysis)
-[![50-point research plan](docs/assets/dressing-policy-research-menu.svg)](docs/active/20261126-dressing-policy-research.ko.md)
-[![관제실](docs/assets/mobile-observatory-menu.svg)](docs/active/atlas-mobile.ko.md)
+<p>
+  <a href="#dressing-atlas-collection"><img src="docs/assets/demo44-45-branches-menu.svg" alt="Collection notes" width="18%"></a>
+  <a href="docs/gallery/README.md#demo-videos"><img src="docs/assets/demonstration-videos-menu.svg" alt="Demo videos" width="16%"></a>
+  <a href="docs/gallery/README.md#results-and-analysis"><img src="docs/assets/demonstration-analysis-menu.svg" alt="Results and analysis" width="21%"></a>
+  <a href="docs/active/20261126-dressing-policy-research.ko.md"><img src="docs/assets/dressing-policy-research-menu.svg" alt="50-point research plan" width="23%"></a>
+  <a href="docs/active/atlas-mobile.ko.md"><img src="docs/assets/mobile-observatory-menu.svg" alt="관제실" width="12%"></a>
+</p>
 
 ## The challenge
 
