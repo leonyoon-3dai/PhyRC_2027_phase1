@@ -4,13 +4,26 @@ const labels = {technical_hold:'장비 점검', feedback_requested:'피드백 �
 const stages = {approach:'접근',at_table:'테이블 도달',jaw_at_rim:'집게·가장자리 정렬',first_supported_grasp:'첫 파지',two_supported_grasps:'양측 파지',opening_lifted:'입구 들기',carried_to_hands:'손 앞 이동',one_wrist:'한 손목',both_wrists:'양 손목',one_elbow:'한 팔꿈치',both_elbows:'양 팔꿈치',collar_at_crown:'목둘레·정수리 정렬',neck_through:'목 통과',one_shoulder:'한 어깨',both_shoulders:'양 어깨'};
 const failures = {grasp:'파지 실패',opening:'입구 정렬 정체',wrist_unconfirmed:'손목 통과 미확인',left_wrist:'왼손목 정체',right_wrist:'오른손목 정체'};
 const verdicts = {retained:'유지', lost:'이탈', uncertain:'미확인'};
-const reasons = {repeated_probe_failure:'같은 검증 반복 실패',visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'계획된 마감',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
+const recoveryStates = {
+ preparing:'복구 동작 준비', checking:'재검증', retry:'후속 복구', restored:'복구 확인',
+ exhausted:'복구 예산 소진', hard_budget:'회차 예산 도달',
+};
+const recoveryTriggers = {lost:'검증에서 이탈', uncertain:'검증에서 미확인', regression:'관측 단계 후퇴', plateau:'진전 정체'};
+const partialGains = {
+ none:'추가 변화 미확인', new_contact:'새 접촉', support_recovered:'지지 회복',
+ sightline_cleared:'시야 확보', opening_separated:'입구 분리', limb_advanced:'팔을 따라 전진',
+};
+const reasons = {recovery_exhausted:'복구 예산 소진',repeated_probe_failure:'같은 검증 반복 실패',visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'계획된 마감',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
 const clean = x => Array.isArray(x) ? x.map(clean).join(' · ') : (typeof x === 'object' && x !== null ? Object.values(x).map(clean).join(' · ') : String(x ?? '—'));
 const duration = sec => {if(!Number.isFinite(sec) || sec < 0) return '—'; sec=Math.floor(sec); return [Math.floor(sec/3600), Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')};
 const age = (value,end=Date.now()) => value ? duration((end-Date.parse(value))/1000) : '—';
 const text = (el,value) => {const s=clean(value); if(el.textContent!==s)el.textContent=s};
 const rows = [['plan','현재 계획'],['observation','최근 관측'],['diagnosis','독립 검증'],['next_plan','다음 동작'],['stop_conditions','종료 조건']];
 let state={}, perf={}, networkOk=false;
+let detailLane=null, detailVersion='';
+function laneVersion(l){
+ return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.reason]);
+}
 const panels=new Map();
 for(const side of ['left','right']){
  const el=document.createElement('article');el.className='panel';
@@ -50,6 +63,23 @@ async function media(p,l){
   text(p.view.querySelector('.feedlabel'),clip?'5-CAM / 최근 구간 반복':'5-CAM / 최근 관측');
  }catch{}finally{if(seq===p.seq)p.pending=null}
 }
+function recoverySummary(recovery){
+ if(!recovery?.last_status)return null;
+ const status=recoveryStates[recovery.last_status]||recovery.last_status;
+ const parts=[status];
+ if(recovery.round!=null && recovery.max_rounds!=null)parts.push('복구 '+recovery.round+'/'+recovery.max_rounds+'회');
+ if(recovery.active && recovery.setup_used!=null && recovery.setup_limit!=null)parts.push('준비 '+recovery.setup_used+'/'+recovery.setup_limit+'동작');
+ return parts.join(' · ');
+}
+function recoveryDetails(line,r){
+ const summary=recoverySummary(r);
+ if(!summary)return;
+ line('자동 복구',summary);
+ line('복구 대상 · 계기',[stages[r.gate]||r.gate,recoveryTriggers[r.trigger]||r.trigger].filter(Boolean));
+ if(r.last_verdict)line('최근 독립 판정',verdicts[r.last_verdict]||r.last_verdict);
+ if(r.partial_gain && r.partial_gain!=='none')line('검토기가 관측한 변화',partialGains[r.partial_gain]||r.partial_gain);
+ if(r.active && r.instruction)line('이번 복구 지시',r.instruction);
+}
 function row(l,k){
  if(k==='observation')return l.observation||l.reason||l.history?.at(-1)?.text;
  if(k==='diagnosis'){
@@ -70,17 +100,18 @@ function refresh(){
   const p=panels.get(l.lane);if(!p)continue;
   if(p.rid!==l.run_id){clearMedia(p);p.rid=l.run_id}
   const get=k=>p.el.querySelector('[data-key="'+k+'"]');
-  text(p.el.querySelector('h2'),'시연 '+l.demo);text(p.el.querySelector('.status'),labels[l.status]??l.status);
+  text(p.el.querySelector('h2'),'시연 '+l.demo);text(p.el.querySelector('.status'),l.recovery?.active && l.status==='running'?'자동 복구 중':(labels[l.status]??l.status));
   const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
   text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
   const ended=l.ended_at||l.finished_at||(['stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
   text(get('elapsed'),age(l.started_at,ended?Date.parse(ended):stale?Date.parse(state.updated_at):Date.now()));
   for(const [k] of rows){const val=clean(row(l,k));text(get(k),val);get(k).title=val}
   const status=p.el.querySelector('.statusline');
-  const stage=l.verified_stage?('확인 '+(stages[l.verified_stage]||l.verified_stage)):(stages[l.stage]||'초기 상태');
+  const stage=l.verified_stage?('최고 확인 '+(stages[l.verified_stage]||l.verified_stage)):(stages[l.stage]||'초기 상태');
   const repeat=l.repeated_failures>0?((failures[l.failure_mode]||'동일 검증 실패')+' '+l.repeated_failures+'회'):null;
-  const summary=l.reason?(reasons[l.reason]||l.reason):[repeat,stage,l.decisions_without_advance>0?'진전 없는 결정 '+l.decisions_without_advance+'회':null].filter(Boolean).join(' · ');
-  status.classList.toggle('attention',l.repeated_failures>=2);
+  const progress=[repeat,stage,l.decisions_without_advance>0?'진전 없는 결정 '+l.decisions_without_advance+'회':null].filter(Boolean).join(' · ');
+  const summary=(l.reason && (reasons[l.reason]||l.reason))||(l.recovery?.active && recoverySummary(l.recovery))||progress;
+  status.classList.toggle('attention',l.recovery?.active===true || l.repeated_failures>=2);
   text(status.querySelector('span'),summary);status.querySelector('span').title=summary;
   p.toggle.hidden=!(l.clip && l.frame); text(p.toggle,p.frameOnly?'최근 구간 재생':'최신 관측 보기');
   media(p,l);
@@ -95,20 +126,34 @@ async function read(url){const r=await fetch(url,{cache:'no-store',signal:AbortS
 async function poll(){
  const [a,b]=await Promise.allSettled([read('/live/state.json'),read('/live/performance.json')]);
  networkOk=a.status==='fulfilled';if(networkOk)state=a.value;if(b.status==='fulfilled')perf=b.value;
- refresh();setTimeout(poll,document.hidden?12000:3500);
+ refresh();
+ if($('#dialog').open && detailLane){
+  const lane=state.lanes?.find(l=>l.lane===detailLane);
+  if(lane && laneVersion(lane)!==detailVersion){
+   const dialog=$('#dialog'), top=dialog.scrollTop;
+   show(detailLane);
+   dialog.scrollTop=top;
+  }
+ }
+ setTimeout(poll,document.hidden?12000:3500);
 }
 function show(side){
  const l=state.lanes?.find(l=>l.lane===side), body=$('#detailbody');body.replaceChildren();
+ detailLane=l?.lane||null;detailVersion=l?laneVersion(l):'';
  const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
  text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
  if(l){
   for(const [k,label] of rows)line(label,row(l,k));
+  recoveryDetails(line,l.recovery);
   line('실행 ID',l.run_id);
+  if(l.parent_run_id)line('선행 회차',l.parent_run_id);
+  if(l.technique_reference_run)line('참고 동작 출처',l.technique_reference_run);
   if(l.verified_stage)line('근거가 확인된 최고 단계',stages[l.verified_stage]||l.verified_stage);
   if(l.last_progress_at)line('최근 진전',new Date(l.last_progress_at).toLocaleString('ko-KR'));
   if(l.diagnostic?.verdict){
    const d=l.diagnostic;
    line('행동 전 예측',d.prediction);
+   if(d.partial_gain)line('최근 검증의 부분 진전',partialGains[d.partial_gain]||d.partial_gain);
    line('검토 전이 · 행동 전 → 직후 → 정착 후',[d.start_step,d.action_end_step,d.settled_step]);
    line('카메라와 판정 근거',[...(d.views||[]),d.evidence].filter(Boolean));
   }
@@ -133,6 +178,7 @@ function show(side){
   line('속도 측정','서버가 5초마다 GPU와 누적 전이를 읽습니다. 전이/분은 최근 최대 5분 동안 실제로 늘어난 전이 수이며, 첫 30초 동안은 측정 대기로 표시합니다.');
   for(const h of [...(state.completed||[])].reverse()){
    line('시연 '+h.demo+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
+   recoveryDetails(line,h.recovery);
    if(h.observation)line('종료 관측',h.observation);
    if(h.evaluation_valid===true)line('최종 평가',h.score+'/50 · 착의 성공 '+(h.dressing_success?'확인':'미달'));
    for(const [ext,field] of [['mp4','video'],['gif','gif']]){
@@ -143,7 +189,7 @@ function show(side){
   }
   if(!state.completed?.length)line('종료 기록','아직 종료된 새 시연이 없습니다.');
  }
- $('#dialog').showModal();
+ if(!$('#dialog').open)$('#dialog').showModal();
 }
 $('#performance').onclick=()=>show('performance');$('#details').onclick=()=>show(null);$('#close').onclick=()=>$('#dialog').close();
 poll();setInterval(refresh,1000);

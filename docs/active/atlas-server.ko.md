@@ -62,3 +62,15 @@ sudo systemctl start phyrc-dressing-atlas.service
 ```
 
 실행 뒤 `output/atlas-live/state.json`에서 좌 3/우 4, 새 방법 버전, 시작 후 증가하는 전이를 확인합니다. 각 레인의 `run_metadata.json`에서 실제 reset 조건을 확인합니다. 카메라 검토와 실행/검토 모델 시간은 회차별 추적에 남고 종료 평가는 HDF5 QC 이후 확정합니다.
+
+## 기존 9·10 피드백 대기를 자동 회복으로 전환
+
+이전 버전에서 실험 정체로 두 레인이 대기 중이었다면 아래 명령으로 같은 회차 번호와 원장을 이어갑니다. 이 전환은 시작 전 대기 상태에서 한 번만 필요합니다. 이후 회차는 서비스를 켜 두면 자동으로 배정됩니다. 실행 중 사용자 피드백은 요청이 있을 때만 해당 레인의 다음 검토 경계에서 전달합니다.
+
+```bash
+sudo systemctl stop phyrc-dressing-atlas.service
+.venv/bin/python participant/ops/dressing_atlas.py --activate-recovery
+sudo systemctl start phyrc-dressing-atlas.service
+```
+
+상태 JSON의 시연 번호와 활동, 실제 reset의 시드·테이블·마찰을 확인합니다. 복구 시 관제실에는 차수, 준비 동작 수, 독립 검증 결과와 종료 사유가 표시됩니다. 환경·모델 오류에 따른 기술 대기는 실험 정체와 구분해 복구합니다. [회복 기준과 증거](atlas-rapid-review.ko.md#atlas-910)

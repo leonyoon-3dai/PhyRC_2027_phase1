@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
-from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback
+from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
 from PIL import Image
 
 OUT = ROOT / 'output'
@@ -33,14 +34,27 @@ PLANS = (
     ('입구 재형성 · 베이스 각도 수정', 'Use two table-supported free lips with slack. If pickup or wrist passage stalls, alter the free base approach angle first, then approach the same visible opening side-on while the other grip supports the cloth.'),
     ('A · 짧은 수직 시험 상승으로 파지 확인', 'For a new grasp, use a short vertical lift of the identified fold for the proof displacement. Keep the partner support steady. Check the fold at the pads after the added neutral settle.'),
     ('B · 예정 당김 방향으로 파지 확인', 'For a new grasp, use a short displacement of the identified fold ALONG THE INTENDED PULL direction for the proof displacement. Keep the partner support steady. Check the fold at the pads after the added neutral settle.'),
+    ('7번 양측 파지 재현 · 바로 손 앞으로 운반',
+     'After two independently retained supports, begin a 12–20 transition transport toward the hands on a visible unobstructed route, keeping the garment mouth open. Check any newly doubtful support or obstructed route before continuing.'),
+    ('7번 양측 파지 재현 · 입구 확인 뒤 손 앞으로 운반',
+     'After two independently retained supports, perform one short opening_lifted test first: separate the two visible lips with slack and check aperture under neutral settling. When retained, transport toward the hands on the same route.'),
 )
+DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT = 5, 6
+REFERENCE = 'atlas-demo0007-a01'
+GRASP_REFERENCE = ('From a fresh table, reproduce the demonstrated two-support sequence. Identify two distinct yellow edge folds. '
+                   'Pinch the first fold, make a short vertical lift and verify the same fold follows and stays after settling, '
+                   'using the wrist view plus a table-referenced head view. Keep this support fixed while the other robot '
+                   'makes the same short vertical lift on the opposite fold. Verify both supports. '
+                   'In the reference the first support was retained at boundary 83 and both at 105. '
+                   'Judge each contact in the current camera views. If occluded, change the sightline; after an actual slip, '
+                   'reacquire a visible edge with the other support anchored.')
 FULL = 'After durable bilateral elbow coverage, trace the actual collar over the crown, seat each shoulder, check both hands through distinct cuffs and the V-neck facing forward. Preserve confirmed grips and clear the head and face. Continue to full dressing.'
-LIMITS = '같은 검증 3회 실패 · 6결정 또는 4분(2결정) 정체 · 320전이 · 50점'
+LIMITS = '접촉 가설별 한정 복구 후 자동 다음 시연 · 320전이 · 50점'
 STOP = '양팔 확인 · ' + LIMITS
 FULL_STOP = LIMITS
 DRAIN = ATLAS / 'drain.json'
 MEDIA_VERSIONS = {}
-PROGRESS_ENDS = {'visual_plateau', 'repeated_probe_failure', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
+PROGRESS_ENDS = {'visual_plateau', 'repeated_probe_failure', 'recovery_exhausted', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
 
 
 def stamp():
@@ -68,8 +82,9 @@ def run_id(demo, attempt):
 
 
 def fresh(side, demo, method, goal, attempt=1):
+    seed = 240 if demo in (9, 10) else 43 + 97 * max(0, (demo - 3) // 2)
     return dict(lane=side, demo=demo, attempt=attempt, run_id=run_id(demo, attempt), method=method,
-                goal=goal, seed=43 + 97 * max(0, (demo - 3) // 2), status='queued', reason=None,
+                goal=goal, seed=seed, status='queued', reason=None,
                 method_version=VERSION,
                 started_at=None, updated_at=stamp(), model=MODEL, effort=EFFORT)
 
@@ -99,6 +114,8 @@ def decision(history, current):
             return matched['method']
         if rank(current) > rank(matched) and current.get('qc') and current.get('evaluation_valid'):
             return current['method']
+    if current['method'] in (DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT):
+        return OPEN_THEN_TRANSPORT if current['method'] == DIRECT_TRANSPORT else DIRECT_TRANSPORT
     return 4 if current['method'] == 3 else 3
 
 
@@ -139,16 +156,19 @@ def alive(row):
     return row['run_id'].encode() in words and b'participant.collection.codex_client' in words
 
 
-def launch(row, history, gpu):
-    spec = ATLAS / 'runs' / row['run_id']
-    spec.mkdir(parents=True, exist_ok=False)
-    task = (ROOT / 'participant/collection/prompts/atlas_fresh.txt').read_text() + '\n' + PLANS[row['method']][1]
+def trial_prompt(row, history):
+    task = (ROOT / 'participant/collection/prompts/atlas_fresh.txt').read_text()
+    if row['method'] in (DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT):
+        task += '\n' + GRASP_REFERENCE
+    task += '\n' + PLANS[row['method']][1]
     if row['goal'] == 'full_dressing':
         task += '\n' + FULL
     else:
         task += '\nThis collection ends at stable bilateral elbow coverage from the fresh table. Keep that state for the next observation.'
+    if row.get('correction'):
+        task += '\nSelected correction for this run: ' + row['correction']
     previous = next((r for r in reversed(history) if r['lane'] == row['lane'] and r.get('observation')), None)
-    if previous and row['demo'] not in (3, 4):
+    if previous and row['demo'] not in (3, 4, 9, 10):
         # Only public scene interpretations cross the actor boundary. Score/seed/QC stay with supervisor.
         task += '\nEarlier fresh-reset attempt, public-camera interpretation only. Recheck in the new scene: ' + previous['observation'][:1200]
         evidence = previous.get('diagnostic')
@@ -161,6 +181,13 @@ def launch(row, history, gpu):
                 task += ' Keep the stronger support; regrasp a new accessible section before repeating this test.'
     if row.get('feedback'):
         task += '\nOperator direction on visible robot motion: ' + row['feedback']
+    return task
+
+
+def launch(row, history, gpu):
+    spec = ATLAS / 'runs' / row['run_id']
+    spec.mkdir(parents=True, exist_ok=False)
+    task = trial_prompt(row, history)
     (spec / 'task.txt').write_text(task)
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_')) and k != 'GARMENT_X_OFFSETS'}
@@ -236,7 +263,7 @@ def project(row):
     info = dict(row, step=step, stage=progress.get('milestone'), status=row['status'],
                 plan=PLANS[row['method']][0], next_plan=progress.get('next_plan') or PLANS[row['method']][0],
                 stop_conditions=STOP if row['goal'] == 'elbows' else FULL_STOP,
-                diagnostic=attempt.get('atlas_diagnostic'), verified_stage=progress.get('best_milestone'),
+                diagnostic=attempt.get('atlas_diagnostic'), recovery=progress.get('recovery'), verified_stage=progress.get('best_milestone'),
                 decisions_without_advance=progress.get('decisions_without_advance'),
                 reviewer_calls=attempt.get('reviewer_calls', 0), reviewer_wall_s=attempt.get('reviewer_wall_s', 0),
                 observation=progress.get('analysis', review.get('analysis')), evidence=progress.get('evidence'),
@@ -276,8 +303,11 @@ def closeout(row, info):
     reason = attempt.get('autonomous_control', {}).get('close_reason', 'technical_interruption')
     evaluated = (report.get('episodes') or [{}])[0].get('evaluation', {})
     reset = read(capture / 'run_metadata.json').get('collection_start', {})
-    if reason == 'human_finish' and row.get('drain_requested'):
-        reason = 'planned_shutdown'
+    if reason == 'human_finish':
+        if row.get('drain_requested'):
+            reason = 'planned_shutdown'
+        elif row.get('last_guidance', {}).get('at_horizon'):
+            reason = 'hard_horizon'
     n = report.get('validated_transitions')
     raw = read(capture / 'capture.json')
     clean = bool(attempt.get('activity') == 'closed' and attempt.get('finished') and
@@ -292,7 +322,7 @@ def closeout(row, info):
                evaluation_valid=evaluated.get('valid'), reset_verified=reset.get('verified_after_reset') is True,
                actual_seed=reset.get('episode_seed'), score=evaluated.get('raw_points'),
                step=info['step'], observation=info.get('observation'), stage=info.get('stage'),
-               verified_stage=info.get('verified_stage'), diagnostic=info.get('diagnostic'),
+               verified_stage=info.get('verified_stage'), diagnostic=info.get('diagnostic'), recovery=info.get('recovery'),
                reviewer_calls=info.get('reviewer_calls'), reviewer_wall_s=info.get('reviewer_wall_s'),
                actor_calls=info.get('actor_calls'), actor_wall_s=attempt.get('actor_call_wall_s'),
                actor_reported_sites=info.get('covered'), source_transitions=[0, info['step']],
@@ -307,15 +337,28 @@ def successor(row, history):
     new = fresh(row['lane'], row['demo'] if technical else row['demo'] + 2,
                 method, phase(history), row['attempt'] + 1 if technical else 1)
     new.update(parent_run_id=row['run_id'], parent_step_range=[0, row.get('step', 0)])
-    lane_history = [x for x in history if x['lane'] == row['lane']]
-    review_start = max((i for i, x in enumerate(lane_history) if x.get('feedback')), default=0)
-    recent = [x for x in lane_history[review_start:] if x['reason'] in PROGRESS_ENDS][-3:]
+    if technical:
+        # Preserve the original experiment, including its reset, on an execution retry.
+        for key in ('seed', 'technique_reference_run', 'correction', 'feedback'):
+            if key in row:
+                new[key] = row[key]
+    elif new['method'] in (DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT):
+        new['technique_reference_run'] = REFERENCE
+        last = row.get('diagnostic') or {}
+        gate = (row.get('recovery') or {}).get('gate') or last.get('gate') or 'unexpected'
+        if last.get('verdict') == 'uncertain':
+            correction = 'Before retrying the blocked relation, move the free head or wrist to an oblique view that separates the contact and fixed reference.'
+        elif last.get('verdict') == 'lost':
+            correction = 'Protect the other support and select an accessible new edge segment before retesting the failed relation.'
+        elif 'wrist' in gate:
+            correction = 'Trace the same fingers and real cuff from two views; angle the free side to reveal the passage while retaining the supported arm.'
+        else:
+            correction = 'Build on the last independently retained relation, then separate the two lips with slack and use a bounded transport or wrist-entry test.'
+        new['correction'] = correction
     errors = [r for r in history if r['demo'] == row['demo']
               and r['reason'] not in (PROGRESS_ENDS | {'planned_shutdown'})]
     if technical and not planned and len(errors) >= 2:
         new.update(status='technical_hold', reason=row['reason'])
-    elif len(recent) == 3 and all(x['reason'] in ('visual_plateau','repeated_probe_failure') for x in recent):
-        new.update(status='feedback_requested', reason='3회 연속 정체. 마지막 지지점·접근 각도와 손목 구간을 검토하고 다음 교정을 입력하세요.')
     return new
 
 
@@ -365,7 +408,7 @@ def drain_run(row):
 def migrate_pair(data):
     """Replace only the two unlaunched shutdown retries after a deliberate plan rollover."""
     rows = data['lanes']
-    if data.get('plan_migration') == VERSION:
+    if data.get('plan_migration') == 'paired-probe-v2':
         return
     if [(r['lane'], r['demo'], r['status']) for r in rows] != [
             ('left', 1, 'queued'), ('right', 2, 'queued')]:
@@ -380,7 +423,78 @@ def migrate_pair(data):
         new['parent_run_id'] = prior['run_id']
         new['parent_step_range'] = [0, prior['step']]
         next_rows.append(new)
-    data.update(lanes=next_rows, plan_migration=VERSION)
+    data.update(lanes=next_rows, plan_migration='paired-probe-v2')
+
+
+def activate_recovery(data):
+    """Release only routine feedback waits; keep attempts, lineage and technical holds."""
+    if data.get('recovery_version') == VERSION:
+        return
+    for row in data['lanes']:
+        if row['status'] != 'feedback_requested':
+            continue
+        row.update(status='queued', reason=None, method_version=VERSION, updated_at=stamp(),
+                   method=DIRECT_TRANSPORT if row['lane'] == 'left' else OPEN_THEN_TRANSPORT,
+                   technique_reference_run=REFERENCE)
+        if row['demo'] in (9, 10):
+            row['seed'] = 240
+    data['recovery_version'] = VERSION
+
+
+def deliver_guidance(row, data):
+    """Retry a queued operator message at a safe boundary of its addressed run."""
+    side = row['lane']
+    paths = sorted(ATLAS.glob(side + '-feedback-*.json'))
+    legacy = ATLAS / (side + '-feedback.json')
+    if legacy.exists():
+        paths.insert(0, legacy)
+    if not paths:
+        return
+    path = paths[0]
+    message = read(path)
+    rid = row['run_id']
+    if message.get('run_id', rid) != rid:
+        # A late message only applies to the addressed run.
+        path.unlink(missing_ok=True)
+        return
+    direction = message['direction']
+    if row['status'] in ('queued', 'technical_hold', 'feedback_requested'):
+        row.update(status='queued', feedback=direction, reason=None)
+        write(LEDGER, data)
+        path.unlink(missing_ok=True)
+        return
+    if row['status'] not in ('starting', 'running'):
+        return
+    journal = OUT / 'segment-review'
+    if not (journal / 'journal.sqlite3').exists():
+        return
+    key = message.get('id', 'legacy-direction')
+    segment = message.get('segment')
+    try:
+        if not segment:
+            state = control_state(journal, rid)
+            if state == 'running':
+                request_intervention(journal, {'run_id': rid, 'id': key})
+            elif state == 'held':
+                held = get_segment(journal, rid)
+                if held and not held.get('claimed_feedback_id'):
+                    segment = held['segment_id']
+                    message['segment'] = segment
+                    write(path, message)
+            if not segment:
+                return
+        held = get_segment(journal, rid, segment)
+        # The run reached its administrative limit during delivery. Finish the held boundary.
+        final = held.get('hold_reason') == 'hard_horizon'
+        submit_feedback(journal, {'run_id': rid, 'segment_id': segment, 'id': key,
+                                 'action': 'finish' if final else 'revise', 'text': '' if final else direction})
+        row['last_guidance'] = {'segment': segment, 'direction': direction, 'at_horizon': final}
+        write(LEDGER, data)
+        path.unlink(missing_ok=True)
+    except Conflict:
+        # Another controller may have consumed the boundary. Never retarget a claimed message.
+        if segment and get_segment(journal, rid, segment).get('claimed_feedback_id'):
+            path.unlink(missing_ok=True)
 
 
 def main():
@@ -390,11 +504,19 @@ def main():
     migration = parser.add_mutually_exclusive_group()
     migration.add_argument('--drain', action='store_true', help='Gracefully close and validate both lanes, waiting for completion')
     migration.add_argument('--next-pair', action='store_true', help='Prepare the matched Atlas 3/4 pair once after a full drain; stop supervisor first')
+    migration.add_argument('--activate-recovery', action='store_true', help='Release legacy routine feedback waits under the new policy; stop supervisor first')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
     args = parser.parse_args()
     os.umask(0o027)
     ATLAS.mkdir(parents=True, exist_ok=True)
     LIVE.mkdir(parents=True, exist_ok=True)
+    if args.activate_recovery:
+        with (ATLAS / 'scheduler.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            data = read(LEDGER)
+            activate_recovery(data)
+            write(LEDGER, data)
+        return
     if args.next_pair:
         if not DRAIN.exists() or not read(LIVE / 'state.json').get('drained'):
             parser.error('drain the running collection before preparing the next pair')
@@ -418,7 +540,13 @@ def main():
         side, direction = args.feedback
         if side not in SIDES or not direction.strip() or len(direction) > 1500:
             parser.error('Specify left/right and a short public-camera instruction.')
-        write(ATLAS / (side + '-feedback.json'), {'direction': direction.strip()})
+        try:
+            validate_direction(direction)
+        except ValueError as exc:
+            parser.error(str(exc))
+        row = next(r for r in read(LEDGER)['lanes'] if r['lane'] == side)
+        key = f'guide-{time.time_ns()}-{uuid.uuid4().hex[:8]}'
+        write(ATLAS / f'{side}-feedback-{key}.json', {'id': key, 'run_id': row['run_id'], 'direction': direction.strip()})
         return
     lock = (ATLAS / 'scheduler.lock').open('a')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -427,7 +555,7 @@ def main():
         if any((ATLAS / 'runs').glob('atlas-demo*')) or any((OUT / 'collections').glob('atlas-demo*')):
             raise RuntimeError('Restore output/atlas/campaign.json before resuming existing captures')
         data = dict(dataset='PhyRC Dressing Atlas', slug='phyrc-dressing-atlas', schema=1, completed=[],
-                    lanes=[fresh(side, i+1, i+3, 'elbows') for i, side in enumerate(SIDES)])
+                    lanes=[fresh(side, i+1, DIRECT_TRANSPORT+i, 'elbows') for i, side in enumerate(SIDES)])
         write(LEDGER, data)
     initial = [project(row) for row in data['lanes']]
     write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
@@ -441,13 +569,8 @@ def main():
         states = []
         for i, row in enumerate(data['lanes']):
             rid = row['run_id']
-            if row['status'] in ('technical_hold','feedback_requested'):
-                reply = ATLAS / (row['lane'] + '-feedback.json')
-                message = read(reply)
-                if message:
-                    row.update(status='queued', feedback=message['direction'], reason=None)
-                    write(LEDGER, data)
-                    reply.unlink(missing_ok=True)
+            if not draining:
+                deliver_guidance(row, data)
             if row['status'] == 'queued' and not draining:
                 # If the scheduler died between launch and commit, adopt the exact process.
                 existing = ATLAS / 'runs' / rid

@@ -136,12 +136,10 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         if atlas and atlas.last_probe:
             prompt += '\nIndependent camera test of the preceding contact: ' + json.dumps(
                 atlas.last_probe, ensure_ascii=False)
-        if atlas and atlas.repeated_failures >= 2:
-            if atlas.last_probe['verdict'] == 'uncertain':
-                prompt += '\nThe relation is unconfirmed. Obtain a second unobstructed view or change the sightline before attempting the same contact.'
-            prompt += (f'\n{atlas.repeated_failures} unsuccessful tests of gate family {atlas.failure_mode}. '
-                       'Keep the retained support, change one approach angle, edge or tension variable, and '
-                       'name the visible difference to check after this action. Do not repeat the failed maneuver.')
+        if atlas:
+            prompt += atlas.recovery_prompt()
+            if atlas.recovery.get('active'):
+                prompt += ' Send an actual bounded adjustment or proof motion; the supervisor supplies passive settle steps.'
         if direction:
             prompt += '\nHuman direction from the reviewed public clip: ' + direction
         prompt += '\nPublic interface: ' + json.dumps(interface, allow_nan=False)
@@ -174,6 +172,8 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             action = validate_decision(decision)
             if atlas:
                 observation, endpoint = atlas.observe(atlas_data, manifest['simulation_steps'], summary['labels'])
+                if atlas.recovery.get('active') and not np.any(action):
+                    raise ValueError('recovery action needs a physical adjustment or proof command')
         except Exception as exc:
             consecutive_failures += 1
             usage = token_usage.record(call, result, call_failed=True)
@@ -254,6 +254,11 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             persist()
             if reply['action'] == 'finish':
                 terminal = 'human_finish'
+            elif atlas:
+                # A revision at an ordinary hold resumes this episode at the observed boundary.
+                # A concurrently reached verified end, budget or technical failure still closes.
+                if not terminal:
+                    direction = reply['text']
             elif supervised_close:
                 terminal = 'human_feedback'
             elif reason != 'hard_horizon':
@@ -275,7 +280,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             receipt['task_outcome'] = {
                 'model_finish_episode': 'visually_complete_unverified',
                 'bilateral_elbow_visual': 'visual_target_met', 'visual_plateau': 'stagnated',
-                'repeated_probe_failure': 'stagnated', 'reviewer_error': 'technical_failure',
+                'recovery_exhausted': 'stagnated', 'repeated_probe_failure': 'stagnated', 'reviewer_error': 'technical_failure',
                 'actor_error': 'technical_failure', 'human_finish': 'human_finished',
                 'human_feedback': 'human_finished', 'full_score': 'full_score',
             }.get(terminal, 'incomplete')
@@ -352,9 +357,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 web.direction = summary['next_prompt']
             web.stage, web.assessment = decision['stage'], decision['visual_assessment']
             probe = manifest['atlas_progress']['next_probe'] if atlas else 'none'
-            if probe != 'none':
-                model_steps = min(model_steps, 5)
-                settle = SETTLE_STEPS
+            if atlas:
+                probe, prediction, model_steps = atlas.reserve(
+                    probe, manifest['atlas_progress']['next_prediction'], model_steps, action_limit - step)
+                if probe != 'none':
+                    settle = SETTLE_STEPS
+                manifest['atlas_progress'].update(next_probe=probe, next_prediction=prediction,
+                                                 recovery=dict(atlas.recovery))
             duration = min(model_steps, action_limit - step)
             if duration < model_steps:
                 event(dict(type='episode_budget_cap', decision_index=index,
@@ -368,6 +377,12 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                            prediction=manifest['atlas_progress']['next_prediction'],
                            intended_steps=duration, settled_steps_requested=SETTLE_STEPS))
             execute(action, duration, 'model', index, decision['reason'])
+            if atlas and atlas.recovery.get('active') and probe == 'none':
+                atlas.note_setup()
+                manifest['atlas_progress']['recovery'] = dict(atlas.recovery)
+                event(dict(type='atlas_recovery_setup', decision_index=index,
+                           start_step=step, end_step=acknowledged_step, recovery=dict(atlas.recovery)))
+                persist()
             actions += 1
             immediate = acknowledged_step
             settle = min(settle, action_limit - acknowledged_step)
@@ -404,7 +419,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                     manifest['last_progress_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
                 manifest['atlas_progress'].update(best_milestone=atlas.best_milestone,
                     repeated_failures=atlas.repeated_failures, failure_mode=atlas.failure_mode,
-                    decisions_without_advance=atlas.calls_without_advance)
+                    decisions_without_advance=atlas.calls_without_advance, recovery=dict(atlas.recovery))
                 event(dict(type='atlas_probe', **diagnostic))
                 persist()
                 if outcome and boundary(outcome, summary, outcome) == 'closed':
@@ -414,6 +429,9 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 return obs
             if not active or acknowledged_step == args.max_steps:
                 terminal = 'hard_horizon' if acknowledged_step == args.max_steps else 'environment_end'
+                if atlas and terminal == 'hard_horizon' and atlas.recovery.get('active'):
+                    atlas.recovery.update(active=False, last_status='hard_budget')
+                    manifest['atlas_progress']['recovery'] = dict(atlas.recovery)
                 boundary(terminal, None, terminal)
                 return obs
             if web.assessment == 'blocked':

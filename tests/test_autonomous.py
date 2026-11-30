@@ -130,21 +130,37 @@ class AutonomousTests(unittest.TestCase):
             web.actor_factory.assert_not_called()
         return actor, sim, manifest, records
 
+    def test_atlas_optional_revision_controls_next_action_in_same_episode(self):
+        responses = [proposal(steps=4), proposal(steps=4)]
+        for item in responses:
+            item['decision']['atlas_observation'] = dict(milestone='approach', covered=[],
+                views=['overview'], evidence='접근 중', probe_gate='none', prediction='')
+        actor, sim, m, _ = self.execute(responses, atlas_goal='elbows', interrupt=True,
+            supervised_close=True, scores=True, max_steps=4)
+        self.assertEqual(actor.invoke.call_count, 2)
+        self.assertIn('오른쪽 가장자리를 확인한다.', actor.invoke.call_args.args[0])
+        self.assertEqual(m['autonomous_control']['intervention_count'], 1)
+        self.assertEqual([a['steps'] for t,a in sim.calls if t=='act'], [4])
+        self.assertEqual(m['autonomous_control']['close_reason'], 'hard_horizon')
+
     def test_atlas_three_uncertain_probes_close_on_settled_boundary(self):
-        probes = [proposal(steps=12) for _ in range(3)]
+        probes = [proposal(steps=12) for _ in range(5)]
         for item in probes:
             item['decision']['atlas_observation'] = dict(milestone='jaw_at_rim', covered=[],
                 views=['overview'], evidence='턱이 옷 근처에 있다.', probe_gate='first_supported_grasp',
                 prediction='들 때 같은 접힘이 집게를 따라오고 정착 뒤 남는다.')
         events = []
         actor, _, m, _ = self.execute(probes, atlas_goal='elbows', events=events)
-        self.assertEqual(m['autonomous_control']['close_reason'], 'repeated_probe_failure')
-        self.assertEqual(m['simulation_steps'], 21)
+        self.assertEqual(m['autonomous_control']['close_reason'], 'recovery_exhausted')
+        self.assertEqual(m['simulation_steps'], 31)
         self.assertEqual(m['atlas_verdicts'], {'retained':0,'lost':0,'uncertain':3})
         checks = [x for x in events if x.get('type') == 'atlas_probe']
         self.assertEqual([(x['start_step'],x['action_end_step'],x['settled_step']) for x in checks],
-                         [(0,5,7),(7,12,14),(14,19,21)])
-        self.assertIn('change', actor.invoke.call_args.args[0])
+                         [(0,5,7),(12,17,19),(24,29,31)])
+        setups = [x for x in events if x.get('type') == 'atlas_recovery_setup']
+        self.assertEqual([(x['start_step'],x['end_step']) for x in setups], [(7,12),(19,24)])
+        self.assertFalse(m['atlas_progress']['recovery']['active'])
+        self.assertIn('Recovery round 2/2', actor.invoke.call_args.args[0])
 
     def test_auto_first_frame_grouped_full_actions_and_model_close(self):
         actor, sim, m, records = self.execute([proposal(steps=20), proposal(steps=20),

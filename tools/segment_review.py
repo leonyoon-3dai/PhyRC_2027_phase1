@@ -314,6 +314,16 @@ def state(root, run=None, segment=None):
                     and (control is None or control["held_segment"] == row["segment"]))
 
 
+def validate_direction(message):
+    if not message.strip():
+        raise ValueError("enter a replacement instruction")
+    # Keep private evaluator/debug fields outside public camera guidance.
+    if re.search(r"\b(raw_points|score_breakdown|score_samples|audit|ground[_ -]?truth|"
+                 r"seed|privileged[_ -]?state)\b|\bscore\s*[:=]|점수\s*[:=]|[+−-]\s*\d+\s*점",
+                 message, re.IGNORECASE):
+        raise ValueError("describe the next action using public camera observations")
+
+
 def submit_feedback(root, value):
     if not isinstance(value, dict) or set(value) != {"run_id", "segment_id", "id", "action", "text"}:
         raise ValueError("expected run_id, segment_id, id, action and text")
@@ -322,15 +332,8 @@ def submit_feedback(root, value):
     if action not in ACTIONS or not isinstance(message, str) or len(message) > 4000:
         raise ValueError("invalid feedback action or text")
     message = message.strip()
-    if action == "revise" and not message:
-        raise ValueError("enter a replacement instruction")
     if action == "revise":
-        # Catch accidental inclusion of commonly copied evaluator/debug fields.
-        # The collector separately limits model inputs to public observations.
-        if re.search(r"\b(raw_points|score_breakdown|score_samples|audit|ground[_ -]?truth|"
-                     r"seed|privileged[_ -]?state)\b|\bscore\s*[:=]|점수\s*[:=]|[+−-]\s*\d+\s*점",
-                     message, re.IGNORECASE):
-            raise ValueError("describe the next action using public camera observations")
+        validate_direction(message)
     with journal(root, write=True) as db:
         row = select_row(db, run, seg)
         if not row:

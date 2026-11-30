@@ -31,12 +31,16 @@ class Endpoints(unittest.TestCase):
         now.return_value = STALL_SECONDS + 4
         for step in (10, 10):  # retry at the same step cannot end the run
             self.assertIsNone(p.observe(view('approach'), step)[1])
-        self.assertEqual(p.observe(view('approach'), 20)[1], 'visual_plateau')
+        info, end = p.observe(view('approach'), 20)
+        self.assertIsNone(end)
+        self.assertEqual(info['recovery']['trigger'], 'plateau')
         self.assertIsNone(p.observe(view('at_table'), 41)[1])
         p = Progress('elbows', now)
         for step in range(6):
             self.assertIsNone(p.observe(view('at_table'), step)[1])
-        self.assertEqual(p.observe(view('at_table'), 6)[1], 'visual_plateau')
+        info, end = p.observe(view('at_table'), 6)
+        self.assertIsNone(end)
+        self.assertTrue(info['recovery']['active'])
 
     def test_robustness_counts_distinct_validated_fresh_seeds(self):
         example = dict(actual_seed=43, evaluation_valid=True, qc=True, reset_verified=True,
@@ -88,11 +92,49 @@ class Endpoints(unittest.TestCase):
         for start, verdict in [(3, 'lost'), (10, 'uncertain')]:
             self.assertIsNone(p.record_probe(dict(gate='one_wrist', start_step=start,
                               settled_step=start+7, verdict=verdict)))
-        info, _ = p.observe(wrong, 17, ['alignment_improved'])
+        info, end = p.observe(wrong, 17, ['alignment_improved'])
+        self.assertIsNone(end)
         self.assertEqual((info['failure_mode'], info['repeated_failures']), ('wrist', 2))
-        self.assertEqual(p.record_probe(dict(gate='both_wrists', start_step=17,
-                              settled_step=24, verdict='uncertain')), 'repeated_probe_failure')
+        self.assertEqual(info['recovery']['round'], 2)
+        self.assertEqual(p.record_probe(dict(gate='one_wrist', start_step=17,
+                              settled_step=24, verdict='uncertain')), 'recovery_exhausted')
         self.assertEqual(p.last_probe['verdict'], 'uncertain')
+
+    def test_only_one_extra_round_on_independently_observed_gain(self):
+        p = Progress('elbows')
+        def failed(n, gain):
+            return dict(gate='one_wrist', start_step=7*n, settled_step=7*n+7,
+                        verdict='uncertain', partial_gain=gain)
+        for i, gain in enumerate(['none', 'sightline_cleared', 'new_contact']):
+            self.assertIsNone(p.record_probe(failed(i, gain)))
+        self.assertEqual(p.recovery['max_rounds'], 3)
+        self.assertEqual(p.record_probe(failed(3, 'limb_advanced')), 'recovery_exhausted')
+
+    def test_regained_support_below_high_water_mark(self):
+        p = Progress('elbows')
+        p.record_probe(dict(gate='two_supported_grasps', start_step=98, settled_step=105, verdict='retained'))
+        info, end = p.observe(view('first_supported_grasp'), 125, ['grasp_slip','support_retained'])
+        self.assertIsNone(end)
+        self.assertEqual(info['recovery']['gate'], 'two_supported_grasps')
+        for step in (125,130,135):
+            info, end = p.observe(view('first_supported_grasp'), step, ['recovery'])
+            self.assertIsNone(end)
+            self.assertEqual(info['next_probe'], 'none')
+            p.note_setup()
+        info, end = p.observe(view('first_supported_grasp'), 140, ['recovery'])
+        self.assertIsNone(end)
+        self.assertEqual(info['next_probe'], 'two_supported_grasps')
+        p.record_probe(dict(gate='two_supported_grasps', start_step=140, settled_step=147, verdict='retained'))
+        self.assertEqual(p.best_milestone, 'two_supported_grasps')
+        self.assertEqual(p.recovery['last_status'], 'restored')
+        self.assertEqual((p.calls_without_advance,p.last_gate_advance_step), (0,147))
+
+    def test_recovery_reserves_verification_at_hard_budget(self):
+        p = Progress('elbows')
+        p.begin_recovery('two_supported_grasps', 'regression', 306)
+        self.assertEqual(p.reserve('none','',20,7)[2],4)
+        g, _, length = p.reserve('none','',20,3)
+        self.assertEqual((g, length), ('two_supported_grasps',1))
 
     def test_reviewer_requires_two_views_and_distinct_frames(self):
         factory = Mock()
