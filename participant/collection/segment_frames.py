@@ -24,5 +24,5 @@ def write_boundary(directory: Path, obs: dict, step: int):
     draw.text((5, 8), f'Step {step}', fill='white')
     target = directory / f'{step:06d}.jpg'
     tmp = target.with_suffix('.tmp')
-    panel.save(tmp, format='JPEG', quality=86)
+    panel.save(tmp, format='JPEG', quality=95, subsampling=0)
     tmp.replace(target)

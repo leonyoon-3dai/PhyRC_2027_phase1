@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhyRC · 초기 시연 아카이브</title>
+<link rel="stylesheet" href="viewer.css">
+<script src="viewer.js" defer></script>
+</head>
+<body>
+<header><a class="brand" href="/">PhyRC<span> / </span>Collection</a><nav aria-label="아카이브 메뉴"><a href="#notes">Collection notes</a><a href="#videos">Demo videos</a><a href="#results">Results and analysis</a></nav><a class="live" href="/">실시간 수집 ↗</a></header>
+<main>
+<section id="videos" aria-labelledby="videosTitle">
+<div class="page-heading"><div><p class="dataset">PhyRC Dressing Pilot 45</p><h1 id="videosTitle">초기 시연 영상</h1></div><p class="counter">영상 43개 <span>/</span> 계획 2개</p></div>
+<div class="workspace">
+<aside aria-label="시연 선택"><h2>시연 선택</h2><div id="numbers"></div><div class="legend"><span><i></i>기준 시연</span><span><i class="plan"></i>계획 기록</span></div></aside>
+<article class="review">
+<div class="panel-top"><h2 id="episode">시연 불러오는 중</h2><span id="state"></span></div>
+<p id="title"></p>
+<div class="viewport" id="viewport"><video id="movie" controls playsinline muted preload="metadata" hidden aria-label="공개 카메라 다섯 시점의 전체 시연"></video><img id="gif" hidden alt="선택한 시연의 다섯 카메라 연속 화면"><p id="mediaStatus" role="status">영상을 준비합니다.</p></div>
+<div id="controls">
+<div class="formats" aria-label="영상 형식"><button type="button" id="mp4Btn">전체 MP4</button><button type="button" id="gifBtn">전체 GIF</button></div>
+<label id="speedBox">배속 <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label>
+<button type="button" id="expand" aria-label="영상 전체 화면">전체 화면</button>
+<a id="fileLink" target="_blank" rel="noopener">파일 열기 ↗</a>
+</div>
+<div id="range"></div></article>
+<section class="evidence"><h2>관찰 기록</h2><p id="summary"></p><div id="score"></div><div id="markers"></div><a id="evidenceLink" target="_blank" rel="noopener">당시 기록 열기 ↗</a><br><a class="manifest" href="provenance.json" target="_blank" rel="noopener">영상 검증 목록 ↗</a></section>
+</div>
+</section>
+<section id="notes" class="written" hidden><p class="dataset">PhyRC Dressing Pilot 45</p><h1>Collection notes</h1><p>기존 시연 1–45의 데이터셋 식별자는 <code>phyrc-dressing-pilot-45</code>입니다. 시연 번호와 부모 계보를 보존합니다. 새 수집에서 같은 번호를 써도 초기 실험을 찾을 수 있도록 데이터셋 식별자와 번호를 함께 기록합니다.</p>
+<h3>시연 25에서 가져올 동작</h3>
+<p>사용자가 고른 기준은 두 손목과 팔꿈치를 잘 덮은 시연 25입니다. 시연 20을 1,300전이까지 재생하고 R0가 오른쪽을 지지한 채 R1이 왼손 쪽 노란 밑단의 바깥 접힘을 다시 잡았습니다. 1,351전이까지 시험 상승에서 같은 천이 따라왔습니다. 1,988–2,048전이에 왼쪽 가장자리가 줄무늬 전완을 타고 몸통 쪽으로 이동했습니다. 2,346전이에서 왼쪽 가장자리는 팔 굽힘 근처, 오른쪽은 굽힘 아래로 보였습니다. 당시 카메라 검토에서는 손끝과 실제 소매 끝 일부가 가려져 양쪽 소매 통과가 미확인이었습니다. 로컬 평가는 픽업 5/50점, 착의 성공은 false였습니다. 사용자 기준 자세, 카메라 증거, 평가 점수를 각각 기록합니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-demo25-27-analysis.ko.md">시연 25–27 분석</a></p>
+<h3>새 초기화부터 비교할 두 가지 방법</h3>
+<ul>
+<li><strong>양끝 지지와 바깥 접힘 재파지.</strong> 테이블에서 두 지지점을 확보한 뒤 각 손 앞의 입구를 확인합니다. 작업 팔을 전진시키는 동안 반대쪽 천을 받치고, 집게를 짧게 들어 같은 접힘이 따라오면 전완을 따라 당깁니다. 시연 13의 496전이와 25의 1,300–1,351전이가 파지 확인의 비교 장면입니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261125-demo1-20-analysis.ko.md">1–20 단계별 분석</a></li>
+<li><strong>한쪽 손의 실제 출구를 먼저 추적.</strong> 서로 다른 소매를 향하도록 양손을 배치합니다. 한 손의 줄무늬 전완, 손목, 손끝과 연속된 짧은 소매 테두리를 두 시점에서 확인하고 반대 팔로 넘어갑니다. 시연 2의 첫 소매 득점과 시연 45의 가림 해소를 참고합니다. 44에서처럼 집게 롤을 바꾸고 짧게 들어 보는 동작은 턱이 한 겹의 천을 물었는지 모호할 때 씁니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/gallery/20261127-demo44-45-branches/README.md">44·45의 장면과 관절 기록</a></li>
+</ul>
+<h3>반복 수집에서 비교할 항목</h3>
+<p>동일 시드의 두 fresh reset에서 방법을 비교한 뒤 여러 새 초기 배치에서 양쪽 달성 횟수와 전체 시도 수, 달성까지의 시뮬레이션 전이와 실제 시간을 집계합니다. 한쪽 지지를 잃은 횟수, 천이 따라오지 않은 재파지, 같은 손목 앞 반복을 종료 사유와 함께 남깁니다. 분기 시작점과 처음부터 실행한 결과를 구분하고, 동일 부모의 재생 행동은 같은 학습 분할에 둡니다. 양팔 단계가 반복되면 실제 목둘레가 정수리를 지나도록 유도한 뒤 양쪽 어깨 안착과 앞면 방향을 확인합니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-dressing-policy-research.ko.md">연구 설계와 평가 계획</a></p>
+</section>
+<section id="results" class="written" hidden><p class="dataset">PhyRC Dressing Pilot 45</p><h1>Results and analysis</h1><h3>시연 계보와 결과</h3>
+<table>
+<thead>
+<tr>
+  <th>회차</th>
+  <th>관찰된 결과</th>
+  <th>새 시연에서 비교할 항목</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1–6</td>
+  <td>1은 픽업 5점. 2는 첫 소매, 반대 어깨, 왼쪽 위팔을 포함해 20점. 마지막에는 위팔 덮임을 잃었고 두 번째 소매와 목 통과는 0점. 3–6은 양팔 앞에 천이 와도 손끝 또는 소매가 가려졌습니다.</td>
+  <td>한 팔의 소매 통과와 두 팔의 외형상 덮임을 구별하고 마지막까지 유지한 쪽을 기록합니다.</td>
+</tr>
+<tr>
+  <td>7–13</td>
+  <td>7에서 가까운 손목이 두 노란 경계 사이에 보였습니다. 9의 419전이에서 여러 방법을 분기했습니다. 13의 496전이에서는 다시 잡은 끝이 집게와 함께 움직였습니다.</td>
+  <td>턱 닫기 후 같은 천의 따라옴을 확인합니다.</td>
+</tr>
+<tr>
+  <td>14–20</td>
+  <td>14–19에서 지지하는 쪽과 접근 방향을 바꿨습니다. 20은 4,440전이에서 픽업 5점. 3,109–3,407전이에 양팔 끝을 추적했으나 후반에 R0 재파지가 반복됐습니다.</td>
+  <td>천과 손 사이의 변화가 없는 동작을 누적하지 않도록 손목·재파지 정체를 분리합니다.</td>
+</tr>
+<tr>
+  <td>21–25</td>
+  <td>시연 20의 1,300전이에서 갈라진 계열입니다. 24의 왼팔 우선 시도는 전진이 불확실했고, 25에서 지지를 둔 바깥 접힘 재파지 후 왼쪽 가장자리가 팔 굽힘까지 가까워졌습니다.</td>
+  <td>팔꿈치에 가장 가까워진 구간을 양쪽 각각 비교합니다.</td>
+</tr>
+<tr>
+  <td>26–32</td>
+  <td>26은 양끝을 들어 목 쪽으로 옮겼으나 목 통과가 가려졌습니다. 27은 파지 직전에 끝났습니다. 28의 종료점에서 29–32가 갈라졌고, 같은 방식의 31과 32도 각각 5·0점이었습니다.</td>
+  <td>같은 전이에서 복원해도 파지와 높이를 새로 판정합니다.</td>
+</tr>
+<tr>
+  <td>33–38</td>
+  <td>33·34는 실행 계획만 확인했습니다. 35·36은 각각 바깥 밑단과 소매 인근 천을 시험해 0점. 37·38은 각각 0점과 픽업 5점이었으며 소매 출구가 가려졌습니다.</td>
+  <td>노란 몸통 밑단을 소매 끝으로 세지 않고 줄무늬 전완과 실제 출구를 함께 추적합니다.</td>
+</tr>
+<tr>
+  <td>39–45</td>
+  <td>39는 163전이에 중단. 40→43·44는 재파지 분기, 42→45는 손목 노출 분기입니다. 44의 첫 파지는 약 30 mm 올라간 뒤 후퇴 중 빠졌고, 세 번째 파지는 종료까지 유지됐습니다. 45의 60전이에 손목과 손 일부가 보였으나 소매 통과는 미확인. 44·45는 모두 0점입니다.</td>
+  <td>짧은 상승, 정착, 실제로 사용할 후퇴 방향을 나누어 유지 여부를 검사합니다.</td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261125-demo1-20-analysis.ko.md">1–20 분석</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-demo19-23-closeout.ko.md">19–23 마감</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-demo24-25-closeout.ko.md">24–25 마감</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-demo26-32-handoff.ko.md">26–32 검증</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/gallery/README.md#%EC%8B%9C%EC%97%B0-%EB%B6%84%EC%84%9D">33–45 계보·종료 슬롯</a></p>
+<h3>속도와 실패의 비용</h3>
+<p>시연 20의 실제 7시간 9분 중 모델 호출 대기가 약 76%, 시뮬레이터 호출이 약 18%였습니다. 양쪽 지지와 경로가 확인된 동작은 12–20전이를 묶고, 새 파지·가림·미끄러짐은 짧게 관찰하는 것이 비교할 수 있는 최적화입니다. 시연 44·45를 함께 실행한 구간의 총 처리량은 당시 L40S에서 분당 16.9전이였습니다. 새 서버의 실제 처리량과 착의까지 걸린 시간은 따로 측정해야 합니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261125-demo1-20-analysis.ko.md">시연 20 시간 기록</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-demo28-concurrency.ko.md">동시 실행 측정</a></p>
+<h3>연구를 적용할 순서</h3>
+<ol>
+<li><strong>수집 절차 수정.</strong> 같은 실패에서 한 번에 한 가지 접근면이나 지지 방법을 바꾸고, 새 행동으로 회복되는지 확인합니다. SenseNova의 연구진 블로그와 HiPhys 기술 보고서는 절차 수정, 재수집, 정책 갱신을 구분해 비교하는 참고 사례입니다. <a href="https://huggingface.co/blog/sensenova/roborsi">SenseNova-RoboRSI</a> · <a href="https://behavior1k-champion.com/assets/HiPhys-RSI_tech_report.pdf">HiPhys-RSI</a></li>
+<li><strong>행동 복제와 중간 상태 초기화.</strong> 승인한 파지·회복 구간만 BC에 포함하고, 복원·정착한 실제 카메라 자세를 확인합니다. 시연 25의 종료와 26의 2,346전이는 앞 행동이 같았지만 R0·R1 높이가 각각 19.6·13.8 cm 달랐습니다. 중간 초기화에서의 성공과 새로운 시작 배치에서의 성공을 따로 집계합니다. <a href="https://arxiv.org/abs/1804.02717">DeepMimic</a> · <a href="https://github.com/Physical-Intelligence/openpi">OpenPI</a> · <a href="https://proceedings.mlr.press/v164/mandlekar22a.html">데이터 품질 연구</a></li>
+<li><strong>잔차 RL과 교정 데이터.</strong> 반복되는 실패 상태에서 BC를 고정하고 작은 행동 보정을 학습하는 것은 후속 실험입니다. 먼저 여러 독립 시드에서 기준 성공률을 재고, 같은 조건에서 보정을 더한 정책과 비교합니다. 공개 영상 수집만으로 RL 성능을 보고할 수 없습니다. <a href="https://arxiv.org/abs/1812.03201">Residual RL</a> · <a href="https://proceedings.mlr.press/v15/ross11a.html">DAgger</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/active/20261126-dressing-policy-research.ko.md">착의 정책 연구 전체</a></li>
+</ol>
+<h3>이전 실험과 착의 연구</h3>
+<p>11월 19일까지의 E00–E36 계열은 팀이 손목 걸침·지지·실패 복구를 조사한 별도 실험입니다. 이후 시연 1–45는 11월 22일부터 기록한 번호 체계를 사용합니다. 원본 run ID, 부모, 당시 프롬프트와 영상을 함께 찾아야 두 계열의 같은 숫자를 혼동하지 않습니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/HISTORY_SUMMARY.ko.md">과거 결과 요약</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/EPISODES.md">E00–E36 원본 색인</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/main/docs/reports/20261114-e36-integrated-review">E36 통합 보고서·연구 출처</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/collection/research/2026-11-19-official-demo-full-review.ko.md">주최 측 착의 영상의 전체 동작 분석</a></p>
+<p>실제 로봇으로 병원 가운을 입힌 Deep Haptic MPC 연구는 짧은 예측 범위에서 주먹과 팔꿈치에 소매가 더 자주 걸리는 현상을 보고했습니다. Force-Modulated Visual Policy 연구는 가려진 팔과 움직이는 팔에 대응하려고 시각 관측과 힘 센싱을 결합했습니다. 이번 시뮬레이션에서는 허용된 RGB-D와 로봇 상태로 손끝을 재관측하고, 당긴 후 한 구간 뒤에도 천이 제자리에 남는지 확인하는 실험으로 연결합니다. 실제 로봇의 힘 값을 착의 판정에 사용하지 않습니다. <a href="https://sites.gatech.edu/hrl/haptic-mpc/">Deep Haptic MPC 연구진 자료</a> · <a href="https://dressing-motion.github.io/">Force-Modulated Visual Policy 연구진 자료</a></p>
+<h3>50점 판정</h3>
+<p>픽업·첫 소매·반대 어깨·둘째 소매·왼쪽 및 오른쪽 위팔이 각 5점, 목 통과와 앞면 방향이 각 10점입니다. 양팔을 지나 목을 통과시킨 뒤 어깨 안착과 앞면 방향을 확인합니다. 로컬 원점수와 최종 자세의 지속 여부, 착의 성공 플래그를 별도로 남깁니다. <a href="https://emprise.cs.cornell.edu/phyrc/challenge-2027/">공식 대회</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/competition/EVALUATION.md">항목별 점수 기준</a> · <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/ARCHIVE.md">연구 문서 전체 목차</a></p>
+</section>
+<noscript>시연 선택과 재생에는 JavaScript가 필요합니다. <a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/gallery/README.md">기존 영상 목록</a>을 이용할 수 있습니다.</noscript>
+</main>
+</body></html>

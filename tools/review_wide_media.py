@@ -38,7 +38,7 @@ def wide_clip(source: Path, cache: Path):
             subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-threads', '1', '-i', str(source),
                             '-filter_complex_threads', '1', '-filter_complex', WIDE_FILTER,
                             '-an', '-c:v', 'libx264', '-threads', '1', '-preset', 'veryfast',
-                            '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(output)],
+                            '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(output)],
                            check=True, timeout=45)
             output.replace(target)
     return target

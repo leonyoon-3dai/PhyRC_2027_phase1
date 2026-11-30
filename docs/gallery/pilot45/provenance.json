@@ -1,0 +1,748 @@
+{
+  "source_revision": "21e3f8c256144cba65fbcd9dda56c94e23600a0e",
+  "encoder": "ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers",
+  "dataset": "phyrc-dressing-pilot-45",
+  "layout": {
+    "width": 768,
+    "height": 552,
+    "camera_tile_px": [
+      256,
+      256
+    ],
+    "fps": 20,
+    "range": "0 through final observed boundary, inclusive"
+  },
+  "recordings": [
+    {
+      "demo": 1,
+      "width": 768,
+      "height": 552,
+      "frames": 1656,
+      "fps": 20,
+      "duration": 82.8,
+      "source_sha256": "cf73af8cb9d276671380a5deb07388effcc9c117e75d0e073447433b64b32298",
+      "bytes": {
+        "mp4": 27427603,
+        "gif": 205045847
+      },
+      "output_sha256": {
+        "gif": "4516521ab80551aac4f3e92657eac87cb7942a51e2c7583c2585ae9d26dc3014",
+        "mp4": "847a33d9d560adbbdb254196efa8cc34d7d8006123c41fe95123f6bbfcafcbc9"
+      }
+    },
+    {
+      "demo": 2,
+      "width": 768,
+      "height": 552,
+      "frames": 2196,
+      "fps": 20,
+      "duration": 109.8,
+      "source_sha256": "223e4b0391280556a96e9a9a7b76c1ff99d289237cbda82cedd70287bdc988dd",
+      "bytes": {
+        "mp4": 43631680,
+        "gif": 302336318
+      },
+      "output_sha256": {
+        "gif": "e1c1ce89e779a6619927c65f78495ba9a146abff8a6bfe0d9148f2c14a8fdde5",
+        "mp4": "f55e119ce9eed1800d4fe068c526e764a7b40df0d04003ea86bfece33cb8d415"
+      }
+    },
+    {
+      "demo": 3,
+      "width": 768,
+      "height": 552,
+      "frames": 609,
+      "fps": 20,
+      "duration": 30.45,
+      "source_sha256": "adfaa47127c14bde38c8f55b0a9a9a52b321963f41746e3324efbfdc30f8a940",
+      "bytes": {
+        "mp4": 13196615,
+        "gif": 89707773
+      },
+      "output_sha256": {
+        "gif": "fd906123b33a5bf39752cdf18917367cf32e275195158e6421ab76c79c82493b",
+        "mp4": "4661fb5549674809b2dfd6602028e6820dd028504cadc5bed508bd10ef719d39"
+      }
+    },
+    {
+      "demo": 4,
+      "width": 768,
+      "height": 552,
+      "frames": 1024,
+      "fps": 20,
+      "duration": 51.2,
+      "source_sha256": "849ce8084b4794c6a93994b57e75f7ef527f97addbac29caf361da1e17d5781b",
+      "bytes": {
+        "mp4": 19235951,
+        "gif": 126558493
+      },
+      "output_sha256": {
+        "gif": "2dcb252ff26bc28ad4117d1c335eda0e49988fea7a3581d7ccb0b1320f0a2d31",
+        "mp4": "eb07a91d676dd92a1555129a6b62ee98a30a088339c03d2b2533297824c65869"
+      }
+    },
+    {
+      "demo": 5,
+      "width": 768,
+      "height": 552,
+      "frames": 488,
+      "fps": 20,
+      "duration": 24.4,
+      "source_sha256": "3af72762cbf51a502da6f1a3de2aebafd0a97c148d2b8c17017eabf8fe193fd5",
+      "bytes": {
+        "mp4": 9627281,
+        "gif": 65607234
+      },
+      "output_sha256": {
+        "gif": "562e4cbe7aeadf2054af08ab0a844e92cc6f2c9ad4d096612e7f79abfd0e0d10",
+        "mp4": "d42982a2df470f62e08c356500ee7114b3a92b585cb14673041a01940d5b016a"
+      }
+    },
+    {
+      "demo": 6,
+      "width": 768,
+      "height": 552,
+      "frames": 609,
+      "fps": 20,
+      "duration": 30.45,
+      "source_sha256": "b1ee5aba81ad88295538572c875067833b17173ed2b0eb895a344b0d9cabde19",
+      "bytes": {
+        "mp4": 10560507,
+        "gif": 77883184
+      },
+      "output_sha256": {
+        "gif": "98e4d1aaea975660c12b69d306518d8141e7dc98149682a55dec823bdc739435",
+        "mp4": "0a518234520bdef55cd39a60676e42161ae5d643c9d1de0ec715336e745ee4ff"
+      }
+    },
+    {
+      "demo": 7,
+      "width": 768,
+      "height": 552,
+      "frames": 989,
+      "fps": 20,
+      "duration": 49.45,
+      "source_sha256": "d96a0442f302cc5e7209721b390d600b53ac1d5507fef9d6b57b4ef8d991bc74",
+      "bytes": {
+        "mp4": 20744631,
+        "gif": 135114437
+      },
+      "output_sha256": {
+        "gif": "71448ba76e24bb2d5a91eda6e51286e56a58f8fe2bf6cb83816fadc6582a889e",
+        "mp4": "c3c3f980f14ce2d4573a68744f0b1ba72aee865ab200e1c81e60163e96bb12bf"
+      }
+    },
+    {
+      "demo": 8,
+      "width": 768,
+      "height": 552,
+      "frames": 533,
+      "fps": 20,
+      "duration": 26.65,
+      "source_sha256": "f6a3d764b7fcd9e13e9f252b6d3582242ac1014f612f693807bea54dc385b368",
+      "bytes": {
+        "mp4": 10590062,
+        "gif": 70330945
+      },
+      "output_sha256": {
+        "gif": "7d708ba8e9943818676630f33c6aa2bd3d56d6b7fa1dd5e53b061a561531dcff",
+        "mp4": "4b3b9ad4765b46e3af1e5bebfa0d45da95368b2428273ff5778c869150809e12"
+      }
+    },
+    {
+      "demo": 9,
+      "width": 768,
+      "height": 552,
+      "frames": 908,
+      "fps": 20,
+      "duration": 45.4,
+      "source_sha256": "3d33f127919045a2086a5198250ea02d87f0ed31aeeb7fec8e96ef017505c05d",
+      "bytes": {
+        "mp4": 18491180,
+        "gif": 125041460
+      },
+      "output_sha256": {
+        "gif": "39cc1a9a2426ab0654ee706c8009c0e68a274dbcbedc51393943266f76dda14e",
+        "mp4": "463537105e23c42548114adc5917d04a18eb618a54157d3a0e667ae828287366"
+      }
+    },
+    {
+      "demo": 10,
+      "width": 768,
+      "height": 552,
+      "frames": 495,
+      "fps": 20,
+      "duration": 24.75,
+      "source_sha256": "8e7e0728ec10d0a7795196629dd6db2a8936b84964004d95fb8c485e47c0cdde",
+      "bytes": {
+        "mp4": 9756548,
+        "gif": 66436050
+      },
+      "output_sha256": {
+        "gif": "3ce25cee891b928af1b52237713cf83daca62ffd42a1548e51e5165ac1819dc5",
+        "mp4": "3a815c3e30bd9af9a5f6248508925756726436bac170364017d966d467273fc8"
+      }
+    },
+    {
+      "demo": 11,
+      "width": 768,
+      "height": 552,
+      "frames": 513,
+      "fps": 20,
+      "duration": 25.65,
+      "source_sha256": "39536728243d0c4b455760948f45a1498d840a17cfeac59c5fd2f23ffa6b61ed",
+      "bytes": {
+        "mp4": 10155192,
+        "gif": 69410730
+      },
+      "output_sha256": {
+        "gif": "1c30895cd2ec4432d52c5ca11723d1a6b0e7666b23ca3fbb76fb79cb273ff5bc",
+        "mp4": "cc648143f89050ec42089c86d16e75a4aa6a58e2bd855e4a4eb1ddf62943f077"
+      }
+    },
+    {
+      "demo": 12,
+      "width": 768,
+      "height": 552,
+      "frames": 525,
+      "fps": 20,
+      "duration": 26.25,
+      "source_sha256": "08ac9712c178e7838e30987621c1ea00a931876d60eac6400fb8fae08ac4e56c",
+      "bytes": {
+        "mp4": 9973544,
+        "gif": 69703583
+      },
+      "output_sha256": {
+        "gif": "371a3ea0d13d3c2b95c20a5fe5e4dfad18451d64cc0489481f9454cbc811a97f",
+        "mp4": "d394b310f89e1a6eb4e19de33b670a1a904276704a434f7d4aa42fa66299bf60"
+      }
+    },
+    {
+      "demo": 13,
+      "width": 768,
+      "height": 552,
+      "frames": 690,
+      "fps": 20,
+      "duration": 34.5,
+      "source_sha256": "5c4f8636a47414c6742faab2b906d5af1eb99aacc3e06297bf246df47692f86f",
+      "bytes": {
+        "mp4": 13319268,
+        "gif": 90253719
+      },
+      "output_sha256": {
+        "gif": "d9f67881e46a9a7d28e68229bfd4e80618a2707c50ae1f389a550a397b1d5ad2",
+        "mp4": "5a2fcc45a038d1e0d33a5463c3591a8d3de56bafb1ac1e48133d41ef1d1ca896"
+      }
+    },
+    {
+      "demo": 14,
+      "width": 768,
+      "height": 552,
+      "frames": 670,
+      "fps": 20,
+      "duration": 33.5,
+      "source_sha256": "fcd11a6b7b354ee4c107219a57d004173446228caeed20154867716fa018bf2e",
+      "bytes": {
+        "mp4": 12431443,
+        "gif": 89380943
+      },
+      "output_sha256": {
+        "gif": "358db897649bea5c2eb6804ab59fc62b052c6c00ad93613a081dc70af6e73945",
+        "mp4": "3ed49a6d061053d8056b5cc557b80a96dcd4e4a8eba06a5f68840f0c72d51b71"
+      }
+    },
+    {
+      "demo": 15,
+      "width": 768,
+      "height": 552,
+      "frames": 647,
+      "fps": 20,
+      "duration": 32.35,
+      "source_sha256": "2c04f591c0889d2992f7a85eedc9419db40f4f4e23f221ff4da68ed108ca6a4a",
+      "bytes": {
+        "mp4": 12422780,
+        "gif": 85915051
+      },
+      "output_sha256": {
+        "gif": "425bff314de08b7428cd66a5c80a340998b4965ffdf9ca87f9cb34a3f6c63c4d",
+        "mp4": "92d575d5983e3057ee8f7c0e74acb26ee5b0243f367814a0eb9c4a728eb0e282"
+      }
+    },
+    {
+      "demo": 16,
+      "width": 768,
+      "height": 552,
+      "frames": 675,
+      "fps": 20,
+      "duration": 33.75,
+      "source_sha256": "67f1544d7a790493e429690b7f98eaa94e32a91811538f728ff3ceed84a9ac8d",
+      "bytes": {
+        "mp4": 13180294,
+        "gif": 88801921
+      },
+      "output_sha256": {
+        "gif": "974eeb99543194689217caeaa44725d94d568f7e81739c80dcadc144c6892ce5",
+        "mp4": "497607116f418ae9e576f0c04f264ad30c3c7e2c08e4b60577391a68a5a228e7"
+      }
+    },
+    {
+      "demo": 17,
+      "width": 768,
+      "height": 552,
+      "frames": 613,
+      "fps": 20,
+      "duration": 30.65,
+      "source_sha256": "720137717c0f904445d64a1f692376fe84e920a897d7dc88ad8f1f0d448ce91c",
+      "bytes": {
+        "mp4": 11985007,
+        "gif": 81027032
+      },
+      "output_sha256": {
+        "gif": "d97a1ce430b10d5304bb80ed1d03e9ed7a08826697a261acd919a3f07d8ddf3b",
+        "mp4": "90b866c039e1370a290c055fce7a174de20a091a4eb0b9ae31944e0c0f5ec235"
+      }
+    },
+    {
+      "demo": 18,
+      "width": 768,
+      "height": 552,
+      "frames": 578,
+      "fps": 20,
+      "duration": 28.9,
+      "source_sha256": "93bbc2fb214d789e1769eb7b2ad21fd9cb8a1a3e63bf9dc3f7b38d244d84eecc",
+      "bytes": {
+        "mp4": 11320293,
+        "gif": 75982903
+      },
+      "output_sha256": {
+        "gif": "a2e62c831ff44ccd0ad8cc61e3da30d27a6be507e616e4cf7b18b7193eea28cd",
+        "mp4": "d2ec293ed77945fa66e39522804f97411ecd8f9ed7baf5a87419d3a63686f791"
+      }
+    },
+    {
+      "demo": 19,
+      "width": 768,
+      "height": 552,
+      "frames": 653,
+      "fps": 20,
+      "duration": 32.65,
+      "source_sha256": "020ce68e8dc02f8b932fc8098f21eda4a7456ac14b26789741847c3fb48c0a0a",
+      "bytes": {
+        "mp4": 12776166,
+        "gif": 87245558
+      },
+      "output_sha256": {
+        "gif": "1bbb982ca0aa63f47495edc9d5efb5552e6a1c58158533542c855c8e4e5ad8e5",
+        "mp4": "885b24a6fc6d3e6502610cb594b8caa6245933dfa0e0c6a6738e436b9f6029c5"
+      }
+    },
+    {
+      "demo": 20,
+      "width": 768,
+      "height": 552,
+      "frames": 4441,
+      "fps": 20,
+      "duration": 222.05,
+      "source_sha256": "f3860780e5db30873b41e3ff9a32c3120af38ce7d4871e9a72fd92b553bd4cbc",
+      "bytes": {
+        "mp4": 83596787,
+        "gif": 586254333
+      },
+      "output_sha256": {
+        "gif": "fc336bdbea8225c71969e2558ea365acbfaba6b49f4924e7800080bfa3b2b3f2",
+        "mp4": "7d8d8051cc73dcb1127a64966ba44cfbec6f931772b85b8b905e41eb5a9623b3"
+      }
+    },
+    {
+      "demo": 21,
+      "width": 768,
+      "height": 552,
+      "frames": 1593,
+      "fps": 20,
+      "duration": 79.65,
+      "source_sha256": "83fb9eaaf1809dc8a209f95d7992e62b04041613374e286f81074dd499bdda7c",
+      "bytes": {
+        "mp4": 31579197,
+        "gif": 217146716
+      },
+      "output_sha256": {
+        "gif": "9914093897d4de7b2c6d41d6e2486e13d7230550b4fff105181c68ae81d512af",
+        "mp4": "b6b2b159a5fcaadc39e8207ac542408412d07bdcdf2b9fb7b79550aa807142a3"
+      }
+    },
+    {
+      "demo": 22,
+      "width": 768,
+      "height": 552,
+      "frames": 1712,
+      "fps": 20,
+      "duration": 85.6,
+      "source_sha256": "f381c024c928989d897fbb233933e63558483d0604b5d60bd5378fe95d8e0dc6",
+      "bytes": {
+        "mp4": 34095774,
+        "gif": 238255492
+      },
+      "output_sha256": {
+        "gif": "cffef971b4b516473bddf1750b9dff06b2a52d6edc167191018be2ed3a00e294",
+        "mp4": "3ab6e1f28f1e75f671b524e5aef0791fc52af4d7e7ed065e814628773f90f1fa"
+      }
+    },
+    {
+      "demo": 23,
+      "width": 768,
+      "height": 552,
+      "frames": 1902,
+      "fps": 20,
+      "duration": 95.1,
+      "source_sha256": "c0ca856106f646a42570d2007edd57a69ff2e0a480e8739f9ad5e58613aa0447",
+      "bytes": {
+        "mp4": 36965719,
+        "gif": 254583826
+      },
+      "output_sha256": {
+        "gif": "cfd86e084bdf8a49cb2d6e2ac9f1d2ffab444c213ad1f45ce3958d71a3113cdf",
+        "mp4": "3b4a909f4f9a52eab7f2c946e150c8ffe9eef9b5c3d70f86874848fc9587d6c4"
+      }
+    },
+    {
+      "demo": 24,
+      "width": 768,
+      "height": 552,
+      "frames": 1451,
+      "fps": 20,
+      "duration": 72.55,
+      "source_sha256": "8e5c33dd7ec933d255424e0a6830d183ded6bba9e9e3636247e7d2503ecd3741",
+      "bytes": {
+        "mp4": 27990992,
+        "gif": 193352170
+      },
+      "output_sha256": {
+        "gif": "3c0b963000ed9f87583ee5eaf50fe60f05239d9381adeacae31fe66ac8a53d57",
+        "mp4": "20b635f2e609fcdd858392ee87c9c5dbad061047403750fd90f83eadac6587da"
+      }
+    },
+    {
+      "demo": 25,
+      "width": 768,
+      "height": 552,
+      "frames": 2347,
+      "fps": 20,
+      "duration": 117.35,
+      "source_sha256": "71d2684fe638ab225932d2c2614a2eec255a2888466e0530ecb8b520315936e9",
+      "bytes": {
+        "mp4": 46799406,
+        "gif": 322088844
+      },
+      "output_sha256": {
+        "gif": "1919131c57f163edf3b42689f67ca2865a498fb8970ebed36b75c5ad711a9452",
+        "mp4": "065898a1066d037974f708efab2e9630e12a767e4035a47caf19d710d7b54148"
+      }
+    },
+    {
+      "demo": 26,
+      "width": 768,
+      "height": 552,
+      "frames": 2906,
+      "fps": 20,
+      "duration": 145.3,
+      "source_sha256": "128369dbc24478c9dfb1dfb42644ff89892ca38174c94afa8e9e34c3ac029eb8",
+      "bytes": {
+        "mp4": 56602008,
+        "gif": 395989997
+      },
+      "output_sha256": {
+        "gif": "fb709c716325cf9e3e21bc8c2cad1f08934dbbaf9607b6ce4b1ced4d306075dd",
+        "mp4": "2de38ff48b70add1eb84d8f2a3d26803749ed88d77085f2227f84bff8388587a"
+      }
+    },
+    {
+      "demo": 27,
+      "width": 768,
+      "height": 552,
+      "frames": 2390,
+      "fps": 20,
+      "duration": 119.5,
+      "source_sha256": "847ecd65270b6e32ea140558edca7ba088e21e2709b362e9c57a5b08978cc3ad",
+      "bytes": {
+        "mp4": 43476710,
+        "gif": 308273120
+      },
+      "output_sha256": {
+        "gif": "f8ae0a9fe82973746e40409f00cfc1d437894646751db13f3f32a92218fe35d9",
+        "mp4": "71ca365c11765ff1a44e1a8246a1f5dc7927a2b181eb347e27b3cd47184697d1"
+      }
+    },
+    {
+      "demo": 28,
+      "width": 768,
+      "height": 552,
+      "frames": 300,
+      "fps": 20,
+      "duration": 15.0,
+      "source_sha256": "f73ab1c310784f17add0173c56b922f3429bb4345dded2f25f716ad0c1b2bd47",
+      "bytes": {
+        "mp4": 5911493,
+        "gif": 42079401
+      },
+      "output_sha256": {
+        "gif": "0cfd9a6531190f32165a2cb97c78245fb8930a52b7f450119b0749b298f7d190",
+        "mp4": "c51d8b76aadb8dd2524c89ca295ab4a16a8f0132a1bef2c587df456170cd5b7c"
+      }
+    },
+    {
+      "demo": 29,
+      "width": 768,
+      "height": 552,
+      "frames": 337,
+      "fps": 20,
+      "duration": 16.85,
+      "source_sha256": "0b4a6ea894a1424ba8036989e6dc94c22062cd2516ab1d77a8b20aeb8c016324",
+      "bytes": {
+        "mp4": 6238405,
+        "gif": 46017238
+      },
+      "output_sha256": {
+        "gif": "db32b9a52141e03f904952b2b71e596f7521b69a07cb86326e12310c0d755758",
+        "mp4": "7b59008e2f1f8d4a98c65a95ba3e1b1cf13c66964ddd44390d3bede1d20e9c8a"
+      }
+    },
+    {
+      "demo": 30,
+      "width": 768,
+      "height": 552,
+      "frames": 1030,
+      "fps": 20,
+      "duration": 51.5,
+      "source_sha256": "3e7956fca35d2e3814b348a2212e9fbf624b676de653727f09045ea7f5094376",
+      "bytes": {
+        "mp4": 19514753,
+        "gif": 139623882
+      },
+      "output_sha256": {
+        "gif": "78748ebd1366ad3b0ea83ac872fec331e554c696f53b820eb60bae6dcb04ce4f",
+        "mp4": "1c2e386380f56412c593ab6c06a9dc13ebcf638202096d9b76ae87c4ebe0d0d3"
+      }
+    },
+    {
+      "demo": 31,
+      "width": 768,
+      "height": 552,
+      "frames": 1134,
+      "fps": 20,
+      "duration": 56.7,
+      "source_sha256": "fb416b97bba6bf1ba02cfb168a861c75b75fc4a099a485a8b4d951960133c619",
+      "bytes": {
+        "mp4": 22413352,
+        "gif": 162824609
+      },
+      "output_sha256": {
+        "gif": "7cef87e210e42904f138b7b6b110117e286d30408d149cdc37e1c66144f8a5d5",
+        "mp4": "17dcebb9b9fc8b43c92ddb012394c30e1c9d9109c0afb66945ad05908bc1591f"
+      }
+    },
+    {
+      "demo": 32,
+      "width": 768,
+      "height": 552,
+      "frames": 303,
+      "fps": 20,
+      "duration": 15.15,
+      "source_sha256": "987aff0c4ee5bdd15cbe101a22c91ab3645eb4fdb253fb00c156bf1b50c2d407",
+      "bytes": {
+        "mp4": 5201037,
+        "gif": 39898026
+      },
+      "output_sha256": {
+        "gif": "036fe57a21c5c1dd8499a22e1baba807fd25cb6f1ed3e7da09b5976740c709e3",
+        "mp4": "f19cbd0dc435ee591251378c4b6cd01daa661174bf55b96470fe2ee099dc2b05"
+      }
+    },
+    {
+      "demo": 35,
+      "width": 768,
+      "height": 552,
+      "frames": 264,
+      "fps": 20,
+      "duration": 13.2,
+      "source_sha256": "e086e8d3ecdbb88a6edc3fd2cbe14c8d71d8a259067e6a9bd5bfa8baf5d05a85",
+      "bytes": {
+        "mp4": 2777290,
+        "gif": 25182346
+      },
+      "output_sha256": {
+        "gif": "c66476ca424ddd636038ec1aa3a1e059f738da212455c1e66472678525b70bf9",
+        "mp4": "e0a9ac5f75cf6b0fc252892891cdd44cc03be4482bb430cc2cd184cee835fbcb"
+      }
+    },
+    {
+      "demo": 36,
+      "width": 768,
+      "height": 552,
+      "frames": 270,
+      "fps": 20,
+      "duration": 13.5,
+      "source_sha256": "252b7d30303b335a063cea4d2ccc572edd0310ee2ba19b92df884f5a4cec0b3c",
+      "bytes": {
+        "mp4": 2730984,
+        "gif": 23256185
+      },
+      "output_sha256": {
+        "gif": "422cd5eb27cfa13693d1f4d4759ff1865e1fb6e5f480aec78e7a5e5486c1a6d6",
+        "mp4": "b5598cb2911e90cd29709b69c8b113998fdcd2ba7e94fb57b0db73817aae0e11"
+      }
+    },
+    {
+      "demo": 37,
+      "width": 768,
+      "height": 552,
+      "frames": 401,
+      "fps": 20,
+      "duration": 20.05,
+      "source_sha256": "3287b6911194bc5c86a1e875689f190817cea268732ce8ca7879a7cec0b96ff9",
+      "bytes": {
+        "mp4": 3836035,
+        "gif": 36771367
+      },
+      "output_sha256": {
+        "gif": "5f7c45bff7faaeb3c424480a2b98c7fa8e046cd4b60cc2c32521c12cb663da0b",
+        "mp4": "a35b2e0c95083c196d049e9765c74201fdfda283af813d2ccfbef41ff0155a9a"
+      }
+    },
+    {
+      "demo": 38,
+      "width": 768,
+      "height": 552,
+      "frames": 400,
+      "fps": 20,
+      "duration": 20.0,
+      "source_sha256": "3219ece27d7cb68bf34cf2dd630339b549dd9fdb5df6c5c91f4650862d349741",
+      "bytes": {
+        "mp4": 4146723,
+        "gif": 38966982
+      },
+      "output_sha256": {
+        "gif": "8ceec0bff5d8e152908b2fd21172879c3d3085204c05383ea818afee4f908556",
+        "mp4": "86f4e514c76a01bd66a2aec457d3be6741f860324f0ff85a5975af8c6bfa033f"
+      }
+    },
+    {
+      "demo": 39,
+      "width": 768,
+      "height": 552,
+      "frames": 164,
+      "fps": 20,
+      "duration": 8.2,
+      "source_sha256": "edd8d83558bfbc7969436fab1432052753ff4afa52154bb9f710d0923b9431a6",
+      "bytes": {
+        "mp4": 2158021,
+        "gif": 20495329
+      },
+      "output_sha256": {
+        "gif": "0f0854b95f12e609279afcd9d59ca987b7da4e78ad75fd013f83f4ec3ae84361",
+        "mp4": "2941a703957e2000c4c921683d5a343c0721f29e2e0dc86af9257d7be7c63bb4"
+      }
+    },
+    {
+      "demo": 40,
+      "width": 768,
+      "height": 552,
+      "frames": 401,
+      "fps": 20,
+      "duration": 20.05,
+      "source_sha256": "c055c5999f6d8c683a87d95a439900c4028b0febfc8cb7bf75c932d930fa019b",
+      "bytes": {
+        "mp4": 4026923,
+        "gif": 37111898
+      },
+      "output_sha256": {
+        "gif": "2a21435aa1e3a9a58b77389da54d847f835a1e788a21866d8b282fed85d1ae05",
+        "mp4": "795df9136693d3737d862d57a86f98169714f27d8c7871b4a56baa658891c395"
+      }
+    },
+    {
+      "demo": 41,
+      "width": 768,
+      "height": 552,
+      "frames": 112,
+      "fps": 20,
+      "duration": 5.6,
+      "source_sha256": "fbd3d8a36183b6bcbf6c9832c572b36d96f943af9a25cda13ef303837583230b",
+      "bytes": {
+        "mp4": 1261760,
+        "gif": 11959512
+      },
+      "output_sha256": {
+        "gif": "bbd8b14de60e701a5526e5e1628c50d328c491445d9a95d0a56e5877ebd6604c",
+        "mp4": "a65d73ede7dd4b035fd6b2399262222c42dc1ea44dffe3cc134f3438d8dcd1fa"
+      }
+    },
+    {
+      "demo": 42,
+      "width": 768,
+      "height": 552,
+      "frames": 401,
+      "fps": 20,
+      "duration": 20.05,
+      "source_sha256": "4bdb3cd20b362d5c1cb4aabceca7e1bb9522ff0ad06ebc87ac3dac7735593f8b",
+      "bytes": {
+        "mp4": 3565683,
+        "gif": 33009065
+      },
+      "output_sha256": {
+        "gif": "572c803c51dd818ad6e2c6ac895eec20afc43949488a5832c623992fb1c0be32",
+        "mp4": "9aa8450021d0bb3e998701bc31d2ddcf96e88f9e7b4af0b344a64406fb27220f"
+      }
+    },
+    {
+      "demo": 43,
+      "width": 768,
+      "height": 552,
+      "frames": 165,
+      "fps": 20,
+      "duration": 8.25,
+      "source_sha256": "f205397d527de4234716e359acd3b6eb37836f899f396e3181d5600f1aa1ca25",
+      "bytes": {
+        "mp4": 1735204,
+        "gif": 15312639
+      },
+      "output_sha256": {
+        "gif": "71eb478757980632686060b3cd2ea09d73316bbbf15af6d5da2160df588f9b0a",
+        "mp4": "f54545a1b7826e6e72a2f9df8ed3991deb95ff57f53717107497874bff39fc19"
+      }
+    },
+    {
+      "demo": 44,
+      "width": 768,
+      "height": 552,
+      "frames": 401,
+      "fps": 20,
+      "duration": 20.05,
+      "source_sha256": "f2423f3f9a19d49bd4a7218047487917cb7721254b1da454c04a3b5f363a235e",
+      "bytes": {
+        "mp4": 2860589,
+        "gif": 27400416
+      },
+      "output_sha256": {
+        "gif": "cac6f0d06618695ac8a736e60f0689695c6f34342b0dcfc6a2b852574319e104",
+        "mp4": "5de7b60c1bdbf2b8e1749d9bd0e2fcd5c339177c00beca1836d82d9d358afba8"
+      }
+    },
+    {
+      "demo": 45,
+      "width": 768,
+      "height": 552,
+      "frames": 295,
+      "fps": 20,
+      "duration": 14.75,
+      "source_sha256": "fc97b816c8fc12a96a4bc47d91097a4cab0bf06bcb2a96d7d68662e9d776789a",
+      "bytes": {
+        "mp4": 2557399,
+        "gif": 23435116
+      },
+      "output_sha256": {
+        "gif": "8863aa670a5f5920e5a779bad00e939f329218bd153ca804b56e41ae69ce50c5",
+        "mp4": "d8d6a761c869e973bae6f6e92dc8999a2c7d262df69264b965bb8bbaf1b39249"
+      }
+    }
+  ]
+}

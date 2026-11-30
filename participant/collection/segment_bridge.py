@@ -65,7 +65,7 @@ def encode_clip(frames, start, end, clip):
     subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-framerate',
                     '5' if count > 1 else '1', '-start_number', str(start),
                     '-i', str(frames / '%06d.jpg'), '-frames:v', str(count),
-                    '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '22',
+                    '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '16',
                     '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(clip)], check=True)
 
 

@@ -29,6 +29,7 @@ OBS_REQUIRED = {'observation.json', 'public_depth.npz', 'overview.png', 'robot_0
                 'robot_1_wrist.png', 'robot_0_head.png', 'robot_1_head.png'}
 OBS_OPTIONAL = {'current_wrist_depth.json', 'current_wrist_depth.png'}
 SOURCE_FIXED = {'run.sh', 'scripts/collect_operator.py', 'participant/streaming/collector_stream.py',
+                'participant/collection/prompts/atlas_fresh.txt',
                 'participant/collection/prompts/autonomous_full_dressing.txt',
                 'participant/collection/prompts/demo26_center_hem_neck_first.txt',
                 'participant/collection/prompts/demo33_34_dressing_addendum.txt',
@@ -394,12 +395,13 @@ def select_sources(root, run_id, validation_path):
     return list(dict.fromkeys(selected)), capture, attempt, validation
 
 
-def preserve(root, run_id, bundle_id, *, validation=None, pack=False):
+def preserve(root, run_id, bundle_id, *, validation=None, pack=False, staging_parent=None):
     root = Path(root).resolve()
     require(root.is_dir() and (root / 'config/policy_interface.json').is_file(), 'invalid repository root')
     require(all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,127}', value)
                 for value in (run_id, bundle_id)), 'unsafe run/bundle ID')
-    parent = root / 'output/preservation'
+    parent = Path(staging_parent) if staging_parent else root / 'output/preservation'
+    require(parent.is_relative_to(root / 'output') and '..' not in parent.parts, 'invalid staging destination')
     stage, archive, receipt_path = parent / bundle_id, parent / (bundle_id + '.tar.gz'), parent / (bundle_id + '.receipt.json')
     require(not any(p.exists() or p.is_symlink() for p in (stage, archive, receipt_path)),
             'destination already exists; choose a new bundle ID')

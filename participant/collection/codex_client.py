@@ -745,6 +745,8 @@ def main():
                         help='After a motion act, apply 0..20 neutral control steps before observing again')
     parser.add_argument('--user-guided', action='store_true',
                         help='Persistent live HOLD and bound file feedback; first boundary always reviewed')
+    parser.add_argument('--atlas-goal', choices=['elbows', 'full_dressing'],
+                        help='Use the Atlas visual progress and stagnation endpoints on fresh collection')
     parser.add_argument('--gpt-only', action='store_true',
                         help='Autonomous exec actor with segment publication and on-request human review')
     parser.add_argument('--camera-briefing', action='store_true',
@@ -777,6 +779,8 @@ def main():
     parser.add_argument('--start-state-validation',
                         help='Trusted validation receipt for this initial-slot; skips only initial setup review')
     args = parser.parse_args()
+    if args.atlas_goal and not (args.gpt_only and args.until_full_score_or_feedback and args.gpt_task_prompt):
+        parser.error('--atlas-goal requires GPT-only, a task prompt, and supervisor score termination')
     if args.camera_briefing and not args.gpt_only:
         parser.error('--camera-briefing requires --gpt-only')
     if args.gentle_wrist_dressing and not args.gpt_only:
@@ -1119,6 +1123,8 @@ def main():
         command += ['--user-guided']
     if args.gpt_only:
         command += ['--gpt-only']
+    if args.atlas_goal:
+        command += ['--close-on-disconnect']
     if args.nearest_table:
         command += ['--nearest-table']
     if args.segment_review_dir:

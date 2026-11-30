@@ -1,9 +1,15 @@
 # PhyRC 2027 | Cooperative Robot Dressing
 
-[![Collection notes](docs/assets/demo44-45-branches-menu.svg)](docs/gallery/20261127-demo44-45-branches/README.md)
-[![Demo videos](docs/assets/demonstration-videos-menu.svg)](docs/gallery/README.md#demo-videos)
-[![Results and analysis](docs/assets/demonstration-analysis-menu.svg)](docs/gallery/README.md#results-and-analysis)
-[![50-point research plan](docs/assets/dressing-policy-research-menu.svg)](docs/active/20261126-dressing-policy-research.ko.md)
+[Collection notes](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#notes) · [Demo videos](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) · [Results and analysis](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#results)
+
+**[Open the live two-demo dashboard →](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)** · [한국어 수집 안내](README.ko.md)
+
+| Collection | Contents |
+| --- | --- |
+| **PhyRC Dressing Pilot 45** | Historical experiments 1–45, branch lineage, local evaluations and camera evidence. All 43 preserved recordings have full-duration, five-camera GIF and seekable MP4 exports. Demos 33 and 34 have plans only. [Archive and research notes](docs/gallery/pilot45/README.ko.md) · [Demo 25 full GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/?demo=25&format=gif#videos) |
+| **PhyRC Dressing Atlas** | Fresh-start collection with independent left and right GPT-6.2-Astra Ultra actors. Numbering begins at 1 and 2. The first target is repeated bilateral wrist and elbow coverage comparable to Pilot 25. The next target is both shoulders, neckline passage and the 50-point dressing score. [Private dataset](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas) · [Clean-server restore](docs/active/atlas-server.ko.md) · [Dashboard operations](docs/active/atlas-observatory.ko.md) |
+
+The dashboard shows both current five-camera observations, recent review clips, elapsed wall time, transitions/minute, recent model and simulator latency, and GPU utilization. Each lane retains its plan, next action, stop condition and recent visual observations. The two initial policies test supporting the hem while regrasping its outer fold, and supporting one side while aligning the other hand with its sleeve opening. **Pilot 25** is the operator-selected visual reference. Its local evaluator awarded 5/50 for pickup. [Detailed evidence](docs/active/20261126-demo25-27-analysis.ko.md)
 
 ## The challenge
 

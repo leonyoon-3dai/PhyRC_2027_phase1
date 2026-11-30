@@ -1,0 +1,122 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const labels = {technical_hold:'장비 점검', feedback_requested:'피드백 대기', closed:'종료', pending:'시작 대기', initializing:'초기화 중', starting:'시작 중', running:'수집 중', warming:'준비 중', preparing:'준비 중', queued:'대기 중', finished:'종료', completed:'종료', stalled:'진전 정체', waiting:'대기 중', paused:'일시 중지', error:'실행 오류', blocked:'실행 대기', feedback:'피드백 대기', failed:'실행 오류', interrupted:'중단', reviewing:'관측 검토 중'};
+const stages = {approach:'접근',at_table:'테이블 도달',jaw_at_rim:'집게·가장자리 정렬',first_supported_grasp:'첫 파지',two_supported_grasps:'양측 파지',opening_lifted:'입구 들기',carried_to_hands:'손 앞 이동',one_wrist:'한 손목',both_wrists:'양 손목',one_elbow:'한 팔꿈치',both_elbows:'양 팔꿈치',collar_at_crown:'목둘레·정수리 정렬',neck_through:'목 통과',one_shoulder:'한 어깨',both_shoulders:'양 어깨'};
+const failures = {grasp:'파지 실패',opening:'입구 정렬 정체',wrist_unconfirmed:'손목 통과 미확인',left_wrist:'왼손목 정체',right_wrist:'오른손목 정체'};
+const reasons = {visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'계획된 마감',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
+const clean = x => Array.isArray(x) ? x.map(clean).join(' · ') : (typeof x === 'object' && x !== null ? Object.values(x).map(clean).join(' · ') : String(x ?? '—'));
+const duration = sec => {if(!Number.isFinite(sec) || sec < 0) return '—'; sec=Math.floor(sec); return [Math.floor(sec/3600), Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')};
+const age = (value,end=Date.now()) => value ? duration((end-Date.parse(value))/1000) : '—';
+const text = (el,value) => {const s=clean(value); if(el.textContent!==s)el.textContent=s};
+const rows = [['plan','현재 계획'],['observation','최근 관측'],['next_plan','다음 동작'],['stop_conditions','종료 조건']];
+let state={}, perf={}, networkOk=false;
+const panels=new Map();
+for(const [idx,side] of ['left','right'].entries()){
+ const el=document.createElement('article');el.className='panel';
+ el.innerHTML='<div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status">연결 중</b></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
+ el.querySelector('.lane').textContent=side.toUpperCase();el.querySelector('h2').textContent='시연 '+(idx+1);
+ for(const [key,title] of [['elapsed','경과 시간'],['step','전이'],['rate','전이/분'],['latency','모델 응답 (초)']]){
+  const box=document.createElement('div');box.className='stat';box.innerHTML='<small></small><b>—</b>';box.querySelector('small').textContent=title;box.querySelector('b').dataset.key=key;el.querySelector('.stats').append(box);
+ }
+ for(const [key,title] of rows){
+  const box=document.createElement('div');box.className='item';box.innerHTML='<label></label><span>—</span>';box.querySelector('label').textContent=title;box.querySelector('span').dataset.key=key;el.querySelector('.rows').append(box);
+ }
+ const view=el.querySelector('.viewport');
+ el.querySelector('.expand').onclick=()=>document.fullscreenElement ? document.exitFullscreen() : view.requestFullscreen?.();
+ el.querySelector('.statusline button').onclick=()=>show(side);$('#lanes').append(el);
+ const toggle=document.createElement('button');toggle.className='media-switch';toggle.hidden=true;
+ const panel={el,view,toggle,seq:0,frameOnly:false};toggle.onclick=()=>{panel.frameOnly=!panel.frameOnly;refresh()};view.append(toggle);
+ panels.set(side,panel);
+}
+function clearMedia(p){p.seq++;p.media?.remove();p.media=null;p.stamp=null;p.pending=null;text(p.view.querySelector('.feedlabel'),'5-CAM')}
+async function media(p,l){
+ const clip=!!l.clip&&!p.frameOnly, file=clip?l.clip:l.frame;
+ if(!file)return;
+ const name=String(file).split('/').pop();
+ if(name!==l.lane+(clip?'.mp4':'.jpg')) return;
+ const ver=(clip?l.clip_version:l.frame_version)??l.step;
+ const stamp=[l.run_id,name,ver].join('/');
+ if(p.stamp===stamp||p.pending===stamp)return;
+ const seq=++p.seq;p.pending=stamp;
+ const next=document.createElement(clip?'video':'img');
+ try{
+  const url='/live/'+name+'?v='+encodeURIComponent(stamp);
+  if(clip){next.muted=true;next.autoplay=true;next.loop=true;next.playsInline=true;next.preload='auto';await new Promise((ok,fail)=>{next.onloadeddata=ok;next.onerror=fail;next.src=url})}
+  else{next.alt='공개 카메라 5분할 최신 관측';next.src=url;await next.decode()}
+  if(seq!==p.seq)return;
+  p.view.prepend(next);p.media?.remove();p.media=next;p.stamp=stamp;
+  if(clip)next.play().catch(()=>{next.controls=true});
+  text(p.view.querySelector('.feedlabel'),clip?'5-CAM / 최근 구간 반복':'5-CAM / 최근 관측');
+ }catch{}finally{if(seq===p.seq)p.pending=null}
+}
+function row(l,k){if(k==='observation')return l.observation||l.reason||l.history?.at(-1)?.text;return l[k]}
+function refresh(){
+ const phase=state.phase==='full_dressing';
+ text($('#phase'),phase?'목·양 어깨 착의 · 50점':'양쪽 손목·팔꿈치 덮기');
+ text($('#phaseSub'),phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
+ const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
+ text($('#connection'),!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':'수집기 연결됨');$('#connection').classList.toggle('warn',stale);
+ for(const l of state.lanes||[]){
+  const p=panels.get(l.lane);if(!p)continue;
+  if(p.rid!==l.run_id){clearMedia(p);p.rid=l.run_id}
+  const get=k=>p.el.querySelector('[data-key="'+k+'"]');
+  text(p.el.querySelector('h2'),'시연 '+l.demo);text(p.el.querySelector('.status'),labels[l.status]??l.status);
+  const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
+  text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
+  const ended=l.ended_at||l.finished_at||(['stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
+  text(get('elapsed'),age(l.started_at,ended?Date.parse(ended):stale?Date.parse(state.updated_at):Date.now()));
+  for(const [k] of rows){const val=clean(row(l,k));text(get(k),k==='stop_conditions'?(l.goal==='elbows'?'양팔 덮임 2회 확인 · 20분 정체 + 4결정 · 50점':'50점 · 20분 정체 + 4결정'):val);get(k).title=val}
+  const repeated=l.repeated_failures>=2?(failures[l.failure_mode]||l.failure_mode)+' '+l.repeated_failures+'회 · ':'';
+  text(p.el.querySelector('.statusline span'),repeated+(reasons[l.reason]||l.reason||((stages[l.stage]||'초기 상태')+(l.last_progress_at?' · 최근 진전 '+age(l.last_progress_at,ended?Date.parse(ended):Date.now())+' 전':''))));
+  p.toggle.hidden=!(l.clip && l.frame); text(p.toggle,p.frameOnly?'최근 구간 재생':'최신 관측 보기');
+  media(p,l);
+ }
+ const freshPerf=perf.sampled_at&&Date.now()/1000-perf.sampled_at<45;
+ const g=freshPerf?perf.gpu:null;text($('#gpu'),g?g.name+' · '+g.utilization+'%':'GPU 측정 대기');
+ text($('#vram'),g?'VRAM '+(g.used_mib/1024).toFixed(1)+' / '+(g.total_mib/1024).toFixed(1)+' GiB':'VRAM —');
+ const rates=Object.values(perf.lanes||{}).filter(x=>x.rate!=null);
+ text($('#aggregate'),freshPerf&&rates.length?'합산 '+rates.reduce((s,x)=>s+x.rate,0).toFixed(1)+' 전이/분':'합산 — 전이/분');
+}
+async function read(url){const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error(r.status);return r.json()}
+async function poll(){
+ const [a,b]=await Promise.allSettled([read('/live/state.json'),read('/live/performance.json')]);
+ networkOk=a.status==='fulfilled';if(networkOk)state=a.value;if(b.status==='fulfilled')perf=b.value;
+ refresh();setTimeout(poll,document.hidden?12000:3500);
+}
+function show(side){
+ const l=state.lanes?.find(l=>l.lane===side), body=$('#detailbody');body.replaceChildren();
+ const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
+ text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
+ if(l){
+  for(const [k,label] of rows)line(label,row(l,k));
+  if(l.repeated_failures)line('반복 관측',[failures[l.failure_mode]||l.failure_mode,l.repeated_failures+'회']);
+  line('모델 · 추론 강도',[l.model||'gpt-6.2-astra',l.effort||'ultra']);line('모델 호출 횟수',l.actor_calls);
+  line('최근 시뮬레이터 명령 처리 (초)',l.last_dispatch_wall_s);line('로컬 평가',l.score);
+  for(const h of (l.history||[]).slice(-12).reverse())line(h.step+' 전이',h.text);
+ }else if(side==='performance'){
+  text($('#dialog h2'),'실행 성능');
+  const gpu=perf.gpu;
+  line('GPU 최근 측정',gpu?[gpu.name,gpu.utilization+'%',Math.round(gpu.used_mib)+' / '+gpu.total_mib+' MiB']:null);
+  for(const lane of state.lanes||[]){
+   const met=perf.lanes?.[lane.lane];const elapsed=(Date.now()-Date.parse(lane.started_at))/1000;
+   const avg=elapsed>0?(60*lane.step/elapsed).toFixed(1):'—';
+   const seconds=v=>v==null?'—':Number(v).toFixed(1)+'초';
+   line('시연 '+lane.demo+' · '+lane.lane.toUpperCase(),'시뮬레이션 '+(lane.step/20).toFixed(2)+'초 · 전체 평균 '+avg+' 전이/분 · 측정 구간 '+(met?.window_s??0)+'초 · 모델 '+lane.actor_calls+'회 · 최근 모델 응답 '+seconds(lane.last_actor_wall_s)+' · 최근 명령 처리 '+seconds(lane.last_dispatch_wall_s));
+  }
+  line('측정 방식','GPU와 누적 전이는 5초 간격으로 읽으며 최근 최대 5분을 사용합니다. 30초마다 서버에 성능 표본을 보관합니다. 시뮬레이션 시간은 20 Hz 기준입니다.');
+ }else{
+  line('속도 측정','서버가 5초마다 GPU와 누적 전이를 읽습니다. 전이/분은 최근 최대 5분 동안 실제로 늘어난 전이 수이며, 첫 30초 동안은 측정 대기로 표시합니다.');
+  for(const h of [...(state.completed||[])].reverse()){
+   line('시연 '+h.demo+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
+   for(const [ext,field] of [['mp4','video'],['gif','gif']]){
+    if(h[field] && /^atlas-demo[0-9]{4,}-a[0-9]{2,}$/.test(h.run_id)){
+      const a=document.createElement('a');a.href='/live/runs/'+h.run_id+'.'+ext;a.textContent='전체 '+ext.toUpperCase()+' ↗ ';a.target='_blank';a.rel='noopener';body.append(a);
+    }
+   }
+  }
+  if(!state.completed?.length)line('종료 기록','아직 종료된 새 시연이 없습니다.');
+ }
+ $('#dialog').showModal();
+}
+$('#performance').onclick=()=>show('performance');$('#details').onclick=()=>show(null);$('#close').onclick=()=>$('#dialog').close();
+poll();setInterval(refresh,1000);
