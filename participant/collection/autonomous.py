@@ -526,6 +526,8 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                     begun_review = time.monotonic()
                     try:
                         check = {'wrist_proof': True} if v4 and gate in WRIST_GATES else {}
+                        if check and tested_factor:
+                            check['localized_sides'] = True
                         diagnostic = blinded_probe(web.actor_factory, web.frames, gate, predicted, step,
                                                    immediate, acknowledged_step, **check)
                     except Exception as exc:
@@ -563,6 +565,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                     if gate in WRIST_GATES and 'wrist_relation' in diagnostic:
                         manifest['atlas_wrist_diagnostic'] = {k: diagnostic[k] for k in
                             ('gate', 'verdict', 'settled_step', 'wrist_relation', 'seated_wrists', 'evidence')}
+                        manifest['atlas_wrist_diagnostic']['wrist_side_status'] = diagnostic.get('wrist_side_status', {})
                         manifest['atlas_seated_wrists'] = diagnostic['seated_wrists']
                         if gate != 'one_wrist' or diagnostic['verdict'] != 'retained':
                             manifest['atlas_current_bilateral_wrists'] = (diagnostic['verdict'] == 'retained'

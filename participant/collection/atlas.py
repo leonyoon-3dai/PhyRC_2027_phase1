@@ -88,6 +88,28 @@ WRIST_REVIEW = dict(REVIEW_SCHEMA, required=[*REVIEW_SCHEMA['required'], 'wrist_
                     'required':list(WRIST_PROOF_FIELDS), 'properties':WRIST_PROOF_FIELDS}}))
 
 
+def wrist_side_status(proofs, seated, contributing):
+    states = {side: ('seated' if side in seated else 'unconfirmed') for side in ('left_wrist', 'right_wrist')}
+    for proof in proofs:
+        side, local = proof.get('side'), proof.get('side_relation')
+        if side not in states or side in seated:
+            continue
+        if local == 'sightline_uncertain':
+            states[side] = local
+        elif (local in ('overhead_pass', 'loose_drape', 'fingertip_outside', 'first_wrist_lost')
+              and proof.get('sleeve_path') in ('opening_A', 'opening_B') and proof.get('visual_trace')
+              and len(set(proof['views']) & set(contributing)) >= 2):
+            states[side] = local
+    return states
+
+
+def localized_wrist_schema():
+    fields = dict(WRIST_PROOF_FIELDS, side_relation={'type':'string','enum':list(WRIST_RELATIONS)})
+    proofs = {'type':'array','items':{'type':'object','additionalProperties':False,
+              'required':list(fields),'properties':fields}}
+    return dict(WRIST_REVIEW, properties=dict(WRIST_REVIEW['properties'],wrist_proofs=proofs))
+
+
 def grounded_wrists(review, gate):
     relation = review['wrist_relation']
     if relation not in WRIST_RELATIONS:
@@ -96,7 +118,8 @@ def grounded_wrists(review, gate):
     contributing = set(review['views'])
     for proof in review['wrist_proofs']:
         views = set(proof['views'])
-        if (proof['side'] in ('left_wrist', 'right_wrist') and proof.get('sleeve_path') in ('opening_A','opening_B') and
+        if (proof['side'] in ('left_wrist', 'right_wrist') and proof.get('side_relation','cuff_seated') == 'cuff_seated'
+                and proof.get('sleeve_path') in ('opening_A','opening_B') and
                 len(views) >= 2 and views <= contributing and
                 all(proof.get(k) is True for k in ('traced_fingertip_inside_sleeve', 'cuff_encircles_wrist',
                                                    'retained_after_settle')) and proof['visual_trace'].strip()):
@@ -111,18 +134,12 @@ def grounded_wrists(review, gate):
         verdict = 'uncertain'
         if relation == 'cuff_seated':
             relation = 'sightline_uncertain'
-    side_status = {side: ('seated' if side in seated else 'unconfirmed')
-                   for side in ('left_wrist', 'right_wrist')}
-    # Keep a localized miss only if the reviewer actually traced that side in the frames.
-    for proof in review['wrist_proofs']:
-        if (verdict == 'lost' and proof['side'] not in seated and proof['side'] in side_status
-                and proof['visual_trace'].strip() and len(set(proof['views']) & contributing) >= 2):
-            side_status[proof['side']] = relation
+    side_status = wrist_side_status(review['wrist_proofs'], seated, contributing)
     return dict(verdict=verdict, wrist_relation=relation, wrist_proofs=review['wrist_proofs'],
                 seated_wrists=sorted(seated), wrist_side_status=side_status)
 
 
-def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False):
+def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False, localized_sides=False):
     if not start < immediate < settled:
         raise ValueError('probe needs three distinct acknowledged boundaries')
     actor = factory(f'probe-{start:06d}-{settled:06d}')
@@ -147,10 +164,14 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
             'first_wrist_lost. Use overhead_pass for fabric crossing above the wrist, loose_drape for fabric '
             'resting atop without an encircling cuff, fingertip_outside for a visible missed sleeve, and '
             'sightline_uncertain for unresolved geometry. Include seated contralateral proof even on a miss.')
+    schema = WRIST_REVIEW if wrist_proof else REVIEW_SCHEMA
+    if wrist_proof and localized_sides:
+        schema = localized_wrist_schema()
+        prompt += (' In each side record side_relation only for that exact traced side. If one wrist is '
+                   'outside and the other is hidden, mark the hidden side sightline_uncertain.')
     begun = monotonic()
     try:
-        result = actor.invoke(prompt, [frames / f'{n:06d}.jpg' for n in (start, immediate, settled)],
-                              WRIST_REVIEW if wrist_proof else REVIEW_SCHEMA)
+        result = actor.invoke(prompt, [frames / f'{n:06d}.jpg' for n in (start, immediate, settled)], schema)
         review = result['decision']
         verdict, views, evidence = review['verdict'], list(dict.fromkeys(review['views'])), review['evidence']
         if (verdict not in ('lost', 'retained', 'uncertain') or not set(views) <= set(CAMERAS)

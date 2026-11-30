@@ -6,7 +6,7 @@ import tempfile
 
 import numpy as np
 
-from participant.collection.atlas import CAMERAS, GATES, MILESTONES, SETTLE_STEPS
+from participant.collection.atlas import CAMERAS, GATES, MILESTONES, SETTLE_STEPS, wrist_side_status
 from participant.collection.named_actions import CHANNELS
 
 
@@ -210,7 +210,8 @@ def _trace(output, row):
                       views=views, evidence=e['evidence'], motion_qualified=qualified)
         if 'wrist_relation' in e:
             result.update(wrist_relation=e['wrist_relation'], wrist_proofs=e.get('wrist_proofs', []),
-                          wrist_side_status=e.get('wrist_side_status', {}), seated_wrists=e.get('seated_wrists', []))
+                          wrist_side_status=wrist_side_status(e.get('wrist_proofs', []),e.get('seated_wrists', []),views),
+                          seated_wrists=e.get('seated_wrists', []))
         if skill != 'none':
             trials.append(dict(result, skill_id=skill, proof_robot=robot,
                                action=action, valid=valid, actual_seed=row.get('actual_seed')))
@@ -235,8 +236,8 @@ def refresh_registry(output, rows):
     output = Path(output)
     path = output / 'atlas' / 'skills.json'
     path.parent.mkdir(parents=True, exist_ok=True)
-    previous = json.loads(path.read_text()) if path.exists() else {}
-    sources = dict(previous.get('sources', {}))
+    stored = path.read_text() if path.exists() else ''
+    sources = json.loads(stored).get('sources', {}) if stored else {}
     for row in rows:
         if (row.get('status') != 'closed' or row.get('qc') is not True or not row.get('reset_verified')
                 or row.get('evaluation_valid') is False or (row.get('experiment') or {}).get('role') == 'heldout'):
@@ -249,6 +250,13 @@ def refresh_registry(output, rows):
             continue
         cards, trials, failures = _trace(output, row)
         sources[run] = dict(cards=cards, trials=trials, failures=failures, actual_seed=row.get('actual_seed'))
+    # Old experiments reported one global wrist relation. Preserve raw receipts and
+    # normalize the supervisor-side projection without assigning that miss to an occluded side.
+    for source in sources.values():
+        for record in (*source['trials'], *source['failures']):
+            if 'wrist_proofs' in record:
+                record['wrist_side_status'] = wrist_side_status(record['wrist_proofs'],
+                        record.get('seated_wrists', []), record.get('views', []))
     cards = {c['id']: dict(c, claimed_reuses=0, reuses=0, retained=0, lost=0, uncertain=0, failures=0,
                            unmatched_claims=0, unqualified_claims=0, distinct_reuse_seeds=[],
                            source_actual_seed=source.get('actual_seed'), distinct_cross_seed_reuse_seeds=[])
@@ -281,9 +289,10 @@ def refresh_registry(output, rows):
         card['status'] = 'reproduced_in_training' if card['retained'] else 'candidate'
     registry = dict(schema='atlas-public-skill-memory-v2', count_definitions=COUNT_DEFINITIONS,
                     cards=cards, sources=sources)
-    if registry != previous:
+    encoded = json.dumps(registry,ensure_ascii=False,allow_nan=False)
+    if encoded != stored:
         with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
-            json.dump(registry, stream, ensure_ascii=False, allow_nan=False)
+            stream.write(encoded)
             tmp = stream.name
         os.replace(tmp, path)
     return registry

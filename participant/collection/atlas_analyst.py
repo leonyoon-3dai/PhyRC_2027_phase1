@@ -10,7 +10,7 @@ import re
 import tempfile
 import time
 
-from participant.collection.atlas import GATES, MILESTONES
+from participant.collection.atlas import GATES, MILESTONES, wrist_side_status
 from participant.collection.atlas_skills import read_events
 
 MODEL, EFFORT = 'gpt-6.2-astra', 'ultra'
@@ -86,7 +86,8 @@ def compile_digest(output, campaign, basis_block):
                              motion_qualified=e.get('motion_qualified'), wrist_relation=e.get('wrist_relation'),
                              reviewer_wall_s=e.get('review_wall_s',e.get('wall_s')),
                              action_decision_index=actions[start].get('decision_index'),
-                             wrist_side_status=e.get('wrist_side_status',{}), applied_action=action)
+                             wrist_side_status=(wrist_side_status(e.get('wrist_proofs',[]),e.get('seated_wrists',[]),e['views'])
+                                               if 'wrist_relation' in e else {}), applied_action=action)
             counts.setdefault(gate,Counter())[verdict] += 1
     # Limit context without losing stage totals. Include verified source skills as the whitelist of
     # known positive motions: a raw historical camera verdict alone can include jaw-only captures.

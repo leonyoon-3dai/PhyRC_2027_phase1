@@ -118,3 +118,32 @@ class SkillMemoryTests(unittest.TestCase):
         rotated[0,3:] = 0
         self.assertIsNone(skills.measured_rotation({'grasp_pose_base':poses},{'grasp_pose_base':rotated})
                           ['grasp_pose_base'][0])
+
+    def test_global_miss_never_labels_the_other_occluded_wrist(self):
+        from participant.collection.atlas import wrist_side_status
+        views = ['overview','robot_0_head']
+        target = dict(side='right_wrist',sleeve_path='opening_A',visual_trace='finger outside',views=views)
+        hidden = dict(side='left_wrist',sleeve_path='unresolved',visual_trace='occluded',views=views)
+        self.assertEqual(wrist_side_status([target,hidden],[],views),
+                         {'right_wrist':'unconfirmed','left_wrist':'unconfirmed'})
+        target['side_relation']='fingertip_outside'
+        hidden['side_relation']='sightline_uncertain'
+        self.assertEqual(wrist_side_status([target,hidden],[],views),
+                         {'right_wrist':'fingertip_outside','left_wrist':'sightline_uncertain'})
+        hidden['side_relation']='fingertip_outside'
+        self.assertEqual(wrist_side_status([target,hidden],[],views)['left_wrist'],'unconfirmed')
+
+    def test_frozen_first_block_uses_original_wrist_schema_on_both_arms(self):
+        from unittest.mock import Mock
+        from participant.collection.atlas import blinded_probe
+        for later in (False, True):
+            actor = Mock()
+            actor.invoke.return_value = dict(decision=dict(verdict='lost',views=['overview','robot_0_head'],
+                wrist_relation='fingertip_outside',wrist_proofs=[],partial_gain='none',evidence='outside'))
+            diagnostic = blinded_probe(lambda name:actor,Path('.'),'one_wrist','follow the rim',10,15,17,
+                                       wrist_proof=True,localized_sides=later)
+            schema = actor.invoke.call_args.args[2]
+            wrist = schema['properties']['wrist_proofs']['items']
+            self.assertEqual('side_relation' in wrist['required'],later)
+            self.assertEqual(diagnostic['verdict'],'lost')
+            self.assertEqual(set(diagnostic['wrist_side_status'].values()),{'unconfirmed'})
