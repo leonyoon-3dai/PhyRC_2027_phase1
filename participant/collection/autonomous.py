@@ -1,5 +1,6 @@
 """GPT owns every dressing action. A human may request a hold between bounded actions."""
 import json
+import os
 import time
 
 import numpy as np
@@ -52,12 +53,38 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
     schema = dict(action_schema, required=[*action_schema['required'], 'observation_review'],
                   properties=dict(action_schema['properties'], observation_review=REVIEW_SCHEMA))
     atlas = None
+    v4 = False
+    run_started = time.monotonic()
+    assigned_transport = None
+    first_grasp_robot = None
+    bilateral_retained = False
     if getattr(args, 'atlas_goal', None):
-        from participant.collection.atlas import Progress, GUIDE, SCHEMA, SETTLE_STEPS, blinded_probe
+        from participant.collection.atlas import Progress, GATES, GUIDE, SCHEMA, SETTLE_STEPS, blinded_probe
         atlas = Progress(args.atlas_goal)
         schema['required'].append('atlas_observation')
         schema['properties']['atlas_observation'] = SCHEMA
         task += '\n\n' + GUIDE
+        from participant.collection.atlas import VERSION, WRIST_GUIDE, WRIST_GATES, WRIST_CORRECTIONS
+        v4 = os.environ.get('PHYRC_ATLAS_METHOD_VERSION') == VERSION
+        if v4:
+            from participant.collection import atlas_skills as skills
+            ids = [i for i in os.environ.get('PHYRC_ATLAS_SKILL_IDS', '').split(',') if i]
+            assigned_transport = int(os.environ['PHYRC_ATLAS_TRANSPORT_STEPS'])
+            if assigned_transport not in (5, 20):
+                raise ValueError('invalid Atlas first transport assignment')
+            manifest.update(atlas_skill_ids=ids, atlas_method_version=VERSION,
+                            atlas_first_transport_limit=assigned_transport)
+            schema['properties']['atlas_observation'] = skills.annotated_schema(SCHEMA, ids)
+            task += WRIST_GUIDE
+            task += ('\nSelect proof_robot (robot_0 or robot_1) for each grasp test; use none for other gates. '
+                     'First close on a visible fold as setup with probe_gate=none. Then lift that same pad '
+                     'at least +0.05 normalized with its grip held closed for a short load test. For the '
+                     'second support, lift the OTHER fold while preserving the tested first grip. '
+                     'Mark transport_toward_hands true on travel carrying both ends toward the hand waypoint. '
+                     f'For the FIRST clear transport segment request up to {assigned_transport} transitions, '
+                     'stopping sooner if the route demands it. Predict the visibility of BOTH folds at settling. '
+                     'Verify carried_to_hands at the common waypoint directly in front of both identifiable hands.')
+
     study_stop = getattr(args, 'slot_study_stop_step', None)
     action_limit = study_stop or args.max_steps
     supervised_close = args.until_full_score_or_feedback
@@ -140,6 +167,16 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             prompt += atlas.recovery_prompt()
             if atlas.recovery.get('active'):
                 prompt += ' Send an actual bounded adjustment or proof motion; the supervisor supplies passive settle steps.'
+        if v4:
+            wrist = manifest.get('atlas_wrist_diagnostic', {})
+            if wrist:
+                prompt += '\nLast tested wrist passage: ' + json.dumps(wrist, ensure_ascii=False)
+                prompt += ' ' + WRIST_CORRECTIONS.get(wrist.get('wrist_relation'), '')
+            if manifest.get('atlas_setup_feedback'):
+                prompt += '\n' + manifest['atlas_setup_feedback']
+            transport = manifest.get('atlas_first_transport')
+            if transport and transport.get('verdict'):
+                prompt += '\nSettled public-camera review of the first transport: ' + transport['verdict'] + ' ' + transport['evidence']
         if direction:
             prompt += '\nHuman direction from the reviewed public clip: ' + direction
         prompt += '\nPublic interface: ' + json.dumps(interface, allow_nan=False)
@@ -171,6 +208,10 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 raise ValueError('expected an act decision in supervisor-terminated collection')
             action = validate_decision(decision)
             if atlas:
+                if v4 and (atlas_data.get('skill_id') not in ('none', *ids)
+                           or atlas_data.get('proof_robot') not in ('none', 'robot_0', 'robot_1')
+                           or type(atlas_data.get('transport_toward_hands')) is not bool):
+                    raise ValueError('missing or invalid Atlas skill or movement annotation')
                 observation, endpoint = atlas.observe(atlas_data, manifest['simulation_steps'], summary['labels'])
                 if atlas.recovery.get('active') and not np.any(action):
                     raise ValueError('recovery action needs a physical adjustment or proof command')
@@ -306,7 +347,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         sample, _ = web.score_at(step)
         if sample is None:
             raise RuntimeError(f'official score sample missing at acknowledged step {step}')
-        return sample['raw_points'] == 50
+        return sample['raw_points'] == 50 and (not v4 or sample.get('success') is True)
 
     register_autonomy(journal, run)
     try:
@@ -357,10 +398,61 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 web.direction = summary['next_prompt']
             web.stage, web.assessment = decision['stage'], decision['visual_assessment']
             probe = manifest['atlas_progress']['next_probe'] if atlas else 'none'
+            first_transport = False
+            robot = None
+            eligible = True
+            if v4:
+                observation = manifest['atlas_progress']
+                role = observation.get('proof_robot', 'none')
+                robot = {'robot_0': 0, 'robot_1': 1}.get(role)
+                if probe not in ('none', 'first_supported_grasp') and first_grasp_robot is None:
+                    probe = 'first_supported_grasp'
+                    observation['next_prediction'] = GATES[probe]
+                elif probe not in ('none', *skills.GRASPS) and not bilateral_retained:
+                    probe = 'two_supported_grasps'
+                    observation['next_prediction'] = GATES[probe]
+                elif probe in WRIST_GATES and probe != 'one_wrist':
+                    seated = manifest.get('atlas_seated_wrists', [])
+                    if not seated:
+                        probe = 'one_wrist'
+                    elif probe in ('one_elbow', 'both_elbows') and not manifest.get('atlas_current_bilateral_wrists'):
+                        probe = 'both_wrists'
+                    if probe != observation['next_probe']:
+                        observation['next_prediction'] = GATES[probe] + WRIST_GUIDE
+                first_transport = (bilateral_retained and not atlas.recovery.get('active')
+                                   and 'atlas_first_transport' not in manifest
+                                   and (observation.get('transport_toward_hands') or probe == 'carried_to_hands'
+                                        or (decision['stage'] == 'transport' and probe in ('none', 'carried_to_hands')))
+                                   and skills.command_eligible('transport_support', action)
+                                   and action_limit - step > SETTLE_STEPS)
             if atlas:
+                original_steps = model_steps
                 probe, prediction, model_steps = atlas.reserve(
                     probe, manifest['atlas_progress']['next_prediction'], model_steps, action_limit - step)
-                if probe != 'none':
+                if v4 and probe != 'none':
+                    eligible = (skills.command_eligible(probe, action, robot) and
+                                (probe != 'two_supported_grasps' or
+                                 (first_grasp_robot is not None and (robot != first_grasp_robot or
+                                  'two_supported_grasps' in manifest.get('atlas_verified_landmarks', {})))))
+                    if not eligible:
+                        manifest['atlas_setup_feedback'] = (f'The preceding {probe} command was preparatory. '
+                            'Name and physically displace the tested pad, keeping its support closed. '
+                            'For the second grasp lift the opposite pad; keep the established side as anchor.')
+                        event(dict(type='atlas_proof_ineligible', step=step, gate=probe,
+                                   proof_robot=robot, decision_index=index, reason='no_gate_specific_command'))
+                        # Allow alignment without burning a recovery proof. At the end of a bounded
+                        # recovery preparation window an untestable action counts as uncertain.
+                        if not (atlas.recovery.get('active') and
+                                atlas.recovery['setup_used'] >= atlas.recovery['setup_limit']):
+                            probe = 'none'
+                    else:
+                        manifest.pop('atlas_setup_feedback', None)
+                if first_transport:
+                    model_steps = min(original_steps, assigned_transport, action_limit - step - SETTLE_STEPS)
+                    manifest['atlas_first_transport'] = dict(start_step=step,
+                        assigned_steps=assigned_transport, requested_steps=original_steps,
+                        intended_steps=model_steps, decision_index=index, verdict='pending', evidence='')
+                if probe != 'none' or first_transport:
                     settle = SETTLE_STEPS
                 manifest['atlas_progress'].update(next_probe=probe, next_prediction=prediction,
                                                  recovery=dict(atlas.recovery))
@@ -376,7 +468,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 event(dict(type='atlas_test_planned', decision_index=index, step=step, gate=probe,
                            prediction=manifest['atlas_progress']['next_prediction'],
                            intended_steps=duration, settled_steps_requested=SETTLE_STEPS))
+            if v4 and (probe != 'none' or first_transport):
+                prior_pose = {k: np.asarray(obs[k]).copy() for k in skills.POSE_KEYS if k in obs}
+                prior_grips = skills.closed_grips(obs)
             execute(action, duration, 'model', index, decision['reason'])
+            if v4 and (probe != 'none' or first_transport):
+                delta = skills.measured_motion(prior_pose, obs)
+                moved_grips = skills.closed_grips(obs)
             if atlas and atlas.recovery.get('active') and probe == 'none':
                 atlas.note_setup()
                 manifest['atlas_progress']['recovery'] = dict(atlas.recovery)
@@ -394,27 +492,97 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             if goal_reached:
                 boundary('full_score', None, 'full_score')
                 return obs
-            if probe != 'none' and active and acknowledged_step == immediate + SETTLE_STEPS:
-                manifest['activity'] = 'independent_review'
-                manifest['reviewer_calls'] = manifest.get('reviewer_calls', 0) + 1
-                persist()
-                begun_review = time.monotonic()
-                try:
-                    diagnostic = blinded_probe(web.actor_factory, web.frames, probe,
-                                               manifest['atlas_progress']['next_prediction'],
-                                               step, immediate, acknowledged_step)
-                except Exception as exc:
-                    event(dict(type='atlas_review_error', step=acknowledged_step, error=str(exc)))
-                    boundary('reviewer_error', summary, 'reviewer_error')
-                    return obs
-                finally:
-                    manifest['reviewer_wall_s'] = manifest.get('reviewer_wall_s', 0) + time.monotonic() - begun_review
+            reviews = ([('transport_support', 'Both folds move with their respective pads toward the visible hands '
+                         'and remain held after settling.')] if first_transport else [])
+            if probe != 'none':
+                reviews.append((probe, manifest['atlas_progress']['next_prediction']))
+            for gate, predicted in reviews:
+                if not active or acknowledged_step != immediate + SETTLE_STEPS:
+                    break
+                physical = not v4 or (skills.motion_qualified(gate, action, delta, robot) and
+                    skills.held_during_proof(gate, robot, prior_grips, moved_grips, skills.closed_grips(obs))
+                    and (gate == 'transport_support' or eligible))
+                if physical:
+                    manifest['activity'] = 'independent_review'
+                    manifest['reviewer_calls'] = manifest.get('reviewer_calls', 0) + 1
+                    persist()
+                    begun_review = time.monotonic()
+                    try:
+                        check = {'wrist_proof': True} if v4 and gate in WRIST_GATES else {}
+                        diagnostic = blinded_probe(web.actor_factory, web.frames, gate, predicted, step,
+                                                   immediate, acknowledged_step, **check)
+                    except Exception as exc:
+                        event(dict(type='atlas_review_error', step=acknowledged_step, error=str(exc)))
+                        boundary('reviewer_error', summary, 'reviewer_error')
+                        return obs
+                    finally:
+                        duration_review = time.monotonic() - begun_review
+                        manifest['reviewer_wall_s'] = manifest.get('reviewer_wall_s', 0) + duration_review
+                else:
+                    diagnostic = dict(gate=gate, prediction=predicted, start_step=step,
+                        action_end_step=immediate, settled_step=acknowledged_step, verdict='uncertain',
+                        partial_gain='none', views=[], evidence='지정된 파지 유지·시험 변위 조건을 충족하지 않아 지지를 확인할 수 없음.',
+                        wall_s=0)
+                if v4:
+                    diagnostic.update(proof_robot=robot if gate in skills.GRASPS else None,
+                                      motion_qualified=bool(physical), measured_displacement_m=delta,
+                                      closed_grips_before_immediate_settled=[prior_grips, moved_grips, skills.closed_grips(obs)],
+                                      skill_id=(manifest['atlas_progress']['skill_id']
+                                                if gate == manifest['atlas_progress']['probe_gate'] else 'none'))
+                    metrics = dict(diagnostic, actor_calls=manifest['actor_calls_attempted'],
+                                   reviewer_calls=manifest.get('reviewer_calls', 0),
+                                   review_wall_s=diagnostic['wall_s'], wall_s=round(time.monotonic()-run_started, 3))
+                    if gate == 'transport_support':
+                        manifest['atlas_first_transport'].update(metrics, actual_steps=immediate-step)
+                        event(dict(type='atlas_transport_probe', **manifest['atlas_first_transport']))
+                        if diagnostic['verdict'] != 'retained':
+                            bilateral_retained = False
+                            atlas.begin_recovery('two_supported_grasps', diagnostic['verdict'], acknowledged_step)
+                            manifest['atlas_progress']['recovery'] = dict(atlas.recovery)
+                            persist()
+                            break  # a lost or occluded support invalidates a simultaneous downstream claim
+                        persist()
+                        continue
+                    if gate in WRIST_GATES and 'wrist_relation' in diagnostic:
+                        manifest['atlas_wrist_diagnostic'] = {k: diagnostic[k] for k in
+                            ('gate', 'verdict', 'settled_step', 'wrist_relation', 'seated_wrists', 'evidence')}
+                        manifest['atlas_seated_wrists'] = diagnostic['seated_wrists']
+                        if gate != 'one_wrist' or diagnostic['verdict'] != 'retained':
+                            manifest['atlas_current_bilateral_wrists'] = (diagnostic['verdict'] == 'retained'
+                                                                         and len(diagnostic['seated_wrists']) == 2)
+                    if diagnostic['verdict'] == 'retained':
+                        manifest.setdefault('atlas_gate_metrics', {}).setdefault(gate, metrics)
+                    if gate == 'carried_to_hands' and diagnostic['verdict'] == 'retained':
+                        manifest.setdefault('atlas_transport_endpoint', metrics)
+                    if gate == 'first_supported_grasp' and diagnostic['verdict'] == 'retained':
+                        first_grasp_robot = robot
+                    if gate == 'two_supported_grasps':
+                        bilateral_retained = diagnostic['verdict'] == 'retained'
                 outcome = atlas.record_probe(diagnostic)
+                if v4 and gate in WRIST_GATES and atlas.recovery.get('active') and 'wrist_relation' in diagnostic:
+                    recovery = atlas.recovery
+                    seated = manifest['atlas_seated_wrists']
+                    if not seated:
+                        recovery['gate'] = 'one_wrist'
+                    elif not manifest.get('atlas_current_bilateral_wrists'):
+                        recovery['gate'] = 'both_wrists'
+                    correction = WRIST_CORRECTIONS.get(diagnostic['wrist_relation'])
+                    if correction:
+                        recovery['instruction'] = correction
                 manifest['atlas_diagnostic'] = diagnostic
                 counts = manifest.setdefault('atlas_verdicts', {'retained': 0, 'lost': 0, 'uncertain': 0})
                 counts[diagnostic['verdict']] += 1
                 if diagnostic['verdict'] == 'retained':
-                    manifest.setdefault('atlas_verified_landmarks', {}).setdefault(probe, acknowledged_step)
+                    verified = manifest.setdefault('atlas_verified_landmarks', {})
+                    new_gate = gate not in verified
+                    verified.setdefault(gate, acknowledged_step)
+                    if v4 and checkpoint_control and (new_gate or
+                            manifest.get('atlas_milestone_checkpoints', {}).get(gate, {}).get('status') != 'saved'):
+                        record = checkpoint_control.save_milestone(sim, acknowledged_step, obs, gate,
+                                                                  rejected=checkpoint_rejected)
+                        if record is not None:
+                            manifest.setdefault('atlas_milestone_checkpoints', {})[gate] = record
+                            event(dict(type='atlas_milestone_checkpoint', **record))
                 if atlas.last_gate_advance_step == acknowledged_step:
                     manifest['last_progress_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
                 manifest['atlas_progress'].update(best_milestone=atlas.best_milestone,

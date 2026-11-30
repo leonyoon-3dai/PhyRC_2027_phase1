@@ -1,7 +1,7 @@
 """Public-camera visual endpoints for fresh Dressing Atlas collections."""
 from time import monotonic
 
-VERSION = 'bounded-recovery-v3'
+VERSION = 'skill-reuse-v4'
 TRIAL_BUDGET = 320
 STALL_SECONDS = 240
 STALL_DECISIONS = 6
@@ -58,13 +58,81 @@ GUIDE = """For atlas_observation report only the CURRENT cloth/body relationship
 GUIDE += """ Before acting, select probe_gate and write one SHORT prospective prediction for that NEXT action, with which fold/limb and camera to watch. Use none for approach, straightforward transport and gross positioning. At a new grasp, opening, wrist or elbow test use one bounded 2–5 step action, then two neutral settling steps are added by the supervisor. A separate reviewer receives before/immediate/settled public camera panels. For wrist tests trace the intended hand, wrist line and garment opening; a visible hand or cloth edge alone is insufficient. Once two supports are verified, travel toward the hands promptly. On a failed test keep the useful support and change one contact or sightline variable in a bounded recovery. Do not request the same already-proven test on ordinary travel. Verify bilateral elbows twice at separate settled boundaries before ending."""
 
 
-def blinded_probe(factory, frames, gate, prediction, start, immediate, settled):
+WRIST_GATES = ('one_wrist', 'both_wrists', 'one_elbow', 'both_elbows')
+WRIST_RELATIONS = ('cuff_seated', 'overhead_pass', 'loose_drape', 'fingertip_outside',
+                   'first_wrist_lost', 'sightline_uncertain')
+WRIST_CORRECTIONS = {
+    'overhead_pass': 'Keep any seated cuff and good support. Back the free mouth away from the hand. Reopen the yellow lower span and bring the intended sleeve entrance to fingertip height before a short forward test.',
+    'loose_drape': 'Unload the loose top panel, trace the real sleeve opening and widen it between the supported edges. Re-align its interior with the fingertip.',
+    'fingertip_outside': 'Preserve the seated side and retreat the free mouth just beyond the fingertip. Align the fingertip inside the actual sleeve tunnel before advancing.',
+    'first_wrist_lost': 'Stop elbow travel. Preserve any seated side, re-open and reseat the lost wrist; verify both distinct cuff paths again.',
+    'sightline_uncertain': 'Hold the good side and change the free pad or approach sightline to expose fingertip, cuff edge, and forearm together.',
+}
+WRIST_GUIDE = (' At the hand waypoint, widen the visible yellow lower hem between both grippers to expose the opening. '
+    'Trace the first reachable hand from fingertip to forearm. Place that fingertip INSIDE the intended sleeve mouth, '
+    'then advance the cuff over the hand and confirm a closed fabric rim around its wrist from two public views '
+    'after settling. Cloth crossing above a wrist, fingertip contact or loose fabric resting on a wrist fails the test. '
+    'Keep that seated side supported while reopening and realigning the other sleeve with its own fingertip. '
+    'Prove both wrists through distinct sleeve paths before advancing above the elbows.')
+WRIST_PROOF_FIELDS = {
+    'sleeve_path': {'type':'string', 'enum':['opening_A', 'opening_B', 'unresolved']},
+    'side': {'type': 'string', 'enum': ['left_wrist', 'right_wrist']},
+    'views': {'type': 'array', 'items': {'type': 'string', 'enum': list(CAMERAS)}},
+    'traced_fingertip_inside_sleeve': {'type': 'boolean'},
+    'cuff_encircles_wrist': {'type': 'boolean'}, 'retained_after_settle': {'type': 'boolean'},
+    'visual_trace': {'type': 'string'},
+}
+WRIST_REVIEW = dict(REVIEW_SCHEMA, required=[*REVIEW_SCHEMA['required'], 'wrist_relation', 'wrist_proofs'],
+    properties=dict(REVIEW_SCHEMA['properties'], wrist_relation={'type':'string', 'enum':list(WRIST_RELATIONS)},
+                    wrist_proofs={'type':'array', 'items':{'type':'object', 'additionalProperties': False,
+                    'required':list(WRIST_PROOF_FIELDS), 'properties':WRIST_PROOF_FIELDS}}))
+
+
+def grounded_wrists(review, gate):
+    relation = review['wrist_relation']
+    if relation not in WRIST_RELATIONS:
+        raise ValueError('invalid wrist passage classification')
+    seated = {}
+    contributing = set(review['views'])
+    for proof in review['wrist_proofs']:
+        views = set(proof['views'])
+        if (proof['side'] in ('left_wrist', 'right_wrist') and proof.get('sleeve_path') in ('opening_A','opening_B') and
+                len(views) >= 2 and views <= contributing and
+                all(proof.get(k) is True for k in ('traced_fingertip_inside_sleeve', 'cuff_encircles_wrist',
+                                                   'retained_after_settle')) and proof['visual_trace'].strip()):
+            seated[proof['side']] = proof['sleeve_path']
+    if len(seated) == 2 and len(set(seated.values())) != 2:
+        seated.clear()
+    enough = len(seated) >= (1 if gate == 'one_wrist' else 2)
+    verdict = review['verdict']
+    if relation in ('overhead_pass', 'loose_drape', 'fingertip_outside', 'first_wrist_lost'):
+        verdict = 'lost'
+    elif verdict == 'retained' and (relation != 'cuff_seated' or not enough):
+        verdict = 'uncertain'
+        if relation == 'cuff_seated':
+            relation = 'sightline_uncertain'
+    side_status = {side: ('seated' if side in seated else 'unconfirmed')
+                   for side in ('left_wrist', 'right_wrist')}
+    # Keep a localized miss only if the reviewer actually traced that side in the frames.
+    for proof in review['wrist_proofs']:
+        if (verdict == 'lost' and proof['side'] not in seated and proof['side'] in side_status
+                and proof['visual_trace'].strip() and len(set(proof['views']) & contributing) >= 2):
+            side_status[proof['side']] = relation
+    return dict(verdict=verdict, wrist_relation=relation, wrist_proofs=review['wrist_proofs'],
+                seated_wrists=sorted(seated), wrist_side_status=side_status)
+
+
+def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False):
     if not start < immediate < settled:
         raise ValueError('probe needs three distinct acknowledged boundaries')
     actor = factory(f'probe-{start:06d}-{settled:06d}')
+    criterion = ('The SAME two identifiable folds continue to travel with their respective closed pads relative '
+                 'to a fixed reference as the robots move toward the hands. Both remain supported and the '
+                 'span stays open at settling. Reaching the hands is assessed separately.'
+                 if gate == 'transport_support' else GATES[gate])
     prompt = (f'Review only these five-view PUBLIC camera mosaics in chronological order: before '
               f'the action, immediately afterward, and after two neutral settling steps. Criterion: '
-              f'{GATES[gate]} Prospective prediction: {prediction}. Report retained only if the '
+              f'{criterion} Prospective prediction: {prediction}. Report retained only if the '
               'criterion is visible and persists in at least two distinct views at settling. '
               'Report lost for visible loss, failed capture or clearly missed passage; uncertain for '
               'occlusion, ambiguous anatomical continuity or inadequate motion. Name the contributing '
@@ -72,9 +140,17 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled):
               'a specific physical or visibility change persisting at the settled frame versus the before '
               'frame. Use none for motion or occlusion with no identifiable improvement. You may report '
               'partial progress without confirming the full target.')
+    if wrist_proof:
+        prompt += WRIST_GUIDE + (' Identify independently for each anatomical side which distinct sleeve mouth '
+            'contains its fingertip, and which cuff surrounds its wrist after settling. Label the two different sleeve mouths opening_A and opening_B within this review. Specify the two views '
+            'actually corroborating each side. If an already seated wrist leaves its cuff, report '
+            'first_wrist_lost. Use overhead_pass for fabric crossing above the wrist, loose_drape for fabric '
+            'resting atop without an encircling cuff, fingertip_outside for a visible missed sleeve, and '
+            'sightline_uncertain for unresolved geometry. Include seated contralateral proof even on a miss.')
     begun = monotonic()
     try:
-        result = actor.invoke(prompt, [frames / f'{n:06d}.jpg' for n in (start, immediate, settled)], REVIEW_SCHEMA)
+        result = actor.invoke(prompt, [frames / f'{n:06d}.jpg' for n in (start, immediate, settled)],
+                              WRIST_REVIEW if wrist_proof else REVIEW_SCHEMA)
         review = result['decision']
         verdict, views, evidence = review['verdict'], list(dict.fromkeys(review['views'])), review['evidence']
         if (verdict not in ('lost', 'retained', 'uncertain') or not set(views) <= set(CAMERAS)
@@ -85,10 +161,13 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled):
             raise ValueError('invalid partial gain')
         if verdict == 'retained' and len(views) < 2:
             verdict = 'uncertain'
-        return dict(gate=gate, prediction=prediction, verdict=verdict, views=views,
+        result = dict(gate=gate, prediction=prediction, verdict=verdict, views=views,
                     partial_gain=gain if views else 'none',
                     evidence=evidence, start_step=start, action_end_step=immediate,
                     settled_step=settled, wall_s=round(monotonic()-begun, 3))
+        if wrist_proof:
+            result.update(grounded_wrists(dict(review, verdict=verdict), gate))
+        return result
     finally:
         actor.close()
 

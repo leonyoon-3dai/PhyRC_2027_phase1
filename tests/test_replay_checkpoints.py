@@ -80,3 +80,29 @@ class ReplayCheckpointsTest(unittest.TestCase):
         self.control.close()
         state = json.loads(self.control.path.read_text())
         self.assertEqual(state['requests']['10']['status'], 'unreached')
+
+    def test_retained_milestone_reuses_numeric_slot_and_preserves_finish(self):
+        self.control.initialize(0, [7, 'finish'], max_step=20)
+        self.assertEqual(list(self.control.boundaries(0, 7)), [7])
+        sim = Simulator(7)
+        obs = {'simulation_time_s': sim.time, 'grasp_pose_base': np.ones((2, 7))}
+        self.control.save_due(sim, 7, obs, rejected=SaveRejected)
+        record = self.control.save_milestone(sim, 7, obs, 'first_supported_grasp', rejected=SaveRejected)
+        self.assertEqual(record['receipt']['key'], 'replay-000007')
+        self.assertEqual(record['public_pose']['grasp_pose_base'], [[1.] * 7] * 2)
+        self.assertIsNone(self.control.save_milestone(sim, 7, obs, 'first_supported_grasp', rejected=SaveRejected))
+        self.assertEqual(len(sim.calls), 3)
+        self.assertEqual(list(self.control.boundaries(7, 10)), [10])
+        self.assertTrue(self.control.begin_finish())
+        self.assertEqual(self.control.reuse_saved(7, 'finish')['receipt'], record['receipt'])
+
+    def test_milestone_rejection_can_retry_at_a_later_retained_boundary(self):
+        self.control.initialize(0, ['finish'], max_step=20)
+        for step, rejected in [(6, True), (9, False)]:
+            sim = Simulator(step, reject_save=rejected)
+            result = self.control.save_milestone(sim, step, {'simulation_time_s': sim.time},
+                                                 'two_supported_grasps', rejected=SaveRejected)
+            self.assertEqual(result['settled_step'], step)
+            self.assertEqual(sim.calls[-1][0], 'resume')
+        self.assertEqual(result['receipt']['key'], 'milestone-two_supported_grasps-000009')
+        self.assertEqual(json.loads(self.control.path.read_text())['milestones']['two_supported_grasps'], result)

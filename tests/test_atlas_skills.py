@@ -1,0 +1,89 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from participant.collection import atlas_skills as skills
+
+
+class SkillMemoryTests(unittest.TestCase):
+    def test_qualified_reuse_is_distinct_from_presentation_and_excludes_duplicate_reviews(self):
+        with TemporaryDirectory() as temp:
+            output = Path(temp)
+            gate = 'first_supported_grasp'
+            source = 'atlas-demo0015-a01'
+            skill_id = f'{source}-{gate}-3-10'
+            action = [[0.] * 9, [0.] * 9]
+            action[1][3] = .2
+            delta = {'grasp_pose_base': [[0,0,0],[0,0,.03]], 'base_pose_world': [[0,0,0],[0,0,0]]}
+            rows = []
+            def trace(n, step, verdict, use, *, qualified=True, qc=True):
+                run = f'atlas-demo{n:04}-a01'
+                d = output/'operator-traces'/run
+                d.mkdir(parents=True)
+                status = dict(run_id=run, demo=n, status='closed', qc=qc, reset_verified=True,
+                              actual_seed=543210+n, score=35)
+                rows.append(status)
+                probe = dict(type='atlas_probe', gate=gate, start_step=step, action_end_step=step+5,
+                    settled_step=step+7, verdict=verdict, views=['overview','robot_1_wrist'],
+                    evidence='same fold remained pinned' if verdict=='retained' else 'fold fell at settling',
+                    motion_qualified=qualified, skill_id=use, proof_robot=1, measured_displacement_m=delta)
+                events = [dict(type='atlas_observation', step=step, evidence='yellow fold at R1 pad', skill_id=use),
+                          dict(type='applied_segment', start_step=step, end_step=step+2, actual_steps=2,
+                               action_source='model', applied_action=action),
+                          dict(type='applied_segment', start_step=step+2, end_step=step+5, actual_steps=3,
+                               action_source='model', applied_action=action),
+                          dict(type='applied_segment', start_step=step+5, end_step=step+7, actual_steps=2,
+                               action_source='controller_settle', applied_action=[[0]*9,[0]*9]), probe, probe]
+                (d/'decisions.jsonl').write_text(''.join(json.dumps(e)+'\n' for e in events))
+            trace(15,3,'retained','none')
+            trace(16,8,'retained',skill_id)
+            trace(17,14,'lost',skill_id)
+            trace(18,15,'retained',skill_id,qualified=False)
+            trace(19,7,'retained',skill_id,qc=False)
+            registry = skills.refresh_registry(output,rows)
+            card = registry['cards'][skill_id]
+            self.assertEqual((card['reuses'],card['retained'],card['failures']),(3,1,2))
+            self.assertEqual(card['distinct_reuse_seeds'],[543226])
+            self.assertEqual(card['status'],'reproduced_in_training')
+            self.assertEqual(len(registry['cards']),2)
+            self.assertEqual(skills.select_skills(registry),[skill_id])
+            prompt = skills.actor_skill_prompt(registry,[skill_id])
+            self.assertIn('yellow fold at R1 pad',prompt)
+            for private in ['543226','actual_seed','score','distinct_reuse','motion_qualified']:
+                self.assertNotIn(private,prompt)
+            stored = (output/'atlas/skills.json').read_bytes()
+            self.assertEqual(skills.refresh_registry(output,rows),registry)
+            self.assertEqual((output/'atlas/skills.json').read_bytes(),stored)
+
+    def test_grasp_load_requires_target_command_and_measured_height(self):
+        a = [[0.]*9,[0.]*9]
+        a[1][8] = 1.
+        a[0][3] = .2
+        delta = {'grasp_pose_base': [[0,0,.03],[0,0,.0001]], 'base_pose_world': [[0,0,0],[.1,0,0]]}
+        self.assertFalse(skills.motion_qualified('first_supported_grasp',a,delta,1))
+        a[1][3]=.2
+        self.assertFalse(skills.motion_qualified('first_supported_grasp',a,delta,1))
+        delta['grasp_pose_base'][1][2]=.01
+        self.assertTrue(skills.motion_qualified('first_supported_grasp',a,delta,1))
+        a[1][8] = -1.
+        self.assertFalse(skills.motion_qualified('first_supported_grasp',a,delta,1))
+
+    def test_wrist_path_review_rejects_overpass_hidden_cuff_and_same_opening(self):
+        from participant.collection.atlas import grounded_wrists
+        views = ['overview','robot_1_wrist']
+        def proof(side, sleeve):
+            return dict(side=side,sleeve_path=sleeve,views=views,traced_fingertip_inside_sleeve=True,
+                        cuff_encircles_wrist=True,retained_after_settle=True,visual_trace='same sleeve cuff past wrist')
+        left, right = proof('left_wrist','opening_A'), proof('right_wrist','opening_B')
+        review = dict(views=views,verdict='retained',wrist_relation='cuff_seated',wrist_proofs=[left,right])
+        self.assertEqual(grounded_wrists(review,'one_elbow')['verdict'],'retained')
+        for relation in ('overhead_pass','fingertip_outside','loose_drape','first_wrist_lost'):
+            result = grounded_wrists(dict(review,wrist_relation=relation,wrist_proofs=[left]),'both_wrists')
+            self.assertEqual(result['verdict'],'lost')
+            self.assertEqual(result['seated_wrists'],['left_wrist'])
+        for invalid in (dict(right,views=['overview']),dict(right,sleeve_path='opening_A'),
+                        dict(right,cuff_encircles_wrist=False),dict(right,traced_fingertip_inside_sleeve=False)):
+            result = grounded_wrists(dict(review,wrist_proofs=[left,invalid]),'both_elbows')
+            self.assertEqual(result['verdict'],'uncertain')
+            self.assertEqual(result['wrist_relation'],'sightline_uncertain')

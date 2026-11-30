@@ -235,11 +235,17 @@ class PreserveCollectionTest(unittest.TestCase):
     def test_guided_artifacts_preserved_without_inbox_or_runtime(self):
         self.guided_fixture()
         slot, receipt = self.checkpoint_fixture(self.collection / 'checkpoints/start', self.run)
+        milestone, milestone_receipt = self.checkpoint_fixture(
+            self.collection / 'checkpoints/milestone-two_supported_grasps-000105', self.run)
+        control = self.trace / 'replay-checkpoints.json'
+        self.write(control, {'milestones': {'two_supported_grasps':
+                                             {'status': 'saved', 'receipt': milestone_receipt}}})
         self.write(self.trace / 'start-checkpoint.json', {'active': True, 'held': True, 'checkpoint': receipt})
         result = preservation.preserve(self.root, self.run, 'guided')
         stage = self.root / result['stage_relative_path']
         inventory = artifacts.verify(stage)
         expected = [slot, slot.parent / 'receipt.json', self.trace / 'start-checkpoint.json',
+                    milestone, milestone.parent / 'receipt.json', control,
                     self.trace / 'user-review/hold-0001/public_depth.npz',
                     self.collection / 'supervisor_state.json',
                     self.collection / 'slot_reset/before_settle.npz', self.obs / 'overview.png']

@@ -24,7 +24,7 @@ COLLECTION_REQUIRED = {'capture.json', 'policy.hdf5', 'audit.hdf5', 'operator.js
 COLLECTION_OPTIONAL = {'evaluation_summary.json', 'step_timings.jsonl', 'validation.json'}
 EVALUATION_FILES = {'result.json', 'samples.jsonl', 'score_events.jsonl', 'score_samples.jsonl'}
 TRACE_REQUIRED = {'attempt.json', 'decisions.jsonl', 'prompt.txt', 'review_gate.json'}
-TRACE_OPTIONAL = {'score_segments.json'}
+TRACE_OPTIONAL = {'score_segments.json', 'replay-checkpoints.json'}
 OBS_REQUIRED = {'observation.json', 'public_depth.npz', 'overview.png', 'robot_0_wrist.png',
                 'robot_1_wrist.png', 'robot_0_head.png', 'robot_1_head.png'}
 OBS_OPTIONAL = {'current_wrist_depth.json', 'current_wrist_depth.png'}

@@ -162,6 +162,83 @@ class AutonomousTests(unittest.TestCase):
         self.assertFalse(m['atlas_progress']['recovery']['active'])
         self.assertIn('Recovery round 2/2', actor.invoke.call_args.args[0])
 
+    def test_v4_physical_proofs_transport_and_common_waypoint(self):
+        def ask(gate, robot=None, steps=5, travel=False, close_only=False):
+            r = proposal(steps=steps)
+            a = np.zeros((2,9))
+            if close_only:
+                a[robot, 8] = 1
+            elif travel:
+                a[:,0] = 0.25
+            else:
+                a[robot,3] = 0.2
+            q = r['decision']
+            q['action'] = a.tolist()
+            q['atlas_observation'] = dict(milestone='jaw_at_rim', covered=[], evidence='fold at pad',
+                views=['overview', 'robot_1_wrist'], prediction='follow the same fold',
+                probe_gate=gate, proof_robot='none' if robot is None else f'robot_{robot}',
+                transport_toward_hands=travel,
+                skill_id='example' if gate == 'first_supported_grasp' and not close_only else 'none')
+            return r
+
+        dispatch = Simulator.dispatch
+        def move(sim, tool, args=None):
+            if tool == 'act':
+                a = np.array(args['action'])
+                # The opposite side is preclosed at this camera fixture boundary.
+                sim.obs['gripper_close_command'][0] = True
+                sim.obs['gripper_close_command'][a[:,8] > .5] = True
+                sim.obs['grasp_pose_base'][:,2] += a[:,3] * args['steps'] * .01
+                sim.obs['base_pose_world'][:,0] += a[:,0] * args['steps'] * .01
+            return dispatch(sim, tool, args)
+
+        def retained(factory, frames, gate, prediction, start, immediate, settled):
+            return dict(gate=gate, prediction=prediction, start_step=start, action_end_step=immediate,
+                settled_step=settled, verdict='retained', views=['overview','robot_1_wrist'],
+                evidence='selected fold follows and remains pinched', wall_s=.1, partial_gain='none')
+
+        for limit in (5, 20):
+            with self.subTest(limit=limit), patch.dict('os.environ', {
+                    'PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4','PHYRC_ATLAS_TRANSPORT_STEPS':str(limit),
+                    'PHYRC_ATLAS_SKILL_IDS':'example'}), patch.object(Simulator,'dispatch',move), patch(
+                    'participant.collection.atlas.blinded_probe',side_effect=retained):
+                events = []
+                # Jaw closure and the already proven first robot cannot establish two supports.
+                r = [ask('first_supported_grasp',1,close_only=True), ask('first_supported_grasp',1),
+                     ask('two_supported_grasps',1), ask('two_supported_grasps',0),
+                     ask('none',steps=20,travel=True), ask('carried_to_hands',steps=5,travel=True)]
+                horizon = 5 + 7 + 5 + 7 + limit + 2 + 7
+                _, _, m, _ = self.execute(r, atlas_goal='elbows', max_steps=horizon, scores=True,
+                    checkpoint_steps=('finish',), events=events)
+                self.assertEqual(len([e for e in events if e['type']=='atlas_proof_ineligible']),2)
+                self.assertEqual(m['atlas_first_transport']['actual_steps'],limit)
+                self.assertTrue(m['atlas_first_transport']['motion_qualified'])
+                self.assertEqual(m['atlas_first_transport']['settled_step'],24+limit+2)
+                self.assertEqual(m['atlas_transport_endpoint']['settled_step'],horizon)
+                self.assertEqual(m['atlas_transport_endpoint']['reviewer_calls'],4)
+                self.assertEqual(len(m['atlas_milestone_checkpoints']),3)
+                self.assertEqual(next(e for e in events if e['type']=='atlas_probe')['skill_id'],'example')
+
+    def test_v4_score_requires_evaluator_success_on_same_boundary(self):
+        responses = [proposal(steps=20) for _ in range(3)]
+        for r in responses:
+            r['decision']['atlas_observation'] = dict(milestone='approach', covered=[], evidence='table',
+                views=['overview'], prediction='', probe_gate='none', proof_robot='none',
+                transport_toward_hands=False, skill_id='none')
+        score = SegmentBridge.score_at
+        def report(bridge, step):
+            sample, path = score(bridge, step)
+            if sample:
+                sample = dict(sample, raw_points=50, success=step>=40)
+            return sample,path
+        with patch.dict('os.environ', {'PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4',
+                                      'PHYRC_ATLAS_TRANSPORT_STEPS':'5','PHYRC_ATLAS_SKILL_IDS':''}), patch.object(
+                SegmentBridge, 'score_at', report):
+            _, _, m, _ = self.execute(responses, atlas_goal='full_dressing', max_steps=60,
+                                      supervised_close=True, scores=True)
+        self.assertEqual(m['simulation_steps'],40)
+        self.assertEqual(m['autonomous_control']['close_reason'],'full_score')
+
     def test_auto_first_frame_grouped_full_actions_and_model_close(self):
         actor, sim, m, records = self.execute([proposal(steps=20), proposal(steps=20),
                                                proposal(steps=12), proposal('finish_episode')])

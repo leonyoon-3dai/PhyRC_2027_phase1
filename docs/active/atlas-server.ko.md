@@ -22,11 +22,22 @@ participant/ops/bootstrap.sh --install
 .runtime/codex-0.166.0/node_modules/.bin/codex login status || .runtime/codex-0.166.0/node_modules/.bin/codex login --device-auth
 participant/ops/start_atlas_backup.sh
 participant/ops/start_dressing_atlas.sh
+participant/ops/start_atlas_restore_practice.sh
 .venv/bin/python participant/ops/dressing_atlas.py --resume
 participant/ops/start_atlas_gallery.sh
 ```
 
 갤러리 설치 도구는 새 호스트에서 소유자 Site 서비스 토큰을 숨김 입력으로 한 번 받습니다. 이후에는 부팅할 때 게시 서비스가 자동으로 시작되어 기존 비공개 갤러리와 복원한 종료 이력을 대조합니다. 토큰은 각 호스트의 root 전용 파일로 관리합니다. [갤러리 자동 게시와 토큰 교체](atlas-observatory.ko.md#자동-게시와-서버-이전)
+
+## 중간 상태 복원 검증
+
+`phyrc-atlas-restore-practice.timer`는 2분마다 독립 카메라 검사를 통과해 저장된 중간 상태를 확인합니다. 검증할 후보가 여러 개면 가장 진전된 단계를 선택합니다. 전용 시뮬레이터에서 복원 후 90 제어 틱을 안정화하고, 원래 지지하던 손의 5스텝 리프트와 2스텝 이완을 실행합니다. GPT-6.2-Astra ultra가 원래 장면과 세 복원 장면에서 같은 접촉이 유지되는지 판독합니다. 로봇 자세 오차·실측 변위·두 시점 이상의 카메라 증거와 함께 `validated`, `lost` 또는 `uncertain`을 기록합니다.
+
+결과와 원본·복원·리프트·이완의 5분할 JPEG는 `output/atlas-practice/<run>/<gate>-<step>/`에 남습니다. 각 상태의 검증 결과는 한 번 기록하고, 기술 오류에 한해 자동으로 두 번 더 시도합니다. 복원 연습은 좌우 새 시연의 점수·시드·학습 승인 통계에서 제외합니다. GPU 여유 메모리 16 GiB, 호스트 여유 메모리 18 GiB 또는 CPU 여유가 부족하면 다음 검사로 미룹니다.
+
+```bash
+systemctl list-timers phyrc-atlas-restore-practice.timer --no-pager
+```
 
 ## 백업 범위와 확인
 

@@ -1,0 +1,281 @@
+"""Evidence-backed public motion examples. Registry counts are supervisor-side only."""
+import json
+import os
+from pathlib import Path
+import tempfile
+
+import numpy as np
+
+from participant.collection.atlas import CAMERAS, GATES, MILESTONES, SETTLE_STEPS
+from participant.collection.named_actions import CHANNELS
+
+
+GRASPS = ('first_supported_grasp', 'two_supported_grasps')
+POSE_KEYS = ('grasp_pose_base', 'base_pose_world')
+MIN_TRANSLATION_M = 0.002
+SEEDS = {(7, 'first_supported_grasp', 76), (7, 'two_supported_grasps', 98),
+         (11, 'opening_lifted', 129), (14, 'carried_to_hands', 232)}
+FAILURE_RULE = ('If cloth stops following either pad, or a housing hides the fold or target, '
+                'stop travel, preserve the other support, change one contact or sightline, then retest.')
+
+
+def measured_motion(before, after):
+    """Public measured pad-center and base translations, in their original frames."""
+    delta = {}
+    for key in POSE_KEYS:
+        if key not in before or key not in after:
+            return {}
+        a, b = (np.asarray(obs[key], dtype=float).reshape(2, 7) for obs in (before, after))
+        xyz = b[:, :3] - a[:, :3]
+        if not np.isfinite(xyz).all():
+            return {}
+        delta[key] = xyz.round(5).tolist()
+    return delta
+
+
+def closed_grips(obs):
+    states = np.asarray(obs.get('gripper_close_command', [])).reshape(-1)
+    return [bool(v) for v in states] if len(states) == 2 else []
+
+
+def held_during_proof(gate, robot, before, immediate, settled):
+    if gate in GRASPS:
+        required = [robot] if gate == 'first_supported_grasp' else [0, 1]
+    elif gate in ('opening_lifted', 'transport_support', 'carried_to_hands'):
+        required = [0, 1]
+    else:
+        return True
+    return all(r in (0, 1) and all(len(states) == 2 and states[r] for states in (before, immediate, settled))
+               for r in required)
+
+
+def command_eligible(gate, action, robot=None):
+    a = np.asarray(action)
+    if a.shape != (2, 9) or not np.isfinite(a).all():
+        return False
+    if gate in GRASPS:
+        return (robot in (0, 1) and a[robot, 3] >= 0.05 and a[robot, 8] >= -0.5)
+    if gate in ('transport_support', 'carried_to_hands'):
+        return bool(np.max(np.abs(a[:, :2])) >= 0.05 or np.max(np.abs(a[:, 4])) >= 0.05)
+    return bool(np.max(np.abs(a[:, :8])) >= 0.05)
+
+
+def motion_qualified(gate, action, delta, robot=None):
+    if not command_eligible(gate, action, robot) or not all(k in delta for k in POSE_KEYS):
+        return False
+    a = np.asarray(action)
+    pad, base = (np.asarray(delta[k]) for k in POSE_KEYS)
+    if gate in GRASPS:
+        return bool(pad[robot, 2] >= MIN_TRANSLATION_M)
+    for r in (0, 1):
+        if np.max(np.abs(a[r, :2])) >= 0.05 and np.linalg.norm(base[r, :2]) >= MIN_TRANSLATION_M:
+            return True
+        if np.max(np.abs(a[r, 3:8])) >= 0.05 and np.linalg.norm(pad[r]) >= MIN_TRANSLATION_M:
+            return True
+    return False
+
+
+def annotated_schema(base, ids):
+    fields = {'skill_id': {'type': 'string', 'enum': ['none', *ids]},
+              'proof_robot': {'type': 'string', 'enum': ['none', 'robot_0', 'robot_1']},
+              'transport_toward_hands': {'type': 'boolean'}}
+    return dict(base, required=[*base['required'], *fields], properties=dict(base['properties'], **fields))
+
+
+def action_description(action):
+    return {f'R{i}': {name: round(float(val), 3) for name, val in zip(CHANNELS, row) if abs(val) > 0.001}
+            for i, row in enumerate(action)}
+
+
+def read_events(path):
+    if not path.exists():
+        return []
+    events = []
+    with path.open() as stream:
+        for line in stream:
+            if line.endswith('\n'):
+                events.append(json.loads(line))
+    return events
+
+
+def proof_action(segments, start, end, settled):
+    """Checkpoint boundaries may split a single constant physical command into several ACKs."""
+    def covered(a, b, source):
+        rows, cursor = [], a
+        while cursor < b:
+            row = segments.get((cursor, source))
+            if not row or not cursor < row['end_step'] <= b or row['actual_steps'] != row['end_step'] - cursor:
+                return []
+            rows.append(row['applied_action'])
+            cursor = row['end_step']
+        return rows
+    applied, neutral = covered(start, end, 'model'), covered(end, settled, 'controller_settle')
+    if (not applied or not neutral or settled - end != SETTLE_STEPS or np.any(neutral)
+            or any(a != applied[0] for a in applied[1:])):
+        return None
+    return applied[0]
+
+
+def historical_delta(path, start, end):
+    import h5py
+    if not path.exists():
+        return {}
+    with h5py.File(path, 'r') as recording:
+        data = recording['data/demo_0']
+        before = {k: data['obs'][k][start] for k in POSE_KEYS}
+        after = {k: data['next_obs'][k][end-1] for k in POSE_KEYS}
+    return measured_motion(before, after)
+
+
+def _trace(output, row):
+    run = row['run_id']
+    events = read_events(output / 'operator-traces' / run / 'decisions.jsonl')
+    observations = {e['step']: e for e in events if e['type'] == 'atlas_observation'}
+    segments = {(e['start_step'], e['action_source']): e for e in events if e['type'] == 'applied_segment'}
+    cards, trials, failures = [], [], []
+    seen = set()
+    if row['demo'] == 14:
+        failures.append(dict(run_id=run, gate='one_wrist', start_step=246,
+            verdict='operator_observation', wrist_relation='overhead_pass', views=[],
+            evidence='사용자 관찰: 운반 후 천이 손목 위로 지나갔다. 당시 독립 카메라 리뷰는 손목 통과를 확인하지 못했다.'))
+    for e in events:
+        if e['type'] != 'atlas_probe' or e.get('gate') not in GATES:
+            continue
+        gate, verdict = e['gate'], e['verdict']
+        start, end, settled = (e[k] for k in ('start_step', 'action_end_step', 'settled_step'))
+        seeded = (row['demo'], gate, start) in SEEDS
+        skill = e.get('skill_id', 'none')
+        key = (gate, start, end, settled)
+        if key in seen:
+            continue
+        seen.add(key)
+        action = proof_action(segments, start, end, settled)
+        direct = action is not None and settled > end > start
+        robot = e.get('proof_robot')
+        if seeded and gate in GRASPS:
+            robot = 1 if gate == 'first_supported_grasp' else 0
+        historical = 'motion_qualified' not in e
+        if historical and not seeded:
+            # Archive actual failure evidence and jaw-only false positives without seeding new skills.
+            reason = ('no_target_pad_load_test' if gate in GRASPS and action is not None
+                      and not any(command_eligible(gate, action, r) for r in (0, 1)) else None)
+            if verdict != 'retained' or reason:
+                failures.append(dict(run_id=run, gate=gate, start_step=start, settled_step=settled,
+                    verdict=verdict, views=e['views'], evidence=e['evidence'],
+                    note=reason or 'historical_camera_review', applied_action=action))
+            continue
+        delta = e.get('measured_displacement_m', {})
+        if seeded and direct and not delta:
+            delta = historical_delta(output / 'collections' / run / 'policy.hdf5', start, end)
+        qualified = bool(direct and motion_qualified(gate, action, delta, robot)
+                         and e.get('motion_qualified', True))
+        views = list(dict.fromkeys(e['views']))
+        valid = qualified and len(views) >= 2 and set(views) <= set(CAMERAS) and bool(e['evidence'].strip())
+        result = dict(run_id=run, gate=gate, start_step=start, settled_step=settled, verdict=verdict,
+                      views=views, evidence=e['evidence'], motion_qualified=qualified)
+        if 'wrist_relation' in e:
+            result.update(wrist_relation=e['wrist_relation'], wrist_proofs=e.get('wrist_proofs', []),
+                          seated_wrists=e.get('seated_wrists', []))
+        if skill != 'none':
+            trials.append(dict(result, skill_id=skill, proof_robot=robot,
+                               action=action, valid=valid, actual_seed=row.get('actual_seed')))
+        if verdict != 'retained':
+            failures.append(result)
+        if not (valid and verdict == 'retained'):
+            continue
+        card_id = f'{run}-{gate}-{start}-{settled}'
+        observation = observations.get(start, {})
+        cards.append(dict(id=card_id, gate=gate, source=run, demo=row['demo'], bootstrap=seeded,
+                          start_step=start, action_end_step=end, settled_step=settled,
+                          proof_robot=robot, precondition=observation.get('evidence', ''),
+                          applied_action=action, action=action_description(action), steps=end-start,
+                          measured_displacement_m=delta, views=views, evidence=e['evidence'],
+                          failure_rule=FAILURE_RULE,
+                          wrist_proofs=e.get('wrist_proofs', [])))
+    return cards, trials, failures
+
+
+def refresh_registry(output, rows):
+    """Rebuild from completed, QC-accepted training rows. Each immutable review counts once."""
+    output = Path(output)
+    path = output / 'atlas' / 'skills.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    previous = json.loads(path.read_text()) if path.exists() else {}
+    sources = dict(previous.get('sources', {}))
+    for row in rows:
+        if row.get('status') != 'closed' or row.get('qc') is not True or not row.get('reset_verified'):
+            continue
+        run = row['run_id']
+        if run in sources or not (output / 'operator-traces' / run / 'decisions.jsonl').exists():
+            continue
+        cards, trials, failures = _trace(output, row)
+        sources[run] = dict(cards=cards, trials=trials, failures=failures)
+    cards = {c['id']: dict(c, reuses=0, retained=0, distinct_reuse_seeds=[], failures=0)
+             for source in sources.values() for c in source['cards']}
+    for source in sources.values():
+        for use in source['trials']:
+            c = cards.get(use['skill_id'])
+            if not c or c['gate'] != use['gate'] or c['source'] == use['run_id']:
+                continue
+            c['reuses'] += 1
+            if (use['verdict'] == 'retained' and use['valid'] and
+                    use['proof_robot'] == c['proof_robot'] and compatible_actions(c['applied_action'], use['action'])):
+                c['retained'] += 1
+                if use['actual_seed'] is not None and use['actual_seed'] not in c['distinct_reuse_seeds']:
+                    c['distinct_reuse_seeds'].append(use['actual_seed'])
+            else:
+                c['failures'] += 1
+    for card in cards.values():
+        card['status'] = 'reproduced_in_training' if card['retained'] else 'candidate'
+    registry = dict(schema='atlas-public-skill-memory-v1', cards=cards, sources=sources)
+    if registry != previous:
+        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
+            json.dump(registry, stream, ensure_ascii=False, allow_nan=False)
+            tmp = stream.name
+        os.replace(tmp, path)
+    return registry
+
+
+def compatible_actions(source, applied):
+    """Normalized per-robot velocity direction; adapting speed is permitted."""
+    if applied is None:
+        return False
+    a, b = (np.asarray(x)[:, :8] for x in (source, applied))
+    return all(np.dot(u, v) >= 0.65 * np.linalg.norm(u) * np.linalg.norm(v) and np.linalg.norm(v) > 0
+               for u, v in zip(a, b) if np.linalg.norm(u) > 0.025)
+
+
+def select_skills(registry):
+    """Choose one example per gate, favoring verified reuse over untested candidates."""
+    best = {}
+    for card in registry['cards'].values():
+        rank = (len(card['distinct_reuse_seeds']), card['retained'] - card['failures'],
+                card['bootstrap'], card['demo'], card['settled_step'])
+        if card['gate'] not in best or rank > best[card['gate']][0]:
+            best[card['gate']] = (rank, card['id'])
+    return [best[g][1] for g in MILESTONES if g in best]
+
+
+def actor_skill_prompt(registry, ids):
+    lines = ['Past independently reviewed public-camera motion examples. Match current camera conditions '
+             'before adapting an action; identify the card in skill_id only on its actual proof action.']
+    for skill in ids:
+        c = registry['cards'][skill]
+        lines.append(f"{skill} | {c['gate']} | before: {c['precondition'][:240]} | "
+                     f"applied normalized channels: {c['action']} for {c['steps']} transitions; "
+                     f"then {SETTLE_STEPS} neutral | {' / '.join(c['views'])}: {c['evidence'][:330]}")
+    # Bring the next failed transition along with a positive example. A proven opening
+    # is conditional and need not survive the trip to the hands.
+    cautions = {}
+    for skill in ids:
+        card = registry['cards'][skill]
+        for failure in registry['sources'][card['source']]['failures']:
+            if failure['verdict'] == 'operator_observation':
+                cautions['operator_' + failure['gate']] = failure
+            elif (failure['start_step'] >= card['settled_step'] and failure['verdict'] in ('lost', 'uncertain')
+                    and (failure['gate'] not in cautions or failure['verdict'] == 'lost')):
+                cautions[failure['gate']] = failure
+    for f in list(cautions.values())[:5]:
+        lines.append(f"{f['gate']} ({f['verdict']}, {f.get('wrist_relation', '')}, "
+                     f"{', '.join(f['views'])}): {f['evidence'][:225]}")
+    return '\n'.join([*lines, FAILURE_RULE])

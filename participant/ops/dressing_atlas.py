@@ -9,13 +9,15 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from participant.ops import atlas_experiment as experiment
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -38,6 +40,8 @@ PLANS = (
      'After two independently retained supports, begin a 12–20 transition transport toward the hands on a visible unobstructed route, keeping the garment mouth open. Check any newly doubtful support or obstructed route before continuing.'),
     ('7번 양측 파지 재현 · 입구 확인 뒤 손 앞으로 운반',
      'After two independently retained supports, perform one short opening_lifted test first: separate the two visible lips with slack and check aperture under neutral settling. When retained, transport toward the hands on the same route.'),
+    ('양측 파지 확인 · 첫 운반 최대 20전이', 'Limit the first transport action toward the hands to at most 20 transitions.'),
+    ('양측 파지 확인 · 첫 운반 최대 5전이', 'Limit the first transport action toward the hands to at most 5 transitions.'),
 )
 DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT = 5, 6
 REFERENCE = 'atlas-demo0007-a01'
@@ -69,11 +73,18 @@ def read(path):
 
 
 def write(path, data):
-    tmp = path.with_suffix('.part')
-    with tmp.open('w') as stream:
-        json.dump(data, stream, ensure_ascii=False, indent=2)
-        stream.flush()
-        os.fsync(stream.fileno())
+    # Web relay and backup run under the shared group. Preserve the existing 0640
+    # mode while allowing independent control requests to race without a shared .part.
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            os.fchmod(stream.fileno(), 0o640)
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
     tmp.replace(path)
 
 
@@ -91,11 +102,14 @@ def fresh(side, demo, method, goal, attempt=1):
 
 def confirmed(row):
     return (row.get('qc') and row.get('evaluation_valid') and row.get('reset_verified')
-            and row['reason'] in ('full_score', 'bilateral_elbow_visual'))
+            and row['reason'] in ('full_score', 'bilateral_elbow_visual')
+            and (row['reason'] != 'full_score' or not row.get('experiment')
+                 or (row.get('score') == 50 and row.get('dressing_success') is True)))
 
 
 def phase(history):
-    seeds = {r['actual_seed'] for r in history if confirmed(r)}
+    seeds = {r['actual_seed'] for r in history if confirmed(r) and type(r.get('actual_seed')) is int
+             and not (r.get('user_interventions') or r.get('feedback') or r.get('last_guidance'))}
     return 'full_dressing' if len(seeds) >= 3 else 'elbows'
 
 
@@ -158,6 +172,17 @@ def alive(row):
 
 def trial_prompt(row, history):
     task = (ROOT / 'participant/collection/prompts/atlas_fresh.txt').read_text()
+    if row.get('experiment'):
+        task += ('\n' + GRASP_REFERENCE + '\n' + row['skill_prompt'] +
+                 '\nWith two retained folds, move the supported opening toward the same waypoint directly in front '
+                 'of both hands. Preserve both folds through the first transport and neutral settle. Use the current '
+                 'cameras to choose the direction and displacement. After that check, continue to the hand waypoint '
+                 'if needed and verify it from two views. ' + PLANS[row['method']][1] + '\n' + row['wrist_prompt'])
+        task += ('\n' + FULL if row['goal'] == 'full_dressing' else
+                 '\nContinue until stable bilateral elbow coverage and retain both cuffs for independent verification.')
+        if row.get('feedback'):
+            task += '\nOperator direction on visible robot motion: ' + row['feedback']
+        return task
     if row['method'] in (DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT):
         task += '\n' + GRASP_REFERENCE
     task += '\n' + PLANS[row['method']][1]
@@ -193,6 +218,10 @@ def launch(row, history, gpu):
         ('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_')) and k != 'GARMENT_X_OFFSETS'}
     env.update(PYTHONPATH='.:src/PhyRC_Sim', PHYRC_STUDY_GPU_UUID=gpu, PHYRC_STUDY_LANE='atlas-' + row['lane'],
                PATH=str(ROOT / '.runtime/codex-0.166.0/node_modules/.bin') + os.pathsep + env['PATH'])
+    if row.get('experiment'):
+        env.update(PHYRC_ATLAS_TRANSPORT_STEPS=str(row['experiment']['first_transport_max_steps']),
+                   PHYRC_ATLAS_METHOD_VERSION=experiment.VERSION,
+                   PHYRC_ATLAS_SKILL_IDS=','.join(row['skill_cards']))
     cmd = [str(PYTHON), '-m', 'participant.collection.codex_client', '--run-id', row['run_id'],
            '--mode', 'dressing', '--gpt-only', '--until-full-score-or-feedback', '--model', MODEL, '--effort', EFFORT,
            '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
@@ -284,7 +313,11 @@ def project(row):
         row['last_report_step'] = progress['step']
     info.update(history=row.get('history', []), failure_mode=row.get('failure_mode'),
                 repeated_failures=row.get('repeated_failures', 0))
-    if row.get('method_version') == VERSION:
+    info.pop('skill_prompt', None)
+    info.pop('wrist_prompt', None)
+    if row.get('experiment'):
+        info.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'))
+    if row.get('method_version') in ('bounded-recovery-v3', VERSION):
         info.update(failure_mode=progress.get('failure_mode'),
                     repeated_failures=progress.get('repeated_failures', 0))
     return info
@@ -313,7 +346,8 @@ def closeout(row, info):
     clean = bool(attempt.get('activity') == 'closed' and attempt.get('finished') and
                  attempt.get('simulator_returncode') == 0 and raw.get('complete') is True and n and
                  n == report.get('total_transitions') == raw.get('steps') == attempt.get('simulation_steps'))
-    if reason == 'full_score' and evaluated.get('raw_points') != 50:
+    if reason == 'full_score' and (evaluated.get('raw_points') != 50 or
+                                   (row.get('experiment') and evaluated.get('dressing_success') is not True)):
         reason = 'score_verification_failed'
     if reason in PROGRESS_ENDS and (not clean or not report.get('quality_passed') or not evaluated.get('valid')):
         reason = 'validation_failed'
@@ -328,18 +362,26 @@ def closeout(row, info):
                actor_reported_sites=info.get('covered'), source_transitions=[0, info['step']],
                verdict_counts=attempt.get('atlas_verdicts', {}), verified_landmarks=attempt.get('atlas_verified_landmarks', {}),
                user_interventions=attempt.get('autonomous_control', {}).get('intervention_count'))
+    if row.get('experiment'):
+        from participant.collection.atlas_skills import read_events
+        events = read_events(OUT / 'operator-traces' / row['run_id'] / 'decisions.jsonl')
+        trials = [dict(skill_id=e['skill_id'], gate=e.get('gate'), verdict=e.get('verdict'),
+                       motion_qualified=e.get('motion_qualified'), settled_step=e.get('settled_step'))
+                  for e in events if e.get('type') == 'atlas_probe' and e.get('skill_id') in row['skill_cards']]
+        row.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
+                   skill_trials=trials)
 
 
 def successor(row, history):
     technical = row['reason'] not in PROGRESS_ENDS
     planned = row['reason'] == 'planned_shutdown'
-    method = row['method'] if technical else decision(history, row)
+    method = row['method'] if technical or row.get('experiment') else decision(history, row)
     new = fresh(row['lane'], row['demo'] if technical else row['demo'] + 2,
                 method, phase(history), row['attempt'] + 1 if technical else 1)
     new.update(parent_run_id=row['run_id'], parent_step_range=[0, row.get('step', 0)])
     if technical:
         # Preserve the original experiment, including its reset, on an execution retry.
-        for key in ('seed', 'technique_reference_run', 'correction', 'feedback'):
+        for key in ('seed', 'technique_reference_run', 'correction', 'feedback', 'experiment', 'skill_cards', 'skill_prompt', 'wrist_prompt', 'goal'):
             if key in row:
                 new[key] = row[key]
     elif new['method'] in (DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT):
@@ -497,6 +539,67 @@ def deliver_guidance(row, data):
             path.unlink(missing_ok=True)
 
 
+def refresh_skills(data):
+    from participant.collection.atlas_skills import refresh_registry
+    rows = [r for r in data['completed'] + data['lanes']
+            if (r.get('experiment') or {}).get('role') != 'heldout']
+    # During closeout the lane still refers to the same run. Prefer the completed record.
+    unique = {}
+    for row in rows:
+        unique.setdefault(row['run_id'], row)
+    return refresh_registry(OUT, list(unique.values()))
+
+
+def skill_context(data):
+    from participant.collection.atlas_skills import actor_skill_prompt, select_skills
+    registry = refresh_skills(data)
+    ids = select_skills(registry)
+    return ids, actor_skill_prompt(registry, ids)
+
+
+def prepare_queued(data, row):
+    # Reserve a plan before publishing a queued successor. An existing run specification
+    # may belong to an uncommitted live process and must be adopted under its original plan.
+    if (row['status'] == 'queued' and not row.get('experiment') and
+            not (ATLAS / 'runs' / row['run_id']).is_dir() and not DRAIN.exists()):
+        experiment.assign(data, row, lambda: skill_context(data))
+
+
+def public_experiment(data):
+    study = data.get('skill_experiment')
+    if not study:
+        return {}
+    return {key: study[key] for key in ('protocol', 'common_protocol', 'default_arm', 'decisions', 'pairs')}
+
+
+def update_window(data, now=None):
+    now = now or datetime.now(timezone.utc)
+    request = ATLAS / 'window-request.json'
+    requested = read(request)
+    window = data.get('collection_window', {})
+    if requested:
+        if window.get('id') != requested['id'] and window.get('status') not in ('armed', 'running', 'draining'):
+            if window:
+                data.setdefault('past_collection_windows', []).append(window)
+            window = data['collection_window'] = dict(requested, status='armed')
+            write(LEDGER, data)
+        request.unlink(missing_ok=True)
+    if window.get('status') in ('running', 'draining') and now >= datetime.fromisoformat(window['deadline_at']):
+        if not DRAIN.exists():
+            write(DRAIN, dict(id=window['id'], requested_at=now.isoformat(), reason='collection_window_elapsed'))
+        if window['status'] != 'draining':
+            window['status'] = 'draining'
+            write(LEDGER, data)
+
+
+def start_window(data, rid, now=None):
+    window = data.get('collection_window', {})
+    if window.get('status') == 'armed':
+        now = now or datetime.now(timezone.utc)
+        window.update(status='running', started_at=now.isoformat(), first_run_id=rid,
+                      deadline_at=(now + timedelta(minutes=window['duration_minutes'])).isoformat())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--feedback', nargs=2, metavar=('LANE', 'DIRECTION'),
@@ -505,6 +608,8 @@ def main():
     migration.add_argument('--drain', action='store_true', help='Gracefully close and validate both lanes, waiting for completion')
     migration.add_argument('--next-pair', action='store_true', help='Prepare the matched Atlas 3/4 pair once after a full drain; stop supervisor first')
     migration.add_argument('--activate-recovery', action='store_true', help='Release legacy routine feedback waits under the new policy; stop supervisor first')
+    migration.add_argument('--collect-for-minutes', type=int, metavar='N',
+                           help='Arm a timed session beginning at the first new fresh v4 launch')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
     args = parser.parse_args()
     os.umask(0o027)
@@ -533,7 +638,27 @@ def main():
             time.sleep(2)
         print('Atlas drained; closed captures and ledger are ready to snapshot.')
         return
+    if args.collect_for_minutes is not None:
+        if args.collect_for_minutes <= 0:
+            parser.error('collection duration must be positive')
+        request = ATLAS / 'window-request.json'
+        window = read(LEDGER).get('collection_window', {})
+        if window.get('status') in ('armed', 'running', 'draining') or request.exists():
+            parser.error('a timed collection is already pending or active')
+        if DRAIN.exists():
+            parser.error('resume the drained collection before arming another window')
+        write(request, dict(id=uuid.uuid4().hex, requested_at=stamp(), duration_minutes=args.collect_for_minutes))
+        return
     if args.resume:
+        data = read(LEDGER)
+        window = data.get('collection_window', {})
+        idle = bool(data.get('lanes')) and all(
+            r['status'] in ('queued', 'technical_hold', 'feedback_requested') for r in data['lanes'])
+        # The public live projection is regenerated on a clean host. Honor the durable
+        # completed window when restoring a ledger that was already fully drained.
+        restored_drain = window.get('status') == 'drained' and idle
+        if DRAIN.exists() and not restored_drain and not read(LIVE / 'state.json').get('drained'):
+            parser.error('allow in-flight work to finish draining before resuming')
         DRAIN.unlink(missing_ok=True)
         return
     if args.feedback:
@@ -557,32 +682,45 @@ def main():
         data = dict(dataset='PhyRC Dressing Atlas', slug='phyrc-dressing-atlas', schema=1, completed=[],
                     lanes=[fresh(side, i+1, DIRECT_TRANSPORT+i, 'elbows') for i, side in enumerate(SIDES)])
         write(LEDGER, data)
+    for row in data['lanes']:
+        prepare_queued(data, row)
+    write(LEDGER, data)
     initial = [project(row) for row in data['lanes']]
     write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
-                                    updated_at=stamp(), lanes=initial, completed=data['completed']))
+                                    updated_at=stamp(), draining=DRAIN.exists(), drained=False, lanes=initial,
+                                    collection_window=data.get('collection_window', {}),
+                                    skill_experiment=public_experiment(data), completed=data['completed']))
     gpu = prepare_runtime()
     children, media_workers, validations = {}, {}, {}
     qc_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix='atlas-qc')
     while True:
         before = json.dumps(data)
-        draining = DRAIN.exists()
         states = []
         for i, row in enumerate(data['lanes']):
+            # Projection/verification of one lane can span the deadline for the other.
+            update_window(data)
+            draining = DRAIN.exists()
             rid = row['run_id']
             if not draining:
                 deliver_guidance(row, data)
-            if row['status'] == 'queued' and not draining:
-                # If the scheduler died between launch and commit, adopt the exact process.
-                existing = ATLAS / 'runs' / rid
-                if existing.is_dir():
-                    pid = next((int(p.name) for p in Path('/proc').glob('[0-9]*')
-                                if alive(dict(row, pid=int(p.name)))), None)
-                    row.update(status='starting', pid=pid)
-                elif shutil.disk_usage(OUT).free < 15 * 1024**3:
+                prepare_queued(data, row)
+            # Adoption remains necessary during drain or a deployment pause. An
+            # orphaned worker still needs its final boundary and validation.
+            if row['status'] == 'queued' and (ATLAS / 'runs' / rid).is_dir():
+                pid = next((int(p.name) for p in Path('/proc').glob('[0-9]*')
+                            if alive(dict(row, pid=int(p.name)))), None)
+                row.update(status='starting', pid=pid)
+            if row['status'] == 'queued' and not draining and not (ATLAS / 'defer-launch').exists():
+                if shutil.disk_usage(OUT).free < 15 * 1024**3:
                     row.update(status='technical_hold', reason='저장 공간 15 GiB 미만')
                 else:
-                    children[rid] = launch(row, data['completed'], gpu)
-                    write(LEDGER, data)
+                    update_window(data)
+                    draining = DRAIN.exists()
+                    if not draining:
+                        start_window(data, rid)
+                        write(LEDGER, data)
+                        children[rid] = launch(row, data['completed'], gpu)
+                        write(LEDGER, data)
             if rid in children and children[rid].poll() is not None:
                 del children[rid]
             if draining and row['status'] in ('starting','running'):
@@ -597,7 +735,11 @@ def main():
                 future, row = validations.pop(rid)
                 future.result()
                 data['completed'].append(dict(row))
+                if row.get('experiment'):
+                    experiment.update_decisions(data, PROGRESS_ENDS)
+                    refresh_skills(data)
                 data['lanes'][i] = successor(row, data['completed'])
+                prepare_queued(data, data['lanes'][i])
                 write(LEDGER, data)
                 info = project(data['lanes'][i])
             states.append(info)
@@ -606,7 +748,12 @@ def main():
             write(LEDGER, data)
         drained = draining and not validations and not media_workers and all(
             r['status'] in ('queued','technical_hold','feedback_requested') for r in data['lanes'])
+        window = data.get('collection_window', {})
+        if drained and window.get('status') in ('armed', 'running', 'draining'):
+            window.update(status='drained', drained_at=stamp())
+            write(LEDGER, data)
         write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
+                                        collection_window=window, skill_experiment=public_experiment(data),
                                         draining=draining, drained=drained, updated_at=stamp(),
                                         lanes=states, completed=data['completed']))
         time.sleep(2)

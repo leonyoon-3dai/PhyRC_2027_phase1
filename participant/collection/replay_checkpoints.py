@@ -87,6 +87,29 @@ class ReplayCheckpoints:
     def save_due(self, sim, step, obs, *, rejected, prefix='replay'):
         if step != self.due:
             return None
+        return self._save_boundary(sim, step, obs, prefix, rejected)
+
+    def save_milestone(self, sim, step, obs, gate, *, rejected):
+        """Capture the first retained boundary of this gate, without advancing physics."""
+        from participant.collection.atlas import GATES
+        if gate not in GATES or step < 1 or sim.observation_step != step:
+            raise ValueError('invalid milestone checkpoint boundary')
+        with self.edit() as state:
+            if state.get('milestones', {}).get(gate, {}).get('status') == 'saved':
+                return None
+            existing = state['requests'].get(str(step), {})
+        record = existing if existing.get('status') == 'saved' else self._save_boundary(
+            sim, step, obs, 'milestone-' + gate, rejected)
+        record = {**record, 'gate': gate, 'settled_step': step}
+        for name in ('base_pose_world', 'grasp_pose_base', 'gripper_close_command'):
+            if name in obs:
+                value = obs[name]
+                record.setdefault('public_pose', {})[name] = value.tolist() if hasattr(value, 'tolist') else value
+        with self.edit() as state:
+            state.setdefault('milestones', {})[gate] = record
+        return record
+
+    def _save_boundary(self, sim, step, obs, prefix, rejected):
         key = f'{prefix}-{step:06d}'
         time_before = float(obs['simulation_time_s'])
 

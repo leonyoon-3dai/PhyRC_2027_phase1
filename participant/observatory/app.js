@@ -151,7 +151,10 @@ function row(l,k){
 function refresh(){
  const phase=state.phase==='full_dressing';
  text($('#phase'),phase?'목·양 어깨 착의 · 50점':'양쪽 손목·팔꿈치 덮기');
- text($('#phaseSub'),phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
+ const window=state.collection_window;
+ const closing=window?.deadline_at && ['running','draining'].includes(window.status);
+ const kst=t=>new Date(t).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
+ text($('#phaseSub'),closing?' 관측 마감 '+kst(window.deadline_at)+' KST':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
  const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
@@ -159,7 +162,9 @@ function refresh(){
   const p=panels.get(l.lane);if(!p)continue;
   if(p.rid!==l.run_id){clearMedia(p);p.rid=l.run_id}
   const get=k=>p.el.querySelector('[data-key="'+k+'"]');
-  text(p.el.querySelector('h2'),'시연 '+l.demo);text(p.el.querySelector('.status'),l.recovery?.active && l.status==='running'?'자동 복구 중':(labels[l.status]??l.status));
+  text(p.el.querySelector('h2'),'시연 '+l.demo);
+  const statusLabel=l.recovery?.active && l.status==='running'?'자동 복구 중':(labels[l.status]??l.status);
+  text(p.el.querySelector('.status'),[statusLabel,Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
   const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
   text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
   const ended=l.ended_at||l.finished_at||(['stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
@@ -207,6 +212,13 @@ function show(side){
  const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
  text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
  if(l){
+  if(l.experiment){
+   const e=l.experiment, roles={development:'개발 시드',heldout:'선정에 쓰지 않은 시드',collection:'현재 채택 방법 수집'};
+   line('비교 조건',(roles[e.role]||e.role)+' · '+(e.arm==='candidate'?'후보':'기준')+' · 첫 운반 최대 '+e.first_transport_max_steps+'스텝');
+   line('이번 회차에 제공한 동작 카드',l.skill_cards?.length?l.skill_cards:'없음');
+   if(l.first_transport?.verdict)line('첫 운반 뒤 양측 지지',verdicts[l.first_transport.verdict]||l.first_transport.verdict);
+   if(l.transport_endpoint?.verdict)line('같은 손 위치 도달 검증',verdicts[l.transport_endpoint.verdict]||l.transport_endpoint.verdict);
+  }
   for(const [k,label] of rows)line(label,row(l,k));
   recoveryDetails(line,l.recovery);
   line('실행 ID',l.run_id);
