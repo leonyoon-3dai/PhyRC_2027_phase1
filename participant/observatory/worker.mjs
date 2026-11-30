@@ -3,7 +3,7 @@ export default {
  async fetch(request, env) {
   if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405});
   const url=new URL(request.url);
-  if (!/^\/(?:|index\.html|app\.js|style\.css|live\/(?:runs\/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(?:mp4|gif)|state\.json|performance\.json|(?:left|right)\.(?:mp4|jpg))|pilot45(?:\/[\w.-]*)?|pilot45-media\/[1-9][0-9]?\.(?:mp4|gif|json))$/.test(url.pathname)) return new Response(null,{status:404});
+  if (!/^\/(?:|index\.html|mobile\.html|app\.js|style\.css|live\/(?:runs\/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(?:mp4|gif)|state\.json|performance\.json|(?:left|right)\.(?:mp4|jpg))|pilot45(?:\/[\w.-]*)?|pilot45-media\/[1-9][0-9]?\.(?:mp4|gif|json))$/.test(url.pathname)) return new Response(null,{status:404});
   const target=new URL(env.PHYRC_ORIGIN);
   target.pathname=url.pathname;target.search=url.search;
   const headers=new Headers({'X-PhyRC-Origin-Key':env.PHYRC_ORIGIN_KEY});

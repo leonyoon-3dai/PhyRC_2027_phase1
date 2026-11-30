@@ -46,3 +46,19 @@ cat output/atlas-backup/revision
 ```
 
 기존 고화질 Pilot 영상은 [갤러리](../gallery/pilot45/README.ko.md)의 원본·변환 절차를 따릅니다. HTTPS 게시 및 새 호스트 연결 절차는 저장소 첫 페이지에서 확인합니다.
+
+## 11월 30일 방법 전환 · 1·2에서 3·4로
+
+1·2 원본의 고정 HF revision은 [265e44fd](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/265e44fd2dd98a189c90416a24d37854884470cf)입니다. 두 원본, 평가, 274·254전이의 전수 QC, 종료 시점을 포함한 MP4·GIF를 보존했습니다. 새 마감 판정은 [계획을 기록한 main 커밋](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/d6535859c0577a374299b538746c5b5dfd2b061f) 이후의 회차에 적용합니다.
+
+다음 명령은 1·2 정상 마감 뒤 두 레인이 대기 상태이고 3·4가 아직 시작되지 않은 원장에 적용하는 일회성 전환입니다. `--next-pair`는 원본 행을 보존하고 3·4에 새 run ID를 배정합니다. 일반 재접속과 이후의 클린 서버 복원에는 위의 일반 재개 절차를 사용합니다.
+
+```bash
+.venv/bin/python participant/ops/dressing_atlas.py --drain
+sudo systemctl stop phyrc-dressing-atlas.service
+.venv/bin/python participant/ops/dressing_atlas.py --next-pair
+sudo systemctl start phyrc-dressing-atlas.service
+.venv/bin/python participant/ops/dressing_atlas.py --resume
+```
+
+실행 뒤 `output/atlas-live/state.json`에서 좌 3/우 4, 새 방법 버전, 시작 후 증가하는 전이를 확인합니다. 각 레인의 `run_metadata.json`에서 실제 reset 조건을 확인합니다. 카메라 검토와 실행/검토 모델 시간은 회차별 추적에 남고 종료 평가는 HDF5 QC 이후 확정합니다.

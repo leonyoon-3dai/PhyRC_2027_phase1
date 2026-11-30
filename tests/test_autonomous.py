@@ -26,7 +26,7 @@ class AutonomousTests(unittest.TestCase):
     def execute(self, responses, interrupt=False, segment_decisions=2, report_stall=False,
                 max_steps=90, settle=0, scores=False, end_at_horizon=False, supervised_close=False,
                 feedback_on_error=False, camera_briefing=False, gentle_wrist_dressing=False, events=None,
-                checkpoint_steps=(), checkpoint_every_review=False, slot_study_stop_step=None):
+                checkpoint_steps=(), checkpoint_every_review=False, slot_study_stop_step=None, atlas_goal=None):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -43,8 +43,11 @@ class AutonomousTests(unittest.TestCase):
                                post_action_settle_steps=settle, initial_slot=None, named_actions=False,
                                save_checkpoint_on_start=False, until_full_score_or_feedback=supervised_close,
                                camera_briefing=camera_briefing, gentle_wrist_dressing=gentle_wrist_dressing,
-                               checkpoint_every_review=checkpoint_every_review, slot_study_stop_step=slot_study_stop_step)
+                               checkpoint_every_review=checkpoint_every_review, slot_study_stop_step=slot_study_stop_step, atlas_goal=atlas_goal)
         web = SegmentBridge(root=root, trace=trace, journal=path, args=args, actor_factory=Mock())
+        if atlas_goal:
+            web.actor_factory.return_value.invoke.return_value = dict(decision=dict(
+                verdict='uncertain', views=['overview'], evidence='손목과 입구가 가려져 있습니다.'))
         control = None
         if checkpoint_steps or checkpoint_every_review:
             control = ReplayCheckpoints(trace)
@@ -123,8 +126,25 @@ class AutonomousTests(unittest.TestCase):
         self.assertEqual(records[0]['review_source'], 'unassessed')
         self.assertEqual(records[-1]['control_state'], 'closed')
         self.assertEqual(sim.calls[-1][0], 'act' if end_at_horizon else 'finish_episode')
-        web.actor_factory.assert_not_called()
+        if not atlas_goal:
+            web.actor_factory.assert_not_called()
         return actor, sim, manifest, records
+
+    def test_atlas_three_uncertain_probes_close_on_settled_boundary(self):
+        probes = [proposal(steps=12) for _ in range(3)]
+        for item in probes:
+            item['decision']['atlas_observation'] = dict(milestone='jaw_at_rim', covered=[],
+                views=['overview'], evidence='턱이 옷 근처에 있다.', probe_gate='first_supported_grasp',
+                prediction='들 때 같은 접힘이 집게를 따라오고 정착 뒤 남는다.')
+        events = []
+        actor, _, m, _ = self.execute(probes, atlas_goal='elbows', events=events)
+        self.assertEqual(m['autonomous_control']['close_reason'], 'repeated_probe_failure')
+        self.assertEqual(m['simulation_steps'], 21)
+        self.assertEqual(m['atlas_verdicts'], {'retained':0,'lost':0,'uncertain':3})
+        checks = [x for x in events if x.get('type') == 'atlas_probe']
+        self.assertEqual([(x['start_step'],x['action_end_step'],x['settled_step']) for x in checks],
+                         [(0,5,7),(7,12,14),(14,19,21)])
+        self.assertIn('change', actor.invoke.call_args.args[0])
 
     def test_auto_first_frame_grouped_full_actions_and_model_close(self):
         actor, sim, m, records = self.execute([proposal(steps=20), proposal(steps=20),

@@ -24,7 +24,7 @@ REPO = 'leonayoon/phyrc-dressing-atlas'
 RUN = r'atlas-demo[0-9]{4,}-a[0-9]{2,}'
 WORK = ROOT / 'output/atlas-backup'
 API = HfApi()
-SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|tools/[\w.-]+|tests/test_dressing_atlas\.py|config/[\w.-]+|\.gitignore|run\.sh)')
+SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|docs/assets/mobile-observatory-menu\.svg|tools/[\w.-]+|tests/test_(?:dressing_atlas|autonomous)\.py|config/[\w.-]+|\.gitignore|run\.sh)')
 TEXT = {'.md', '.py', '.json', '.sh', '.js', '.mjs', '.html', '.css', '.txt', '.service', '.timer', '.svg'}
 FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain)\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
 

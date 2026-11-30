@@ -3,3 +3,26 @@
 @media(max-height:740px){main{padding-top:8px;gap:6px}header{height:44px}main{height:calc(100svh - 44px)}.title h1{font-size:22px}.stats{padding:4px 0}.rows{padding:5px 10px;gap:2px}.panelHead{padding:5px 10px}.goal{padding:6px 10px}.monitor{padding-top:5px}}
 @media(max-width:750px){main{width:98%;gap:5px}header{padding:0 7px;gap:8px}nav{gap:8px}nav a{font-size:10px}.brand{font-size:21px}.brand small,.goal span,.mark{display:none}.goal{font-size:11px}.goal a{font-size:10px}#lanes{gap:4px}.panelHead{padding:6px;flex-wrap:wrap}.lane{padding-right:4px}.panelHead h2{font-size:15px}.status{font-size:9px;padding:3px}.stats{grid-template-columns:repeat(2,1fr);row-gap:5px}.stat{padding:0 6px}.stat b{font-size:14px}.rows{padding:6px}.item{grid-template-columns:42px 1fr;gap:1px}.item span{font-size:10px}.monitor{gap:6px;flex-wrap:wrap;font-size:9px}.statusline{padding:5px}.statusline span{display:none}.kicker{font-size:9px}.system #model{font-size:9px}}
 .perfbutton{background:none;border:0;font-weight:700;padding:0;font-size:12px}.media-switch{position:absolute;bottom:8px;left:8px;z-index:1;background:#162a22e8;border:1px solid #536958;color:white;font-size:10px;padding:4px 8px;border-radius:3px}
+
+nav a.mobile-link{border:1px solid #8ea996;border-radius:4px;padding:5px 9px;white-space:nowrap}
+.mobile-guide{display:block;width:min(92%,680px);height:auto;margin:0 auto;padding:32px 0}
+.mobile-guide h1{font-size:clamp(27px,4vw,36px)}
+.mobile-guide h2{font-size:19px;margin:0}
+.mobile-guide p{font-size:15px;line-height:1.7;margin:8px 0}
+.mobile-guide section,.mobile-guide footer{border-top:1px solid var(--line);padding:17px 0 0;margin-top:20px}
+.mobile-guide footer{font-size:13px}
+.open-dashboard{display:inline-block;margin:10px 0 2px;padding:12px 18px;border-radius:5px;background:#204634;color:white;font-size:15px;font-weight:600;text-decoration:none}
+@media(max-width:750px){nav a.mobile-link{padding:4px}.statusline{display:block}.statusline span{display:block}.statusline button{padding:4px 0}.mobile-guide{padding-top:22px}}
+@media(max-width:370px){nav{gap:4px}.brand{font-size:18px}nav a{font-size:9px}}
+.statusline.attention{background:#fff0d5;color:#72521a}
+@media(orientation:landscape) and (max-height:500px){
+ header{height:32px}main:not(.mobile-guide){height:calc(100svh - 32px);padding:4px 0;gap:3px}
+ .title .kicker{display:none}.title h1{font-size:18px}.system{flex-direction:row;align-items:center}
+ .goal{padding:3px 8px}.panelHead{padding:2px 7px}.panelHead h2{font-size:15px}
+ .panel{grid-template-rows:auto minmax(54px,1fr) auto auto auto}
+ .stats{grid-template-columns:repeat(4,minmax(0,1fr));padding:2px 0}.stat{padding:0 6px}.stat b{font-size:13px}
+ .rows{grid-template-columns:repeat(2,minmax(0,1fr));padding:3px 6px;gap:1px 8px}
+ .item{grid-template-columns:42px minmax(0,1fr);gap:2px}
+ .item label,.item span,.statusline{font-size:10px}.statusline{display:flex;padding:2px 6px}
+ .monitor{padding-top:2px}
+}

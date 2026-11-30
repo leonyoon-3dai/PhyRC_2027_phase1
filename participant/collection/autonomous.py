@@ -53,7 +53,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                   properties=dict(action_schema['properties'], observation_review=REVIEW_SCHEMA))
     atlas = None
     if getattr(args, 'atlas_goal', None):
-        from participant.collection.atlas import Progress, GUIDE, SCHEMA
+        from participant.collection.atlas import Progress, GUIDE, SCHEMA, SETTLE_STEPS, blinded_probe
         atlas = Progress(args.atlas_goal)
         schema['required'].append('atlas_observation')
         schema['properties']['atlas_observation'] = SCHEMA
@@ -133,8 +133,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                   + json.dumps(dict(current_step=manifest['simulation_steps'], recent_actions=recent_actions,
                                     recent_visual_reviews=recent_visual_reviews),
                                ensure_ascii=False, allow_nan=False))
+        if atlas and atlas.last_probe:
+            prompt += '\nIndependent camera test of the preceding contact: ' + json.dumps(
+                atlas.last_probe, ensure_ascii=False)
         if atlas and atlas.repeated_failures >= 2:
-            prompt += (f'\n{atlas.repeated_failures} consecutive camera reviews indicate {atlas.failure_mode}. '
+            if atlas.last_probe['verdict'] == 'uncertain':
+                prompt += '\nThe relation is unconfirmed. Obtain a second unobstructed view or change the sightline before attempting the same contact.'
+            prompt += (f'\n{atlas.repeated_failures} unsuccessful tests of gate family {atlas.failure_mode}. '
                        'Keep the retained support, change one approach angle, edge or tension variable, and '
                        'name the visible difference to check after this action. Do not repeat the failed maneuver.')
         if direction:
@@ -270,6 +275,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             receipt['task_outcome'] = {
                 'model_finish_episode': 'visually_complete_unverified',
                 'bilateral_elbow_visual': 'visual_target_met', 'visual_plateau': 'stagnated',
+                'repeated_probe_failure': 'stagnated', 'reviewer_error': 'technical_failure',
                 'actor_error': 'technical_failure', 'human_finish': 'human_finished',
                 'human_feedback': 'human_finished', 'full_score': 'full_score',
             }.get(terminal, 'incomplete')
@@ -345,6 +351,10 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             if not actions:
                 web.direction = summary['next_prompt']
             web.stage, web.assessment = decision['stage'], decision['visual_assessment']
+            probe = manifest['atlas_progress']['next_probe'] if atlas else 'none'
+            if probe != 'none':
+                model_steps = min(model_steps, 5)
+                settle = SETTLE_STEPS
             duration = min(model_steps, action_limit - step)
             if duration < model_steps:
                 event(dict(type='episode_budget_cap', decision_index=index,
@@ -353,8 +363,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 event(dict(type='gentle_wrist_action', decision_index=index, stage=decision['stage'],
                            velocity_scale=scale, requested_action=requested_action.tolist(),
                            sent_action=action.tolist(), requested_steps=decision['steps'], sent_steps=duration))
+            if probe != 'none':
+                event(dict(type='atlas_test_planned', decision_index=index, step=step, gate=probe,
+                           prediction=manifest['atlas_progress']['next_prediction'],
+                           intended_steps=duration, settled_steps_requested=SETTLE_STEPS))
             execute(action, duration, 'model', index, decision['reason'])
             actions += 1
+            immediate = acknowledged_step
             settle = min(settle, action_limit - acknowledged_step)
             goal_reached = full_score(acknowledged_step)
             if not goal_reached and active and settle and control_state(journal, run) != 'pause_requested':
@@ -364,6 +379,36 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             if goal_reached:
                 boundary('full_score', None, 'full_score')
                 return obs
+            if probe != 'none' and active and acknowledged_step == immediate + SETTLE_STEPS:
+                manifest['activity'] = 'independent_review'
+                manifest['reviewer_calls'] = manifest.get('reviewer_calls', 0) + 1
+                persist()
+                begun_review = time.monotonic()
+                try:
+                    diagnostic = blinded_probe(web.actor_factory, web.frames, probe,
+                                               manifest['atlas_progress']['next_prediction'],
+                                               step, immediate, acknowledged_step)
+                except Exception as exc:
+                    event(dict(type='atlas_review_error', step=acknowledged_step, error=str(exc)))
+                    boundary('reviewer_error', summary, 'reviewer_error')
+                    return obs
+                finally:
+                    manifest['reviewer_wall_s'] = manifest.get('reviewer_wall_s', 0) + time.monotonic() - begun_review
+                outcome = atlas.record_probe(diagnostic)
+                manifest['atlas_diagnostic'] = diagnostic
+                counts = manifest.setdefault('atlas_verdicts', {'retained': 0, 'lost': 0, 'uncertain': 0})
+                counts[diagnostic['verdict']] += 1
+                if diagnostic['verdict'] == 'retained':
+                    manifest.setdefault('atlas_verified_landmarks', {}).setdefault(probe, acknowledged_step)
+                if atlas.last_gate_advance_step == acknowledged_step:
+                    manifest['last_progress_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                manifest['atlas_progress'].update(best_milestone=atlas.best_milestone,
+                    repeated_failures=atlas.repeated_failures, failure_mode=atlas.failure_mode,
+                    decisions_without_advance=atlas.calls_without_advance)
+                event(dict(type='atlas_probe', **diagnostic))
+                persist()
+                if outcome and boundary(outcome, summary, outcome) == 'closed':
+                    return obs
             if active and acknowledged_step == study_stop:
                 boundary('comparison_endpoint', None, 'comparison_endpoint')
                 return obs

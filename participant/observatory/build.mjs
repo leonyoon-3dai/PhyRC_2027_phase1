@@ -1,5 +1,5 @@
 import {mkdir,readFile,writeFile,copyFile} from 'node:fs/promises';
-const files=['index.html','style.css','app.js','pilot45/index.html','pilot45/catalog.json','pilot45/viewer.js','pilot45/viewer.css'];
+const files=['index.html','mobile.html','style.css','app.js','pilot45/index.html','pilot45/catalog.json','pilot45/viewer.js','pilot45/viewer.css'];
 const content={};
 for(const f of files){const ext=f.split('.').pop();content['/'+f]=[({js:'application/javascript',json:'application/json',html:'text/html',css:'text/css'})[ext]+'; charset=utf-8', await readFile('dashboard/'+f,'utf8')]}
 content['/']=content['/index.html'];content['/pilot45/']=content['/pilot45/index.html'];

@@ -3,18 +3,19 @@ const $ = s => document.querySelector(s);
 const labels = {technical_hold:'장비 점검', feedback_requested:'피드백 대기', closed:'종료', pending:'시작 대기', initializing:'초기화 중', starting:'시작 중', running:'수집 중', warming:'준비 중', preparing:'준비 중', queued:'대기 중', finished:'종료', completed:'종료', stalled:'진전 정체', waiting:'대기 중', paused:'일시 중지', error:'실행 오류', blocked:'실행 대기', feedback:'피드백 대기', failed:'실행 오류', interrupted:'중단', reviewing:'관측 검토 중'};
 const stages = {approach:'접근',at_table:'테이블 도달',jaw_at_rim:'집게·가장자리 정렬',first_supported_grasp:'첫 파지',two_supported_grasps:'양측 파지',opening_lifted:'입구 들기',carried_to_hands:'손 앞 이동',one_wrist:'한 손목',both_wrists:'양 손목',one_elbow:'한 팔꿈치',both_elbows:'양 팔꿈치',collar_at_crown:'목둘레·정수리 정렬',neck_through:'목 통과',one_shoulder:'한 어깨',both_shoulders:'양 어깨'};
 const failures = {grasp:'파지 실패',opening:'입구 정렬 정체',wrist_unconfirmed:'손목 통과 미확인',left_wrist:'왼손목 정체',right_wrist:'오른손목 정체'};
-const reasons = {visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'계획된 마감',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
+const verdicts = {retained:'유지', lost:'이탈', uncertain:'미확인'};
+const reasons = {repeated_probe_failure:'같은 검증 반복 실패',visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'계획된 마감',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
 const clean = x => Array.isArray(x) ? x.map(clean).join(' · ') : (typeof x === 'object' && x !== null ? Object.values(x).map(clean).join(' · ') : String(x ?? '—'));
 const duration = sec => {if(!Number.isFinite(sec) || sec < 0) return '—'; sec=Math.floor(sec); return [Math.floor(sec/3600), Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')};
 const age = (value,end=Date.now()) => value ? duration((end-Date.parse(value))/1000) : '—';
 const text = (el,value) => {const s=clean(value); if(el.textContent!==s)el.textContent=s};
-const rows = [['plan','현재 계획'],['observation','최근 관측'],['next_plan','다음 동작'],['stop_conditions','종료 조건']];
+const rows = [['plan','현재 계획'],['observation','최근 관측'],['diagnosis','독립 검증'],['next_plan','다음 동작'],['stop_conditions','종료 조건']];
 let state={}, perf={}, networkOk=false;
 const panels=new Map();
-for(const [idx,side] of ['left','right'].entries()){
+for(const side of ['left','right']){
  const el=document.createElement('article');el.className='panel';
  el.innerHTML='<div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status">연결 중</b></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
- el.querySelector('.lane').textContent=side.toUpperCase();el.querySelector('h2').textContent='시연 '+(idx+1);
+ el.querySelector('.lane').textContent=side.toUpperCase();el.querySelector('h2').textContent='시연 확인 중';
  for(const [key,title] of [['elapsed','경과 시간'],['step','전이'],['rate','전이/분'],['latency','모델 응답 (초)']]){
   const box=document.createElement('div');box.className='stat';box.innerHTML='<small></small><b>—</b>';box.querySelector('small').textContent=title;box.querySelector('b').dataset.key=key;el.querySelector('.stats').append(box);
  }
@@ -49,13 +50,22 @@ async function media(p,l){
   text(p.view.querySelector('.feedlabel'),clip?'5-CAM / 최근 구간 반복':'5-CAM / 최근 관측');
  }catch{}finally{if(seq===p.seq)p.pending=null}
 }
-function row(l,k){if(k==='observation')return l.observation||l.reason||l.history?.at(-1)?.text;return l[k]}
+function row(l,k){
+ if(k==='observation')return l.observation||l.reason||l.history?.at(-1)?.text;
+ if(k==='diagnosis'){
+  const probe=l.diagnostic;
+  if(!probe?.verdict)return '검증 기록 대기';
+  return [stages[probe.gate]||probe.gate,verdicts[probe.verdict]||probe.verdict,probe.settled_step==null?null:probe.settled_step+'전이'].filter(Boolean).join(' · ');
+ }
+ return l[k];
+}
 function refresh(){
  const phase=state.phase==='full_dressing';
  text($('#phase'),phase?'목·양 어깨 착의 · 50점':'양쪽 손목·팔꿈치 덮기');
  text($('#phaseSub'),phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
- text($('#connection'),!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':'수집기 연결됨');$('#connection').classList.toggle('warn',stale);
+ const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
+ text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
  for(const l of state.lanes||[]){
   const p=panels.get(l.lane);if(!p)continue;
   if(p.rid!==l.run_id){clearMedia(p);p.rid=l.run_id}
@@ -65,9 +75,13 @@ function refresh(){
   text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
   const ended=l.ended_at||l.finished_at||(['stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
   text(get('elapsed'),age(l.started_at,ended?Date.parse(ended):stale?Date.parse(state.updated_at):Date.now()));
-  for(const [k] of rows){const val=clean(row(l,k));text(get(k),k==='stop_conditions'?(l.goal==='elbows'?'양팔 덮임 2회 확인 · 20분 정체 + 4결정 · 50점':'50점 · 20분 정체 + 4결정'):val);get(k).title=val}
-  const repeated=l.repeated_failures>=2?(failures[l.failure_mode]||l.failure_mode)+' '+l.repeated_failures+'회 · ':'';
-  text(p.el.querySelector('.statusline span'),repeated+(reasons[l.reason]||l.reason||((stages[l.stage]||'초기 상태')+(l.last_progress_at?' · 최근 진전 '+age(l.last_progress_at,ended?Date.parse(ended):Date.now())+' 전':''))));
+  for(const [k] of rows){const val=clean(row(l,k));text(get(k),val);get(k).title=val}
+  const status=p.el.querySelector('.statusline');
+  const stage=l.verified_stage?('확인 '+(stages[l.verified_stage]||l.verified_stage)):(stages[l.stage]||'초기 상태');
+  const repeat=l.repeated_failures>0?((failures[l.failure_mode]||'동일 검증 실패')+' '+l.repeated_failures+'회'):null;
+  const summary=l.reason?(reasons[l.reason]||l.reason):[repeat,stage,l.decisions_without_advance>0?'진전 없는 결정 '+l.decisions_without_advance+'회':null].filter(Boolean).join(' · ');
+  status.classList.toggle('attention',l.repeated_failures>=2);
+  text(status.querySelector('span'),summary);status.querySelector('span').title=summary;
   p.toggle.hidden=!(l.clip && l.frame); text(p.toggle,p.frameOnly?'최근 구간 재생':'최신 관측 보기');
   media(p,l);
  }
@@ -89,7 +103,18 @@ function show(side){
  text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
  if(l){
   for(const [k,label] of rows)line(label,row(l,k));
-  if(l.repeated_failures)line('반복 관측',[failures[l.failure_mode]||l.failure_mode,l.repeated_failures+'회']);
+  line('실행 ID',l.run_id);
+  if(l.verified_stage)line('근거가 확인된 최고 단계',stages[l.verified_stage]||l.verified_stage);
+  if(l.last_progress_at)line('최근 진전',new Date(l.last_progress_at).toLocaleString('ko-KR'));
+  if(l.diagnostic?.verdict){
+   const d=l.diagnostic;
+   line('행동 전 예측',d.prediction);
+   line('검토 전이 · 행동 전 → 직후 → 정착 후',[d.start_step,d.action_end_step,d.settled_step]);
+   line('카메라와 판정 근거',[...(d.views||[]),d.evidence].filter(Boolean));
+  }
+  if(l.decisions_without_advance!=null)line('진전 없는 결정',l.decisions_without_advance+'회');
+  if(l.repeated_failures)line('반복 실패 검증',[failures[l.failure_mode]||l.failure_mode||'동일 검증',l.repeated_failures+'회']);
+  if(l.reviewer_calls!=null)line('독립 검토 누계',l.reviewer_calls+'회'+(l.reviewer_wall_s==null?'':' · '+Number(l.reviewer_wall_s).toFixed(1)+'초'));
   line('모델 · 추론 강도',[l.model||'gpt-6.2-astra',l.effort||'ultra']);line('모델 호출 횟수',l.actor_calls);
   line('최근 시뮬레이터 명령 처리 (초)',l.last_dispatch_wall_s);line('로컬 평가',l.score);
   for(const h of (l.history||[]).slice(-12).reverse())line(h.step+' 전이',h.text);
@@ -108,6 +133,8 @@ function show(side){
   line('속도 측정','서버가 5초마다 GPU와 누적 전이를 읽습니다. 전이/분은 최근 최대 5분 동안 실제로 늘어난 전이 수이며, 첫 30초 동안은 측정 대기로 표시합니다.');
   for(const h of [...(state.completed||[])].reverse()){
    line('시연 '+h.demo+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
+   if(h.observation)line('종료 관측',h.observation);
+   if(h.evaluation_valid===true)line('최종 평가',h.score+'/50 · 착의 성공 '+(h.dressing_success?'확인':'미달'));
    for(const [ext,field] of [['mp4','video'],['gif','gif']]){
     if(h[field] && /^atlas-demo[0-9]{4,}-a[0-9]{2,}$/.test(h.run_id)){
       const a=document.createElement('a');a.href='/live/runs/'+h.run_id+'.'+ext;a.textContent='전체 '+ext.toUpperCase()+' ↗ ';a.target='_blank';a.rel='noopener';body.append(a);

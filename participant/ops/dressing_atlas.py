@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from participant.collection.atlas import failure_mode
+from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback
 from PIL import Image
@@ -31,13 +31,16 @@ PLANS = (
     ('R0 지지 · R1 바깥 밑단 재파지', 'R0 supports the right side. R1 adjusts to a separately visible outer yellow hem fold by the left hand, checks a short lift, and leads elbowward. Alternate sides once the supporting wrist is visibly retained.'),
     ('반대편 지지 · 한 손목씩 소매 입구 정렬', 'Keep a supported left wrist with R1 while R0 aligns the free rim in front of the right fingertips from an oblique view. Check both wrists before pulling. Alternate short forearm advances to settle the near cuff toward each elbow.'),
     ('입구 재형성 · 베이스 각도 수정', 'Use two table-supported free lips with slack. If pickup or wrist passage stalls, alter the free base approach angle first, then approach the same visible opening side-on while the other grip supports the cloth.'),
+    ('A · 짧은 수직 시험 상승으로 파지 확인', 'For a new grasp, use a short vertical lift of the identified fold for the proof displacement. Keep the partner support steady. Check the fold at the pads after the added neutral settle.'),
+    ('B · 예정 당김 방향으로 파지 확인', 'For a new grasp, use a short displacement of the identified fold ALONG THE INTENDED PULL direction for the proof displacement. Keep the partner support steady. Check the fold at the pads after the added neutral settle.'),
 )
 FULL = 'After durable bilateral elbow coverage, trace the actual collar over the crown, seat each shoulder, check both hands through distinct cuffs and the V-neck facing forward. Preserve confirmed grips and clear the head and face. Continue to full dressing.'
-STOP = '양 손목·팔꿈치를 두 시점에서 연속 2회 확인 또는 최고 단계 20분 정체·4결정 이상. 공식 50점은 즉시 종료.'
-FULL_STOP = '공식 50점 또는 최고 단계 20분 정체·4결정 이상.'
+LIMITS = '같은 검증 3회 실패 · 6결정 또는 4분(2결정) 정체 · 320전이 · 50점'
+STOP = '양팔 확인 · ' + LIMITS
+FULL_STOP = LIMITS
 DRAIN = ATLAS / 'drain.json'
 MEDIA_VERSIONS = {}
-PROGRESS_ENDS = {'visual_plateau', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
+PROGRESS_ENDS = {'visual_plateau', 'repeated_probe_failure', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
 
 
 def stamp():
@@ -66,7 +69,8 @@ def run_id(demo, attempt):
 
 def fresh(side, demo, method, goal, attempt=1):
     return dict(lane=side, demo=demo, attempt=attempt, run_id=run_id(demo, attempt), method=method,
-                goal=goal, seed=43 + 97 * ((demo - 1) // 2), status='queued', reason=None,
+                goal=goal, seed=43 + 97 * max(0, (demo - 3) // 2), status='queued', reason=None,
+                method_version=VERSION,
                 started_at=None, updated_at=stamp(), model=MODEL, effort=EFFORT)
 
 
@@ -81,13 +85,21 @@ def phase(history):
 
 
 def decision(history, current):
-    """Keep the lane's successful method; after a plateau use the other lane's success or rotate."""
+    """Use completed matched-seed evidence, then change the grip test if neither method advanced."""
     if confirmed(current):
         return current['method']
-    for row in reversed(history):
-        if row['lane'] != current['lane'] and confirmed(row):
-            return row['method']
-    return (current['method'] + 1) % len(PLANS)
+    matched = next((r for r in reversed(history) if r['lane'] != current['lane'] and
+                    r.get('method_version') == VERSION and r.get('actual_seed') == current.get('actual_seed')
+                    and r.get('qc') and r.get('reset_verified') and r.get('evaluation_valid')), None)
+    if matched:
+        def rank(row):
+            stages = row.get('verified_landmarks', {})
+            return max((MILESTONES.index(stage) for stage in stages if stage in MILESTONES), default=-1)
+        if confirmed(matched) or rank(matched) > rank(current):
+            return matched['method']
+        if rank(current) > rank(matched) and current.get('qc') and current.get('evaluation_valid'):
+            return current['method']
+    return 4 if current['method'] == 3 else 3
 
 
 def physics_lane(side):
@@ -136,9 +148,17 @@ def launch(row, history, gpu):
     else:
         task += '\nThis collection ends at stable bilateral elbow coverage from the fresh table. Keep that state for the next observation.'
     previous = next((r for r in reversed(history) if r['lane'] == row['lane'] and r.get('observation')), None)
-    if previous:
+    if previous and row['demo'] not in (3, 4):
         # Only public scene interpretations cross the actor boundary. Score/seed/QC stay with supervisor.
         task += '\nEarlier fresh-reset attempt, public-camera interpretation only. Recheck in the new scene: ' + previous['observation'][:1200]
+        evidence = previous.get('diagnostic')
+        if evidence:
+            task += (f"\nLast independent {evidence['gate']} test was {evidence['verdict']}: "
+                     + evidence['evidence'][:600])
+            if evidence['verdict'] == 'uncertain':
+                task += ' Change the sightline before repeating this test.'
+            elif evidence['verdict'] == 'lost':
+                task += ' Keep the stronger support; regrasp a new accessible section before repeating this test.'
     if row.get('feedback'):
         task += '\nOperator direction on visible robot motion: ' + row['feedback']
     (spec / 'task.txt').write_text(task)
@@ -151,7 +171,7 @@ def launch(row, history, gpu):
            '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
            '--named-actions', '--wrist-depth-panel', '--segment-review-dir', 'output/segment-review',
            '--segment-decisions', '4', '--segment-steps', '80', '--post-action-settle-steps', '0',
-           '--max-steps', '18000', '--model-timeout', '180', '--checkpoint-step', 'finish',
+           '--max-steps', str(TRIAL_BUDGET), '--model-timeout', '180', '--checkpoint-step', 'finish',
            '--gpt-task-prompt', str(spec / 'task.txt'), '--atlas-goal', row['goal']]
     with (spec / 'client.log').open('xb') as log:
         child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -216,6 +236,9 @@ def project(row):
     info = dict(row, step=step, stage=progress.get('milestone'), status=row['status'],
                 plan=PLANS[row['method']][0], next_plan=progress.get('next_plan') or PLANS[row['method']][0],
                 stop_conditions=STOP if row['goal'] == 'elbows' else FULL_STOP,
+                diagnostic=attempt.get('atlas_diagnostic'), verified_stage=progress.get('best_milestone'),
+                decisions_without_advance=progress.get('decisions_without_advance'),
+                reviewer_calls=attempt.get('reviewer_calls', 0), reviewer_wall_s=attempt.get('reviewer_wall_s', 0),
                 observation=progress.get('analysis', review.get('analysis')), evidence=progress.get('evidence'),
                 covered=progress.get('covered', []), labels=progress.get('labels', []), score=review.get('score_after'),
                 actor_calls=attempt.get('actor_calls_attempted', 0), last_actor_wall_s=attempt.get('last_actor_wall_s'),
@@ -234,6 +257,9 @@ def project(row):
         row['last_report_step'] = progress['step']
     info.update(history=row.get('history', []), failure_mode=row.get('failure_mode'),
                 repeated_failures=row.get('repeated_failures', 0))
+    if row.get('method_version') == VERSION:
+        info.update(failure_mode=progress.get('failure_mode'),
+                    repeated_failures=progress.get('repeated_failures', 0))
     return info
 
 
@@ -265,7 +291,13 @@ def closeout(row, info):
                dressing_success=evaluated.get('dressing_success'),
                evaluation_valid=evaluated.get('valid'), reset_verified=reset.get('verified_after_reset') is True,
                actual_seed=reset.get('episode_seed'), score=evaluated.get('raw_points'),
-               step=info['step'], observation=info.get('observation'), stage=info.get('stage'))
+               step=info['step'], observation=info.get('observation'), stage=info.get('stage'),
+               verified_stage=info.get('verified_stage'), diagnostic=info.get('diagnostic'),
+               reviewer_calls=info.get('reviewer_calls'), reviewer_wall_s=info.get('reviewer_wall_s'),
+               actor_calls=info.get('actor_calls'), actor_wall_s=attempt.get('actor_call_wall_s'),
+               actor_reported_sites=info.get('covered'), source_transitions=[0, info['step']],
+               verdict_counts=attempt.get('atlas_verdicts', {}), verified_landmarks=attempt.get('atlas_verified_landmarks', {}),
+               user_interventions=attempt.get('autonomous_control', {}).get('intervention_count'))
 
 
 def successor(row, history):
@@ -274,6 +306,7 @@ def successor(row, history):
     method = row['method'] if technical else decision(history, row)
     new = fresh(row['lane'], row['demo'] if technical else row['demo'] + 2,
                 method, phase(history), row['attempt'] + 1 if technical else 1)
+    new.update(parent_run_id=row['run_id'], parent_step_range=[0, row.get('step', 0)])
     lane_history = [x for x in history if x['lane'] == row['lane']]
     review_start = max((i for i, x in enumerate(lane_history) if x.get('feedback')), default=0)
     recent = [x for x in lane_history[review_start:] if x['reason'] in PROGRESS_ENDS][-3:]
@@ -281,7 +314,7 @@ def successor(row, history):
               and r['reason'] not in (PROGRESS_ENDS | {'planned_shutdown'})]
     if technical and not planned and len(errors) >= 2:
         new.update(status='technical_hold', reason=row['reason'])
-    elif len(recent) == 3 and all(x['reason'] == 'visual_plateau' for x in recent):
+    elif len(recent) == 3 and all(x['reason'] in ('visual_plateau','repeated_probe_failure') for x in recent):
         new.update(status='feedback_requested', reason='3회 연속 정체. 마지막 지지점·접근 각도와 손목 구간을 검토하고 다음 교정을 입력하세요.')
     return new
 
@@ -329,17 +362,48 @@ def drain_run(row):
         pass  # A concurrently completed boundary already owns this request.
 
 
+def migrate_pair(data):
+    """Replace only the two unlaunched shutdown retries after a deliberate plan rollover."""
+    rows = data['lanes']
+    if data.get('plan_migration') == VERSION:
+        return
+    if [(r['lane'], r['demo'], r['status']) for r in rows] != [
+            ('left', 1, 'queued'), ('right', 2, 'queued')]:
+        raise ValueError('expected drained, queued Atlas 1/2 retries')
+    next_rows = []
+    for index, row in enumerate(rows):
+        prior = next((r for r in reversed(data['completed']) if r['demo'] == row['demo'] and
+                      r['lane'] == row['lane']), None)
+        if not prior or prior['reason'] != 'planned_shutdown' or not prior.get('qc'):
+            raise ValueError('missing validated planned shutdown of previous run')
+        new = fresh(row['lane'], row['demo'] + 2, 3 + index, 'elbows')
+        new['parent_run_id'] = prior['run_id']
+        new['parent_step_range'] = [0, prior['step']]
+        next_rows.append(new)
+    data.update(lanes=next_rows, plan_migration=VERSION)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--feedback', nargs=2, metavar=('LANE', 'DIRECTION'),
                         help='Resume a held lane with public-camera guidance')
     migration = parser.add_mutually_exclusive_group()
     migration.add_argument('--drain', action='store_true', help='Gracefully close and validate both lanes, waiting for completion')
+    migration.add_argument('--next-pair', action='store_true', help='Prepare the matched Atlas 3/4 pair once after a full drain; stop supervisor first')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
     args = parser.parse_args()
     os.umask(0o027)
     ATLAS.mkdir(parents=True, exist_ok=True)
     LIVE.mkdir(parents=True, exist_ok=True)
+    if args.next_pair:
+        if not DRAIN.exists() or not read(LIVE / 'state.json').get('drained'):
+            parser.error('drain the running collection before preparing the next pair')
+        with (ATLAS / 'scheduler.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            data = read(LEDGER)
+            migrate_pair(data)
+            write(LEDGER, data)
+        return
     if args.drain:
         if not DRAIN.exists():
             write(DRAIN, {'requested_at': stamp()})
@@ -363,7 +427,7 @@ def main():
         if any((ATLAS / 'runs').glob('atlas-demo*')) or any((OUT / 'collections').glob('atlas-demo*')):
             raise RuntimeError('Restore output/atlas/campaign.json before resuming existing captures')
         data = dict(dataset='PhyRC Dressing Atlas', slug='phyrc-dressing-atlas', schema=1, completed=[],
-                    lanes=[fresh(side, i+1, i, 'elbows') for i, side in enumerate(SIDES)])
+                    lanes=[fresh(side, i+1, i+3, 'elbows') for i, side in enumerate(SIDES)])
         write(LEDGER, data)
     initial = [project(row) for row in data['lanes']]
     write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),

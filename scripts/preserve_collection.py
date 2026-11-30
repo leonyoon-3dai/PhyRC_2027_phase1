@@ -273,7 +273,7 @@ def select_sources(root, run_id, validation_path):
     require(capture.get('complete') is True and capture.get('raw_archive') is False,
             'capture must be complete immediate-sensor data')
     require(attempt.get('run_id') == run_id and attempt.get('activity') == 'closed'
-            and attempt.get('status') in ('completed', 'review_ready', 'interrupted', 'failed')
+            and attempt.get('status') in ('completed', 'review_ready', 'interrupted', 'failed', 'incomplete')
             and attempt.get('simulator_returncode') == 0, 'attempt/simulator is not closed cleanly')
     require(validation.get('schema') == 'phyrc-capture-validation-v1'
             and validation.get('quality_passed') is True and validation.get('errors') == [],
