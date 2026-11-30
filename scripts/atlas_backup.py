@@ -47,6 +47,8 @@ def safe(name):
         raise ValueError(f'Invalid snapshot member {name}')
     if name.startswith('source/'):
         relative = name.removeprefix('source/')
+        if relative == 'docs/active/atlas-official-route-1130.jpg':
+            return True
         return SOURCE.fullmatch(relative) and (Path(relative).suffix in TEXT or relative == '.gitignore')
     return FILES.fullmatch(name) or PRACTICE.fullmatch(name) or NEXT_PRACTICE.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name)
 
