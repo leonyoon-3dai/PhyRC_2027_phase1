@@ -1,8 +1,12 @@
-# 휴대폰에서 착의 시연 보기
+# 관제실
 
-[![휴대폰 관제실 열기](../assets/mobile-observatory-menu.svg)](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)
+- [실시간 관제실 열기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · 본인 계정으로 로그인해 좌우 시연을 봅니다.
+- [휴대폰 접속 안내](#휴대폰-접속-안내) · 휴대폰에서 접속하고 최근 관측과 실행 속도를 확인합니다.
+- [한국어 수집 계획](atlas-rapid-review.ko.md) · 좌우 비교 방법과 검증·종료 기준을 읽습니다. [최신 회차 기록](../../README.md#dressing-atlas-collection)
 
-휴대폰 브라우저에서 위 버튼을 열고 소유자의 ChatGPT 계정으로 로그인합니다. 관제실은 본인만 열람할 수 있습니다. Brev 인스턴스를 **Running**으로 두면 노트북을 덮거나 Jupyter 탭을 닫아도 양쪽 시연과 HF 백업이 계속됩니다.
+## 휴대폰 접속 안내
+
+휴대폰 브라우저에서 실시간 관제실을 열고 소유자의 ChatGPT 계정으로 로그인합니다. 관제실은 본인만 열람할 수 있습니다. Brev 인스턴스를 **Running**으로 두면 노트북을 덮거나 Jupyter 탭을 닫아도 양쪽 시연과 HF 백업이 계속됩니다.
 
 | 보고 싶은 내용 | 화면에서 확인할 곳 |
 | --- | --- |

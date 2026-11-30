@@ -1,38 +1,10 @@
 # PhyRC 2027 | Cooperative Robot Dressing
 
-[![휴대폰 관제실 열기](docs/assets/mobile-observatory-menu.svg)](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [휴대폰 접속 안내](docs/active/atlas-mobile.ko.md) · [한국어 수집 계획](README.ko.md)
-
 [![Collection notes](docs/assets/demo44-45-branches-menu.svg)](#dressing-atlas-collection)
 [![Demo videos](docs/assets/demonstration-videos-menu.svg)](docs/gallery/README.md#demo-videos)
 [![Results and analysis](docs/assets/demonstration-analysis-menu.svg)](docs/gallery/README.md#results-and-analysis)
 [![50-point research plan](docs/assets/dressing-policy-research-menu.svg)](docs/active/20261126-dressing-policy-research.ko.md)
-
-## Dressing Atlas collection
-
-### Atlas 3 and 4 · faster grasp and wrist diagnosis
-
-The first pair closed at a safe action boundary on November 30. Both fresh resets used seed 43. Each passed full capture QC and received 5/50 for pickup, with zero sleeve points and final dressing success false. [Run evidence and experiment protocol](docs/active/atlas-rapid-review.ko.md)
-
-| Completed run | What the cameras and decision history showed | Wall time including startup |
-| --- | --- | --- |
-| **Atlas 1 · 274 steps** | Three slips and 19 successive observations at one supported grasp. The cloth was eventually raised at the table. | 32m 54s · 8.33 steps/min |
-| **Atlas 2 · 254 steps** | The hand and sleeve exit stayed occluded across repeated angle and lift changes. A preliminary one-wrist label subsequently disappeared. | 33m 28s · 7.59 steps/min |
-
-| Next fresh-reset run | Matched comparison at the grasp |
-| --- | --- |
-| **Atlas 3 · left** | Test whether the same fold follows a short lift and remains between the jaws after settling. |
-| **Atlas 4 · right** | Change the proof motion to a short pull in the intended dressing direction. Check the same fold after settling. |
-
-**Decision rule.** Both runs request seed 43 and use GPT-6.2-Astra Ultra, the same wrist-then-elbow target and a 320-transition budget. A separate visual reviewer sees the predeclared prediction and the public before, action-end and settled views, without the actor’s conclusion. Unverified grasps or occluded wrists do not promote the stage. Two unsuccessful probes at the same gate trigger a one-variable recovery. A third unsuccessful probe closes the run. A separate cutoff closes the run after six nonadvancing decisions, or four minutes with at least two nonadvancing decisions. Record the actual seed, last supported landmark, stop reason, review latency, official components and QC before adopting a method. [Experiment details and limitations](docs/active/atlas-rapid-review.ko.md)
-
-**What comes next.** Keep verified support while testing the other hand. Reproduce bilateral wrist and elbow coverage from three distinct verified starts before moving the collection target to the neck, both shoulders and a 50-point finish. The 3/4 pair tests the cost and reliability of a grasp check. A single pair cannot establish a success rate. [Collection and restore](docs/active/atlas-server.ko.md) · [Live monitoring](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)
-
-| Collection | Contents |
-| --- | --- |
-| **PhyRC Dressing Atlas** | Fresh-start experiments with independent simulator and actor sessions per lane. Live displays, archived observations and performance data are owner-only. [Korean collection guide](README.ko.md) · [Private dataset](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas) |
-| **PhyRC Dressing Pilot 45** | Earlier demos 1–45 retain their original numbers and lineage. The 43 preserved recordings include 40,191 five-camera boundaries. Pilot 33–34 have plans only. Pilot 39 ends at the interruption at step 163. [Archive notes](docs/gallery/pilot45/README.ko.md) · [Full GIFs and seekable MP4s](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) |
-
-Pilot 25 is the operator-selected reference for bilateral wrist and elbow coverage. Its local evaluator awarded 5/50 for pickup. Both sleeve exits remained unconfirmed in the historical camera review. [Pilot 25 evidence](docs/active/20261126-demo25-27-analysis.ko.md)
+[![관제실](docs/assets/mobile-observatory-menu.svg)](docs/active/atlas-mobile.ko.md)
 
 ## The challenge
 
@@ -43,7 +15,6 @@ Pilot 25 is the operator-selected reference for bilateral wrist and elbow covera
 
 [![Official front and rear views of two Stretch 4 robots dressing the manikin, shown at 32x speed](docs/videos/Back_Front_32x.gif)](docs/videos/Back_Front_32x.mp4)
 
-- **The task.** Two Hello Robot Stretch 4 robots dress a seated manikin in NVIDIA Isaac Sim. Each hand must emerge from a separate sleeve, with the head through the neckline and the shirt facing forward.
 - **Organizer footage.** [Front and rear views (32×)](docs/videos/Back_Front_32x.mp4) / [Overhead video (8×)](https://emprise.cs.cornell.edu/phyrc/assets/c27/media/teleop-overhead.mp4)
 
 [![Illustrated raw score from 0 to 50 points: pickup, sleeves, shoulder, upper arms, neckline and shirt orientation](docs/project/assets/score-roadmap-20261104/score-roadmap.en.svg)](docs/competition/EVALUATION.md)
@@ -56,9 +27,54 @@ Pilot 25 is the operator-selected reference for bilateral wrist and elbow covera
 - **Learning from recoveries (planned).** Compare one correction at a time and use verified recovery segments to fine-tune π0.5 with behavior cloning.
 - **Residual RL (planned).** Use reference state initialization to train residual actions from verified dressing checkpoints with a frozen base policy. Evaluate raw score and full dressing success separately from fresh randomized starts.
 
-## Review after collection
+## Demonstrations and analysis
 
-The four checks below informed the Atlas 3/4 comparison. After each pair, reconcile the blinded review, settled visual evidence and closeout evaluation before deciding how to change the next method.
+| Pilot 2 — Partial dressing | Pilot 45 — Wrist and grasp inspection |
+| --- | --- |
+| ![Demo 2: overhead and robot camera views of the first sleeve and opposite shoulder](docs/gallery/20261126-demonstrations/demonstration-2.gif) | ![Demo 45: one robot supports the shirt while the other exposes the wrist and grasps the hem](docs/gallery/20261127-demo37-45-videos/demonstration-45.gif) |
+
+- **Pilot 2 — milestone scoring.** The local evaluator awarded 5 points each for pickup, first-sleeve passage, crossing the opposite shoulder, and left upper-arm coverage (20/50). Left upper-arm coverage was lost by the final frame. [Score events](docs/active/20261123-demonstrations.ko.md)
+- **Pilot 44 — grasp retention.** Camera frames and joint logs show the hem following a roughly 30 mm gripper lift. During a neutral command, the arm retracted about 18 mm farther. The hem slipped before the command to reopen the gripper. [Grasp sequence](docs/gallery/20261127-demo44-45-branches/README.md#%EC%8B%9C%EC%97%B0-44%EC%97%90%EC%84%9C-%EC%A7%91%EA%B2%8C%EA%B0%80-%EB%8B%A4%EC%8B%9C-%EC%97%B4%EB%A6%B0-%EC%9D%B4%EC%9C%A0)
+- **Pilot 45 — sleeve visibility.** With one robot supporting the shirt, the other robot’s wrist camera showed the manikin’s wrist and part of its hand. Fabric occluded the fingertips in the head-camera view, leaving sleeve passage unverified. Pilots 44 and 45 each scored 0/50 from their respective checkpoints. [Branch comparison and next trial](docs/gallery/20261127-demo44-45-branches/README.md)
+
+## Dressing Atlas collection
+
+**November 30, 2026.** Atlas 1 and 2 each closed with 5/50 for pickup. Atlas 3 and 4 started from the same verified reset to test grasp retention before advancing to the wrists. Atlas 3 uses a short vertical lift. Atlas 4 pulls in the intended dressing direction.
+
+<details>
+<summary>Atlas 1–4 · run results, next steps and stop conditions</summary>
+
+The first pair closed at a safe action boundary on November 30. Both fresh resets used seed 43. Each passed full capture QC and received 5/50 for pickup, with zero sleeve points and final dressing success false. [Run evidence and experiment protocol](docs/active/atlas-rapid-review.ko.md)
+
+| Completed run | What the cameras and decision history showed | Wall time including startup |
+| --- | --- | --- |
+| **Atlas 1 · 274 steps** | Three slips and 19 successive observations at one supported grasp. The cloth was eventually raised at the table. | 32m 54s · 8.33 steps/min |
+| **Atlas 2 · 254 steps** | The hand and sleeve exit stayed occluded across repeated angle and lift changes. A preliminary one-wrist label subsequently disappeared. | 33m 28s · 7.59 steps/min |
+
+| Fresh-reset run | Matched comparison at the grasp |
+| --- | --- |
+| **Atlas 3 · left** | Test whether the same fold follows a short lift and remains between the jaws after settling. |
+| **Atlas 4 · right** | Change the proof motion to a short pull in the intended dressing direction. Check the same fold after settling. |
+
+**Decision rule.** Both runs started from verified seed 43 and use GPT-6.2-Astra Ultra, the same wrist-then-elbow target and a 320-transition budget. A separate visual reviewer sees the predeclared prediction and the public before, action-end and settled views, without the actor’s conclusion. Unverified grasps or occluded wrists do not promote the stage. Two unsuccessful probes at the same gate trigger a one-variable recovery. A third unsuccessful probe closes the run. A separate cutoff closes the run after six nonadvancing decisions, or four minutes with at least two nonadvancing decisions. Record the actual seed, last supported landmark, stop reason, review latency, official components and QC before adopting a method. [Experiment details and limitations](docs/active/atlas-rapid-review.ko.md)
+
+**What comes next.** Keep verified support while testing the other hand. Reproduce bilateral wrist and elbow coverage from three distinct verified starts before moving the collection target to the neck, both shoulders and a 50-point finish. The 3/4 pair tests the cost and reliability of a grasp check. A single pair cannot establish a success rate. [Collection and restore](docs/active/atlas-server.ko.md)
+
+</details>
+
+<details>
+<summary>Datasets and Pilot 25 reference</summary>
+
+| Collection | Contents |
+| --- | --- |
+| **PhyRC Dressing Atlas** | Fresh-start experiments with independent simulator and actor sessions per lane. Live displays, archived observations and performance data are owner-only. [Private dataset](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas) |
+| **PhyRC Dressing Pilot 45** | Earlier demos 1–45 retain their original numbers and lineage. The 43 preserved recordings include 40,191 five-camera boundaries. Pilot 33–34 have plans only. Pilot 39 ends at the interruption at step 163. [Archive notes](docs/gallery/pilot45/README.ko.md) · [Full GIFs and seekable MP4s](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) |
+
+Pilot 25 is the operator-selected reference for bilateral wrist and elbow coverage. Its local evaluator awarded 5/50 for pickup. Both sleeve exits remained unconfirmed in the historical camera review. [Pilot 25 evidence](docs/active/20261126-demo25-27-analysis.ko.md)
+
+</details>
+
+<a id="review-after-collection"></a>
 
 <details>
 <summary>다음 수집 방법을 결정할 때 · 기존 영상 검증과 비교 실험</summary>
@@ -71,15 +87,5 @@ The four checks below informed the Atlas 3/4 comparison. After each pair, reconc
 **연구 근거.** 물리적으로 시험할 수 있는 작은 기능부터 수정하는 접근은 [Goldberg의 GOFE](https://doi.org/10.1126/scirobotics.aea7390)와 [Berkeley의 모듈형 정책](https://berkeleyautomation.github.io/agentic-robotics/)을 참고한다. 실패 때만 여러 차례 복구하는 방법은 [X-Harness](https://arxiv.org/abs/2611.34778v1), 행동 설명과 물리적 달성의 구분은 [WorldLeague](https://xyangzhou.github.io/WorldLeague/), 동작 의도를 알려 주는 검토기는 [AgentRoboCritic](https://arxiv.org/abs/2611.26613)을 참고한다. [Contact Harness](https://ntumars.github.io/ContactHarness/)의 접촉 전후 확인, [Binh의 하네스 노트](https://x.com/pham_blnh/status/2126297613741744508)에서 언급한 [AMP1](https://arxiv.org/abs/2611.09892)의 깊이·보정과 호출 비용 비교, [rollout 재사용 연구](https://arxiv.org/abs/2611.33102)는 각각 검증 동작, 선택적 깊이 조회, 수집 이력 보존의 근거다.
 
 </details>
-
-## Demonstrations and analysis
-
-| Pilot 2 — Partial dressing | Pilot 45 — Wrist and grasp inspection |
-| --- | --- |
-| ![Demo 2: overhead and robot camera views of the first sleeve and opposite shoulder](docs/gallery/20261126-demonstrations/demonstration-2.gif) | ![Demo 45: one robot supports the shirt while the other exposes the wrist and grasps the hem](docs/gallery/20261127-demo37-45-videos/demonstration-45.gif) |
-
-- **Pilot 2 — milestone scoring.** The local evaluator awarded 5 points each for pickup, first-sleeve passage, crossing the opposite shoulder, and left upper-arm coverage (20/50). Left upper-arm coverage was lost by the final frame. [Score events](docs/active/20261123-demonstrations.ko.md)
-- **Pilot 44 — grasp retention.** Camera frames and joint logs show the hem following a roughly 30 mm gripper lift. During a neutral command, the arm retracted about 18 mm farther. The hem slipped before the command to reopen the gripper. [Grasp sequence](docs/gallery/20261127-demo44-45-branches/README.md#%EC%8B%9C%EC%97%B0-44%EC%97%90%EC%84%9C-%EC%A7%91%EA%B2%8C%EA%B0%80-%EB%8B%A4%EC%8B%9C-%EC%97%B4%EB%A6%B0-%EC%9D%B4%EC%9C%A0)
-- **Pilot 45 — sleeve visibility.** With one robot supporting the shirt, the other robot’s wrist camera showed the manikin’s wrist and part of its hand. Fabric occluded the fingertips in the head-camera view, leaving sleeve passage unverified. Pilots 44 and 45 each scored 0/50 from their respective checkpoints. [Branch comparison and next trial](docs/gallery/20261127-demo44-45-branches/README.md)
 
 [Research archive](docs/ARCHIVE.md) / [Challenge rules](docs/competition/RULES.md) / [Environment setup](docs/active/start.md) / [Codex setup](docs/codex-install.md)

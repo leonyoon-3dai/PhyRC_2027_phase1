@@ -2,7 +2,7 @@
 
 활성 수집은 PhyRC Dressing Atlas입니다. 두 fresh-reset 시연은 GPT-6.2-Astra ultra로만 제어합니다. 같은 서버의 활성 서비스를 먼저 확인하고 ledger와 단일 제어원을 유지합니다. 과거 1–45와 과거 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [수집·종료 조건](README.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
-저장소 첫 화면은 공개 소개용 영문으로 유지한다. 시연 결과와 실패 분석, 다음 수집 계획은 한국어로 기록한다.
+저장소 첫 화면은 외부 독자를 위한 챌린지 소개와 공개 영상·연구 자료 중심으로 유지한다. README의 회차별 진행 상황과 다음 수집 계획은 기존 `## Dressing Atlas collection` 섹션에만 누적한다. 상단 수집 운영 메뉴는 [관제실](docs/active/atlas-mobile.ko.md) 버튼 하나로 묶는다. 상세 실험 기록과 실패 분석은 한국어 근거 문서로 연결한다.
 
 ## 필요한 파일만 읽기
 

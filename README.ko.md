@@ -1,14 +1,10 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
+[![관제실](docs/assets/mobile-observatory-menu.svg)](docs/active/atlas-mobile.ko.md)
+
 [Collection notes](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#notes) · [Demo videos](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) · [Results and analysis](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#results)
 
-[![휴대폰 관제실 열기](docs/assets/mobile-observatory-menu.svg)](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [휴대폰 접속 안내](docs/active/atlas-mobile.ko.md)
-
-## 이번 실험 · Atlas 3 왼쪽 / Atlas 4 오른쪽
-
-시연 1은 파지 이탈과 같은 가장자리 탐색을 반복해 274전이, 시연 2는 손목 앞에서 손끝과 실제 소매 출구를 확인하지 못해 254전이에서 정상 마감했습니다. 둘 다 픽업 5/50점, 소매 0점, 전수 QC 통과였습니다.
-
-새 두 회차는 같은 시드 43으로 처음부터 다시 시작합니다. 왼쪽은 **짧은 상승**, 오른쪽은 **예정된 착의 방향의 짧은 당김**으로 같은 천이 따라오는지 확인합니다. 공통 목표는 양 손목·양 팔꿈치 덮임입니다. 중요한 접촉에서는 별도 검토기가 행동 전·직후·정착 후 영상을 비교합니다. 같은 부위에서 실패·미확인이 2회이면 한 변수만 바꾸고, 3회이면 해당 회차를 마감합니다. 새로 확인한 단계 없이 6결정, 또는 4분 이상이면서 최소 2결정이면 마감합니다. 전이 상한은 회차당 320입니다. [실행 계획·판정 예측·측정 항목](docs/active/atlas-rapid-review.ko.md)
+최신 회차의 계획과 결과는 [메인 수집 기록](README.md#dressing-atlas-collection)에 이어서 기록합니다. [한국어 실행 계획과 판정 기준](docs/active/atlas-rapid-review.ko.md)
 
 ## 기존 시연 · PhyRC Dressing Pilot 45
 
