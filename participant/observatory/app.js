@@ -129,7 +129,8 @@ async function poll(){
  refresh();
  if($('#dialog').open && detailLane){
   const lane=state.lanes?.find(l=>l.lane===detailLane);
-  if(lane && laneVersion(lane)!==detailVersion){
+  const version=detailLane==='history'?JSON.stringify(state.completed):lane && laneVersion(lane);
+  if(version!==detailVersion){
    const dialog=$('#dialog'), top=dialog.scrollTop;
    show(detailLane);
    dialog.scrollTop=top;
@@ -137,9 +138,13 @@ async function poll(){
  }
  setTimeout(poll,document.hidden?12000:3500);
 }
+function attemptNumber(row){
+ return row.attempt ?? Number(/-a(\d+)$/.exec(row.run_id)?.[1] || 0);
+}
 function show(side){
  const l=state.lanes?.find(l=>l.lane===side), body=$('#detailbody');body.replaceChildren();
- detailLane=l?.lane||null;detailVersion=l?laneVersion(l):'';
+ detailLane=l?.lane||(side==='history'?'history':null);
+ detailVersion=l?laneVersion(l):detailLane==='history'?JSON.stringify(state.completed):'';
  const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
  text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
  if(l){
@@ -175,9 +180,11 @@ function show(side){
   }
   line('측정 방식','GPU와 누적 전이는 5초 간격으로 읽으며 최근 최대 5분을 사용합니다. 30초마다 서버에 성능 표본을 보관합니다. 시뮬레이션 시간은 20 Hz 기준입니다.');
  }else{
-  line('속도 측정','서버가 5초마다 GPU와 누적 전이를 읽습니다. 전이/분은 최근 최대 5분 동안 실제로 늘어난 전이 수이며, 첫 30초 동안은 측정 대기로 표시합니다.');
-  for(const h of [...(state.completed||[])].reverse()){
-   line('시연 '+h.demo+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
+  const attempts=[...(state.completed||[])].sort((a,b)=>b.demo-a.demo || attemptNumber(b)-attemptNumber(a));
+  if(attempts.length)line('종료 기록',new Set(attempts.map(h=>h.demo)).size+'개 시연 · '+attempts.length+'개 시도 · 시연 번호 내림차순');
+  for(const h of attempts){
+   const attempt=attemptNumber(h);
+   line('시연 '+h.demo+(attempt?' · 시도 '+attempt:'')+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
    recoveryDetails(line,h.recovery);
    if(h.observation)line('종료 관측',h.observation);
    if(h.evaluation_valid===true)line('최종 평가',h.score+'/50 · 착의 성공 '+(h.dressing_success?'확인':'미달'));
@@ -187,9 +194,9 @@ function show(side){
     }
    }
   }
-  if(!state.completed?.length)line('종료 기록','아직 종료된 새 시연이 없습니다.');
+  if(!attempts.length)line('종료 기록',Array.isArray(state.completed)?'아직 종료된 새 시연이 없습니다.':'수집기에서 종료 이력을 확인하고 있습니다.');
  }
  if(!$('#dialog').open)$('#dialog').showModal();
 }
-$('#performance').onclick=()=>show('performance');$('#details').onclick=()=>show(null);$('#close').onclick=()=>$('#dialog').close();
+$('#performance').onclick=()=>show('performance');$('#details').onclick=()=>show('history');$('#close').onclick=()=>$('#dialog').close();
 poll();setInterval(refresh,1000);

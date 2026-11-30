@@ -45,6 +45,10 @@ function link(href, label) {
   return anchor;
 }
 
+function attemptNumber(record) {
+  return Number(record.id?.match(/-a(\d+)$/)?.[1]) || 0;
+}
+
 function buildAttempt(demo, record, index, count) {
   const card = element('article', 'attempt');
   const preview = element('div', 'preview');
@@ -117,7 +121,7 @@ function buildAttempt(demo, record, index, count) {
   }
 
   if (count > 1) {
-    const number = Number(record.id?.match(/-a(\d+)$/)?.[1]) || index + 1;
+    const number = attemptNumber(record) || index + 1;
     metadata.append(element('h3', 'attempt-heading', '시도 ' + number));
   }
   const details = element('dl');
@@ -157,7 +161,8 @@ function appendUntil(limit) {
     permalink.setAttribute('aria-label', '시연 ' + demo.number + ' 바로가기');
     heading.append(permalink);
     section.append(heading);
-    const attempts = Array.isArray(demo.attempts) ? demo.attempts : [];
+    const attempts = Array.isArray(demo.attempts) ? [...demo.attempts] : [];
+    attempts.sort((a, b) => attemptNumber(b) - attemptNumber(a));
     attempts.forEach((row, index) => {
       section.append(buildAttempt(demo.number, row, index, attempts.length));
     });
@@ -184,7 +189,7 @@ async function loadCatalog() {
   if (catalog.schema !== 1 || !Array.isArray(catalog.demos)) throw new Error('Unsupported catalog');
   demos = catalog.demos.filter(demo => Number.isSafeInteger(demo.number) && demo.number > 0)
     .sort((a, b) => b.number - a.number);
-  document.querySelector('#count').textContent = demos.length + '개 시연 · 최신순';
+  document.querySelector('#count').textContent = demos.length + '개 시연 · 시연 번호 내림차순';
   notice.hidden = demos.length > 0;
   if (!demos.length) notice.textContent = '등록된 종료 시연이 없습니다.';
   appendUntil(pageSize);

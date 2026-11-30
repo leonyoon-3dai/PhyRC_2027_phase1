@@ -92,7 +92,7 @@ def export(source, media_dir, rid, frames, assets):
                         '-frames:v', '1', '-threads', '1', str(palette)], check=True)
         subprocess.run([*cmd, '-i', str(palette), '-filter_complex_threads', '1',
                         '-filter_complex', '[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle',
-                        '-fps_mode', 'passthrough', '-loop', '0', '-final_delay', '5', str(gif)], check=True)
+                        '-vsync', '0', '-loop', '0', '-final_delay', '5', str(gif)], check=True)
         verify_video(gif, frames)
         # Display the terminal scene before loading the full animation.
         subprocess.run([*cmd, '-vf', f"select=eq(n\\,{frames - 1}),scale=384:276",
