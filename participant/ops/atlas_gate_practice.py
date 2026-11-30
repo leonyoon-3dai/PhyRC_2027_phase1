@@ -1,0 +1,454 @@
+"""Practice one next dressing milestone from a separately validated, unscored slot."""
+import argparse
+from copy import deepcopy
+import fcntl
+import json
+from pathlib import Path
+import tempfile
+import time
+
+import h5py
+import numpy as np
+
+from participant.collection import atlas_skills, named_actions
+from participant.collection.atlas import CAMERAS, GATES, MILESTONES, blinded_probe
+from participant.collection.boundary import validate_action
+from participant.collection.checkpoint import sha256, verify_checkpoint
+from participant.collection.codex_client import prepare_observation
+from participant.collection.validate_capture import validate_capture
+from participant.ops import atlas_restore_practice as practice
+
+MAX_DECISIONS = 4
+MAX_ACTION_STEPS = 5
+MAX_TRANSPORT_STEPS = 12
+SETTLE = 2
+HORIZON = (MAX_DECISIONS - 1) * (MAX_TRANSPORT_STEPS + SETTLE) + MAX_ACTION_STEPS + SETTLE + 1
+GATE_ORDER = tuple(g for g in MILESTONES if g in GATES)
+VELOCITY_LIMIT = .30
+PROPERTIES = {
+    'continue': {'type': 'boolean'},
+    'source_contact': {'type': 'string', 'enum': ['retained', 'lost', 'uncertain']},
+    'views': {'type': 'array', 'items': {'type': 'string', 'enum': list(CAMERAS)}},
+    'reason': {'type': 'string'}, 'prediction': {'type': 'string'},
+    'proof_robot': {'type': 'integer', 'minimum': 0, 'maximum': 1},
+    'steps': {'type': 'integer', 'minimum': 2, 'maximum': MAX_ACTION_STEPS}, 'action': {},
+}
+SCHEMA = named_actions.response_schema({'type': 'object', 'additionalProperties': False,
+                                        'properties': PROPERTIES, 'required': list(PROPERTIES)})
+for row in SCHEMA['properties']['action']['properties'].values():
+    for channel, limits in row['properties'].items():
+        if channel != 'gripper':
+            limits.update(minimum=-VELOCITY_LIMIT, maximum=VELOCITY_LIMIT)
+
+
+def next_gate(gate):
+    if gate not in GATE_ORDER or gate == GATE_ORDER[-1]:
+        return None
+    return GATE_ORDER[GATE_ORDER.index(gate) + 1]
+
+
+def candidates():
+    reports = (*practice.PRACTICE.glob('atlas-demo*-a*/*/report.json'),
+               *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/report.json'))
+    eligible = []
+    used = set()
+    for previous in (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
+                     *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json')):
+        attempt = practice.read(previous)
+        used.add((attempt.get('source_slot_sha256'), attempt.get('target')))
+    for path in reports:
+        row = practice.read(path)
+        gate = row.get('gate')
+        target = next_gate(gate)
+        if row.get('status') != 'validated' or not target or not row.get('public_pose', {}).get('reference'):
+            continue
+        if (row.get('slot_sha256'), target) in used:
+            continue
+        eligible.append((-GATE_ORDER.index(gate), row['source_run'], str(path)))
+    if eligible:
+        return Path(min(eligible)[2])
+    return None
+
+
+def earned_candidate(*, conditioned=False):
+    paths = (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
+             *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json'))
+    earned = []
+    for path in paths:
+        row = practice.read(path)
+        if row.get('status') != 'retained' or row.get('capture_qc') is not True:
+            continue
+        gate, run = row['target'], row['source_run']
+        sha = row['acquired_checkpoint']['slot_sha256']
+        folder = practice.PRACTICE / run / f'earned-{gate}-{sha[:16]}'
+        if conditioned:
+            parent = folder / 'report.json'
+            if not parent.exists() or not practice.needs_conditioning(practice.read(parent)):
+                continue
+            folder = folder / 'stabilized'
+        dest = folder / 'report.json'
+        if gate in GATE_ORDER and practice.pending(dest):
+            earned.append((-GATE_ORDER.index(gate), run, gate, path))
+    if earned:
+        _, run, gate, path = min(earned)
+        return run, gate, path
+    return None
+
+
+def source_report(path):
+    # Accept only canonical Atlas practice reports under this private output tree.
+    path = path.absolute()
+    relative = path.relative_to(practice.PRACTICE)
+    if (path.resolve() != path or len(relative.parts) not in (3, 4) or relative.parts[-1] != 'report.json'
+            or not practice.RUN.fullmatch(relative.parts[0]) or (len(relative.parts) == 4 and relative.parts[2] != 'stabilized')):
+        raise ValueError('invalid source report path')
+    source = practice.read(path)
+    gate = source['gate']
+    directory = f"{gate}-{source['settled_step']:06d}"
+    if source.get('source_kind') in ('earned_practice_slot', 'stabilized_earned_slot'):
+        identity = source['parent_slot_sha256'] if source['source_kind'] == 'stabilized_earned_slot' else source['slot_sha256']
+        directory = f'earned-{gate}-{identity[:16]}'
+    if (source['status'] != 'validated' or not next_gate(gate) or source['fresh_evaluation'] is not False
+            or source['source_run'] != relative.parts[0] or relative.parts[1] != directory):
+        raise ValueError('source is not a validated reusable practice start')
+    slot = practice.OUT / Path(source['slot_path']).relative_to('/output')
+    receipt = verify_checkpoint(slot, source_group=source['source_run'])
+    if (receipt['slot_sha256'] != source['slot_sha256'] or sha256(slot.parent / 'receipt.json') != source['slot_receipt_sha256']
+            or receipt['observation_step'] != source['checkpoint_step']):
+        raise ValueError('parent practice slot provenance mismatch')
+    return source
+
+
+def action_limit(gate, index):
+    return MAX_TRANSPORT_STEPS if gate == 'carried_to_hands' and index < MAX_DECISIONS - 1 else MAX_ACTION_STEPS
+
+
+def checked_action(decision, gate, index=0):
+    if decision['source_contact'] != 'retained' or not decision['continue']:
+        return None
+    if len(set(decision['views']) & set(CAMERAS)) < 2 or not decision['prediction'].strip():
+        return None
+    action = validate_action(named_actions.pack(decision['action']), decision['steps'])
+    if (not 2 <= decision['steps'] <= action_limit(gate, index) or np.max(np.abs(action[:, :8])) > VELOCITY_LIMIT + 1e-6
+            or not np.any(action[:, :8])):
+        raise ValueError('practice motion exceeds the bounded action schema or has zero displacement command')
+    if gate in ('opening_lifted', 'carried_to_hands') and np.any(action[:, 8] < -.5):
+        raise ValueError('practice action would release a verified support during an opening/transport test')
+    return action
+
+
+def actor_prompt(gate, target):
+    travel = (' For carried_to_hands only, use a supported 6–12 step setup displacement for visible long transit '
+              'when needed. End with a 2–5 step motion test of both supports and the hand relationship.' if target == 'carried_to_hands' else '')
+    return (f'You control two physical simulated dressing robots using only the designated public cameras, '
+            f'depth and robot states. The shared long-term task is stable bilateral wrist/elbow coverage, then '
+            f'neck and both shoulders. This short isolated practice must achieve ONE next goal: {GATES[target]} '
+            f'The proposed starting relationship is: {GATES[gate]} Recheck this in CURRENT images before each '
+            'action; name two camera views where support is evidenced, or return continue=false if lost/unsafe. '
+            'Keep existing useful grasps. Trace identifiable folds and the garment opening. A closed jaw, color '
+            'overlap, or a past image is insufficient. The first five images are the current robot cameras in '
+            'the stated order. One historical panel from the source may follow on the first call only. '
+            'Choose an actionable, prospective physical test. Predict in Korean which tracked edge or limb '
+            'will move and where it will stay after relaxation. Maximum four action decisions. Use 2–5 steps, '
+            'normalized non-gripper velocity components within ±0.30. Small supported lift or separation may be '
+            'sufficient. Avoid large unsupported excursions. Do not release established supports while opening '
+            'or transporting. Return named per-robot actions. Neutral gripper preserves intent; above 0.5 closes, '
+            'below -0.5 opens. The supervisor adds two neutral steps and independently tests this goal. '
+            'Use proof_robot for the specific pad supplying new lift proof if the goal is grasp acquisition. '
+            'Use continue=false when a bounded safe new test is no longer possible.' + travel)
+
+
+def run_decisions(folder, source, actor, sim, obs, report, actions):
+    frames, gate, target = folder / 'frames', source['gate'], report['target']
+    guidance = actor_prompt(gate, target)
+    last_evidence = None
+    for index in range(MAX_DECISIONS):
+        practice.check_window()
+        start = sim.observation_step
+        report['activity'] = 'model_request'
+        practice.write(folder / 'report.json', report)
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            payload, images = prepare_observation(obs, Path(tmp) / 'current')
+            if index == 0:
+                images.append(folder.parent / 'restored.jpg')
+            prompt = guidance + '\nCURRENT public observation: ' + json.dumps(payload, ensure_ascii=False)
+            if last_evidence:
+                prompt += '\nPrevious motion test in this episode: ' + json.dumps(last_evidence, ensure_ascii=False)
+            begun = time.monotonic()
+            schema = deepcopy(SCHEMA)
+            schema['properties']['steps']['maximum'] = action_limit(target, index)
+            decision = actor.invoke(prompt, images, schema)['decision']
+            actor_s = round(time.monotonic() - begun, 3)
+        item = dict(index=index, start_step=start, model=practice.DEFAULT_MODEL, effort='ultra',
+                    actor_wall_s=actor_s, decision=decision)
+        actions.append(item)
+        practice.write(folder / 'actions.json', actions)
+        report['decision_count'] = len(actions)
+        action = checked_action(decision, target, index)
+        if action is None:
+            return 'lost' if decision['source_contact'] == 'lost' else 'uncertain'
+        before = obs
+        report['activity'] = 'executing_action'
+        practice.write(folder / 'report.json', report)
+        immediate = start
+        while immediate < start + decision['steps']:
+            count = min(MAX_ACTION_STEPS, start + decision['steps'] - immediate)
+            practice.wait_for_fresh(report)
+            result = sim.dispatch('act', {'action': action.tolist(), 'steps': count})
+            if not result.get('active') or sim.observation_step != immediate + count:
+                raise RuntimeError('practice action boundary differs from acknowledgement')
+            immediate = sim.observation_step
+            item.update(applied_action=action.tolist(), action_end_step=immediate)
+            report['acknowledged_steps'] = immediate
+            practice.write(folder / 'actions.json', actions)
+            practice.write(folder / 'report.json', report)
+        moved = result['observation']
+        practice.wait_for_fresh(report)
+        result = sim.dispatch('act', {'action': np.zeros((2, 9)).tolist(), 'steps': SETTLE})
+        settled = sim.observation_step
+        if not result.get('active') or settled != immediate + SETTLE:
+            raise RuntimeError('practice settling boundary differs from acknowledgement')
+        obs = result['observation']
+        physical = atlas_skills.measured_motion(before, moved)
+        robot = decision['proof_robot']
+        qualified = (atlas_skills.motion_qualified(target, action, physical, robot) and
+                     atlas_skills.held_during_proof(target, robot, *(atlas_skills.closed_grips(v) for v in (before, moved, obs))))
+        item.update(settled_step=settled, neutral_steps=SETTLE, measured_motion=physical,
+                    phase='transport_setup' if decision['steps'] > MAX_ACTION_STEPS else 'gate_test',
+                    motion_qualified=bool(qualified))
+        report['acknowledged_steps'] = settled
+        practice.write(folder / 'actions.json', actions)
+        practice.write(folder / 'report.json', report)
+        if decision['steps'] > MAX_ACTION_STEPS:
+            review = dict(verdict='uncertain', views=[], evidence='긴 준비 이송 완료. 현재 시야로 2–5스텝 확인 동작을 선택하십시오.')
+        elif qualified:
+            report['activity'] = 'independent_review'
+            practice.write(folder / 'report.json', report)
+            review = blinded_probe(lambda name: practice.make_actor(folder / ('reviewer-' + name)), frames,
+                                   target, decision['prediction'], start, immediate, settled,
+                                   wrist_proof=target in ('one_wrist', 'both_wrists'))
+        else:
+            review = dict(verdict='uncertain', views=[], evidence='실측 변위 또는 파지 유지 기준 미달.')
+        item['independent_review'] = last_evidence = review
+        report['last_review'] = review
+        practice.write(folder / 'actions.json', actions)
+        if review['verdict'] == 'retained':
+            key = f'practice-{target}-{settled:06d}'
+            sim.dispatch('hold', {'hold_id': key, 'reason': 'independently retained next practice gate'})
+            receipt = sim.dispatch('save_checkpoint', {'key': key})['checkpoint']
+            if receipt['observation_step'] != settled or receipt['simulation_time_s'] != obs['simulation_time_s']:
+                raise RuntimeError('achieved practice checkpoint differs from its settled source')
+            report.update(acquired_checkpoint=receipt, acquired_public_pose=practice.recorded_pose(obs),
+                          acquired_reference_sha256=sha256(frames / f'{settled:06d}.jpg'),
+                          acquired_slot_restore_status='pending',
+                          acquired_restore_result='restore-result.json')
+            return 'retained'
+    return 'budget_exhausted'
+
+
+def practice_gif(folder):
+    """Publish only a complete 20 Hz five-view animation with decoded frame verification."""
+    from participant.ops.atlas_gallery import encode_gif, verify_video
+    from participant.ops.atlas_media import encode_frames
+    qc = practice.read(folder / 'rollout/validation.json')
+    steps = qc.get('validated_transitions', 0)
+    if not qc.get('quality_passed') or steps <= 0 or steps != qc.get('total_transitions'):
+        raise ValueError('full practice QC is required for GIF publication')
+    destination = folder / 'practice.gif'
+    if destination.is_file():
+        verify_video(destination, steps + 1)
+        return destination
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        video = Path(tmp) / 'practice.mp4'
+        gif = Path(tmp) / 'practice.gif'
+        encode_frames(folder / 'frames', 0, steps, video)
+        encode_gif(video, gif, steps + 1)
+        gif.replace(destination)
+    return destination
+
+
+def train(path):
+    source = source_report(path)
+    target = next_gate(source['gate'])
+    folder = path.parent / ('next-' + target)
+    report_path = folder / 'report.json'
+    if report_path.exists():
+        return 'already_attempted'
+    room = practice.resources()
+    if not practice.has_headroom(room):
+        return 'deferred_headroom'
+    folder.mkdir(exist_ok=True)
+    folder.chmod(0o770)
+    frames = folder / 'frames'
+    frames.mkdir()
+    frames.chmod(0o770)
+    report = dict(schema='phyrc-atlas-next-gate-practice-v1', status='running', opened_utc=practice.now(),
+                  source_run=source['source_run'], source_gate=source['gate'], source_step=source['settled_step'],
+                  checkpoint_step=source['checkpoint_step'], source_slot_sha256=source['slot_sha256'],
+                  parent_report_sha256=sha256(path), parent_report=path.relative_to(practice.OUT).as_posix(),
+                  target=target, model=practice.DEFAULT_MODEL, effort='ultra', max_decisions=MAX_DECISIONS,
+                  max_transitions=sum(action_limit(target, i) + SETTLE for i in range(MAX_DECISIONS)),
+                  decision_count=0, acknowledged_steps=0,
+                  fresh_evaluation=False, evaluation_enabled=False, training_approval='unreviewed',
+                  resources_before=room)
+    actions = []
+    practice.write(report_path, report)
+    practice.write(folder / 'actions.json', actions)
+    started = time.monotonic()
+    try:
+        practice.prepare(room['uuid'])
+        practice.wait_for_fresh(report)
+        opts = ('--initial-slot', source['slot_path'], '--segment-frame-dir', practice.out_path(frames))
+        with practice.simulation(folder, 'rollout', source['source_run'], HORIZON, opts, model=practice.DEFAULT_MODEL,
+                                 prompt=actor_prompt(source['gate'], target)) as (sim, obs):
+            reset = practice.pose_change(source['public_pose']['reference'], obs)
+            report['reset_drift'] = reset
+            if not practice.within_pose_limit(reset):
+                report['status'] = 'uncertain'
+                report['reason'] = 'new practice restore exceeded the validated start pose limit'
+            else:
+                actor = practice.make_actor(folder / 'actor')
+                try:
+                    report['status'] = run_decisions(folder, source, actor, sim, obs, report, actions)
+                finally:
+                    actor.close()
+    except practice.WindowClosed as exc:
+        report.update(status='stopped_by_window', reason=str(exc))
+    except Exception as exc:
+        report.update(status='error', error=f'{type(exc).__name__}: {exc}')
+    finally:
+        if report['acknowledged_steps']:
+            try:
+                qc = validate_capture(folder / 'rollout')
+                practice.write(folder / 'rollout/validation.json', qc)
+                report['capture_qc'] = qc['quality_passed']
+                if not qc['quality_passed'] or qc['validated_transitions'] != report['acknowledged_steps']:
+                    raise RuntimeError('unscored practice transition capture failed full QC')
+            except Exception as exc:
+                report['qc_error'] = str(exc)
+                if report['status'] != 'stopped_by_window':
+                    report['status'] = 'error'
+        if report.get('capture_qc') is True:
+            try:
+                gif = practice_gif(folder)
+                report['preview'] = dict(file=gif.name, sha256=sha256(gif), fps=20,
+                                         size=[768, 552], frames=report['acknowledged_steps'] + 1)
+            except Exception as exc:
+                report['preview_error'] = str(exc)
+        report.update(finished_utc=practice.now(), wall_s=round(time.monotonic() - started, 2), activity='closed',
+                      camera_frames=len(list(frames.glob('*.jpg'))), actions_sha256=sha256(folder / 'actions.json'))
+        practice.write(report_path, report)
+    return report['status']
+
+
+def verified_actions(path):
+    """Verify the closed HDF5 trajectory against every recorded command and neutral transition."""
+    path = path.absolute()
+    source_path = path.parent.parent / 'report.json'
+    source = source_report(source_path)
+    origin = practice.read(path)
+    actions_path = path.parent / 'actions.json'
+    if (path.name != 'report.json' or path.parent.name != 'next-' + next_gate(source['gate'])
+            or path.resolve() != path or origin.get('capture_qc') is not True
+            or origin.get('parent_report_sha256') != sha256(source_path)
+            or origin.get('source_slot_sha256') != source['slot_sha256']
+            or origin.get('actions_sha256') != sha256(actions_path)):
+        raise ValueError('closed practice action source failed integrity checks')
+    qc = practice.read(path.parent / 'rollout/validation.json')
+    policy = path.parent / 'rollout/policy.hdf5'
+    if not qc.get('quality_passed') or qc['validated_transitions'] != origin['acknowledged_steps'] or sha256(policy) != qc['sha256']['policy.hdf5']:
+        raise ValueError('closed practice HDF5 failed QC or checksum verification')
+    with h5py.File(policy, 'r') as hdf:
+        episode = hdf['data/demo_0']
+        actions = episode['actions'][:].reshape(-1, 2, 9)
+        final_pose = {k: episode['next_obs'][k][-1] for k in practice.POSE_FIELDS}
+    records = [item for item in practice.read(actions_path) if 'applied_action' in item]
+    expected = []
+    for index, item in enumerate(records):
+        steps = item['action_end_step'] - item['start_step']
+        neutral = item.get('settled_step', item['action_end_step']) - item['action_end_step']
+        preempted = origin['status'] == 'stopped_by_window' and index == len(records) - 1
+        if (len(expected) != item['start_step'] or not (1 if preempted else 2) <= steps <= action_limit(origin['target'], index)
+                or not (neutral == SETTLE or (preempted and neutral == 0))):
+            raise ValueError('source action boundaries are inconsistent')
+        expected.extend([validate_action(item['applied_action'], steps)] * steps)
+        expected.extend([np.zeros((2, 9), dtype=np.float32)] * neutral)
+    if len(expected) != origin['acknowledged_steps'] or not np.array_equal(np.asarray(expected), actions):
+        raise ValueError('recorded practice commands differ from HDF5')
+    return source, origin, actions, final_pose
+
+
+def replay_actions(path):
+    """Re-execute one closed practice trajectory from its verified slot without scoring."""
+    path = path.absolute()
+    source, origin, actions, final_pose = verified_actions(path)
+    headroom = practice.resources()
+    if not practice.has_headroom(headroom):
+        return 'deferred_headroom'
+    destination = practice.OUT / 'atlas-practice-replays' / source['source_run']
+    destination.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=source['slot_sha256'][:16] + '-', dir=destination))
+    folder.chmod(0o770)
+    frames = folder / 'frames'
+    frames.mkdir()
+    frames.chmod(0o770)
+    report = dict(schema='phyrc-atlas-practice-action-replay-v1', opened_utc=practice.now(),
+                  source_training_report=path.relative_to(practice.OUT).as_posix(), source_report_sha256=sha256(path),
+                  source_slot_sha256=source['slot_sha256'], fresh_evaluation=False, model_called=False,
+                  exact_physics_checkpoint=False, training_approval='unreviewed', acknowledged_steps=0)
+    try:
+        practice.prepare(headroom['uuid'])
+        practice.wait_for_fresh(report)
+        options = ('--initial-slot', source['slot_path'], '--segment-frame-dir', practice.out_path(frames))
+        with practice.simulation(folder, 'rollout', source['source_run'], HORIZON, options, guided=True) as (sim, obs):
+            report['reset_drift'] = practice.pose_change(source['public_pose']['reference'], obs)
+            if not practice.within_pose_limit(report['reset_drift']):
+                report['status'] = 'uncertain'
+            else:
+                obs = practice.apply_prefix(sim, actions, obs, report)
+                report['acknowledged_steps'] = sim.observation_step
+                if sim.observation_step != origin['acknowledged_steps']:
+                    raise ValueError('replayed transition count differs from source')
+                report['recorded_endpoint_drift'] = practice.pose_change(final_pose, obs)
+                report['status'] = 'actions_replayed'
+    except Exception as exc:
+        report.update(status='error', error=f'{type(exc).__name__}: {exc}')
+    report['finished_utc'] = practice.now()
+    practice.write(folder / 'report.json', report)
+    print(folder / 'report.json', flush=True)
+    return report['status']
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--parent', type=Path, help='Validated practice start; otherwise choose the furthest available gate')
+    mode.add_argument('--replay', type=Path, help='Re-execute the actions from a completed next-gate practice report in isolation')
+    mode.add_argument('--backfill-gifs', action='store_true', help='Export GIFs of completed, QC-passing practice rollouts')
+    args = parser.parse_args()
+    if args.backfill_gifs:
+        for path in (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
+                     *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json')):
+            report = practice.read(path)
+            if report.get('finished_utc') and report.get('capture_qc') is True:
+                print(practice_gif(path.parent), flush=True)
+        return
+    practice.PRACTICE.mkdir(exist_ok=True)
+    with (practice.PRACTICE / 'verify.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('practice_busy')
+            return
+        if args.replay:
+            status = replay_actions(args.replay)
+        else:
+            path = args.parent.absolute() if args.parent else candidates()
+            status = train(path) if path else 'no_validated_start'
+        print(status, flush=True)
+        if status == 'error':
+            raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

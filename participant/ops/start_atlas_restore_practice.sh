@@ -23,7 +23,7 @@ ExecStart="$root/.venv/bin/python" -u -m participant.ops.atlas_restore_practice 
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-TimeoutStartSec=20min
+TimeoutStartSec=35min
 TimeoutStopSec=180
 UMask=0027
 UNIT

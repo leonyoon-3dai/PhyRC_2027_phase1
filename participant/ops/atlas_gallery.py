@@ -88,11 +88,10 @@ def asset(source, media_dir, run_id, assets):
     return 'media/' + filename
 
 
-def export(source, media_dir, rid, frames, assets):
+def encode_gif(source, gif, frames):
     verify_video(source, frames)
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-i', str(source), '-an']
-    with tempfile.TemporaryDirectory(dir=media_dir) as tmp:
-        gif, poster = Path(tmp) / 'full.gif', Path(tmp) / 'poster.jpg'
+    with tempfile.TemporaryDirectory(dir=gif.parent) as tmp:
         # Two passes avoid queuing decoded frames while estimating the episode palette.
         palette = Path(tmp) / 'palette.png'
         subprocess.run([*cmd, '-filter_threads', '1', '-vf', 'palettegen=stats_mode=full',
@@ -101,6 +100,13 @@ def export(source, media_dir, rid, frames, assets):
                         '-filter_complex', '[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle',
                         '-vsync', '0', '-loop', '0', '-final_delay', '5', str(gif)], check=True)
         verify_video(gif, frames)
+
+
+def export(source, media_dir, rid, frames, assets):
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-i', str(source), '-an']
+    with tempfile.TemporaryDirectory(dir=media_dir) as tmp:
+        gif, poster = Path(tmp) / 'full.gif', Path(tmp) / 'poster.jpg'
+        encode_gif(source, gif, frames)
         # Display the terminal scene before loading the full animation.
         subprocess.run([*cmd, '-vf', f"select=eq(n\\,{frames - 1}),scale=384:276",
                         '-frames:v', '1', '-threads', '1', '-q:v', '3', str(poster)], check=True)

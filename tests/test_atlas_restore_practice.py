@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,6 +53,15 @@ class PracticeTest(unittest.TestCase):
                 folder.mkdir(parents=True)
                 practice.write(folder / 'report.json', {'status': 'lost'})
                 self.assertEqual(practice.next_candidate(), (run, 'first_supported_grasp'))
+                reset = practice.pose_change(poses(), poses())
+                reset['grasp_pose_base_translation_m'][0] = .052
+                practice.write(folder / 'report.json', {'status':'uncertain', 'reset_drift':reset,
+                               'review':{'same_contact':'retained', 'after_motion':'retained'}})
+                self.assertIsNone(practice.next_candidate(conditioned=True))
+                capture = root / 'collections' / run
+                capture.mkdir(parents=True)
+                practice.write(capture / 'validation.json', {'quality_passed': True})
+                self.assertEqual(practice.next_candidate(conditioned=True), (run, 'two_supported_grasps'))
 
     def test_historical_source_requires_two_distinct_views_and_complete_record(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,3 +98,59 @@ class PracticeTest(unittest.TestCase):
             self.assertFalse(practice.intact_frames(folder, prior, record, {'settled_step': 60}))
             (folder / 'moved.jpg').write_bytes(b'changed')
             self.assertFalse(practice.intact_frames(folder, prior, record, evidence))
+
+    @patch.object(practice, 'wait_for_fresh')
+    def test_conditioning_requires_two_quiet_windows_and_hard_caps_the_extra_steps(self, _wait):
+        class Replay:
+            observation_step = 105
+            def __init__(self, speed):
+                self.speed = speed
+            def dispatch(self, tool, args):
+                assert tool == 'act' and not np.any(args['action'])
+                self.observation_step += args['steps']
+                obs = poses()
+                obs['joint_velocity'] = np.full((2, 13), self.speed)
+                return {'active': True, 'observation': obs}
+
+        quiet, moving = Replay(.001), Replay(.1)
+        trace = {}
+        practice.settle_candidate(quiet, poses(), trace)
+        self.assertEqual(quiet.observation_step, 115)
+        self.assertEqual([window['quiet_blocks'] for window in trace['conditioning']], [1, 2])
+        with self.assertRaises(practice.Unsettled):
+            practice.settle_candidate(moving, poses(), {})
+        self.assertEqual(moving.observation_step, 105 + practice.MAX_EXTRA_NEUTRAL)
+
+    def test_fresh_gpu_priority_follows_acknowledgements_including_a_partial_last_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = 'atlas-demo0021-a01'
+            (root / 'atlas').mkdir()
+            practice.write(root / 'atlas/campaign.json', {'lanes': [{'run_id': run}]})
+            capture = root / 'collections' / run
+            capture.mkdir(parents=True)
+            log = capture / 'operator.jsonl'
+            request = json.dumps({'event': 'request_accepted', 'request': {'tool': 'act'}}) + '\n'
+            with patch.object(practice, 'OUT', root):
+                log.write_text(request + '{"event":"req')
+                self.assertTrue(practice.fresh_physics_busy())
+                log.write_text(request + json.dumps({'event': 'request_finished', 'tool': 'act'}) + '\n')
+                self.assertFalse(practice.fresh_physics_busy())
+
+    def test_automatic_deadline_and_drain_survive_restart_and_manual_replay_still_works(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(practice, 'OUT', Path(tmp)):
+            ledger = Path(tmp) / 'atlas/campaign.json'
+            ledger.parent.mkdir()
+            with patch.dict(os.environ, {'PHYRC_ATLAS_AUTOMATIC_PRACTICE': '1'}):
+                with self.assertRaisesRegex(practice.WindowClosed, 'ledger'):
+                    practice.check_window()
+                practice.write(ledger, {'collection_window':{'status':'running', 'deadline_at':'2000-01-01T00:00:00+00:00'}})
+                with self.assertRaisesRegex(practice.WindowClosed, 'elapsed'):
+                    practice.wait_for_fresh({})
+                practice.write(ledger, {'collection_window':{'status':'running', 'deadline_at':'2099-01-01T00:00:00+00:00'}})
+                practice.check_window()
+                practice.write(ledger.parent / 'drain.json', {'reason':'operator pause'})
+                with self.assertRaisesRegex(practice.WindowClosed, 'drain_requested'):
+                    practice.check_window()
+            with patch.dict(os.environ, {'PHYRC_ATLAS_AUTOMATIC_PRACTICE': ''}):
+                practice.check_window()
