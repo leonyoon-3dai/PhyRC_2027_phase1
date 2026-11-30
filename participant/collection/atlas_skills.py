@@ -308,14 +308,25 @@ def compatible_actions(source, applied):
 
 
 def select_skills(registry):
-    """Choose one example per gate, favoring verified reuse over untested candidates."""
+    """Bound next-block context to one example per gate, per actual load-tested pad on grasps."""
     best = {}
     for card in registry['cards'].values():
-        rank = (len(card.get('distinct_cross_seed_reuse_seeds', [])), len(card['distinct_reuse_seeds']), card['retained'] - card['failures'],
-                card['bootstrap'], card['demo'], card['settled_step'])
-        if card['gate'] not in best or rank > best[card['gate']][0]:
-            best[card['gate']] = (rank, card['id'])
-    return [best[g][1] for g in MILESTONES if g in best]
+        gate = card['gate']
+        role = card.get('proof_robot') if gate in GRASPS else None
+        if gate in GRASPS and role not in (0,1):
+            continue
+        retained = card['retained']
+        rank = (len(card.get('distinct_cross_seed_reuse_seeds', [])), bool(retained),
+                retained / max(1,card['reuses']), len(card['distinct_reuse_seeds']),
+                retained-card['failures'], card['bootstrap'], card['demo'], card['settled_step'], card['id'])
+        key = (gate,role)
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank,card['id'])
+    selected = []
+    for gate in MILESTONES:
+        selected.extend(card_id for _,card_id in sorted(
+            (candidate for (g,_),candidate in best.items() if g==gate), reverse=True))
+    return selected
 
 
 def actor_skill_prompt(registry, ids):
@@ -323,7 +334,8 @@ def actor_skill_prompt(registry, ids):
              'before adapting an action; identify the card in skill_id only on its actual proof action.']
     for skill in ids:
         c = registry['cards'][skill]
-        lines.append(f"{skill} | {c['gate']} | before: {c['precondition'][:240]} | "
+        role = f" | actual load-tested pad R{c['proof_robot']}" if c['gate'] in GRASPS else ''
+        lines.append(f"{skill} | {c['gate']}{role} | before: {c['precondition'][:240]} | "
                      f"applied normalized channels: {c['action']} for {c['steps']} transitions; "
                      f"then {SETTLE_STEPS} neutral | {' / '.join(c['views'])}: {c['evidence'][:330]}")
     # Bring the next failed transition along with a positive example. A proven opening

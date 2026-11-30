@@ -160,3 +160,21 @@ class SkillMemoryTests(unittest.TestCase):
         for change in (dict(presentation_proofs=proofs[:1]),dict(both_folds_supported=False),
                        dict(same_continuous_lower_hem=False),dict(presentation_proofs=[proofs[0],dict(proofs[1],views=views[:1])])):
             self.assertEqual(grounded(dict(record,**change),CAMERAS)['verdict'],'uncertain')
+
+
+    def test_next_block_selects_one_valid_example_per_real_grasp_robot(self):
+        def card(key,gate,role,retained=0,rank=1):
+            return dict(id=key,gate=gate,proof_robot=role,retained=retained,reuses=retained,
+                        distinct_reuse_seeds=[435] if retained else [],distinct_cross_seed_reuse_seeds=[],
+                        failures=0,bootstrap=False,demo=rank,settled_step=70)
+        cards = [card('first-left','first_supported_grasp',1), card('first-right','first_supported_grasp',0),
+                 card('second-right','two_supported_grasps',0), card('second-left','two_supported_grasps',1),
+                 card('reproduced','first_supported_grasp',1,retained=1),card('untested-new','first_supported_grasp',1,rank=30),
+                 card('unknown','first_supported_grasp',None),card('opening','opening_lifted',None)]
+        def chosen(sequence):
+            return skills.select_skills({'cards':{c['id']:c for c in sequence}})
+        selected=chosen(cards)
+        self.assertEqual(len(selected),5)
+        self.assertEqual(set(selected),{'first-right','reproduced','second-right','second-left','opening'})
+        self.assertEqual(selected[0],'reproduced')
+        self.assertEqual(chosen(reversed(cards)),selected)
