@@ -23,7 +23,10 @@ participant/ops/bootstrap.sh --install
 participant/ops/start_atlas_backup.sh
 participant/ops/start_dressing_atlas.sh
 .venv/bin/python participant/ops/dressing_atlas.py --resume
+participant/ops/start_atlas_gallery.sh
 ```
+
+갤러리 설치 도구는 새 호스트에서 소유자 Site 서비스 토큰을 숨김 입력으로 한 번 받습니다. 이후에는 부팅할 때 게시 서비스가 자동으로 시작되어 기존 비공개 갤러리와 복원한 종료 이력을 대조합니다. 토큰은 각 호스트의 root 전용 파일로 관리합니다. [갤러리 자동 게시와 토큰 교체](atlas-observatory.ko.md#자동-게시와-서버-이전)
 
 ## 백업 범위와 확인
 

@@ -1,4 +1,4 @@
-"""Append closed Atlas attempts to an owner-private, static gallery on request.
+"""Append closed Atlas attempts to an owner-private, static gallery.
 
 Run against a copy of atlas-live/state.json and its runs/ directory. Keep
 catalog.json when appending: a previous entry can outlive its source GPU host.
@@ -25,8 +25,11 @@ METHODS = (
     '입구 재형성 · 베이스 접근 각도 수정',
     'A · 짧은 수직 상승으로 파지 확인',
     'B · 예정 당김 방향으로 파지 확인',
+    '7번 양측 파지 재현 · 바로 손 앞으로 운반',
+    '7번 양측 파지 재현 · 입구 확인 뒤 손 앞으로 운반',
 )
 REASONS = {
+    'recovery_exhausted': '복구 시도 소진',
     'planned_shutdown': '계획된 수집 중단',
     'repeated_probe_failure': '같은 검증 동작 반복 실패',
     'visual_plateau': '영상에서 착의 단계 진전이 없어 종료',
@@ -141,6 +144,43 @@ def summary(row, rid):
     return record
 
 
+def validated_summary(row):
+    num, rid, attempt = row.get('demo'), row.get('run_id'), row.get('attempt')
+    match = RUN_ID.fullmatch(rid) if isinstance(rid, str) else None
+    if (type(num) is not int or num < 1 or type(attempt) is not int or attempt < 1 or
+            not match or rid != f'atlas-demo{num:04d}-a{attempt:02d}'):
+        raise ValueError('Invalid Atlas run ID')
+    return summary(row, rid)
+
+
+def video_fields(entry, source, dest, assets):
+    rid = entry['id']
+    count = entry['last'] - entry['first'] + 1
+    print(f'{rid}: checking and encoding {count} frames', flush=True)
+    gif, poster = export(source, dest, rid, count, assets)
+    return dict(gif=gif, mp4=f'/live/runs/{rid}.mp4', width=SIZE[0], height=SIZE[1],
+                frames=count, poster=poster)
+
+
+def ordered_catalog(records, assets):
+    groups = defaultdict(list)
+    for record in records:
+        number = int(RUN_ID.fullmatch(record['id'])[1])
+        groups[number].append(record)
+    demos = [dict(number=number, attempts=sorted(group,
+             key=lambda r: int(r['id'].rsplit('-a', 1)[1]), reverse=True))
+             for number, group in sorted(groups.items(), reverse=True)]
+    return dict(schema=1, demos=demos, assets=assets)
+
+
+def atomic_json(path, data):
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False, encoding='utf-8') as tmp:
+        json.dump(data, tmp, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+    Path(tmp.name).replace(path)
+
+
 def append_gallery(state_file, media_dir, output, through):
     data = json.loads(state_file.read_bytes())
     if data.get('dataset') != 'PhyRC Dressing Atlas' or not isinstance(data.get('completed'), list):
@@ -157,21 +197,15 @@ def append_gallery(state_file, media_dir, output, through):
         if old.get('schema') != 1:
             raise ValueError('Unsupported previous gallery schema')
         assets = old['assets']
-        groups = defaultdict(dict)
-        for demo in old['demos']:
-            groups[demo['number']].update((entry['id'], entry) for entry in demo['attempts'])
+        records = {r['id']: r for d in old['demos'] for r in d['attempts']}
         for row in data['completed']:
             num, rid = row.get('demo'), row.get('run_id')
             if type(num) is not int or num < 1:
                 raise ValueError('Invalid demo number')
             if num > through or row.get('status') != 'closed':
                 continue
-            match = RUN_ID.fullmatch(rid or '')
-            if (not match or tuple(map(int, match.groups())) != (num, row.get('attempt'))
-                    or rid != f"atlas-demo{num:04d}-a{row['attempt']:02d}" or row['attempt'] < 1):
-                raise ValueError('Invalid Atlas run ID')
-            entry = summary(row, rid)
-            archived = groups[num].get(rid)
+            entry = validated_summary(row)
+            archived = records.get(rid)
             if archived and archived.get('gif'):
                 if (archived['first'], archived['last']) != (entry['first'], entry['last']):
                     raise ValueError(f'{rid}: archived transition range differs from closeout')
@@ -179,24 +213,12 @@ def append_gallery(state_file, media_dir, output, through):
                     archived['observation'] = entry['observation']
                 continue
             if row.get('qc') is True:
-                count = entry['last'] - entry['first'] + 1
                 source = media_dir / f'{rid}.mp4'
                 if not source.is_file():
                     raise FileNotFoundError(f'Missing closed capture {source.name}')
-                print(f'{rid}: checking and encoding {count} frames', flush=True)
-                gif, poster = export(source, dest, rid, count, assets)
-                entry.update(gif=gif, mp4=f'/live/runs/{rid}.mp4', width=SIZE[0], height=SIZE[1],
-                             frames=count, poster=poster)
-            groups[num][rid] = entry
-        packed = dict(schema=1, demos=[dict(number=num, attempts=sorted(records.values(),
-                      key=lambda r: int(r['id'].rsplit('-a', 1)[1]), reverse=True))
-                      for num, records in sorted(groups.items(), reverse=True)], assets=assets)
-        with tempfile.NamedTemporaryFile(mode='w', dir=output, delete=False, encoding='utf-8') as tmp:
-            json.dump(packed, tmp, ensure_ascii=False, indent=2, allow_nan=False)
-            tmp.write('\n')
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        Path(tmp.name).replace(catalog)
+                entry.update(video_fields(entry, source, dest, assets))
+            records[rid] = entry
+        atomic_json(catalog, ordered_catalog(records.values(), assets))
 
 
 def main():

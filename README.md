@@ -41,6 +41,10 @@
 
 ## Dressing Atlas collection
 
+The owner-only gallery updates as each Atlas attempt closes. It groups retries under the same demonstration number and adds the full five-camera recording when the validated video is ready. [Completed demonstrations](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
+
+**November 30 checkpoint.** Atlas 11 recovered bilateral support on a second starting layout at step 109. Review of the applied actions showed that some earlier grip checks accepted a jaw closure before the cloth was tested under load. The proposed comparison holds the grasp test constant and varies the length of the first transport segment. [Run evidence and proposed comparison](docs/active/atlas-rapid-review.ko.md#atlas-evidence-20261130)
+
 **November 30, 2026 · Atlas 9–10.** Atlas 7 recovered from an initially inconclusive grasp and reached two independently verified supports at step 105. At step 140 the old timer ended the episode before a proposed regrasp could run. The next pair uses Atlas 7’s fresh-start conditions and short vertical lift. After both grips are confirmed, the left lane transports immediately. The right lane checks the opening once before transport. [Korean protocol and camera evidence](docs/active/atlas-rapid-review.ko.md#atlas-910)
 
 <details>

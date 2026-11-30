@@ -49,81 +49,9 @@ function attemptNumber(record) {
   return Number(record.id?.match(/-a(\d+)$/)?.[1]) || 0;
 }
 
-function buildAttempt(demo, record, index, count) {
-  const card = element('article', 'attempt');
-  const preview = element('div', 'preview');
-  const metadata = element('div', 'metadata');
-  const status = element('p', 'playback-status');
-  status.setAttribute('role', 'status');
-  const gif = mediaUrl(record.gif, archiveImage);
-  const still = mediaUrl(record.poster, archivePoster);
-  const mp4 = mediaUrl(record.mp4, sourceVideo);
-
-  if (still) {
-    const poster = element('img', 'poster');
-    poster.alt = '시연 ' + demo + '의 5카메라 관측';
-    poster.loading = 'lazy';
-    poster.decoding = 'async';
-    poster.width = record.width || 768;
-    poster.height = record.height || 552;
-    poster.src = still;
-    poster.onerror = () => poster.remove();
-    preview.append(poster);
-  }
-
-  if (gif) {
-    const button = element('button', 'control');
-    button.type = 'button';
-    button.setAttribute('aria-pressed', 'false');
-    const label = (text, icon) => {
-      const symbol = element('span', null, icon);
-      symbol.setAttribute('aria-hidden', 'true');
-      button.replaceChildren(symbol, document.createTextNode(text));
-    };
-    label('전체 전이 GIF 재생', '▶');
-    let animation = null;
-    function stop() {
-      if (animation) {
-        animation.onerror = animation.onload = null;
-        animation.removeAttribute('src');
-        animation.remove();
-        animation = null;
-      }
-      card.classList.remove('is-playing');
-      button.setAttribute('aria-pressed', 'false');
-      label('전체 전이 GIF 재생', '▶');
-      status.textContent = '';
-      playing = null;
-    }
-    button.onclick = () => {
-      if (playing === stop) return stop();
-      playing?.();
-      playing = stop;
-      animation = element('img', 'animation');
-      animation.alt = '시연 ' + demo + ' 전체 전이. 공개 카메라 다섯 시점을 함께 재생합니다.';
-      animation.width = record.width || 768;
-      animation.height = record.height || 552;
-      status.textContent = '고화질 GIF를 불러오는 중입니다.';
-      animation.onload = () => { status.textContent = ''; };
-      animation.onerror = () => {
-        stop();
-        status.textContent = 'GIF를 열지 못했습니다. 다시 재생해 주세요.';
-      };
-      card.classList.add('is-playing');
-      button.setAttribute('aria-pressed', 'true');
-      label('재생 닫기', '■');
-      preview.insertBefore(animation, button);
-      animation.src = gif;
-    };
-    preview.append(button);
-  } else {
-    preview.append(element('p', 'empty', '전체 전이 GIF 준비 전'));
-  }
-
-  if (count > 1) {
-    const number = attemptNumber(record) || index + 1;
-    metadata.append(element('h3', 'attempt-heading', '시도 ' + number));
-  }
+function attemptDetails(record, heading, gif, mp4) {
+  const content = document.createDocumentFragment();
+  if (heading) content.append(element('h3', 'attempt-heading', '시도 ' + heading));
   const details = element('dl');
   field(details, '시작 조건', record.start || '기록 없음');
   field(details, '종료 조건', record.end || '기록 없음');
@@ -139,20 +67,93 @@ function buildAttempt(demo, record, index, count) {
   } else {
     field(metrics, '로컬 평가', '미확인');
   }
-  metadata.append(details, metrics);
+  content.append(details, metrics);
   const links = element('div', 'links');
   if (gif) links.append(link(gif, 'GIF 원본 ↗'));
   if (mp4) links.append(link(mp4, 'MP4 보기 ↗'));
-  if (links.childElementCount) metadata.append(links);
-  metadata.append(status);
-  card.append(preview, metadata);
-  return card;
+  if (links.childElementCount) content.append(links);
+  return content;
 }
 
-function appendUntil(limit) {
-  const fragment = document.createDocumentFragment();
-  while (shown < Math.min(limit, demos.length)) {
-    const demo = demos[shown++];
+function createAttempt(demo) {
+  const card = element('article', 'attempt');
+  const preview = element('div', 'preview');
+  const metadata = element('div', 'metadata');
+  const status = element('p', 'playback-status');
+  status.setAttribute('role', 'status');
+  const poster = element('img', 'poster');
+  poster.alt = '시연 ' + demo + '의 5카메라 관측';
+  poster.loading = 'lazy';
+  poster.decoding = 'async';
+  poster.onerror = () => { poster.hidden = true; };
+  const button = element('button', 'control');
+  button.type = 'button';
+  const empty = element('p', 'empty', '전체 전이 GIF 준비 전');
+  let gif = '', animation = null, version = '';
+  const label = (text, icon, pressed) => {
+    const symbol = element('span', null, icon);
+    symbol.setAttribute('aria-hidden', 'true');
+    button.setAttribute('aria-pressed', String(pressed));
+    button.replaceChildren(symbol, document.createTextNode(text));
+  };
+  function stop() {
+    if (animation) {
+      animation.onerror = animation.onload = null;
+      animation.removeAttribute('src');
+      animation.remove();
+      animation = null;
+    }
+    card.classList.remove('is-playing');
+    label('전체 전이 GIF 재생', '▶', false);
+    status.textContent = '';
+    playing = null;
+  }
+  button.onclick = () => {
+    if (playing === stop) return stop();
+    playing?.();
+    playing = stop;
+    animation = element('img', 'animation');
+    animation.alt = '시연 ' + demo + ' 전체 전이. 공개 카메라 다섯 시점을 함께 재생합니다.';
+    animation.width = poster.width;
+    animation.height = poster.height;
+    status.textContent = '고화질 GIF를 불러오는 중입니다.';
+    animation.onload = () => { status.textContent = ''; };
+    animation.onerror = () => {
+      stop();
+      status.textContent = 'GIF를 열지 못했습니다. 다시 재생해 주세요.';
+    };
+    card.classList.add('is-playing');
+    label('재생 닫기', '■', true);
+    preview.insertBefore(animation, button);
+    animation.src = gif;
+  };
+  label('전체 전이 GIF 재생', '▶', false);
+  preview.append(poster, button, empty);
+  card.append(preview, metadata);
+  function update(record, heading) {
+    const next = JSON.stringify([record, heading]);
+    if (next === version) return;
+    version = next;
+    gif = mediaUrl(record.gif, archiveImage);
+    const still = mediaUrl(record.poster, archivePoster);
+    if (!still) poster.hidden = true;
+    else if (poster.getAttribute('src') !== still) {
+      poster.hidden = false;
+      poster.src = still;
+    }
+    poster.width = record.width || 768;
+    poster.height = record.height || 552;
+    button.hidden = !gif;
+    empty.hidden = Boolean(gif);
+    metadata.replaceChildren(attemptDetails(record, heading, gif, mediaUrl(record.mp4, sourceVideo)), status);
+  }
+  return {card, update};
+}
+
+const sections = new Map();
+function renderDemo(demo, index) {
+  let group = sections.get(demo.number);
+  if (!group) {
     const section = element('section', 'demo');
     section.id = 'demo-' + demo.number;
     const heading = element('h2', 'demo-heading');
@@ -161,15 +162,25 @@ function appendUntil(limit) {
     permalink.setAttribute('aria-label', '시연 ' + demo.number + ' 바로가기');
     heading.append(permalink);
     section.append(heading);
-    const attempts = Array.isArray(demo.attempts) ? [...demo.attempts] : [];
-    attempts.sort((a, b) => attemptNumber(b) - attemptNumber(a));
-    attempts.forEach((row, index) => {
-      section.append(buildAttempt(demo.number, row, index, attempts.length));
-    });
-    if (!attempts.length) section.append(element('p', 'unavailable', '종료 기록을 확인하는 중입니다.'));
-    fragment.append(section);
+    group = {section, cards:new Map()};
+    sections.set(demo.number, group);
+    list.insertBefore(section, list.children[index] || null);
   }
-  list.append(fragment);
+  const attempts = [...demo.attempts].sort((a, b) => attemptNumber(b) - attemptNumber(a));
+  attempts.forEach((row, i) => {
+    let entry = group.cards.get(row.id);
+    if (!entry) {
+      entry = createAttempt(demo.number);
+      group.cards.set(row.id, entry);
+      group.section.insertBefore(entry.card, group.section.children[i + 1] || null);
+    }
+    entry.update(row, attempts.length > 1 ? attemptNumber(row) || i + 1 : 0);
+  });
+}
+
+function renderThrough(limit) {
+  shown = Math.min(limit, demos.length);
+  demos.slice(0, shown).forEach(renderDemo);
   more.hidden = shown >= demos.length;
 }
 
@@ -178,28 +189,54 @@ function revealHash() {
   if (!match) return;
   const index = demos.findIndex(demo => demo.number === Number(match[1]));
   if (index === -1) return;
-  if (shown <= index) appendUntil(Math.ceil((index + 1) / pageSize) * pageSize);
+  if (shown <= index) renderThrough(Math.ceil((index + 1) / pageSize) * pageSize);
   document.getElementById('demo-' + demos[index].number)?.scrollIntoView();
 }
 
+let loaded = false;
+let etag = '';
 async function loadCatalog() {
-  const response = await fetch('./catalog.json', {cache:'no-cache'});
+  const headers = etag ? {'If-None-Match': etag} : {};
+  const response = await fetch('./catalog.json', {headers, cache:'no-store', signal:AbortSignal.timeout(12000)});
+  if (response.status === 304) return;
   if (!response.ok) throw new Error('Catalog unavailable');
   const catalog = await response.json();
   if (catalog.schema !== 1 || !Array.isArray(catalog.demos)) throw new Error('Unsupported catalog');
-  demos = catalog.demos.filter(demo => Number.isSafeInteger(demo.number) && demo.number > 0)
+
+  const anchor = window.scrollY > 0 && document.elementFromPoint(window.innerWidth / 2, 1)?.closest('.attempt,.demo,#more');
+  const top = anchor && anchor.getBoundingClientRect().top;
+  const oldestShown = demos[shown - 1]?.number;
+  demos = catalog.demos.filter(demo => Number.isSafeInteger(demo.number) && demo.number > 0 && Array.isArray(demo.attempts))
     .sort((a, b) => b.number - a.number);
   document.querySelector('#count').textContent = demos.length + '개 시연 · 시연 번호 내림차순';
   notice.hidden = demos.length > 0;
   if (!demos.length) notice.textContent = '등록된 종료 시연이 없습니다.';
-  appendUntil(pageSize);
-  revealHash();
+  renderThrough(Math.max(pageSize, demos.findIndex(demo => demo.number === oldestShown) + 1));
+  if (!loaded) revealHash();
+  else if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+  loaded = true;
+  etag = response.headers.get('ETag') || '';
 }
 
-more.onclick = () => appendUntil(shown + pageSize);
+let timer, loading = false;
+async function refreshCatalog() {
+  clearTimeout(timer);
+  if (loading || document.hidden) return;
+  loading = true;
+  try {
+    await loadCatalog();
+  } catch {
+    if (!loaded) notice.textContent = '종료 기록 연결을 다시 시도하고 있습니다.';
+  } finally {
+    loading = false;
+    if (!document.hidden) timer = setTimeout(refreshCatalog, 10000);
+  }
+}
+
+more.onclick = () => renderThrough(shown + pageSize);
 window.addEventListener('hashchange', revealHash);
-window.addEventListener('pagehide', () => playing?.());
-loadCatalog().catch(() => {
-  notice.hidden = false;
-  notice.textContent = '종료 기록을 불러오지 못했습니다. 페이지를 새로고침해 주세요.';
-});
+window.addEventListener('online', refreshCatalog);
+document.addEventListener('visibilitychange', refreshCatalog);
+window.addEventListener('pagehide', () => { clearTimeout(timer); playing?.(); });
+window.addEventListener('pageshow', refreshCatalog);
+refreshCatalog();

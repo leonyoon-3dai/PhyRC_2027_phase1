@@ -153,14 +153,23 @@ def upload_media(client, directory, name, entry):
 def publish(client, directory, *, verify=False):
     with (directory / 'catalog.json').open('rb') as file:
         body = file.read(MAX_CATALOG + 1)
+    publish_document(client, directory, body, published(client), verify=verify)
+
+
+def publish_document(client, directory, body, baseline, *, verify=False, delta=False, verified_assets=()):
     local, runs = parse_catalog(body)
-    remote, old_runs, etag = published(client)
+    remote, old_runs, etag = baseline
     if verify and local != remote:
         raise PublishError('Published catalog differs from the local catalog')
     for rid, old in old_runs.items():
         if rid not in runs or any(old.get(k) and not runs[rid].get(k) for k in ('gif', 'poster')):
             raise PublishError(f'Catalog would remove a published attempt or its media: {rid}')
     for name, entry in local['assets'].items():
+        # The immutable assets of the baseline were checked by the Site before its
+        # CAS commit. The Site checks all references again on each new catalog PUT.
+        if delta and not verify:
+            if name in verified_assets or (remote and remote['assets'].get(name) == entry):
+                continue
         if media_exists(client, name, entry):
             continue
         if verify:
@@ -177,7 +186,7 @@ def publish(client, directory, *, verify=False):
     confirmed, _, _ = published(client)
     if confirmed != local:
         raise PublishError('Published catalog changed during verification. Refresh it before retrying.')
-    print(f'Verified {len(runs)} attempts and {len(local["assets"])} media objects.')
+    print(f'Verified {len(runs)} attempts and {len(local["assets"])} media objects.', flush=True)
 
 
 def fetch_catalog(client, directory):
