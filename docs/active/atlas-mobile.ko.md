@@ -1,5 +1,7 @@
 # 관제실
 
+[![11/30 실험 내용 정리](../assets/atlas-1130-review.svg)](20261130-atlas-review.ko.md)
+
 - [실시간 관제실 열기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · 본인 계정으로 로그인해 좌우 시연을 봅니다.
 - [종료 시연 갤러리 열기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/) · 최근 시연부터 5개 카메라의 전체 전이 GIF와 시작·종료 조건, 소요 시간, 로컬 점수를 확인합니다.
 - [휴대폰 접속 안내](#휴대폰-접속-안내) · 휴대폰에서 접속하고 최근 관측과 실행 속도를 확인합니다.

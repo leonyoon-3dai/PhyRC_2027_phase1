@@ -1,0 +1,54 @@
+# 11/30 실험 내용 정리
+
+2026년 11월 30일 · PhyRC Dressing Atlas · 한국시간(KST)
+
+오늘의 질문은 **초기 테이블에서 양쪽 손목과 팔꿈치를 안정적으로 덮을 수 있는가, 그리고 한 회차에서 확인한 동작이 다음 회차를 더 빠르고 정확하게 만드는가**입니다. 기준 영상은 Pilot 25입니다. 25번은 이전 행동 1,300전이에서 이어진 회차였고, R0가 옷을 지지하는 동안 R1이 가장자리를 다시 잡아 전완을 따라 옮겼습니다. 영상의 팔 덮임, 실제 소매 통과, 평가기의 득점은 각각 확인합니다. [Pilot 25 전체 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/?demo=25#videos) · [좌우 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
+
+## 회차별 고화질 영상과 결과
+
+**GIF**는 본인 계정으로 여는 768×552, 20 Hz 5분할 원본입니다. 첫 관측인 0스텝부터 마지막 관측까지 모두 들어갑니다. **카드**에서는 마지막 영상 관측, 초기 조건, 종료 사유, 소요 시간과 MP4를 함께 봅니다. 표의 시드는 리셋 뒤에 확인한 실제 값이며, 시간은 각 레인의 시작부터 마감까지입니다.
+
+<!-- runs-start -->
+기준 시각 13:14 KST · 종료 12개 시도. 두 레인의 시간은 겹칠 수 있습니다.
+
+| 회차 · 레인 | 시작 KST · 시드 | 이번 방법 | 마지막 스텝 · 경과 | 최고 확인 단계¹ | 종료 사유 | 점수 / 50 | 영상 |
+|---|---|---|---|---|---|---:|---|
+| 12 · 오른쪽 | 12:33 · 435 | 양측 지지 후 바로 운반 | 87 · 9분 03초 | 집게 정렬 | 복구 시도 소진 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0012-a01-96ecd8d50be34bd9.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-12) |
+| 11 · 왼쪽 | 12:39 · 435 | 양측 지지 후 바로 운반 | 217 · 27분 37초 | 입구 유지 | 복구 시도 소진 | 5 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0011-a01-58fbfe2672963426.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-11) |
+| 10 · 오른쪽 | 12:22 · 240 | 입구 확인 후 운반 | 96 · 10분 28초 | 집게 정렬 | 복구 시도 소진 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0010-a01-396d1e71532a4d15.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-10) |
+| 9 · 왼쪽 | 12:22 · 240 | 양측 지지 후 바로 운반 | 157 · 16분 54초 | 양측 지지 | 복구 시도 소진 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0009-a01-136d35bf160e5c10.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-9) |
+| 8 · 오른쪽 | 11:16 · 240 | 당김 방향 시험 | 95 · 9분 45초 | 집게 정렬 | 영상에서 착의 단계 진전이 없어 종료 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0008-a01-02ea1141f90777e6.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-8) |
+| 7 · 왼쪽 | 11:13 · 240 | 짧은 수직 상승 | 140 · 14분 39초 | 양측 지지 | 영상에서 착의 단계 진전이 없어 종료 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0007-a01-f63ee7df81a5154e.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-7) |
+| 6 · 오른쪽 | 11:08 · 140 | 짧은 수직 상승 | 89 · 7분 49초 | 집게 정렬 | 영상에서 착의 단계 진전이 없어 종료 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0006-a01-bd184acd4e64d98f.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-6) |
+| 5 · 왼쪽 | 11:05 · 140 | 당김 방향 시험 | 79 · 7분 55초 | 집게 정렬 | 영상에서 착의 단계 진전이 없어 종료 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0005-a01-5d95426e750f1180.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-5) |
+| 4 · 오른쪽 | 10:58 · 43 | 당김 방향 시험 | 96 · 10분 12초 | 집게 정렬 | 같은 검증 동작 반복 실패 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0004-a01-e2f03b3a0161697f.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-4) |
+| 3 · 왼쪽 | 10:58 · 43 | 짧은 수직 상승 | 78 · 7분 36초 | 집게 정렬 | 같은 검증 동작 반복 실패 | 0 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0003-a01-e7a17f01a35d648c.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-3) |
+| 2 · 오른쪽 | 10:18 · 43 | 한 손목씩 입구 정렬 | 254 · 33분 28초 | 행동 보고 · 손 앞 운반 | 계획된 수집 중단 | 5 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0002-a01-4f6075e8a81bbced.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-2) |
+| 1 · 왼쪽 | 10:18 · 43 | 지지하며 바깥 밑단 재파지 | 274 · 32분 54초 | 행동 보고 · 입구 유지 | 계획된 수집 중단 | 5 | [GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/media/atlas-demo0001-a01-ec5e56745a28ea00.gif) · [카드](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#demo-1) |
+
+¹ 1·2는 당시 행동 모델의 보고입니다. 후속 회차의 집게 정렬은 준비 단계이며, 그 이후 파지·입구·손목은 기록된 독립 영상 판정으로 표시합니다. 마지막까지 유지했는지는 카드의 종료 관측에서 확인할 수 있습니다.
+<!-- runs-end -->
+
+## 공통 프롬프트와 회차별 변경점
+
+행동 모델은 양쪽 모두 **GPT-6.2-Astra ultra**입니다. 새 테이블에서 공개 RGB-D 카메라 다섯 시점과 로봇 상태를 보고, 두 로봇이 각각 접근할 수 있는 노란 가장자리를 찾습니다. 한쪽이 지지를 유지하는 동안 반대쪽이 보이는 접힘을 잡습니다. 같은 접힘이 집게 이동을 따라오고 정착 뒤에도 남는지 확인합니다. 입구를 벌린 뒤 손끝·손목·팔꿈치를 각각 추적하며 옷을 이동합니다. 천이 빠지면 당김을 멈추고 장력을 풀어 재파지합니다. 가리면 관측 각도를 바꿉니다. 점수·시드·감독용 내부 물리 상태는 행동 모델의 관측에서 제외합니다. [공통 프롬프트 원문](../../participant/collection/prompts/atlas_fresh.txt) · [방법별 지시와 프롬프트 합성](../../participant/ops/dressing_atlas.py) · [회차별 실제 프롬프트가 보관된 비공개 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
+
+| 적용한 회차 | 시작 조건과 비교 | 종료와 다음 회차 준비 |
+|---|---|---|
+| 1·2 | 가까운 테이블 2, 옷–마네킹 마찰 0.35, 같은 시드 43. 왼쪽은 반대쪽 지지 아래 바깥 밑단 재파지, 오른쪽은 한 손목씩 입구 정렬. | 사용자의 관측을 받은 뒤 행동 경계에서 계획 마감했습니다. 두 회차 모두 픽업 5점이었고 손목 통과 득점은 없었습니다. |
+| 3–8 | 같은 배치에서 수직으로 짧게 드는 시험과 예정된 당김 방향의 시험을 비교했습니다. 시드 43, 140, 240에서 실시했습니다. | 동일 검증 반복 실패 또는 영상상 진전 정체로 마감했습니다. 7은 실제 상승 뒤 83스텝에서 첫 지지, 105스텝에서 양측 지지를 확인했습니다. 5·7에서 준비한 복구 행동이 기존 종료 규칙에 걸린 사례가 다음 변경의 근거입니다. |
+| 9–14 | 9·10은 7과 같은 실제 시드 240에서 다시 시작했습니다. 양측 지지 뒤 바로 운반하거나, 입구를 먼저 확인하고 운반합니다. 후속 회차는 직전 레인의 관측과 검토 근거를 받습니다. | 불확실·이탈 뒤 정렬과 실제 복구 시험을 두 차례 보장하고, 부분 진전이 보이면 한 차례 더 허용했습니다. 11은 두 번째 시드에서 109스텝의 양측 지지와 136스텝의 입구 유지를 확인했습니다. |
+
+리셋 때 실제 테이블과 마찰을 검증하고, 종료 후 행동 수와 센서·다음 관측의 연속성 및 로컬 점수를 확인합니다. 기술 QC, 득점, 학습 승인은 각각 기록합니다. 종료 시연은 번호 내림차순으로 자동 게시하며, 재시도는 같은 번호 안에서 시도 순서로 구분합니다. [공통 평가 기준](../competition/EVALUATION.md) · [시작·복구·마감 과정](atlas-rapid-review.ko.md)
+
+## 점검에서 나온 세 가지 우선순위
+
+1. **재사용할 동작을 구간 단위로 저장합니다.** 기술 QC를 통과한 전체 회차에서도 집게 닫기, 실제 상승 뒤 지지, 운반 뒤 지지는 구별해야 합니다. 9의 83스텝에서는 집게만 닫았는데 유지 판정이 났고, 첫 운반 뒤 R0 지지를 다시 확인할 수 없었습니다. 후보에는 시작 조건, 실제 행동, 두 시점의 정착 근거, 이탈 시 복구, 원본 시연·스텝을 연결합니다.
+2. **같은 초기 조건에서 기존 방법과 후보를 비교합니다.** 비교에 쓴 시드, 실제 좌우 배정, 첫 운반에 도달한 회차 수와 운반 뒤 지지가 남은 횟수를 기록합니다. 선정에 쓰지 않은 배치에서 다시 확인하고, 같은 단계까지 실제 시간과 모델 호출 수도 함께 봅니다. 한 번의 높은 점수만으로 방법을 승격하지 않습니다.
+3. **중간 상태 연습과 테이블 출발 평가를 분리합니다.** 어려운 상태는 그때 저장하고 복원·정착한 뒤 천과 집게의 위치 및 짧은 시험 동작을 원본과 비교합니다. 이 확인을 통과한 상태에서 다음 동작을 연습할 수 있습니다. 시연 25 재현과 최종 50점은 새 테이블 출발에서 평가하며, 최종 착의 성공에는 50점과 공식 `success=true`를 함께 봅니다. [설계 점검 전체](atlas-rapid-review.ko.md#atlas-learning-audit)
+
+## 두 시간 관측 기록
+
+<!-- window-start -->
+관측 준비 중입니다. 다음 회차부터 적용된 규칙과 실제 가동 시각을 이곳에 기록합니다.
+<!-- window-end -->
