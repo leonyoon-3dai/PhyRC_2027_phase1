@@ -3,6 +3,9 @@ import hashlib
 import json
 from statistics import median
 
+from participant.collection.atlas import CAMERAS
+from participant.collection.atlas_presentation import grounded
+
 # Targets are cumulative physical gates. The entry gate defines the denominator for
 # testing a maneuver; missed opportunities and final scores remain visible separately.
 STAGES = ('first_supported_grasp', 'two_supported_grasps', 'opening_lifted', 'carried_to_hands',
@@ -10,6 +13,12 @@ STAGES = ('first_supported_grasp', 'two_supported_grasps', 'opening_lifted', 'ca
           'neck_through', 'one_shoulder', 'both_shoulders')
 # id, target, Korean operator label, single additional public-motion instruction,
 # and compatible non-gripper official action channels on the reported robot.
+BILATERAL_WRIST = 'bilateral_wrist_presentation'
+WRIST_PROPOSAL = dict(source='operator_observation_2026-11-30', stage='before_first_sleeve_entry',
+                       manipulation='present_one_supported_lower_hem_across_both_wrist_lines',
+                       comparison='incumbent_sequential_first_sleeve_entry', target='one_wrist',
+                       eligibility='hand_waypoint_on_two_training_resets_with_an_unseated_wrist',
+                       scoring='unchanged_official_component_awards_and_settled_cuff_gates')
 HYPOTHESES = {
     'grasp_sightline': (STAGES[0], '첫 파지 전 측면 시야', 'Before the first pinch, change the free wrist or base yaw to reveal the target edge against the table.', (2, 5, 6)),
     'grasp_edge': (STAGES[0], '첫 파지 가장자리 재선택', 'Approach the nearest exposed outer fold from the free side before the first pinch.', (0, 1, 4)),
@@ -19,6 +28,12 @@ HYPOTHESES = {
     'opening_stagger': (STAGES[2], '입구 높이 차로 벌리기', 'Lift only one of the two supported lips slightly to separate the visible opening vertically.', (3,)),
     'transport_short': (STAGES[3], '첫 운반 5전이 제한', 'Limit the first transport action toward the hands to at most 5 transitions.', (0, 1, 4)),
     'transport_oblique': (STAGES[3], '운반 진입 사선 정렬', 'Before straight transport, make one short oblique base alignment to clear the supported opening’s path toward the hands.', (0, 1, 2)),
+    BILATERAL_WRIST: (STAGES[4], '첫 소매 전 양 손목에 노란 밑단 정렬',
+                      'Before the first sequential sleeve entry, keep both distinct folds supported and make one '
+                      'bounded presentation of the same yellow lower hem across BOTH identifiable wrist lines. '
+                      'Inspect that bilateral contact after settling, then seat one cuff and the other as usual. '
+                      'Contact establishes the starting alignment only; cuff passage still requires fingertips inside '
+                      'their own sleeve and the rim retained past the wrist in two views.', (0, 1, 3, 4, 5)),
     'wrist_entry_low': (STAGES[4], '손끝 아래에서 첫 소매 정렬', 'Immediately before entering the first sleeve, lower the free lip just below the visible fingertips as a distinct bounded adjustment.', (3,)),
     'wrist_parallel': (STAGES[4], '손목과 평행하게 소매 정렬', 'Before first sleeve entry, yaw the opening to align its long direction with the traced forearm.', (2, 5)),
     'seat_anchor': (STAGES[5], '첫 소매 고정 후 반대 소매 진입', 'Keep the first seated sleeve-side arm stationary during the opposite side’s bounded entry movement.', (0, 1, 3, 4, 5)),
@@ -84,6 +99,7 @@ def pick_block(data, block, goal, analyst=None):
         return dict(baseline_recipe=baseline.get('parent', BASE), candidate_recipe=baseline['id'], hypothesis_id=factor,
                     target_gate=gate, entry_gate=STAGES[gate_index-1] if gate_index else None,
                     selection='audit_deployed_recipe', training_frontier_counts=histogram,
+                    provenance=WRIST_PROPOSAL if factor == BILATERAL_WRIST else None,
                     evidence_run_ids=[r['run_id'] for r in recent])
     earlier = [b.get('design') for b in study['blocks'].values() if b.get('design')]
     previous = [d for d in study['decisions'] if d.get('target_gate') == target]
@@ -91,7 +107,11 @@ def pick_block(data, block, goal, analyst=None):
                        and STAGES.index(target) > 0)
     if forced_upstream:
         target = STAGES[STAGES.index(target) - 1]
+    at_hands = [r for r in recent if 'carried_to_hands' in (r.get('verified_landmarks') or {})]
+    bilateral_ready = (len({r['actual_seed'] for r in at_hands}) >= 2 and
+                       any('one_wrist' not in r['verified_landmarks'] for r in at_hands))
     allowed = [h for h, spec in HYPOTHESES.items() if h not in baseline['factors']
+               and (h != BILATERAL_WRIST or bilateral_ready)
                and not (h == 'transport_short' and baseline['transport_limit'] == 5)
                and (goal == 'full_dressing' or STAGES.index(spec[0]) < 8)]
     # Avoid choosing the same negative on the same incumbent while alternatives exist.
@@ -141,8 +161,17 @@ def pick_block(data, block, goal, analyst=None):
     return dict(baseline_recipe=baseline['id'], candidate_recipe=candidate['id'], hypothesis_id=hypothesis,
                 target_gate=target, entry_gate=STAGES[index - 1] if index else None,
                 selection=origin, analyst_evidence=note, training_frontier_counts=histogram,
+                provenance=WRIST_PROPOSAL if hypothesis == BILATERAL_WRIST else None,
                 evidence_run_ids=(analyst['evidence_run_ids'] if origin == 'independent_astra_analyst'
                                   else [r['run_id'] for r in recent]))
+
+
+def recipe_prompt(recipe, goal):
+    instructions = [HYPOTHESES[h][2] for h in recipe['factors']]
+    if goal == 'full_dressing' and BILATERAL_WRIST in recipe['factors']:
+        instructions.append('After both elbows are retained, reuse that established bilateral support while '
+                            'presenting the separate collar to the neck and shoulders under the common full-dressing plan.')
+    return ' '.join(instructions)
 
 
 def compatible_factor(event, hypothesis):
@@ -164,6 +193,10 @@ def compatible_factor(event, hypothesis):
     if not robots:
         return False
     pad = delta.get('grasp_pose_base')
+    if hypothesis == BILATERAL_WRIST:
+        grips = event.get('closed_grips_before_after')
+        if grips != [[True, True], [True, True]]:
+            return False
     if hypothesis == 'wrist_entry_low':
         return bool(pad and any(action[r][3] <= -0.05 and pad[r][2] <= -0.002 for r in robots))
     if hypothesis == 'opening_stagger':
@@ -185,11 +218,25 @@ def stage_metrics(row, design):
     after = confirmed.get(entry, 0) if entry else 0
     executed = [e for e in row.get('factor_actions', []) if e.get('factor_id') == factor
                 and e.get('step', -1) >= after and e['action_end_step'] <= before and compatible_factor(e, factor)]
+    presentation = row.get('bilateral_presentation') or {}
+    if factor == BILATERAL_WRIST:
+        # A moving robot and two closed grips cannot establish where the fabric rested.
+        # Credit exposure only for the same independently reviewed, settled intervention.
+        try:
+            documented = grounded(presentation, CAMERAS)['verdict'] == 'retained'
+        except (KeyError, ValueError, TypeError):
+            documented = False
+        executed = [e for e in executed if documented and presentation.get('factor_id') == factor
+                    and presentation.get('decision_index') == e.get('decision_index') and presentation.get('motion_qualified')
+                    and presentation.get('start_step') == e.get('step')
+                    and presentation.get('action_end_step') == e.get('action_end_step')
+                    and e['action_end_step'] < presentation.get('settled_step', 0) <= before]
     return dict(entered=not entry or entry in confirmed, target_retained=target in confirmed and
                 endpoint.get('verdict') == 'retained', target_wall_s=endpoint.get('wall_s'),
                 target_calls=endpoint['actor_calls'] + endpoint['reviewer_calls'] if
                 isinstance(endpoint.get('actor_calls'), int) and isinstance(endpoint.get('reviewer_calls'), int) else None,
                 tested_target=(row.get('gate_attempts') or {}).get(target, 0), factor_actions=len(executed),
+                presentation_verdict=presentation.get('verdict') if factor == BILATERAL_WRIST else None,
                 upstream_retained=[g for g in STAGES[:STAGES.index(target)] if g in confirmed])
 
 

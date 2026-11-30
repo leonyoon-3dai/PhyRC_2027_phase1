@@ -147,3 +147,16 @@ class SkillMemoryTests(unittest.TestCase):
             self.assertEqual('side_relation' in wrist['required'],later)
             self.assertEqual(diagnostic['verdict'],'lost')
             self.assertEqual(set(diagnostic['wrist_side_status'].values()),{'unconfirmed'})
+
+    def test_bilateral_hem_needs_each_wrist_two_views_and_same_supported_edge(self):
+        from participant.collection.atlas_presentation import grounded
+        from participant.collection.atlas import CAMERAS
+        views=['robot_0_head','overview']
+        proofs=[dict(side=side,views=views,hem_at_wrist_line_after_settle=True,visual_trace='yellow rim traced')
+                for side in ('left_wrist','right_wrist')]
+        record=dict(verdict='retained',views=views,evidence='hem lies across both traced wrist lines',
+                    both_folds_supported=True,same_continuous_lower_hem=True,presentation_proofs=proofs)
+        self.assertEqual(grounded(record,CAMERAS)['verdict'],'retained')
+        for change in (dict(presentation_proofs=proofs[:1]),dict(both_folds_supported=False),
+                       dict(same_continuous_lower_hem=False),dict(presentation_proofs=[proofs[0],dict(proofs[1],views=views[:1])])):
+            self.assertEqual(grounded(dict(record,**change),CAMERAS)['verdict'],'uncertain')

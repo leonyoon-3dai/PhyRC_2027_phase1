@@ -329,6 +329,7 @@ def project(row):
     if row.get('experiment'):
         info.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
                     wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
+                    bilateral_presentation=attempt.get('atlas_bilateral_presentation'),
                     gate_metrics=attempt.get('atlas_gate_metrics', {}))
     if row.get('method_version') in ('bounded-recovery-v3', VERSION):
         info.update(failure_mode=progress.get('failure_mode'),
@@ -393,7 +394,8 @@ def closeout(row, info):
         official = read(capture / 'evaluation_summary.json').get('report', {})
         breakdown = official.get('result', {}).get('breakdown') if official.get('valid') else None
         row.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
-                   score_awards=awards, score_breakdown=breakdown, wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
+                   score_awards=awards, score_breakdown=breakdown,
+                   bilateral_presentation=attempt.get('atlas_bilateral_presentation'), wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
                    gate_metrics=attempt.get('atlas_gate_metrics', {}), gate_attempts=gates,
                    factor_actions=[e for e in events if e.get('type') == 'atlas_factor_action'], skill_trials=trials)
 

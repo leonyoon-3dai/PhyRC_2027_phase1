@@ -88,6 +88,51 @@ class Recipes(unittest.TestCase):
         design = rr.pick_block(data, 1, 'elbows')
         self.assertEqual(design['target_gate'], 'two_supported_grasps')
 
+    def test_operator_prealignment_is_conditional_and_preserves_separate_cuff_and_collar_targets(self):
+        data = cohort()
+        ex.update_decisions(data, atlas.PROGRESS_ENDS)
+        before = data['skill_experiment']['blocks']['0'].copy()
+        self.assertNotEqual(rr.pick_block(data,1,'elbows')['hypothesis_id'], rr.BILATERAL_WRIST)
+        rows = rr.training(data['completed'])
+        for row in rows:
+            row['verified_landmarks']['carried_to_hands'] = 70
+        first_seed = rows[0]['actual_seed']
+        for row in rows:
+            row['actual_seed'] = first_seed
+        self.assertNotEqual(rr.pick_block(data,1,'elbows')['hypothesis_id'], rr.BILATERAL_WRIST)
+        rows[-1]['actual_seed'] = first_seed+1
+        selected = rr.pick_block(data,1,'elbows')
+        self.assertEqual(selected['hypothesis_id'], rr.BILATERAL_WRIST)
+        self.assertEqual(selected['provenance']['source'], 'operator_observation_2026-11-30')
+        self.assertEqual((selected['entry_gate'], selected['target_gate']), ('carried_to_hands', 'one_wrist'))
+        candidate = data['skill_experiment']['recipes'][selected['candidate_recipe']]
+        self.assertIn('Before the first sequential sleeve entry', rr.recipe_prompt(candidate,'elbows'))
+        self.assertNotIn('separate collar', rr.recipe_prompt(candidate,'elbows'))
+        self.assertIn('After both elbows are retained', rr.recipe_prompt(candidate,'full_dressing'))
+        self.assertEqual(before, data['skill_experiment']['blocks']['0'])
+
+    def test_bilateral_drape_requires_its_own_settled_review_and_does_not_award_wrist(self):
+        h = rr.BILATERAL_WRIST
+        d = dict(hypothesis_id=h, target_gate='one_wrist', entry_gate='carried_to_hands')
+        e = dict(visible_action(h, 80), decision_index=12, closed_grips_before_after=[[True,True],[True,True]])
+        views = ['robot_0_head', 'robot_1_head']
+        review = dict(verdict='retained', evidence='same yellow hem across both wrist lines', factor_id=h,
+                      decision_index=12, motion_qualified=True, start_step=80, action_end_step=82,
+                      settled_step=84, views=views, both_folds_supported=True, same_continuous_lower_hem=True,
+                      presentation_proofs=[dict(side=side, views=views, hem_at_wrist_line_after_settle=True,
+                                                visual_trace='visible wrist line to yellow hem')
+                                           for side in ('left_wrist','right_wrist')])
+        row = dict(verified_landmarks={'carried_to_hands':70}, step=100, gate_metrics={}, factor_actions=[e])
+        self.assertEqual(rr.stage_metrics(row,d)['factor_actions'], 0)
+        complete = rr.stage_metrics(dict(row, bilateral_presentation=review),d)
+        self.assertEqual(complete['factor_actions'], 1)
+        self.assertFalse(complete['target_retained'])
+        self.assertFalse(complete['tested_target'])
+        for mismatch in (dict(review,verdict='uncertain'), dict(review,start_step=78),
+                         dict(review,views=['robot_0_head']), dict(review,settled_step=82),
+                         dict(review, decision_index=99), dict(review, presentation_proofs=review['presentation_proofs'][:1])):
+            self.assertEqual(rr.stage_metrics(dict(row,bilateral_presentation=mismatch),d)['factor_actions'], 0)
+
     def test_signed_motion_and_after_gate_required(self):
         d = dict(hypothesis_id='wrist_entry_low', target_gate='one_wrist', entry_gate='carried_to_hands')
         e = visible_action(d['hypothesis_id'], 25)

@@ -219,6 +219,51 @@ class AutonomousTests(unittest.TestCase):
                 self.assertEqual(len(m['atlas_milestone_checkpoints']),3)
                 self.assertEqual(next(e for e in events if e['type']=='atlas_probe')['skill_id'],'example')
 
+    def test_bilateral_presentation_reuses_wrist_review_and_cannot_award_wrist(self):
+        factor='bilateral_wrist_presentation'
+        responses=[]
+        for gate,robot,channel in [('first_supported_grasp',1,3),('two_supported_grasps',0,3),
+                                   ('carried_to_hands',0,0),('one_wrist',0,3)]:
+            r=proposal(steps=5)
+            a=np.zeros((2,9))
+            a[robot,channel]=.2
+            r['decision']['action']=a.tolist()
+            r['decision']['atlas_observation']=dict(milestone='jaw_at_rim',probe_gate=gate, covered=[],
+                views=['overview','robot_0_head'],evidence='two folds',prediction='check public folds',skill_id='none',
+                transport_toward_hands=gate=='carried_to_hands',tested_factor_applied=gate=='one_wrist',
+                factor_robot='robot_0' if gate=='one_wrist' else 'none',
+                proof_robot=f'robot_{robot}' if 'grasp' in gate else 'none')
+            responses.append(r)
+        dispatch=Simulator.dispatch
+        def move(sim,tool,args=None):
+            sim.obs['gripper_close_command'][:]=True
+            if tool=='act':
+                a=np.array(args['action'])
+                sim.obs['grasp_pose_base'][:,2]+=a[:,3]*.05
+                sim.obs['base_pose_world'][:,0]+=a[:,0]*.05
+            return dispatch(sim,tool,args)
+        def review(factory,frames,gate,pred,start,immediate,settled,**kwargs):
+            d=dict(gate=gate,prediction=pred,start_step=start,action_end_step=immediate,settled_step=settled,
+                   verdict='retained',views=['overview','robot_0_head'],evidence='folds held',wall_s=.1)
+            if gate=='one_wrist':
+                self.assertTrue(kwargs['presentation'])
+                d.update(verdict='lost',wrist_relation='fingertip_outside',seated_wrists=[],
+                         bilateral_presentation=dict(verdict='retained',views=d['views'],evidence='hem at two wrists',
+                            presentation_proofs=[],both_folds_supported=True,same_continuous_lower_hem=True))
+            return d
+        with patch.dict('os.environ',{'PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4','PHYRC_ATLAS_TRANSPORT_STEPS':'5',
+                    'PHYRC_ATLAS_SKILL_IDS':'','PHYRC_ATLAS_TEST_FACTOR':factor}), patch.object(Simulator,'dispatch',move), patch(
+                    'participant.collection.atlas.blinded_probe',side_effect=review) as reviewer:
+            events=[]
+            _, _, m, _=self.execute(responses,atlas_goal='elbows',max_steps=28,events=events)
+        self.assertEqual(reviewer.call_count,5)
+        result=m['atlas_bilateral_presentation']
+        self.assertEqual((result['verdict'],result['start_step'],result['action_end_step'],result['settled_step']),
+                         ('retained',21,26,28))
+        self.assertNotIn('one_wrist',m['atlas_verified_landmarks'])
+        self.assertNotIn(factor,m['atlas_verified_landmarks'])
+        self.assertEqual(len([e for e in events if e['type']=='atlas_bilateral_presentation']),1)
+
     def test_later_factor_requires_reported_nonzero_applied_action(self):
         responses = []
         for enabled, velocity in ((False, .1),(True, 0),(True, .2)):

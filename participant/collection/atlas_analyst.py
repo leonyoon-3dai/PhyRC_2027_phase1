@@ -64,6 +64,10 @@ def compile_digest(output, campaign, basis_block):
                          official_success=scored.get('success'), terminal_reason=row.get('reason'))
         attempt_path = output/'operator-traces'/run/'attempt.json'
         attempt = json.loads(attempt_path.read_text()) if attempt_path.is_file() else {}
+        presentation = attempt.get('atlas_bilateral_presentation')
+        if presentation:
+            runs[run]['bilateral_hem_presentation'] = {k:presentation.get(k) for k in
+                    ('start_step','settled_step','verdict','evidence','motion_qualified','views')}
         costs = attempt.get('atlas_gate_metrics', {})
         runs[run]['gate_costs'] = {gate:{k:r[k] for k in ('settled_step','wall_s','actor_calls','reviewer_calls') if k in r}
                                   for gate,r in costs.items()}

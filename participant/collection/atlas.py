@@ -139,14 +139,20 @@ def grounded_wrists(review, gate):
                 seated_wrists=sorted(seated), wrist_side_status=side_status)
 
 
-def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False, localized_sides=False):
+def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False, localized_sides=False, presentation=False):
     if not start < immediate < settled:
         raise ValueError('probe needs three distinct acknowledged boundaries')
     actor = factory(f'probe-{start:06d}-{settled:06d}')
     criterion = ('The SAME two identifiable folds continue to travel with their respective closed pads relative '
                  'to a fixed reference as the robots move toward the hands. Both remain supported and the '
                  'span stays open at settling. Reaching the hands is assessed separately.'
-                 if gate == 'transport_support' else GATES[gate])
+                 if gate == 'transport_support' else GATES.get(gate))
+    if presentation:
+        from participant.collection import atlas_presentation
+        if gate == atlas_presentation.FACTOR:
+            criterion = atlas_presentation.CRITERION
+    if not criterion:
+        raise ValueError('unknown review criterion')
     prompt = (f'Review only these five-view PUBLIC camera mosaics in chronological order: before '
               f'the action, immediately afterward, and after two neutral settling steps. Criterion: '
               f'{criterion} Prospective prediction: {prediction}. Report retained only if the '
@@ -169,6 +175,10 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
         schema = localized_wrist_schema()
         prompt += (' In each side record side_relation only for that exact traced side. If one wrist is '
                    'outside and the other is hidden, mark the hidden side sightline_uncertain.')
+    if presentation:
+        schema = atlas_presentation.attach_schema(schema, CAMERAS)
+        prompt += (' Assess the separate bilateral_presentation field in these same frames. '
+                   + atlas_presentation.CRITERION)
     begun = monotonic()
     try:
         result = actor.invoke(prompt, [frames / f'{n:06d}.jpg' for n in (start, immediate, settled)], schema)
@@ -188,6 +198,8 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
                     settled_step=settled, wall_s=round(monotonic()-begun, 3))
         if wrist_proof:
             result.update(grounded_wrists(dict(review, verdict=verdict), gate))
+        if presentation:
+            result['bilateral_presentation'] = atlas_presentation.grounded(review['bilateral_presentation'], CAMERAS)
         return result
     finally:
         actor.close()

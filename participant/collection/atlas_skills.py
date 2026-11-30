@@ -73,7 +73,7 @@ def closed_grips(obs):
 def held_during_proof(gate, robot, before, immediate, settled):
     if gate in GRASPS:
         required = [robot] if gate == 'first_supported_grasp' else [0, 1]
-    elif gate in ('opening_lifted', 'transport_support', 'carried_to_hands'):
+    elif gate in ('opening_lifted', 'transport_support', 'carried_to_hands','bilateral_wrist_presentation'):
         required = [0, 1]
     else:
         return True

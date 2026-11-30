@@ -84,7 +84,7 @@ def assign(data, row, get_context, get_analyst=None):
         summary = ('기본 수집' if pair['role'] == 'collection' else
                    ('기준' if arm == BASELINE else '후보') + ' · ' + recipes.HYPOTHESES[factor][1])
         row.update(method=9 if arm == BASELINE else 10, recipe_summary=summary,
-                   recipe_prompt=' '.join(recipes.HYPOTHESES[h][2] for h in recipe['factors']))
+                   recipe_prompt=recipes.recipe_prompt(recipe, row['goal']))
         row['experiment'].update(hypothesis_id=factor, target_gate=design['target_gate'],
                                  entry_gate=design['entry_gate'], recipe_id=recipe_id,
                                  first_transport_max_steps=recipe['transport_limit'])
