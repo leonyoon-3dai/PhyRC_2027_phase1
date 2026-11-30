@@ -1,0 +1,65 @@
+:root {
+  color-scheme:light;
+  font-family:Inter, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  color:#172722;
+  background:#f3f4ee;
+  --green:#245c43;
+  --rule:#d1d9cf;
+  --muted:#52665a;
+}
+* {box-sizing:border-box}
+body {margin:0}
+a {color:inherit;text-underline-offset:3px}
+button {font:inherit;cursor:pointer}
+:focus-visible {outline:3px solid #bb7200;outline-offset:3px}
+[hidden] {display:none !important}
+header {background:#142922;color:#eff4eb;min-height:55px;display:flex;align-items:center;justify-content:space-between;padding:.5rem max(4vw, calc((100% - 70rem)/2));gap:1rem}
+header a {text-decoration:none;font-size:.84rem}
+header a:hover,.permalink:hover {text-decoration:underline}
+.brand {display:flex;align-items:center;gap:.4rem;font-size:1.4rem;font-weight:750;letter-spacing:-.035em}
+.brand span {color:#c1e594}
+.brand small {color:#b4c7bb;font:500 .77rem ui-monospace,monospace}
+main {width:min(92%,70rem);margin:0 auto;padding:clamp(1.4rem,4vw,3.2rem) 0 4rem}
+.heading {display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;border-bottom:2px solid #31533f;padding-bottom:1rem}
+.atlas {font:600 .72rem ui-monospace,monospace;letter-spacing:.12em;color:var(--green);margin:0 0 .45rem}
+h1,h2,h3,p {margin:0}
+h1 {font-size:clamp(1.6rem,4vw,2.45rem);letter-spacing:-.065em;line-height:1.22}
+#count {font-size:.8rem;color:var(--muted);white-space:nowrap}
+#notice {margin:1.1rem 0;font-size:.9rem;color:var(--muted)}
+.demo {scroll-margin-top:1rem;border-bottom:1px solid #bcc8bc;padding:1.3rem 0}
+.demo-heading {display:flex;align-items:center;gap:.8rem;margin:0 0 .75rem}
+h2 {font-size:1.24rem;letter-spacing:-.04em}
+.permalink {text-decoration:none}
+.permalink span {color:var(--muted);font-size:.88em;font-weight:400}
+.attempt {background:#fbfcf7;border:1px solid var(--rule);border-radius:.42rem;overflow:hidden;display:grid;grid-template-columns:minmax(0, 42%) minmax(0, 1fr)}
+.attempt+.attempt {margin-top:.65rem}
+.attempt.is-playing {grid-template-columns:minmax(0, 62%) minmax(0, 1fr)}
+.preview {background:#15251f;min-width:0;display:grid;grid-template-areas:"image";align-content:center;justify-items:stretch;align-items:center;position:relative;overflow:hidden}
+.preview img {display:block;grid-area:image;width:100%;max-height:70svh;aspect-ratio:768/552;object-fit:contain}
+.preview .empty {grid-area:image;color:#bccbc0;padding:1.5rem;text-align:center;font-size:.9rem;line-height:1.6}
+.poster+.control {align-self:end;margin-bottom:.9rem}
+.control {grid-area:image;justify-self:center;position:relative;display:inline-flex;align-items:center;gap:.45rem;border:1px solid #8eab97;border-radius:1.4rem;padding:.55rem .86rem;min-height:42px;color:#fff;background:#163825f5;font-weight:650;font-size:.82rem}
+.control:hover {background:#275c3c}
+.control span {font-size:.75rem}
+.is-playing .control {align-self:end;justify-self:end;margin:.5rem}
+.metadata {min-width:0;align-self:center;padding:clamp(.85rem,2vw,1.4rem)}
+.attempt-heading {font-size:.86rem;color:var(--muted);margin:0 0 .55rem}
+dl {margin:0}
+.field {display:grid;grid-template-columns:4rem minmax(0,1fr);gap:.6rem;line-height:1.55;margin:.3rem 0}
+dt {color:var(--muted);font-size:.78rem}
+dd {font-size:.9rem;margin:0;overflow-wrap:anywhere}
+.metrics {display:flex;flex-wrap:wrap;gap:.7rem 1.1rem;border-top:1px solid var(--rule);margin-top:.75rem;padding-top:.7rem}
+.metrics .field {display:block;margin:0}
+.metrics dd {font-variant-numeric:tabular-nums;font-weight:650}
+.links {margin-top:.7rem;color:var(--green);font-size:.8rem;display:flex;gap:.6rem .9rem;align-items:center;flex-wrap:wrap}
+.playback-status {font-size:.78rem;color:var(--muted);line-height:1.5}
+.playback-status:not(:empty) {margin-top:.6rem}
+.unavailable {font-size:.9rem;color:var(--muted);padding:.7rem 0}
+#more {display:block;margin:1.5rem auto 0;background:#f9fbf5;border:1px solid #819a85;border-radius:.35rem;color:var(--green);font-weight:650;padding:.68rem 1rem}
+@media(max-width:720px) {
+  header {min-height:48px}
+  .attempt,.attempt.is-playing {grid-template-columns:minmax(0,1fr)}
+  .preview {min-height:7rem}
+  .preview img {max-height:60svh}
+  .demo {padding:1.05rem 0}
+}

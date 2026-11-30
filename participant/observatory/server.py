@@ -86,6 +86,8 @@ async def get(request):
         raise web.HTTPNotFound()
     route = request.path
     hdr = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if route in ("/gallery", "/gallery/"):
+        raise web.HTTPFound("https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/")
     if route == "/live/performance.json":
         return web.json_response(DATA, headers=hdr)
     if route in ("/", "/index.html", "/mobile.html", "/app.js", "/style.css"):

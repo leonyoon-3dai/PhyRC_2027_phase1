@@ -1,8 +1,22 @@
+import { galleryStore } from './gallery-store.mjs';
+
 // The owner-private Site authenticates viewers; only project display routes reach the GPU host.
 export default {
  async fetch(request, env) {
-  if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405});
   const url=new URL(request.url);
+  if (url.pathname === '/gallery/catalog.json' || url.pathname.startsWith('/gallery/media/')) {
+    return galleryStore(request, env);
+  }
+  if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405});
+  if (url.pathname === '/gallery' || url.pathname === '/pilot45') {
+    return Response.redirect(url.origin + url.pathname + '/' + url.search, 302);
+  }
+  if (typeof STATIC !== 'undefined' && Object.hasOwn(STATIC, url.pathname)) {
+    const [type, body] = STATIC[url.pathname];
+    return new Response(request.method === 'HEAD' ? null : body, {headers: {
+      'Content-Type':type, 'Cache-Control':'private, no-cache', 'Referrer-Policy':'no-referrer'
+    }});
+  }
   if (!/^\/(?:|index\.html|mobile\.html|app\.js|style\.css|live\/(?:runs\/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(?:mp4|gif)|state\.json|performance\.json|(?:left|right)\.(?:mp4|jpg))|pilot45(?:\/[\w.-]*)?|pilot45-media\/[1-9][0-9]?\.(?:mp4|gif|json))$/.test(url.pathname)) return new Response(null,{status:404});
   const target=new URL(env.PHYRC_ORIGIN);
   target.pathname=url.pathname;target.search=url.search;

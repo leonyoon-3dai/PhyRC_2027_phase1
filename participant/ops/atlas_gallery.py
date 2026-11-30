@@ -1,0 +1,213 @@
+"""Append closed Atlas attempts to an owner-private, static gallery on request.
+
+Run against a copy of atlas-live/state.json and its runs/ directory. Keep
+catalog.json when appending: a previous entry can outlive its source GPU host.
+"""
+import argparse
+from collections import defaultdict
+from datetime import datetime
+import fcntl
+from fractions import Fraction
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+RUN_ID = re.compile(r'atlas-demo([0-9]{4,})-a([0-9]{2,})')
+METHODS = (
+    'R0 지지 · R1 바깥 밑단 재파지',
+    '반대편을 지지하며 한 손목씩 소매 입구 정렬',
+    '입구 재형성 · 베이스 접근 각도 수정',
+    'A · 짧은 수직 상승으로 파지 확인',
+    'B · 예정 당김 방향으로 파지 확인',
+)
+REASONS = {
+    'planned_shutdown': '계획된 수집 중단',
+    'repeated_probe_failure': '같은 검증 동작 반복 실패',
+    'visual_plateau': '영상에서 착의 단계 진전이 없어 종료',
+    'bilateral_elbow_visual': '양 손목과 팔꿈치 덮임 확인',
+    'full_score': '50점 도달',
+    'hard_horizon': '전이 상한 도달',
+    'environment_end': '시뮬레이터 에피소드 종료',
+    'technical_interruption': '기술적 중단',
+    'validation_failed': '종료 검증 실패',
+    'score_verification_failed': '점수 검증 실패',
+    'human_finish': '운영자 종료',
+}
+FPS = 20
+SIZE = (768, 552)
+
+
+def verify_video(path, count):
+    """Inspect decoded presentations, including the first and final frame durations."""
+    cmd = ['ffprobe', '-v', 'error', '-threads', '1', '-select_streams', 'v:0',
+           '-show_entries', 'stream=width,height,time_base:frame=best_effort_timestamp,duration,pkt_duration',
+           '-of', 'json', str(path)]
+    info = json.loads(subprocess.check_output(cmd))
+    stream, = info['streams']
+    if (stream['width'], stream['height']) != SIZE or len(info['frames']) != count:
+        raise ValueError(f'{path.name}: expected {SIZE} and {count} decoded frames')
+    base = Fraction(stream['time_base'])
+    for i, frame in enumerate(info['frames']):
+        pts = int(frame['best_effort_timestamp'])
+        duration = int(frame.get('duration', frame.get('pkt_duration', 0)))
+        if pts * base * FPS != i or duration * base * FPS != 1:
+            raise ValueError(f'{path.name}: unexpected timestamp or duration at frame {i}')
+
+
+def digest(path):
+    checksum = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            checksum.update(chunk)
+    return {'sha256': checksum.hexdigest(), 'size': path.stat().st_size}
+
+
+def asset(source, media_dir, run_id, assets):
+    meta = digest(source)
+    filename = f"{run_id}-{meta['sha256'][:16]}{source.suffix}"
+    target = media_dir / filename
+    if target.exists():
+        if digest(target) != meta:
+            raise ValueError(f'Different content for immutable asset {filename}')
+    else:
+        source.replace(target)
+    assets[filename] = meta
+    return 'media/' + filename
+
+
+def export(source, media_dir, rid, frames, assets):
+    verify_video(source, frames)
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-i', str(source), '-an']
+    with tempfile.TemporaryDirectory(dir=media_dir) as tmp:
+        gif, poster = Path(tmp) / 'full.gif', Path(tmp) / 'poster.jpg'
+        # Two passes avoid queuing decoded frames while estimating the episode palette.
+        palette = Path(tmp) / 'palette.png'
+        subprocess.run([*cmd, '-filter_threads', '1', '-vf', 'palettegen=stats_mode=full',
+                        '-frames:v', '1', '-threads', '1', str(palette)], check=True)
+        subprocess.run([*cmd, '-i', str(palette), '-filter_complex_threads', '1',
+                        '-filter_complex', '[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle',
+                        '-fps_mode', 'passthrough', '-loop', '0', '-final_delay', '5', str(gif)], check=True)
+        verify_video(gif, frames)
+        # Display the terminal scene before loading the full animation.
+        subprocess.run([*cmd, '-vf', f"select=eq(n\\,{frames - 1}),scale=384:276",
+                        '-frames:v', '1', '-threads', '1', '-q:v', '3', str(poster)], check=True)
+        return asset(gif, media_dir, rid, assets), asset(poster, media_dir, rid, assets)
+
+
+def summary(row, rid):
+    last = row.get('step')
+    source = row.get('source_transitions', [0, last])
+    if (not isinstance(source, list) or len(source) != 2 or
+            any(type(n) is not int for n in source) or not 0 <= source[0] <= source[1] or source[1] != last):
+        if row.get('qc') is True:
+            raise ValueError(f'{rid}: missing or inconsistent transition range')
+        first = last = None
+    else:
+        first, last = source
+    start = []
+    if row.get('reset_verified') is True:
+        # Atlas fresh_start.verify_reset accepts a reset only after checking the
+        # nearest-table placement and both authored 0.35 coefficients.
+        start.append('최근접 테이블 리셋 검증 · 옷–마네킹 마찰 0.35')
+    else:
+        start.append('리셋 검증 기록 없음')
+    if row.get('actual_seed') is not None:
+        start.append(f"실제 시드 {row['actual_seed']}")
+    method = row.get('method')
+    if type(method) is int:
+        start.append(METHODS[method] if 0 <= method < len(METHODS) else f'실험 방법 {method}')
+    reason = row.get('reason')
+    elapsed = None
+    if row.get('started_at') and row.get('updated_at'):
+        delta = (datetime.fromisoformat(row['updated_at']) -
+                 datetime.fromisoformat(row['started_at'])).total_seconds()
+        if delta < 0:
+            raise ValueError(f'{rid}: closeout predates start')
+        elapsed = round(delta)
+    score = row.get('score')
+    score_valid = row.get('evaluation_valid') is True and type(score) in (int, float) and math.isfinite(score)
+    record = dict(id=rid, start=' · '.join(start), end=REASONS.get(reason, reason or '종료 사유 미기록'),
+                  elapsedSeconds=elapsed, first=first, last=last, score=score if score_valid else None,
+                  scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
+    observation = row.get('observation')
+    if isinstance(observation, str) and observation.strip():
+        record['observation'] = ' '.join(observation.split())
+    return record
+
+
+def append_gallery(state_file, media_dir, output, through):
+    data = json.loads(state_file.read_bytes())
+    if data.get('dataset') != 'PhyRC Dressing Atlas' or not isinstance(data.get('completed'), list):
+        raise ValueError('Expected a Dressing Atlas state snapshot')
+    if through < 1:
+        raise ValueError('--through must be a positive demo number')
+    dest = output / 'media'
+    dest.mkdir(parents=True, exist_ok=True)
+    catalog = output / 'catalog.json'
+    # Serialize updates in case two request-driven exports use the same output.
+    with (output / '.gallery.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        old = json.loads(catalog.read_bytes()) if catalog.exists() else {'schema': 1, 'demos': [], 'assets': {}}
+        if old.get('schema') != 1:
+            raise ValueError('Unsupported previous gallery schema')
+        assets = old['assets']
+        groups = defaultdict(dict)
+        for demo in old['demos']:
+            groups[demo['number']].update((entry['id'], entry) for entry in demo['attempts'])
+        for row in data['completed']:
+            num, rid = row.get('demo'), row.get('run_id')
+            if type(num) is not int or num < 1:
+                raise ValueError('Invalid demo number')
+            if num > through or row.get('status') != 'closed':
+                continue
+            match = RUN_ID.fullmatch(rid or '')
+            if (not match or tuple(map(int, match.groups())) != (num, row.get('attempt'))
+                    or rid != f"atlas-demo{num:04d}-a{row['attempt']:02d}" or row['attempt'] < 1):
+                raise ValueError('Invalid Atlas run ID')
+            entry = summary(row, rid)
+            archived = groups[num].get(rid)
+            if archived and archived.get('gif'):
+                if (archived['first'], archived['last']) != (entry['first'], entry['last']):
+                    raise ValueError(f'{rid}: archived transition range differs from closeout')
+                if entry.get('observation'):
+                    archived['observation'] = entry['observation']
+                continue
+            if row.get('qc') is True:
+                count = entry['last'] - entry['first'] + 1
+                source = media_dir / f'{rid}.mp4'
+                if not source.is_file():
+                    raise FileNotFoundError(f'Missing closed capture {source.name}')
+                print(f'{rid}: checking and encoding {count} frames', flush=True)
+                gif, poster = export(source, dest, rid, count, assets)
+                entry.update(gif=gif, mp4=f'/live/runs/{rid}.mp4', width=SIZE[0], height=SIZE[1],
+                             frames=count, poster=poster)
+            groups[num][rid] = entry
+        packed = dict(schema=1, demos=[dict(number=num, attempts=sorted(records.values(),
+                      key=lambda r: int(r['id'].rsplit('-a', 1)[1]), reverse=True))
+                      for num, records in sorted(groups.items(), reverse=True)], assets=assets)
+        with tempfile.NamedTemporaryFile(mode='w', dir=output, delete=False, encoding='utf-8') as tmp:
+            json.dump(packed, tmp, ensure_ascii=False, indent=2, allow_nan=False)
+            tmp.write('\n')
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        Path(tmp.name).replace(catalog)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--state', required=True, type=Path)
+    parser.add_argument('--media-dir', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--through', required=True, type=int)
+    args = parser.parse_args()
+    append_gallery(args.state, args.media_dir, args.output, args.through)
+
+
+if __name__ == '__main__':
+    main()
