@@ -107,3 +107,28 @@ class GatePracticeTest(unittest.TestCase):
             self.assertEqual(report['acquired_slot_restore_status'], 'pending')
             self.assertTrue(actions[0]['motion_qualified'])
             self.assertEqual(json.loads((folder / 'actions.json').read_bytes())[0]['settled_step'],6)
+
+    def test_registered_presentation_needs_qualified_side_review_and_never_earns_cuff(self):
+        factor = gates.atlas_presentation.FACTOR
+        with patch.object(gates, 'source_report', return_value={'gate':'opening_lifted'}):
+            with self.assertRaisesRegex(ValueError, 'hand waypoint'):
+                gates.train(Path('/unused'), presentation=True)
+        class Actor:
+            def invoke(self, prompt, images, schema):
+                return {'decision':decision()}
+        class Sim:
+            observation_step = 0
+            def dispatch(self, kind, arguments):
+                if kind != 'act':
+                    raise AssertionError('a presentation must never earn an anatomical checkpoint')
+                self.observation_step += arguments['steps']
+                return {'active':True, 'observation':obs(.01*self.observation_step)}
+        for side_verdict, expected in [('uncertain','budget_exhausted'), ('retained','retained')]:
+            review = {'verdict':'retained', 'bilateral_presentation':{'verdict':side_verdict, 'views':['overview','robot_1_wrist'], 'evidence':'both wrist lines checked'}}
+            with (tempfile.TemporaryDirectory() as tmp, patch.object(practice,'wait_for_fresh'),
+                  patch.object(gates,'prepare_observation',return_value=({},[])),
+                  patch.object(gates,'blinded_probe',side_effect=lambda *a, **kw: dict(review)) as independent):
+                report = {'target':factor}
+                self.assertEqual(gates.run_decisions(Path(tmp), {'gate':'carried_to_hands'}, Actor(), Sim(), obs(0.), report, []), expected)
+                self.assertTrue(independent.call_args.kwargs['presentation'])
+                self.assertNotIn('acquired_checkpoint', report)

@@ -15,6 +15,7 @@ from aiohttp import web
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.ops.atlas_media import replay
+from participant.observatory.host_metrics import snapshot as host_snapshot
 
 OUT = ROOT / "output"
 UI = Path(__file__).resolve().parent
@@ -22,7 +23,7 @@ ARCHIVE = ROOT / "docs/gallery/pilot45"
 KEY = (Path.home() / ".config/phyrc/origin-key").read_text().strip()
 if len(KEY) < 32:
     raise ValueError("Create a random origin key first")
-DATA = {"sampled_at": None, "gpu": None, "lanes": {}}
+DATA = {"sampled_at": None, "gpu": None, "host": None, "lanes": {}}
 WINDOW = {}
 RUNS = {}
 REPLAY_LOCK = asyncio.Lock()
@@ -34,7 +35,9 @@ async def sample(app):
     metrics.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(metrics / "samples.sqlite3")
     db.execute("CREATE TABLE IF NOT EXISTS samples (utc INTEGER PRIMARY KEY, gpu INTEGER, vram_mib INTEGER, lanes TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS host_samples (utc INTEGER PRIMARY KEY, host TEXT NOT NULL)")
     last_save = 0
+    previous_cpu = None
     while True:
         now = time.time()
         try:
@@ -69,11 +72,14 @@ async def sample(app):
                 gpu = dict(name=name, utilization=int(busy), used_mib=int(used), total_mib=int(total))
         except (OSError, ValueError, asyncio.TimeoutError, IndexError):
             pass
-        DATA.update(sampled_at=now, gpu=gpu, lanes=lanes)
+        host, previous_cpu = await asyncio.to_thread(host_snapshot, ROOT, previous_cpu)
+        DATA.update(sampled_at=now, gpu=gpu, host=host, lanes=lanes)
         if now - last_save >= 30:
             with db:
                 db.execute("INSERT OR REPLACE INTO samples VALUES (?,?,?,?)",
                            (int(now), gpu and gpu["utilization"], gpu and gpu["used_mib"], json.dumps(lanes)))
+                db.execute("INSERT OR REPLACE INTO host_samples (utc,host) VALUES (?,?)",
+                           (int(now), json.dumps(host, allow_nan=False)))
             last_save = now
         await asyncio.sleep(5)
 

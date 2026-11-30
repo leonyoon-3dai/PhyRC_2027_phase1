@@ -683,6 +683,58 @@ def public_experiment(data):
                 latest_design=designs[-1] if designs else None)
 
 
+def request_continuation(now=None):
+    now = now or datetime.now(timezone.utc)
+    mailbox = ATLAS / 'window-continuation.json'
+    with (ATLAS / 'window-control.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        window = read(LEDGER).get('collection_window', {})
+        if not window.get('id') or window.get('status') != 'running' or DRAIN.exists():
+            raise ValueError('a live running collection without a drain request is required')
+        if window.get('mode') == 'until_feedback' and window.get('deadline_at') is None:
+            return
+        deadline = window.get('deadline_at')
+        if not deadline or now >= datetime.fromisoformat(deadline):
+            raise ValueError('the current timed window must still be running before its cutoff')
+        prior = read(mailbox)
+        if prior:
+            if prior.get('window_id') == window['id'] and prior.get('previous_deadline_at') == deadline:
+                return
+            raise ValueError('a different window command is already awaiting acknowledgment')
+        write(mailbox, dict(id=uuid.uuid4().hex, window_id=window['id'], previous_deadline_at=deadline,
+                            action='continue_until_feedback', reason='owner_requested_no_fixed_cutoff',
+                            requested_at=now.isoformat()))
+
+
+def apply_continuation(data, now):
+    mailbox = ATLAS / 'window-continuation.json'
+    if not mailbox.is_file():
+        return
+    with (ATLAS / 'window-control.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        command = read(mailbox)
+        if not command:
+            return
+        window = data.get('collection_window', {})
+        deadline = window.get('deadline_at')
+        same = window.get('id') == command.get('window_id')
+        if (same and window.get('mode') == 'until_feedback' and
+                any(e['id'] == command['id'] for e in window.get('control_history', []))):
+            mailbox.unlink(missing_ok=True)
+            return
+        accepted = (same and window.get('status') == 'running' and not DRAIN.exists()
+                    and command.get('action') == 'continue_until_feedback' and deadline
+                    and deadline == command.get('previous_deadline_at') and now < datetime.fromisoformat(deadline))
+        receipt = dict(command, processed_at=now.isoformat(), status='applied' if accepted else 'stale_or_draining')
+        if accepted:
+            receipt['previous_duration_minutes'] = window.get('duration_minutes')
+            window.setdefault('control_history', []).append(receipt)
+            window.update(mode='until_feedback', deadline_at=None, duration_minutes=None)
+        data['last_window_control'] = receipt
+        write(LEDGER, data)
+        mailbox.unlink(missing_ok=True)
+
+
 def update_window(data, now=None):
     now = now or datetime.now(timezone.utc)
     request = ATLAS / 'window-request.json'
@@ -695,20 +747,30 @@ def update_window(data, now=None):
             window = data['collection_window'] = dict(requested, status='armed')
             write(LEDGER, data)
         request.unlink(missing_ok=True)
-    if window.get('status') in ('running', 'draining') and now >= datetime.fromisoformat(window['deadline_at']):
+    apply_continuation(data, now)
+    deadline = window.get('deadline_at')
+    if window.get('status') in ('running', 'draining') and deadline and now >= datetime.fromisoformat(deadline):
         if not DRAIN.exists():
             write(DRAIN, dict(id=window['id'], requested_at=now.isoformat(), reason='collection_window_elapsed'))
-        if window['status'] != 'draining':
-            window['status'] = 'draining'
-            write(LEDGER, data)
+    if DRAIN.exists() and window.get('status') in ('running', 'armed'):
+        request = read(DRAIN)
+        window.update(status='draining', drain_requested_at=request.get('requested_at', now.isoformat()),
+                      drain_reason=request.get('reason', 'operator_requested'))
+        write(LEDGER, data)
+    elif window.get('status') == 'draining' and not DRAIN.exists():
+        # A durable in-progress drain survives restore even if its separate marker
+        # had not reached the same backup checkpoint as the campaign journal.
+        write(DRAIN, dict(id=window['id'], reason=window.get('drain_reason', 'operator_requested'),
+                          requested_at=window.get('drain_requested_at', now.isoformat())))
 
 
 def start_window(data, rid, now=None):
     window = data.get('collection_window', {})
     if window.get('status') == 'armed':
         now = now or datetime.now(timezone.utc)
-        window.update(status='running', started_at=now.isoformat(), first_run_id=rid,
-                      deadline_at=(now + timedelta(minutes=window['duration_minutes'])).isoformat())
+        deadline = None if window.get('mode') == 'until_feedback' else (
+            now + timedelta(minutes=window['duration_minutes'])).isoformat()
+        window.update(status='running', started_at=now.isoformat(), first_run_id=rid, deadline_at=deadline)
 
 
 def main():
@@ -719,6 +781,8 @@ def main():
     migration.add_argument('--drain', action='store_true', help='Gracefully close and validate both lanes, waiting for completion')
     migration.add_argument('--next-pair', action='store_true', help='Prepare the matched Atlas 3/4 pair once after a full drain; stop supervisor first')
     migration.add_argument('--activate-recovery', action='store_true', help='Release legacy routine feedback waits under the new policy; stop supervisor first')
+    migration.add_argument('--continue-until-feedback', action='store_true',
+                           help='Disarm the current timed cutoff and collect until an operator requests a drain')
     migration.add_argument('--collect-for-minutes', type=int, metavar='N',
                            help='Arm a timed session beginning at the first new fresh v4 launch')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
@@ -744,10 +808,16 @@ def main():
         return
     if args.drain:
         if not DRAIN.exists():
-            write(DRAIN, {'requested_at': stamp()})
+            write(DRAIN, {'requested_at': stamp(), 'reason': 'operator_requested'})
         while not read(LIVE / 'state.json').get('drained'):
             time.sleep(2)
         print('Atlas drained; closed captures and ledger are ready to snapshot.')
+        return
+    if args.continue_until_feedback:
+        try:
+            request_continuation()
+        except ValueError as exc:
+            parser.error(str(exc))
         return
     if args.collect_for_minutes is not None:
         if args.collect_for_minutes <= 0:

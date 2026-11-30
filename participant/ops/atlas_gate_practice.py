@@ -10,7 +10,7 @@ import time
 import h5py
 import numpy as np
 
-from participant.collection import atlas_skills, named_actions
+from participant.collection import atlas_presentation, atlas_skills, named_actions
 from participant.collection.atlas import CAMERAS, GATES, MILESTONES, blinded_probe
 from participant.collection.boundary import validate_action
 from participant.collection.checkpoint import sha256, verify_checkpoint
@@ -76,7 +76,7 @@ def earned_candidate(*, conditioned=False):
     earned = []
     for path in paths:
         row = practice.read(path)
-        if row.get('status') != 'retained' or row.get('capture_qc') is not True:
+        if row.get('status') != 'retained' or row.get('capture_qc') is not True or row['target'] not in GATE_ORDER:
             continue
         gate, run = row['target'], row['source_run']
         sha = row['acquired_checkpoint']['slot_sha256']
@@ -132,17 +132,22 @@ def checked_action(decision, gate, index=0):
     if (not 2 <= decision['steps'] <= action_limit(gate, index) or np.max(np.abs(action[:, :8])) > VELOCITY_LIMIT + 1e-6
             or not np.any(action[:, :8])):
         raise ValueError('practice motion exceeds the bounded action schema or has zero displacement command')
-    if gate in ('opening_lifted', 'carried_to_hands') and np.any(action[:, 8] < -.5):
+    if gate in ('opening_lifted', 'carried_to_hands', atlas_presentation.FACTOR) and np.any(action[:, 8] < -.5):
         raise ValueError('practice action would release a verified support during an opening/transport test')
     return action
 
 
 def actor_prompt(gate, target):
+    goal = atlas_presentation.CRITERION if target == atlas_presentation.FACTOR else GATES[target]
+    if target == atlas_presentation.FACTOR:
+        goal += (' Use the validated hand waypoint to present the supported lower hem across BOTH anatomical '
+                 'wrist lines before threading either arm. Preserve both supports and the continuous lower hem. '
+                 'Do not attempt threading, the collar, neck, or shoulders in this pilot.')
     travel = (' For carried_to_hands only, use a supported 6–12 step setup displacement for visible long transit '
               'when needed. End with a 2–5 step motion test of both supports and the hand relationship.' if target == 'carried_to_hands' else '')
     return (f'You control two physical simulated dressing robots using only the designated public cameras, '
             f'depth and robot states. The shared long-term task is stable bilateral wrist/elbow coverage, then '
-            f'neck and both shoulders. This short isolated practice must achieve ONE next goal: {GATES[target]} '
+            f'neck and both shoulders. This short isolated practice must achieve ONE next goal: {goal} '
             f'The proposed starting relationship is: {GATES[gate]} Recheck this in CURRENT images before each '
             'action; name two camera views where support is evidenced, or return continue=false if lost/unsafe. '
             'Keep existing useful grasps. Trace identifiable folds and the garment opening. A closed jaw, color '
@@ -226,13 +231,20 @@ def run_decisions(folder, source, actor, sim, obs, report, actions):
             practice.write(folder / 'report.json', report)
             review = blinded_probe(lambda name: practice.make_actor(folder / ('reviewer-' + name)), frames,
                                    target, decision['prediction'], start, immediate, settled,
-                                   wrist_proof=target in ('one_wrist', 'both_wrists'))
+                                   wrist_proof=target in ('one_wrist', 'both_wrists'),
+                                   presentation=target == atlas_presentation.FACTOR)
+            if target == atlas_presentation.FACTOR:
+                grounded = review['bilateral_presentation']
+                review.update(generic_verdict=review['verdict'], verdict=grounded['verdict'],
+                              views=grounded['views'], evidence=grounded['evidence'])
         else:
             review = dict(verdict='uncertain', views=[], evidence='실측 변위 또는 파지 유지 기준 미달.')
         item['independent_review'] = last_evidence = review
         report['last_review'] = review
         practice.write(folder / 'actions.json', actions)
         if review['verdict'] == 'retained':
+            if target == atlas_presentation.FACTOR:
+                return 'retained'
             key = f'practice-{target}-{settled:06d}'
             sim.dispatch('hold', {'hold_id': key, 'reason': 'independently retained next practice gate'})
             receipt = sim.dispatch('save_checkpoint', {'key': key})['checkpoint']
@@ -267,9 +279,11 @@ def practice_gif(folder):
     return destination
 
 
-def train(path):
+def train(path, *, presentation=False):
     source = source_report(path)
-    target = next_gate(source['gate'])
+    if presentation and source['gate'] != 'carried_to_hands':
+        raise ValueError('presentation pilot requires a validated hand waypoint')
+    target = atlas_presentation.FACTOR if presentation else next_gate(source['gate'])
     folder = path.parent / ('next-' + target)
     report_path = folder / 'report.json'
     if report_path.exists():
@@ -291,6 +305,9 @@ def train(path):
                   decision_count=0, acknowledged_steps=0,
                   fresh_evaluation=False, evaluation_enabled=False, training_approval='unreviewed',
                   resources_before=room)
+    if presentation:
+        report.update(method='registered_presentation_pilot', protocol='bilateral hem before threading',
+                      anatomical_cuff_credit=False)
     actions = []
     practice.write(report_path, report)
     practice.write(folder / 'actions.json', actions)
@@ -348,7 +365,10 @@ def verified_actions(path):
     source = source_report(source_path)
     origin = practice.read(path)
     actions_path = path.parent / 'actions.json'
-    if (path.name != 'report.json' or path.parent.name != 'next-' + next_gate(source['gate'])
+    target = origin.get('target')
+    pilot = (target == atlas_presentation.FACTOR and source['gate'] == 'carried_to_hands'
+             and origin.get('method') == 'registered_presentation_pilot')
+    if (not (pilot or target == next_gate(source['gate'])) or path.name != 'report.json' or path.parent.name != 'next-' + target
             or path.resolve() != path or origin.get('capture_qc') is not True
             or origin.get('parent_report_sha256') != sha256(source_path)
             or origin.get('source_slot_sha256') != source['slot_sha256']
@@ -425,7 +445,10 @@ def main():
     mode.add_argument('--parent', type=Path, help='Validated practice start; otherwise choose the furthest available gate')
     mode.add_argument('--replay', type=Path, help='Re-execute the actions from a completed next-gate practice report in isolation')
     mode.add_argument('--backfill-gifs', action='store_true', help='Export GIFs of completed, QC-passing practice rollouts')
+    parser.add_argument('--presentation', action='store_true', help='Run the registered bilateral hem presentation pilot on a validated hand waypoint')
     args = parser.parse_args()
+    if args.presentation and not args.parent:
+        parser.error('--presentation requires an explicit --parent hand-waypoint report')
     if args.backfill_gifs:
         for path in (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
                      *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json')):
@@ -444,7 +467,7 @@ def main():
             status = replay_actions(args.replay)
         else:
             path = args.parent.absolute() if args.parent else candidates()
-            status = train(path) if path else 'no_validated_start'
+            status = train(path, presentation=args.presentation) if path else 'no_validated_start'
         print(status, flush=True)
         if status == 'error':
             raise SystemExit(1)

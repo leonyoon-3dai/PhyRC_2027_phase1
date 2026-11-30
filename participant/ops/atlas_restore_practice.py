@@ -157,8 +157,12 @@ def check_window():
     window = read(ledger).get('collection_window', {})
     if not window:
         raise WindowClosed('waiting_for_collection_window')
-    if window.get('status') != 'running' or not window.get('deadline_at'):
+    if window.get('status') != 'running':
         raise WindowClosed('collection_window_' + str(window.get('status', 'unknown')))
+    if window.get('mode') == 'until_feedback' and 'deadline_at' in window and window['deadline_at'] is None:
+        return
+    if not window.get('deadline_at'):
+        raise WindowClosed('collection_window_missing_deadline')
     if datetime.now(timezone.utc) >= datetime.fromisoformat(window['deadline_at']):
         raise WindowClosed('collection_window_elapsed')
 

@@ -55,6 +55,8 @@ systemctl list-timers phyrc-atlas-restore-practice.timer --no-pager
 
 ## 백업 범위와 확인
 
+11월 30일 현재 캠페인은 `mode=until_feedback`, `status=running`, `deadline_at=null`로 자동 수집합니다. 같은 원장을 복원하면 피드백까지 계속하는 설정도 이어집니다. 이미 진행 중인 시간제 관측을 이 모드로 바꿀 때는 `.venv/bin/python participant/ops/dressing_atlas.py --continue-until-feedback`를 사용합니다. 사용자가 전체 마감을 요청하면 `--drain`이 현재 행동 경계에서 시연을 마감합니다.
+
 시간을 정한 수집은 첫 새 시연을 시작한 시각과 마감 시각을 `output/atlas/campaign.json`에 기록합니다. 마감 뒤에는 다음 시연이 대기 상태가 됩니다. 복원한 서버에서도 마감된 회차를 그대로 리뷰할 수 있습니다. 이후 **새 관측 시간을 열기로 결정했을 때**, 두 레인이 정상 마감된 것을 확인한 뒤 다음 순서로 실행하면 첫 시연부터 시간을 셉니다.
 
 ```bash

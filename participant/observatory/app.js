@@ -162,7 +162,8 @@ function refresh(){
  const window=state.collection_window;
  const closing=window?.deadline_at && ['running','draining'].includes(window.status);
  const kst=t=>new Date(t).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
- text($('#phaseSub'),closing?' 관측 마감 '+kst(window.deadline_at)+' KST':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
+ const continuous=window?.mode==='until_feedback' && window.status==='running';
+ text($('#phaseSub'),closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
  const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
@@ -201,7 +202,7 @@ async function poll(){
  refresh();
  if($('#dialog').open && detailLane){
   const lane=displayedLanes().find(l=>l.lane===detailLane);
-  const version=detailLane==='history'?JSON.stringify(state.completed):lane && laneVersion(lane);
+  const version=detailLane==='performance'?perf.sampled_at:detailLane==='history'?JSON.stringify(state.completed):lane && laneVersion(lane);
   if(version!==detailVersion){
    const dialog=$('#dialog'), top=dialog.scrollTop;
    show(detailLane);
@@ -215,8 +216,8 @@ function attemptNumber(row){
 }
 function show(side){
  const l=displayedLanes().find(l=>l.lane===side), body=$('#detailbody');body.replaceChildren();
- detailLane=l?.lane||(side==='history'?'history':null);
- detailVersion=l?laneVersion(l):detailLane==='history'?JSON.stringify(state.completed):'';
+ detailLane=l?.lane||side;
+ detailVersion=l?laneVersion(l):side==='history'?JSON.stringify(state.completed):perf.sampled_at;
  const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
  text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
  if(l){
@@ -256,6 +257,13 @@ function show(side){
   text($('#dialog h2'),'실행 성능');
   const gpu=perf.gpu;
   line('GPU 최근 측정',gpu?[gpu.name,gpu.utilization+'%',Math.round(gpu.used_mib)+' / '+gpu.total_mib+' MiB']:null);
+  const host=perf.host;
+  if(host){
+   const gib=n=>(n/1073741824).toFixed(1)+' GiB';
+   if(Number.isFinite(host.cpu_busy_pct))line('CPU 최근 측정',host.allocated_vcpus+' vCPU · 사용 '+host.cpu_busy_pct.toFixed(1)+'% · I/O 대기 '+host.cpu_iowait_pct.toFixed(1)+'%');
+   if(Number.isFinite(host.ram_available_bytes))line('RAM',gib(host.ram_total_bytes-host.ram_available_bytes)+' 사용 · '+gib(host.ram_available_bytes)+' 사용 가능 · 전체 '+gib(host.ram_total_bytes));
+   if(Number.isFinite(host.workspace_free_bytes))line('저장 공간',gib(host.workspace_free_bytes)+' 여유 · 전체 '+gib(host.workspace_total_bytes));
+  }
   const counts=state.skill_experiment?.skill_counts;
   if(Number.isInteger(counts?.cards)){
    line('종료·검증된 회차의 동작 카드','초기 '+counts.bootstrap+'개 · 새로 저장 '+counts.minted+'개');

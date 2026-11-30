@@ -75,6 +75,8 @@
 
 주최 측 8배속 전·후면과 상공 영상을 다시 확인했습니다. 위 그림의 숫자는 MP4 재생 시각입니다. 18.5초에는 두 팔이 떨어져 앞으로 들려 있습니다. 21.5–25.5초에는 두 집게가 입구를 벌려 두 손 앞으로 가져오고, 후면에서 보면 두 전완 사이로 입구 안쪽이 보입니다. 27–31초에는 천이 머리와 양팔을 함께 가립니다. 33–35.7초에는 두 팔이 옷의 서로 다른 쪽으로 드러나고 얼굴이 나온 뒤 밑단이 몸통까지 내려옵니다. 이 영상은 양측을 먼저 정렬해 머리 쪽으로 넘기는 경로를 뒷받침합니다. 가려진 동안 두 손목에 천이 동시에 지지된 순간과 소매별 통과 순서는 특정할 수 없어 실제 시연에서는 별도로 검증합니다. [주최 측 전·후면 원본 8배속](https://raw.githubusercontent.com/rirolab/PhyRC_2027_Challenge/9afd513e926a82f1866a4b870135e33faba1358e/docs/videos/Front_Back_8x.mp4#t=18.5,35.8) · [주최 측 상공 원본](https://emprise.cs.cornell.edu/phyrc/assets/c27/media/teleop-overhead.mp4#t=18.5,35.8)
 
+**첫 분리 연습 결과.** 15번의 177스텝 동작을 재생하고 20스텝을 추가 안정화해 새 197스텝 시작점을 검증했습니다. 이 상태에서 두 손목에 함께 걸치기를 네 차례 시험했습니다. 28전이 동안 두 집게의 천 지지와 이어진 노란 밑단을 유지했습니다. 마지막에 왼쪽 손목선은 접힘에 가렸고, 오른쪽 밑단은 손가락 아래에 남았습니다. 두 손목이 천을 함께 받친다는 근거가 부족해 정해 둔 연습 예산에서 종료했습니다. 목선 이동과 공식 득점은 이 연습에서 시험하지 않았습니다. 시작 화면을 포함해 29프레임, 20 Hz이며 전체 HDF5 검증을 통과했습니다. [5분할 원본 연습 GIF](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/resolve/4b4db345a4ef1e924a8de9c9123bcaf58d3b7fd3/output/atlas-practice/atlas-demo0015-a01/carried_to_hands-000177/stabilized/next-bilateral_wrist_presentation/practice.gif) · [관측 판정과 실제 행동](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/4b4db345a4ef1e924a8de9c9123bcaf58d3b7fd3/output/atlas-practice/atlas-demo0015-a01/carried_to_hands-000177/stabilized/next-bilateral_wrist_presentation)
+
 ## 운영자 피드백 사이에 무엇을 스스로 개선하는가
 
 | 시점 | 시스템이 내리는 결정 | 나중에 확인할 기록 |
@@ -86,10 +88,10 @@
 
 시연 횟수와 카드 수는 개선 여부를 판단하는 분모입니다. 5점이 처음 생긴 시각, 실제 첫 소매 통과 점수, 손목 단계까지 걸린 시간과 다른 시드에서의 재현 횟수가 함께 올라가는지 봅니다. 현재 개선 대상은 고정된 Astra 행동 모델에 제공하는 동작·복구 지시와 실험 배정입니다. [동작 기록과 재사용](../../participant/collection/atlas_skills.py) · [단계별 비교와 채택](../../participant/ops/atlas_recipes.py) · [자동 분석](../../participant/collection/atlas_analyst.py)
 
-## 두 시간 관측 기록
+## 자동 수집 관측 기록
 
 <!-- window-start -->
-**13:24:37 KST에 오른쪽 16번부터 관측을 시작했습니다. 예정 마감은 15:24:37 KST입니다.** 이미 진행 중이던 왼쪽 13번은 원래 조건으로 마감하고, 그다음 15번이 동일 시드 기준군으로 합류합니다. 마감 시각이 되면 새 배정을 닫고 진행 중인 동작의 경계에서 정지한 뒤, 양쪽 시연의 평가·영상·백업을 확인합니다.
+**13:24:37 KST에 오른쪽 16번부터 관측을 시작했습니다. 전체 마감과 중간 점검 시점은 사용자가 피드백할 때 정합니다.** 14:40 KST에 최초 예약을 해제하고 같은 캠페인·시연 번호·비교 조건으로 계속 수집하도록 변경했습니다. 13번은 원래 조건으로 마감했고 왼쪽 15번이 시드 240 기준군으로 합류했습니다. 개별 시연은 자체 목표·복구 예산·전이 한도에 따라 종료하고 다음 시연으로 이어집니다. 최근 마감 결과와 원본 GIF는 표 갱신 사이에도 갤러리에 자동 반영됩니다. [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
 
 첫 비교에 제공한 동작 카드는 4개입니다. 7번 76→83의 첫 지지, 7번 98→105의 양측 지지, 11번 129→136의 입구 유지, 14번 232→239의 손 앞 운반입니다. 기준군은 첫 운반을 최대 20스텝, 후보군은 최대 5스텝으로 제한합니다. 각 회차에서 카드가 제공됐는지, 실제 동작이 카드와 맞았는지, 다른 초기 상태에서도 정착 뒤 유지됐는지를 각각 집계합니다.
 

@@ -139,6 +139,62 @@ class Experiment(unittest.TestCase):
                 atlas.update_window(data, now + timedelta(minutes=121))
                 self.assertEqual(atlas.read(atlas.DRAIN), initial)
 
+    def test_continue_until_feedback_preserves_window_and_ignores_old_deadline_after_restore(self):
+        now = datetime(2026, 11, 30, 5, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(atlas, ATLAS=root, LEDGER=root/'campaign.json', DRAIN=root/'drain.json'):
+                window = dict(id='live', status='armed', duration_minutes=120)
+                data = dict(collection_window=window, lanes=[fresh('right')])
+                atlas.start_window(data, 'original-worker', now)
+                old_deadline = window['deadline_at']
+                atlas.write(atlas.LEDGER,data)
+                atlas.request_continuation(now)
+                atlas.request_continuation(now)
+                command = atlas.read(root/'window-continuation.json')
+                atlas.update_window(data,now)
+                self.assertEqual(len(window['control_history']), 1)
+                self.assertEqual(window['control_history'][0]['previous_deadline_at'],old_deadline)
+                self.assertEqual(window['control_history'][0]['previous_duration_minutes'],120)
+                self.assertEqual((window['mode'],window['status'],window['deadline_at'],window['duration_minutes']),
+                                 ('until_feedback','running',None,None))
+                self.assertEqual((window['id'],window['first_run_id']),('live','original-worker'))
+                # Replaying the same mailbox after a crash is idempotent.
+                atlas.write(root/'window-continuation.json',command)
+                data = atlas.read(atlas.LEDGER)
+                atlas.update_window(data,now+timedelta(days=1))
+                atlas.request_continuation(now+timedelta(days=1))
+                self.assertEqual(len(data['collection_window']['control_history']),1)
+                self.assertFalse(atlas.DRAIN.exists())
+                # An explicit operator drain remains effective and survives a lost marker on restore.
+                atlas.write(atlas.DRAIN,dict(reason='operator_requested',requested_at=now.isoformat()))
+                atlas.update_window(data,now+timedelta(days=1))
+                self.assertEqual(data['collection_window']['status'],'draining')
+                self.assertEqual(data['collection_window']['drain_reason'],'operator_requested')
+                atlas.DRAIN.unlink()
+                atlas.update_window(atlas.read(atlas.LEDGER),now+timedelta(days=1))
+                self.assertEqual(atlas.read(atlas.DRAIN)['reason'],'operator_requested')
+
+    def test_stale_or_late_command_cannot_disarm_another_window(self):
+        now = datetime(2026,11,30,5,tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(atlas, ATLAS=root, LEDGER=root/'campaign.json', DRAIN=root/'drain.json'):
+                timer = (now+timedelta(hours=2)).isoformat()
+                data = dict(collection_window=dict(id='live',status='running',deadline_at=timer))
+                atlas.write(atlas.LEDGER,data)
+                request = dict(id='old-request', window_id='previous', action='continue_until_feedback',
+                               previous_deadline_at=timer)
+                atlas.write(root/'window-continuation.json',request)
+                atlas.update_window(data,now)
+                self.assertEqual(data['collection_window']['deadline_at'],timer)
+                self.assertEqual(data['last_window_control']['status'],'stale_or_draining')
+                atlas.request_continuation(now)
+                atlas.update_window(data,now+timedelta(hours=2))
+                self.assertEqual(data['collection_window']['status'],'draining')
+                self.assertEqual(data['collection_window']['deadline_at'],timer)
+                self.assertTrue(atlas.DRAIN.exists())
+
     def test_registry_projection_separates_tagged_and_matched_trials_and_preserves_legacy_unknowns(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

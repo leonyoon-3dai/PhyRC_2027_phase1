@@ -149,6 +149,13 @@ class PracticeTest(unittest.TestCase):
                     practice.wait_for_fresh({})
                 practice.write(ledger, {'collection_window':{'status':'running', 'deadline_at':'2099-01-01T00:00:00+00:00'}})
                 practice.check_window()
+                for incomplete in ({'status':'running','deadline_at':None}, {'status':'running','mode':'until_feedback'},
+                                   {'status':'paused','mode':'until_feedback','deadline_at':None}):
+                    practice.write(ledger, {'collection_window':incomplete})
+                    with self.assertRaises(practice.WindowClosed):
+                        practice.check_window()
+                practice.write(ledger, {'collection_window':{'status':'running','mode':'until_feedback','deadline_at':None}})
+                practice.check_window()
                 practice.write(ledger.parent / 'drain.json', {'reason':'operator pause'})
                 with self.assertRaisesRegex(practice.WindowClosed, 'drain_requested'):
                     practice.check_window()
