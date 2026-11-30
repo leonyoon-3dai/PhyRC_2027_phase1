@@ -56,6 +56,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
     v4 = False
     run_started = time.monotonic()
     assigned_transport = None
+    tested_factor = None
     first_grasp_robot = None
     bilateral_retained = False
     if getattr(args, 'atlas_goal', None):
@@ -74,7 +75,13 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 raise ValueError('invalid Atlas first transport assignment')
             manifest.update(atlas_skill_ids=ids, atlas_method_version=VERSION,
                             atlas_first_transport_limit=assigned_transport)
-            schema['properties']['atlas_observation'] = skills.annotated_schema(SCHEMA, ids)
+            tested_factor = os.environ.get('PHYRC_ATLAS_TEST_FACTOR')
+            schema['properties']['atlas_observation'] = skills.annotated_schema(SCHEMA, ids, tested_factor)
+            if tested_factor:
+                task += ('\nReport tested_factor_applied=true only when the forthcoming nonneutral command '
+                         'actually executes the specific added variation in your assigned procedure. '
+                         'For ordinary baseline actions or setup set false and factor_robot=none. Identify '
+                         'which robot executes the variation; a prompt alone is insufficient.')
             task += WRIST_GUIDE
             task += ('\nSelect proof_robot (robot_0 or robot_1) for each grasp test; use none for other gates. '
                      'First close on a visible fold as setup with probe_gate=none. Then lift that same pad '
@@ -468,13 +475,23 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 event(dict(type='atlas_test_planned', decision_index=index, step=step, gate=probe,
                            prediction=manifest['atlas_progress']['next_prediction'],
                            intended_steps=duration, settled_steps_requested=SETTLE_STEPS))
-            if v4 and (probe != 'none' or first_transport):
+            factor_applied = (bool(tested_factor) and manifest['atlas_progress'].get('tested_factor_applied') is True
+                              and manifest['atlas_progress'].get('factor_robot') in ('robot_0','robot_1','both')
+                              and np.any(action))
+            if v4 and (probe != 'none' or first_transport or factor_applied):
                 prior_pose = {k: np.asarray(obs[k]).copy() for k in skills.POSE_KEYS if k in obs}
                 prior_grips = skills.closed_grips(obs)
             execute(action, duration, 'model', index, decision['reason'])
-            if v4 and (probe != 'none' or first_transport):
+            if v4 and (probe != 'none' or first_transport or factor_applied):
                 delta = skills.measured_motion(prior_pose, obs)
                 moved_grips = skills.closed_grips(obs)
+            if factor_applied:
+                event(dict(type='atlas_factor_action', factor_id=tested_factor, applied=True,
+                           step=step, start_step=step, action_end_step=acknowledged_step,
+                           action=action.tolist(), decision_index=index,
+                           factor_robot=manifest['atlas_progress']['factor_robot'], measured_displacement_m=delta,
+                           measured_rotation_rad=skills.measured_rotation(prior_pose,obs),
+                           closed_grips_before_after=[prior_grips,moved_grips]))
             if atlas and atlas.recovery.get('active') and probe == 'none':
                 atlas.note_setup()
                 manifest['atlas_progress']['recovery'] = dict(atlas.recovery)

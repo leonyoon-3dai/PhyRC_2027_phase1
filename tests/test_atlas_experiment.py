@@ -101,17 +101,19 @@ class Experiment(unittest.TestCase):
         data = cohort()
         ex.update_decisions(data, atlas.PROGRESS_ENDS)
         self.assertEqual(data['skill_experiment']['default_arm'], ex.CANDIDATE)
-        for i in range(4, 9):
+        for i in range(4, 19):
             for side in ('left', 'right'):
                 row = fresh(side, i)
                 ex.assign(data, row, lambda: ([], ''))
                 if i == 4:
                     self.assertEqual(row['experiment']['arm'], ex.CANDIDATE)
-                cost = 20 if i in (7, 8) and row['experiment']['arm'] == ex.CANDIDATE else 10
+                if i in (15, 16, 17, 18):
+                    self.assertEqual(row['experiment']['hypothesis_id'], 'transport_short')
+                cost = 20 if i in (17, 18) and row['experiment']['arm'] == ex.CANDIDATE else 10
                 data['completed'].append(finish(row, row['seed']+3, cost))
+            ex.update_decisions(data, atlas.PROGRESS_ENDS)
         ex.update_decisions(data, atlas.PROGRESS_ENDS)
-        ex.update_decisions(data, atlas.PROGRESS_ENDS)
-        self.assertEqual(len(data['skill_experiment']['decisions']), 2)
+        self.assertEqual(len(data['skill_experiment']['decisions']), 4)
         self.assertEqual(data['skill_experiment']['default_arm'], ex.BASELINE)
         self.assertEqual(data['skill_experiment']['decisions'][-1]['evidence']['heldout'], 'regression')
 

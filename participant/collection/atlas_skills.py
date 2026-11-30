@@ -33,6 +33,25 @@ def measured_motion(before, after):
     return delta
 
 
+def measured_rotation(before, after):
+    """Smallest quaternion angle in radians in each original public pose frame."""
+    result = {}
+    for key in POSE_KEYS:
+        if key not in before or key not in after:
+            continue
+        a, b = (np.asarray(obs[key], dtype=float).reshape(2, 7)[:, 3:] for obs in (before, after))
+        values = []
+        for u, v in zip(a, b):
+            scale = np.linalg.norm(u) * np.linalg.norm(v)
+            if not np.isfinite(scale) or scale <= 0:
+                values.append(None)
+            else:
+                cosine = np.clip(abs(np.dot(u, v)) / scale, 0, 1)
+                values.append(round(float(2 * np.arccos(cosine)), 6))
+        result[key] = values
+    return result
+
+
 def closed_grips(obs):
     states = np.asarray(obs.get('gripper_close_command', [])).reshape(-1)
     return [bool(v) for v in states] if len(states) == 2 else []
@@ -75,10 +94,13 @@ def motion_qualified(gate, action, delta, robot=None):
     return False
 
 
-def annotated_schema(base, ids):
+def annotated_schema(base, ids, factor=None):
     fields = {'skill_id': {'type': 'string', 'enum': ['none', *ids]},
               'proof_robot': {'type': 'string', 'enum': ['none', 'robot_0', 'robot_1']},
               'transport_toward_hands': {'type': 'boolean'}}
+    if factor:
+        fields.update(tested_factor_applied={'type':'boolean'},
+                      factor_robot={'type':'string','enum':['none','robot_0','robot_1','both']})
     return dict(base, required=[*base['required'], *fields], properties=dict(base['properties'], **fields))
 
 
@@ -175,7 +197,7 @@ def _trace(output, row):
                       views=views, evidence=e['evidence'], motion_qualified=qualified)
         if 'wrist_relation' in e:
             result.update(wrist_relation=e['wrist_relation'], wrist_proofs=e.get('wrist_proofs', []),
-                          seated_wrists=e.get('seated_wrists', []))
+                          wrist_side_status=e.get('wrist_side_status', {}), seated_wrists=e.get('seated_wrists', []))
         if skill != 'none':
             trials.append(dict(result, skill_id=skill, proof_robot=robot,
                                action=action, valid=valid, actual_seed=row.get('actual_seed')))
@@ -203,14 +225,19 @@ def refresh_registry(output, rows):
     previous = json.loads(path.read_text()) if path.exists() else {}
     sources = dict(previous.get('sources', {}))
     for row in rows:
-        if row.get('status') != 'closed' or row.get('qc') is not True or not row.get('reset_verified'):
+        if (row.get('status') != 'closed' or row.get('qc') is not True or not row.get('reset_verified')
+                or row.get('evaluation_valid') is False or (row.get('experiment') or {}).get('role') == 'heldout'):
             continue
         run = row['run_id']
-        if run in sources or not (output / 'operator-traces' / run / 'decisions.jsonl').exists():
+        if run in sources:
+            sources[run] = dict(sources[run], actual_seed=row.get('actual_seed'))
+            continue
+        if not (output / 'operator-traces' / run / 'decisions.jsonl').exists():
             continue
         cards, trials, failures = _trace(output, row)
-        sources[run] = dict(cards=cards, trials=trials, failures=failures)
-    cards = {c['id']: dict(c, reuses=0, retained=0, distinct_reuse_seeds=[], failures=0)
+        sources[run] = dict(cards=cards, trials=trials, failures=failures, actual_seed=row.get('actual_seed'))
+    cards = {c['id']: dict(c, reuses=0, retained=0, distinct_reuse_seeds=[], failures=0,
+                           source_actual_seed=source.get('actual_seed'), distinct_cross_seed_reuse_seeds=[])
              for source in sources.values() for c in source['cards']}
     for source in sources.values():
         for use in source['trials']:
@@ -226,6 +253,9 @@ def refresh_registry(output, rows):
             else:
                 c['failures'] += 1
     for card in cards.values():
+        card['distinct_cross_seed_reuse_seeds'] = [
+            seed for seed in card['distinct_reuse_seeds']
+            if card['source_actual_seed'] is not None and seed != card['source_actual_seed']]
         card['status'] = 'reproduced_in_training' if card['retained'] else 'candidate'
     registry = dict(schema='atlas-public-skill-memory-v1', cards=cards, sources=sources)
     if registry != previous:
@@ -249,7 +279,7 @@ def select_skills(registry):
     """Choose one example per gate, favoring verified reuse over untested candidates."""
     best = {}
     for card in registry['cards'].values():
-        rank = (len(card['distinct_reuse_seeds']), card['retained'] - card['failures'],
+        rank = (len(card.get('distinct_cross_seed_reuse_seeds', [])), len(card['distinct_reuse_seeds']), card['retained'] - card['failures'],
                 card['bootstrap'], card['demo'], card['settled_step'])
         if card['gate'] not in best or rank > best[card['gate']][0]:
             best[card['gate']] = (rank, card['id'])

@@ -45,6 +45,7 @@ class SkillMemoryTests(unittest.TestCase):
             card = registry['cards'][skill_id]
             self.assertEqual((card['reuses'],card['retained'],card['failures']),(3,1,2))
             self.assertEqual(card['distinct_reuse_seeds'],[543226])
+            self.assertEqual((card['source_actual_seed'],card['distinct_cross_seed_reuse_seeds']),(543225,[543226]))
             self.assertEqual(card['status'],'reproduced_in_training')
             self.assertEqual(len(registry['cards']),2)
             self.assertEqual(skills.select_skills(registry),[skill_id])
@@ -87,3 +88,17 @@ class SkillMemoryTests(unittest.TestCase):
             result = grounded_wrists(dict(review,wrist_proofs=[left,invalid]),'both_elbows')
             self.assertEqual(result['verdict'],'uncertain')
             self.assertEqual(result['wrist_relation'],'sightline_uncertain')
+
+
+    def test_rotation_distinguishes_sign_equivalence_and_zero_quaternions(self):
+        import numpy as np
+        poses = np.zeros((2,7))
+        poses[:,3] = 1
+        rotated = poses.copy()
+        rotated[0,3:5] = [np.cos(.15),np.sin(.15)]
+        rotated[1,3] = -1
+        self.assertEqual(skills.measured_rotation({'grasp_pose_base':poses},{'grasp_pose_base':rotated}),
+                         {'grasp_pose_base':[.3,0.]})
+        rotated[0,3:] = 0
+        self.assertIsNone(skills.measured_rotation({'grasp_pose_base':poses},{'grasp_pose_base':rotated})
+                          ['grasp_pose_base'][0])

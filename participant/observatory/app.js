@@ -4,6 +4,7 @@ const labels = {technical_hold:'장비 점검', feedback_requested:'피드백 �
 const stages = {approach:'접근',at_table:'테이블 도달',jaw_at_rim:'집게·가장자리 정렬',first_supported_grasp:'첫 파지',two_supported_grasps:'양측 파지',opening_lifted:'입구 들기',carried_to_hands:'손 앞 이동',one_wrist:'한 손목',both_wrists:'양 손목',one_elbow:'한 팔꿈치',both_elbows:'양 팔꿈치',collar_at_crown:'목둘레·정수리 정렬',neck_through:'목 통과',one_shoulder:'한 어깨',both_shoulders:'양 어깨'};
 const failures = {grasp:'파지 실패',opening:'입구 정렬 정체',wrist_unconfirmed:'손목 통과 미확인',left_wrist:'왼손목 정체',right_wrist:'오른손목 정체'};
 const verdicts = {retained:'유지', lost:'이탈', uncertain:'미확인'};
+const wristRelations = {overhead_pass:'밑단이 손목 위로 지나감',loose_drape:'천이 손목에 걸쳐짐',fingertip_outside:'손끝이 입구 밖에 남음',first_wrist_lost:'먼저 착의한 손목이 빠짐',sightline_uncertain:'손목선 가림',cuff_seated:'소매 끝이 손목을 둘러쌈'};
 const recoveryStates = {
  preparing:'복구 동작 준비', checking:'재검증', retry:'후속 복구', restored:'복구 확인',
  exhausted:'복구 예산 소진', hard_budget:'회차 예산 도달',
@@ -22,7 +23,14 @@ const rows = [['plan','현재 계획'],['observation','최근 관측'],['diagnos
 let state={}, perf={}, networkOk=false;
 let detailLane=null, detailVersion='';
 function laneVersion(l){
- return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.reason]);
+ return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.wrist_diagnostic,l.reason]);
+}
+function displayedLanes(){
+ return (state.lanes||[]).map(l=>{
+  if(!(state.draining||state.drained) || l.status!=='queued')return l;
+  const last=(state.completed||[]).filter(r=>r.lane===l.lane).at(-1);
+  return last?{...last,ended_at:last.updated_at,next_demo:l.demo}:l;
+ });
 }
 const panels=new Map();
 for(const side of ['left','right']){
@@ -98,7 +106,7 @@ function media(p,l){
  const stamp=replay?l.run_id+'/replay/'+l.step:l.run_id+'/frame/'+(l.frame_version??l.step);
  if(p.next && p.next.replay!==replay)discardPending(p);
  if(p.stamp===stamp || p.next || (stamp===p.failedStamp && Date.now()<p.retryAt))return;
- const url=replay?'/live/replay/'+l.run_id+'/'+l.step+'.mp4':'/live/'+l.frame+'?v='+encodeURIComponent(stamp);
+ const url=replay?(l.status==='closed' && l.video?'/live/runs/'+l.run_id+'.mp4':'/live/replay/'+l.run_id+'/'+l.step+'.mp4'):'/live/'+l.frame+'?v='+encodeURIComponent(stamp);
  const node=document.createElement(replay?'video':'img');
  const item={node,stamp,replay,lastStep:l.step,ready:false};p.next=item;
  function failed(){
@@ -158,7 +166,7 @@ function refresh(){
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
  const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
- for(const l of state.lanes||[]){
+ for(const l of displayedLanes()){
   const p=panels.get(l.lane);if(!p)continue;
   if(p.rid!==l.run_id){clearMedia(p);p.rid=l.run_id}
   const get=k=>p.el.querySelector('[data-key="'+k+'"]');
@@ -192,7 +200,7 @@ async function poll(){
  networkOk=a.status==='fulfilled';if(networkOk)state=a.value;if(b.status==='fulfilled')perf=b.value;
  refresh();
  if($('#dialog').open && detailLane){
-  const lane=state.lanes?.find(l=>l.lane===detailLane);
+  const lane=displayedLanes().find(l=>l.lane===detailLane);
   const version=detailLane==='history'?JSON.stringify(state.completed):lane && laneVersion(lane);
   if(version!==detailVersion){
    const dialog=$('#dialog'), top=dialog.scrollTop;
@@ -206,7 +214,7 @@ function attemptNumber(row){
  return row.attempt ?? Number(/-a(\d+)$/.exec(row.run_id)?.[1] || 0);
 }
 function show(side){
- const l=state.lanes?.find(l=>l.lane===side), body=$('#detailbody');body.replaceChildren();
+ const l=displayedLanes().find(l=>l.lane===side), body=$('#detailbody');body.replaceChildren();
  detailLane=l?.lane||(side==='history'?'history':null);
  detailVersion=l?laneVersion(l):detailLane==='history'?JSON.stringify(state.completed):'';
  const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
@@ -215,10 +223,15 @@ function show(side){
   if(l.experiment){
    const e=l.experiment, roles={development:'개발 시드',heldout:'선정에 쓰지 않은 시드',collection:'현재 채택 방법 수집'};
    line('비교 조건',(roles[e.role]||e.role)+' · '+(e.arm==='candidate'?'후보':'기준')+' · 첫 운반 최대 '+e.first_transport_max_steps+'스텝');
+   if(l.recipe_summary)line('비교할 동작',l.recipe_summary);
+   if(e.target_gate)line('비교할 단계',stages[e.target_gate]||e.target_gate);
    line('이번 회차에 제공한 동작 카드',l.skill_cards?.length?l.skill_cards:'없음');
    if(l.first_transport?.verdict)line('첫 운반 뒤 양측 지지',verdicts[l.first_transport.verdict]||l.first_transport.verdict);
    if(l.transport_endpoint?.verdict)line('같은 손 위치 도달 검증',verdicts[l.transport_endpoint.verdict]||l.transport_endpoint.verdict);
   }
+  const wrist=l.wrist_diagnostic||l.diagnostic;
+  if(wrist?.wrist_relation)line('손목 통과 판정',wristRelations[wrist.wrist_relation]||wrist.wrist_relation);
+  if(l.next_demo)line('재개 시 다음 시연',l.next_demo);
   for(const [k,label] of rows)line(label,row(l,k));
   recoveryDetails(line,l.recovery);
   line('실행 ID',l.run_id);
@@ -243,8 +256,12 @@ function show(side){
   text($('#dialog h2'),'실행 성능');
   const gpu=perf.gpu;
   line('GPU 최근 측정',gpu?[gpu.name,gpu.utilization+'%',Math.round(gpu.used_mib)+' / '+gpu.total_mib+' MiB']:null);
-  for(const lane of state.lanes||[]){
-   const met=perf.lanes?.[lane.lane];const elapsed=(Date.now()-Date.parse(lane.started_at))/1000;
+  const counts=state.skill_experiment?.skill_counts;
+  if(Number.isInteger(counts?.cards))line('검증된 동작의 누적 재사용','초기 카드 '+counts.bootstrap+'개 · 추가 카드 '+counts.minted+'개 · 재사용 검증 '+counts.named_trials+'회 · 정착 뒤 유지 '+counts.retained_reuses+'회 · 유지가 관측된 카드 '+counts.reproduced_cards+'개');
+  const design=state.skill_experiment?.latest_design;
+  if(design?.target_gate)line('다음 비교를 선택한 근거',[stages[design.target_gate]||design.target_gate,design.hypothesis_id,design.analyst_evidence?.diagnosis].filter(Boolean));
+  for(const lane of displayedLanes()){
+   const met=perf.lanes?.[lane.lane];const elapsed=((lane.ended_at?Date.parse(lane.ended_at):Date.now())-Date.parse(lane.started_at))/1000;
    const avg=elapsed>0?(60*lane.step/elapsed).toFixed(1):'—';
    const seconds=v=>v==null?'—':Number(v).toFixed(1)+'초';
    line('시연 '+lane.demo+' · '+lane.lane.toUpperCase(),'시뮬레이션 '+(lane.step/20).toFixed(2)+'초 · 전체 평균 '+avg+' 전이/분 · 측정 구간 '+(met?.window_s??0)+'초 · 모델 '+lane.actor_calls+'회 · 최근 모델 응답 '+seconds(lane.last_actor_wall_s)+' · 최근 명령 처리 '+seconds(lane.last_dispatch_wall_s));

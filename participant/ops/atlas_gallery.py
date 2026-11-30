@@ -29,6 +29,8 @@ METHODS = (
     '7번 양측 파지 재현 · 입구 확인 뒤 손 앞으로 운반',
     '같은 시드 기준군 · 첫 운반 최대 20스텝',
     '같은 시드 후보군 · 첫 운반 최대 5스텝',
+    '같은 시드 기준군 · 현재 채택한 동작',
+    '같은 시드 후보군 · 선택한 단계의 수정 동작',
 )
 REASONS = {
     'recovery_exhausted': '복구 시도 소진',
@@ -126,7 +128,8 @@ def summary(row, rid):
         start.append(f"실제 시드 {row['actual_seed']}")
     method = row.get('method')
     if type(method) is int:
-        start.append(METHODS[method] if 0 <= method < len(METHODS) else f'실험 방법 {method}')
+        start.append(row.get('recipe_summary') or
+                     (METHODS[method] if 0 <= method < len(METHODS) else f'실험 방법 {method}'))
     reason = row.get('reason')
     elapsed = None
     if row.get('started_at') and row.get('updated_at'):

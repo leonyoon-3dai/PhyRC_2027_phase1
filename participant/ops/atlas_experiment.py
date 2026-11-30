@@ -1,6 +1,8 @@
 """Assignment and decisions for fresh, independently verified transport comparisons."""
 from statistics import median
 
+from participant.ops import atlas_recipes as recipes
+
 VERSION = 'skill-reuse-v4'
 BASELINE = 'baseline'
 CANDIDATE = 'candidate'
@@ -33,7 +35,7 @@ def experiment_state(data):
                                                          prompt=WRIST_ROUTE)))
 
 
-def assign(data, row, get_context):
+def assign(data, row, get_context, get_analyst=None):
     """Pair by each lane's ordinal, independent of wall time, demo number, or retries."""
     if row.get('experiment'):
         return
@@ -48,7 +50,10 @@ def assign(data, row, get_context):
         block, slot = divmod(index, len(ROLES))
         if str(block) not in study['blocks']:
             ids, prompt = get_context()
-            study['blocks'][str(block)] = dict(skill_cards=ids, skill_prompt=prompt)
+            frozen = dict(skill_cards=ids, skill_prompt=prompt)
+            if block:
+                frozen['design'] = recipes.pick_block(data, block, row['goal'], get_analyst() if get_analyst else None)
+            study['blocks'][str(block)] = frozen
         if str(index) not in pairs:
             # Official nearest-table reset may advance the requested seed by up to 4095.
             seed = (240, 435)[index] if index < 2 else 10000 + index * 4096
@@ -67,6 +72,22 @@ def assign(data, row, get_context):
                wrist_prompt=study['common_protocol']['prompt'],
                experiment=dict(protocol=VERSION, pair=pair['index'], block=pair['block'], role=pair['role'],
                                arm=arm, first_transport_max_steps=LIMIT[arm], wrist_policy=study['common_protocol']['id']))
+    design = block.get('design')
+    if design:
+        if pair['role'] == 'collection':
+            by_lane = pair.setdefault('deployment_recipes', {})
+            recipe_id = by_lane.setdefault(side, study['default_recipe'])
+        else:
+            recipe_id = design[arm + '_recipe']
+        recipe = recipes.catalog(study)[recipe_id]
+        factor = design['hypothesis_id']
+        summary = ('기본 수집' if pair['role'] == 'collection' else
+                   ('기준' if arm == BASELINE else '후보') + ' · ' + recipes.HYPOTHESES[factor][1])
+        row.update(method=9 if arm == BASELINE else 10, recipe_summary=summary,
+                   recipe_prompt=' '.join(recipes.HYPOTHESES[h][2] for h in recipe['factors']))
+        row['experiment'].update(hypothesis_id=factor, target_gate=design['target_gate'],
+                                 entry_gate=design['entry_gate'], recipe_id=recipe_id,
+                                 first_transport_max_steps=recipe['transport_limit'])
     row.pop('correction', None)
 
 
@@ -84,6 +105,7 @@ def metrics(row):
     attempted = (isinstance(actual_steps, int) and actual_steps > 0
                  and first.get('verdict') in ('retained', 'lost', 'uncertain'))
     return dict(run_id=row['run_id'], actual_seed=row['actual_seed'], score=row.get('score'),
+                score_breakdown=row.get('score_breakdown'),
                 supported='two_supported_grasps' in (row.get('verified_landmarks') or {}),
                 attempted=attempted, first_steps=actual_steps, first_motion_qualified=first.get('motion_qualified'),
                 first_verdict=first.get('verdict'), retained=first.get('verdict') == 'retained', reached=reached,
@@ -94,7 +116,7 @@ def metrics(row):
                        and isinstance(endpoint.get('reviewer_calls'), int) else None))
 
 
-def comparison(pair, history, ends):
+def comparison(pair, history, ends, design=None):
     rows = [r for r in history if (r.get('experiment') or {}).get('pair') == pair['index']]
     arms = {r['experiment']['arm']: r for r in rows if eligible(r, ends)}
     if set(arms) != set(ARMS):
@@ -109,6 +131,9 @@ def comparison(pair, history, ends):
             for r in history):
         return dict(status='heldout_reset_previously_seen')
     results = {arm: metrics(arms[arm]) for arm in ARMS}
+    if design:
+        for arm in ARMS:
+            results[arm].update(recipes.stage_metrics(arms[arm], design))
     return dict(status='matched', actual_seed=seed, arms=results)
 
 
@@ -120,6 +145,9 @@ def assess(comparisons):
         return 'insufficient_transport_exposure'
     if not any(a[BASELINE]['first_steps'] > LIMIT[CANDIDATE] >= a[CANDIDATE]['first_steps'] for a in exposed):
         return 'no_observed_transport_length_contrast'
+    partial = recipes.partial_score_status(both)
+    if partial:
+        return partial
     for field in ('supported', 'retained', 'reached', 'score'):
         rows = both if field in ('supported', 'score') else exposed
         if any(v[field] is None for arms in rows for v in arms.values()):
@@ -148,7 +176,8 @@ def update_decisions(data, ends):
         return
     for p in study['pairs'].values():
         if p['role'] != 'collection':
-            p['comparison'] = comparison(p, data['completed'], ends)
+            design = study['blocks'][str(p['block'])].get('design')
+            p['comparison'] = comparison(p, data['completed'], ends, design)
     done = {d['block'] for d in study['decisions']}
     for block in sorted(map(int, study['blocks'])):
         if block in done:
@@ -156,15 +185,37 @@ def update_decisions(data, ends):
         pairs = [p for p in study['pairs'].values() if p['block'] == block and p['role'] != 'collection']
         if len(pairs) != 4 or any(p['comparison']['status'] == 'pending' for p in pairs):
             break
+        design = study['blocks'][str(block)].get('design')
+        assessor = recipes.assess_stage if design and design['hypothesis_id'] != 'transport_short' else assess
         results = {}
         for role in ('development', 'heldout'):
             cohort = [p['comparison'] for p in pairs if p['role'] == role]
-            results[role] = (assess(cohort) if all(p['status'] == 'matched' for p in cohort)
+            results[role] = (assessor(cohort) if all(p['status'] == 'matched' for p in cohort)
                              else 'ineligible_fresh_pair')
-        before = study['default_arm']
+        before_arm = study['default_arm']
+        store = recipes.catalog(study)
+        current = study.setdefault('default_recipe', recipes.SHORT if before_arm == CANDIDATE else recipes.BASE)
+        base = design['baseline_recipe'] if design else recipes.BASE
+        candidate = design['candidate_recipe'] if design else recipes.SHORT
+        chosen = current
+        action = 'retain_incumbent'
         if 'regression' in results.values():
-            study['default_arm'] = BASELINE
+            if current == candidate:
+                chosen, action = base, 'rollback'
+            else:
+                action = 'archive_negative'
         elif results['development'] in ('improved', 'parity') and results['heldout'] == 'improved':
-            study['default_arm'] = CANDIDATE
-        study['decisions'].append(dict(block=block, previous_arm=before, default_arm=study['default_arm'],
+            # A faster lane may have frozen this block before the prior one promoted.
+            # Archive a positive branch and retain the certified incumbent until they are compared.
+            if current == base:
+                chosen, action = candidate, 'promote'
+            elif current != candidate:
+                action = 'archive_branch_for_comparison'
+        study['default_recipe'] = chosen
+        study['default_arm'] = CANDIDATE if store[chosen]['transport_limit'] == 5 else BASELINE
+        study['decisions'].append(dict(block=block, previous_arm=before_arm, default_arm=study['default_arm'],
+                                       previous_recipe=current, default_recipe=chosen, action=action,
+                                       hypothesis_id=design['hypothesis_id'] if design else 'transport_short',
+                                       target_gate=design['target_gate'] if design else 'carried_to_hands',
+                                       baseline_recipe=base, candidate_recipe=candidate,
                                        evidence=results, actual_seeds=[p['comparison'].get('actual_seed') for p in pairs]))

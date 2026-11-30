@@ -42,6 +42,8 @@ PLANS = (
      'After two independently retained supports, perform one short opening_lifted test first: separate the two visible lips with slack and check aperture under neutral settling. When retained, transport toward the hands on the same route.'),
     ('양측 파지 확인 · 첫 운반 최대 20전이', 'Limit the first transport action toward the hands to at most 20 transitions.'),
     ('양측 파지 확인 · 첫 운반 최대 5전이', 'Limit the first transport action toward the hands to at most 5 transitions.'),
+    ('단계별 비교 · 검증된 기준 계획', ''),
+    ('단계별 비교 · 한 가지 변경 계획', ''),
 )
 DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT = 5, 6
 REFERENCE = 'atlas-demo0007-a01'
@@ -173,13 +175,17 @@ def alive(row):
 def trial_prompt(row, history):
     task = (ROOT / 'participant/collection/prompts/atlas_fresh.txt').read_text()
     if row.get('experiment'):
+        cap = row['experiment']['first_transport_max_steps']
+        transport_instruction = PLANS[7 if cap == 20 else 8][1]
         task += ('\n' + GRASP_REFERENCE + '\n' + row['skill_prompt'] +
                  '\nWith two retained folds, move the supported opening toward the same waypoint directly in front '
                  'of both hands. Preserve both folds through the first transport and neutral settle. Use the current '
                  'cameras to choose the direction and displacement. After that check, continue to the hand waypoint '
-                 'if needed and verify it from two views. ' + PLANS[row['method']][1] + '\n' + row['wrist_prompt'])
+                 'if needed and verify it from two views. ' + transport_instruction + '\n' + row['wrist_prompt'])
         task += ('\n' + FULL if row['goal'] == 'full_dressing' else
                  '\nContinue until stable bilateral elbow coverage and retain both cuffs for independent verification.')
+        if row.get('recipe_prompt'):
+            task += '\n' + row['recipe_prompt']
         if row.get('feedback'):
             task += '\nOperator direction on visible robot motion: ' + row['feedback']
         return task
@@ -222,6 +228,9 @@ def launch(row, history, gpu):
         env.update(PHYRC_ATLAS_TRANSPORT_STEPS=str(row['experiment']['first_transport_max_steps']),
                    PHYRC_ATLAS_METHOD_VERSION=experiment.VERSION,
                    PHYRC_ATLAS_SKILL_IDS=','.join(row['skill_cards']))
+        test = row['experiment']
+        if test.get('hypothesis_id') and test['role'] != 'collection':
+            env['PHYRC_ATLAS_TEST_FACTOR'] = test['hypothesis_id']
     cmd = [str(PYTHON), '-m', 'participant.collection.codex_client', '--run-id', row['run_id'],
            '--mode', 'dressing', '--gpt-only', '--until-full-score-or-feedback', '--model', MODEL, '--effort', EFFORT,
            '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
@@ -290,7 +299,8 @@ def project(row):
         clip, cv = media(OUT / 'segment-review/media' / row['run_id'] / (sid + '.mp4'),
                          LIVE / (row['lane'] + '.mp4'), f"{row['run_id']}-{sid}")
     info = dict(row, step=step, stage=progress.get('milestone'), status=row['status'],
-                plan=PLANS[row['method']][0], next_plan=progress.get('next_plan') or PLANS[row['method']][0],
+                plan=row.get('recipe_summary') or PLANS[row['method']][0],
+                next_plan=progress.get('next_plan') or row.get('recipe_summary') or PLANS[row['method']][0],
                 stop_conditions=STOP if row['goal'] == 'elbows' else FULL_STOP,
                 diagnostic=attempt.get('atlas_diagnostic'), recovery=progress.get('recovery'), verified_stage=progress.get('best_milestone'),
                 decisions_without_advance=progress.get('decisions_without_advance'),
@@ -315,8 +325,11 @@ def project(row):
                 repeated_failures=row.get('repeated_failures', 0))
     info.pop('skill_prompt', None)
     info.pop('wrist_prompt', None)
+    info.pop('recipe_prompt', None)
     if row.get('experiment'):
-        info.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'))
+        info.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
+                    wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
+                    gate_metrics=attempt.get('atlas_gate_metrics', {}))
     if row.get('method_version') in ('bounded-recovery-v3', VERSION):
         info.update(failure_mode=progress.get('failure_mode'),
                     repeated_failures=progress.get('repeated_failures', 0))
@@ -368,8 +381,21 @@ def closeout(row, info):
         trials = [dict(skill_id=e['skill_id'], gate=e.get('gate'), verdict=e.get('verdict'),
                        motion_qualified=e.get('motion_qualified'), settled_step=e.get('settled_step'))
                   for e in events if e.get('type') == 'atlas_probe' and e.get('skill_id') in row['skill_cards']]
+        gates = {}
+        for event in events:
+            if event.get('type') == 'atlas_probe':
+                gate = event.get('gate')
+                gates[gate] = gates.get(gate, 0) + 1
+        score_index = read(OUT / 'operator-traces' / row['run_id'] / 'score_segments.json')
+        awards = [dict(step=a['transition_boundary_step'], before=a['raw_points_before'], after=a['raw_points_after'],
+                       changes=a.get('changes', []))
+                  for a in score_index.get('award_batches', []) if score_index.get('evaluation_valid')]
+        official = read(capture / 'evaluation_summary.json').get('report', {})
+        breakdown = official.get('result', {}).get('breakdown') if official.get('valid') else None
         row.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
-                   skill_trials=trials)
+                   score_awards=awards, score_breakdown=breakdown, wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
+                   gate_metrics=attempt.get('atlas_gate_metrics', {}), gate_attempts=gates,
+                   factor_actions=[e for e in events if e.get('type') == 'atlas_factor_action'], skill_trials=trials)
 
 
 def successor(row, history):
@@ -381,7 +407,8 @@ def successor(row, history):
     new.update(parent_run_id=row['run_id'], parent_step_range=[0, row.get('step', 0)])
     if technical:
         # Preserve the original experiment, including its reset, on an execution retry.
-        for key in ('seed', 'technique_reference_run', 'correction', 'feedback', 'experiment', 'skill_cards', 'skill_prompt', 'wrist_prompt', 'goal'):
+        for key in ('seed', 'technique_reference_run', 'correction', 'feedback', 'experiment', 'skill_cards', 'skill_prompt', 'wrist_prompt', 'goal',
+                    'recipe_prompt', 'recipe_summary'):
             if key in row:
                 new[key] = row[key]
     elif new['method'] in (DIRECT_TRANSPORT, OPEN_THEN_TRANSPORT):
@@ -562,14 +589,89 @@ def prepare_queued(data, row):
     # may belong to an uncommitted live process and must be adopted under its original plan.
     if (row['status'] == 'queued' and not row.get('experiment') and
             not (ATLAS / 'runs' / row['run_id']).is_dir() and not DRAIN.exists()):
-        experiment.assign(data, row, lambda: skill_context(data))
+        experiment.assign(data, row, lambda: skill_context(data), get_analyst=lambda: read_analyst(data))
+
+
+def read_analyst(data):
+    report = read(ATLAS / 'analyst.json')
+    if not report or report.get('origin') != 'astra_ultra':
+        return None
+    from participant.collection.atlas_analyst import validated_report
+    return report if validated_report(OUT, report, data) else None
+
+
+def poll_analyst(data, process):
+    study = data.get('skill_experiment')
+    if not study or (process and process.poll() is None):
+        return process
+    proposals = study.setdefault('analyst_requests', {})
+    for block in sorted(map(int, study['blocks']), reverse=True):
+        key = str(block)
+        pairs = [p for p in study['pairs'].values() if p['block'] == block and p['role'] == 'development']
+        if len(pairs) != 2 or any(p.get('comparison', {}).get('status') != 'matched' for p in pairs):
+            continue
+        if str(block + 1) in study['blocks']:
+            continue
+        request = proposals.get(key, {})
+        if request:
+            archive = ATLAS / 'analyst' / f'block-{block:04d}.json'
+            if archive.is_file():
+                if request.get('status') == 'requested':
+                    result = read(archive)
+                    request.update(status=result.get('status'), origin=result.get('origin'))
+                continue
+            try:
+                argv = Path(f"/proc/{request['pid']}/cmdline").read_bytes().split(b'\x00')
+            except (FileNotFoundError, ProcessLookupError):
+                argv = []
+            if b'participant.collection.atlas_analyst' in argv:
+                continue
+            if request.get('attempts', 1) >= 2:
+                request['status'] = 'failed_use_deterministic_selection'
+                continue
+        log_path = ATLAS / 'analyst.log'
+        with log_path.open('a') as log:
+            process = subprocess.Popen([str(PYTHON), '-m', 'participant.collection.atlas_analyst',
+                                        '--output', str(OUT), '--basis-block', key], cwd=ROOT,
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        proposals[key] = dict(requested_at=stamp(), pid=process.pid, attempts=request.get('attempts', 0) + 1,
+                              status='requested')
+        break
+    return process
+
+
+_skill_stats = (None, {})
+
+
+def skill_counts():
+    global _skill_stats
+    path = ATLAS / 'skills.json'
+    if not path.exists():
+        return {}
+    stat = path.stat()
+    version = (stat.st_ino, stat.st_mtime_ns)
+    if _skill_stats[0] != version:
+        cards = list(read(path).get('cards', {}).values())
+        seeds = {s for card in cards for s in card['distinct_reuse_seeds']}
+        novel = {s for card in cards for s in card.get('distinct_cross_seed_reuse_seeds', [])}
+        _skill_stats = version, dict(cards=len(cards), bootstrap=sum(c['bootstrap'] for c in cards),
+                                     minted=sum(not c['bootstrap'] for c in cards),
+                                     named_trials=sum(c['reuses'] for c in cards),
+                                     retained_reuses=sum(c['retained'] for c in cards),
+                                     reproduced_cards=sum(c['retained'] > 0 for c in cards),
+                                     distinct_reuse_seeds=sorted(seeds), distinct_cross_seed_reuse_seeds=sorted(novel))
+    return _skill_stats[1]
 
 
 def public_experiment(data):
     study = data.get('skill_experiment')
     if not study:
         return {}
-    return {key: study[key] for key in ('protocol', 'common_protocol', 'default_arm', 'decisions', 'pairs')}
+    summary = {key: study[key] for key in ('protocol', 'common_protocol', 'default_arm', 'decisions', 'pairs')}
+    designs = [b['design'] for b in study['blocks'].values() if 'design' in b]
+    return dict(summary, skill_counts=skill_counts(), default_recipe=study.get('default_recipe', 'transport-20'),
+                latest_design=designs[-1] if designs else None)
 
 
 def update_window(data, now=None):
@@ -692,6 +794,7 @@ def main():
                                     skill_experiment=public_experiment(data), completed=data['completed']))
     gpu = prepare_runtime()
     children, media_workers, validations = {}, {}, {}
+    analyst_worker = None
     qc_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix='atlas-qc')
     while True:
         before = json.dumps(data)
@@ -744,6 +847,8 @@ def main():
                 info = project(data['lanes'][i])
             states.append(info)
         sync_media(data['completed'], media_workers)
+        if not draining:
+            analyst_worker = poll_analyst(data, analyst_worker)
         if before != json.dumps(data):
             write(LEDGER, data)
         drained = draining and not validations and not media_workers and all(

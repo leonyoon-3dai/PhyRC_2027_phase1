@@ -27,7 +27,7 @@ API = HfApi()
 SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|docs/assets/(?:mobile-observatory-menu|atlas-1130-review)\.svg|tools/[\w.-]+|tests/test_(?:dressing_atlas|autonomous|atlas_[\w]+|replay_checkpoints|preserve_collection)\.py|config/[\w.-]+|\.gitignore|run\.sh)')
 TEXT = {'.md', '.py', '.json', '.sh', '.js', '.mjs', '.html', '.css', '.txt', '.service', '.timer', '.svg'}
 FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|analyst|analyst/block-[0-9]{{4,}})\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
-PRACTICE = re.compile(rf'output/atlas-practice/{RUN}/[a-z_]+-\d{{6}}/(?:report\.json|(?:source|restored|replayed|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
+PRACTICE = re.compile(rf'output/atlas-practice/{RUN}/[a-z_]+-\d{{6}}/(?:stabilized/)?(?:report\.json|(?:source|restored|replayed|precondition|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
 
 
 def git(*args):
@@ -113,12 +113,15 @@ def snapshot(previous, tmp):
         if decision.is_file() and FILES.fullmatch(name):
             copy_small(name, decision)
     # A completed report is the commit point for its independent recovery trial.
-    for report in ROOT.glob('output/atlas-practice/atlas-demo*-a*/*/report.json'):
+    for report in ROOT.glob('output/atlas-practice/atlas-demo*-a*/**/report.json'):
+        if not PRACTICE.fullmatch(report.relative_to(ROOT).as_posix()):
+            continue
         if not json.loads(report.read_bytes()).get('finished_utc'):
             continue
         for artifact in report.parent.rglob('*'):
             name = artifact.relative_to(ROOT).as_posix()
-            if PRACTICE.fullmatch(name) and artifact.is_file():
+            if ('stabilized' not in artifact.relative_to(report.parent).parts
+                    and PRACTICE.fullmatch(name) and artifact.is_file()):
                 copy_small(name, artifact)
     marker = 'output/atlas/drain.json'
     if (ROOT / marker).is_file():

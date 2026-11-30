@@ -219,6 +219,29 @@ class AutonomousTests(unittest.TestCase):
                 self.assertEqual(len(m['atlas_milestone_checkpoints']),3)
                 self.assertEqual(next(e for e in events if e['type']=='atlas_probe')['skill_id'],'example')
 
+    def test_later_factor_requires_reported_nonzero_applied_action(self):
+        responses = []
+        for enabled, velocity in ((False, .1),(True, 0),(True, .2)):
+            r = proposal(steps=2)
+            a = np.zeros((2,9))
+            a[1,3] = velocity
+            r['decision']['action'] = a.tolist()
+            r['decision']['atlas_observation'] = dict(milestone='approach', covered=[], evidence='public fold',
+                views=['overview'], prediction='', probe_gate='none', proof_robot='none', skill_id='none',
+                tested_factor_applied=enabled, factor_robot='robot_1' if enabled else 'none',
+                transport_toward_hands=False)
+            responses.append(r)
+        with patch.dict('os.environ',{'PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4',
+                'PHYRC_ATLAS_TRANSPORT_STEPS':'5','PHYRC_ATLAS_TEST_FACTOR':'wrist_entry_low',
+                'PHYRC_ATLAS_SKILL_IDS':''}):
+            events=[]
+            _, _, m, _ = self.execute(responses, atlas_goal='elbows', max_steps=6, events=events)
+        evidence = [e for e in events if e['type'] == 'atlas_factor_action']
+        self.assertEqual(len(evidence),1)
+        self.assertEqual((evidence[0]['step'],evidence[0]['action_end_step'],evidence[0]['factor_robot']),(4,6,'robot_1'))
+        self.assertAlmostEqual(evidence[0]['action'][1][3],.2)
+        self.assertEqual(m['simulation_steps'],6)
+
     def test_v4_score_requires_evaluator_success_on_same_boundary(self):
         responses = [proposal(steps=20) for _ in range(3)]
         for r in responses:
