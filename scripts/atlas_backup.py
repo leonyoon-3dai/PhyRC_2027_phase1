@@ -266,12 +266,12 @@ def sync():
             raise capture_error
 
 
-def restore(revision):
+def restore(revision, *, keep_checkout_source=False):
     revision = private_info(revision).sha
     manifest = json.loads(download('snapshot.json', revision).read_bytes())
     if manifest.get('schema') != 'phyrc-atlas-snapshot-v1' or manifest.get('base_commit') != BASE:
         raise ValueError('Unexpected Atlas snapshot')
-    if git('rev-parse', 'HEAD').decode().strip() != BASE:
+    if not keep_checkout_source and git('rev-parse', 'HEAD').decode().strip() != BASE:
         raise ValueError(f'Use a separate clean checkout of {BASE}')
     def place(src, dest, sha, mode):
         if dest.resolve() != dest.absolute():
@@ -293,6 +293,8 @@ def restore(revision):
     for name, row in sorted(manifest['files'].items()):
         if not safe(name):
             raise ValueError(f'Invalid snapshot member {name}')
+        if keep_checkout_source and name.startswith('source/'):
+            continue
         src = download(name, revision)
         if src.stat().st_size != row['bytes'] or digest(src) != row['sha256']:
             raise ValueError(f'Checksum mismatch {name}')

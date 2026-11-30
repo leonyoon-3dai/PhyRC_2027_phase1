@@ -25,6 +25,8 @@ main {width:min(92%,70rem);margin:0 auto;padding:clamp(1.4rem,4vw,3.2rem) 0 4rem
 h1,h2,h3,p {margin:0}
 h1 {font-size:clamp(1.6rem,4vw,2.45rem);letter-spacing:-.065em;line-height:1.22}
 #count {font-size:.8rem;color:var(--muted);white-space:nowrap}
+.offline-download {display:flex;align-items:center;gap:.45rem 1rem;flex-wrap:wrap;padding:.8rem 0;color:var(--muted);font-size:.8rem}
+.offline-download a {font-weight:700;color:var(--green)}
 #notice {margin:1.1rem 0;font-size:.9rem;color:var(--muted)}
 .demo {scroll-margin-top:1rem;border-bottom:1px solid #bcc8bc;padding:1.3rem 0}
 .demo-heading {display:flex;align-items:center;gap:.8rem;margin:0 0 .75rem}

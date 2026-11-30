@@ -2,10 +2,15 @@
 
 [![11/30 실험 내용 정리](../assets/atlas-1130-review.svg)](20261130-atlas-review.ko.md)
 
-- [실시간 관제실 열기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · 본인 계정으로 로그인해 좌우 시연을 봅니다.
-- [종료 시연 갤러리 열기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/) · 최근 시연부터 5개 카메라의 전체 전이 GIF와 시작·종료 조건, 소요 시간, 로컬 점수를 확인합니다.
-- [휴대폰 접속 안내](#휴대폰-접속-안내) · 휴대폰에서 접속하고 최근 관측과 실행 속도를 확인합니다.
-- [한국어 수집 계획](atlas-rapid-review.ko.md) · 좌우 비교 방법과 검증·종료 기준을 읽습니다. [최신 회차 기록](../../README.md#dressing-atlas-collection)
+**11월 30일 15:48 KST에 자동 수집을 마감했습니다.** 23개 시연을 검증했고 최고 점수는 픽업 5/50입니다. 왼쪽 21번과 오른쪽 24번은 운영자 요청으로 종료했습니다.
+
+| 하려는 일 | 열기 |
+| --- | --- |
+| GPU 서버가 꺼진 뒤 시연 다시 보기 | [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/) · 소유자 ChatGPT 계정으로 열고 카드를 누르면 0스텝부터 끝까지 5분할 GIF가 재생됩니다. |
+| 인터넷 없이 전체 영상 보기 | [11/30 오프라인 갤러리 ZIP](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/resolve/gallery-2026-11-30/exports/2026-11-30/atlas-offline-gallery.zip?download=true) · 인터넷이 연결돼 있을 때 권한이 있는 Hugging Face 계정으로 받습니다. 전체 압축을 풀고 `index.html`에서 시연을 선택하세요. 475 MiB, 23개 시연, 4,193프레임입니다. |
+| 손목 접근 이후 막힌 장면과 다음 후보 리뷰 | [실험 결과 · 스킬 재사용 · 다음 시험](20261130-atlas-review.ko.md#재사용한-동작과-다음-시험) · 정착 영상, 소매 항목 점수, 다른 시드에서의 재현 여부를 함께 봅니다. |
+| 클린 서버에서 이어가기 | [클린 서버 복원과 재개](atlas-server.ko.md) · 새 Brev 서버의 Codex에 저장소 주소를 전달하면 최신 코드와 비공개 HF 마감 원장을 준비합니다. 새 수집은 리뷰 뒤 재개 요청 시 시작합니다. |
+| 수집 중 좌우 영상과 성능 보기 | [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [휴대폰 접속 안내](#휴대폰-접속-안내) · [한국어 수집 계획](atlas-rapid-review.ko.md) |
 
 ## 휴대폰 접속 안내
 

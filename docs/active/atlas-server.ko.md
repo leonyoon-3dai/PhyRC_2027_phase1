@@ -1,33 +1,51 @@
-# Dressing Atlas 서버 복원
+# Dressing Atlas 클린 서버 복원과 재개
 
-기준 Git 커밋은 `21e3f8c256144cba65fbcd9dda56c94e23600a0e`이며, 새 수집기·페이지 소스와 캠페인 이력은 [비공개 Atlas 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)에 함께 저장합니다. 같은 서버에서 서비스 재시작 시 기존 작업 디렉터리와 ledger를 그대로 사용합니다. 시뮬레이터와 저장소 소스를 다시 준비하는 아래 절차는 빈 서버용입니다. Ubuntu x86_64, RTX GPU, NVIDIA Container Toolkit·Docker, FFmpeg(libx264), xauth, Node/npm, uv가 필요합니다. [환경 검증 기록](atlas-environment.json)에 기록한 서버는 L40 46,068 MiB, 시스템 RAM 70 GiB, 드라이버 595.91.07입니다.
+Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 주고 **“Atlas 클린 서버 복원과 검증을 진행하고, 시연은 내 재개 요청을 기다려 주세요”**라고 요청할 수 있습니다. 아래 진입점은 현재 Git checkout의 수집 코드와 비공개 Hugging Face 데이터셋의 고정 revision을 조합합니다. 복원한 두 레인에는 시작 보류 표시가 생깁니다. [GitHub 저장소](https://github.com/leonyoon-3dai/PhyRC_2027_phase1) · [비공개 HF 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
 
-## 새 서버에서 소스와 이력 복원
-
-아래 명령을 저장소의 상위 디렉터리에서 실행합니다. 이전 호스트의 수집과 백업을 먼저 마감하고 가장 최근 백업의 revision을 기록합니다. 작업 중단 후 새 서버에서는 보존된 시연 번호와 시도 이력을 이어갑니다. 열려 있던 HDF5는 검증된 종료 기록에 포함되지 않으므로 해당 시연은 새 reset과 시도 ID를 사용합니다.
+## 새 서버에서 실행
 
 ```bash
-git clone https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
+git clone --branch main https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
 cd PhyRC_2027_phase1
-git checkout --detach 21e3f8c256144cba65fbcd9dda56c94e23600a0e
-command -v hf >/dev/null || uv tool install huggingface_hub==2.5.0
-hf auth whoami || hf auth login
-atlas_revision=$(hf datasets info leonayoon/phyrc-dressing-atlas --expand sha --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
-atlas_restorer=$(hf download leonayoon/phyrc-dressing-atlas source/scripts/atlas_backup.py --repo-type dataset --revision "$atlas_revision" --quiet)
-install -m 755 "$atlas_restorer" scripts/atlas_backup.py
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python huggingface_hub==2.5.0
-.venv/bin/python scripts/atlas_backup.py restore --revision "$atlas_revision"
-participant/ops/bootstrap.sh --install
-.runtime/codex-0.166.0/node_modules/.bin/codex login status || .runtime/codex-0.166.0/node_modules/.bin/codex login --device-auth
-participant/ops/start_atlas_backup.sh
-participant/ops/start_dressing_atlas.sh
-participant/ops/start_atlas_restore_practice.sh
-.venv/bin/python participant/ops/dressing_atlas.py --resume
-participant/ops/start_atlas_gallery.sh
+python3 participant/ops/atlas_clean_server.py
+python3 participant/ops/atlas_clean_server.py verify
 ```
 
-갤러리 설치 도구는 새 호스트에서 소유자 Site 서비스 토큰을 숨김 입력으로 한 번 받습니다. 이후에는 부팅할 때 게시 서비스가 자동으로 시작되어 기존 비공개 갤러리와 복원한 종료 이력을 대조합니다. 토큰은 각 호스트의 root 전용 파일로 관리합니다. [갤러리 자동 게시와 토큰 교체](atlas-observatory.ko.md#자동-게시와-서버-이전)
+기본 명령은 디렉터리에 캠페인이 없는지 확인하고, Python 3.12 가상환경과 HF CLI를 준비합니다. 현재 계정으로 비공개 데이터셋을 읽을 수 있으면 인증을 재사용합니다. 터미널 인증이 필요하면 HF 로그인이 열립니다. 터미널 없는 작업에서는 접근 가능한 `HF_TOKEN`을 호스트의 비밀 관리 기능으로 전달하거나 `.venv/bin/hf auth login` 후 같은 명령을 다시 실행합니다. 개인 토큰·Codex 로그인 파일·관제실 키는 호스트마다 따로 설정합니다.
+
+Git 소스는 clone 시 checkout한 커밋을 유지합니다. 원래 물리 시뮬레이터·자산의 고정 버전은 저장소의 실행 잠금 파일을 따릅니다. HF `main`은 처음 한 번만 조회해 불변 SHA로 고정합니다. 이후 재실행은 같은 SHA에서 이어갑니다. 고정 revision을 직접 지정하려면 `--revision <40자리 SHA>`를 사용합니다. 데이터부터 확인할 CPU 서버와 GPU 준비를 미룰 때는 다음 명령을 씁니다. `plan`은 실행 범위를 표시합니다.
+
+```bash
+python3 participant/ops/atlas_clean_server.py plan
+python3 participant/ops/atlas_clean_server.py restore --data-only --revision 981a4dbbba554c744e412575a9678d2bbf627a08
+python3 participant/ops/atlas_clean_server.py verify
+```
+
+11/30 마감 revision의 데이터 아카이브는 약 9.7 GiB입니다. 다운로드 캐시와 압축 해제 후 데이터, 작업용 임시 공간을 확보합니다. GPU 서버에는 Isaac 이미지·자산 여유 공간도 필요합니다. `restore`는 파일 크기·SHA-256 및 캡처 내부 매니페스트를 검증합니다. `verify`는 로컬에서 원장·스킬·분석·관제 SQLite, QC 전이 수, 최초·마지막 영상 프레임, 각 `policy.hdf5`와 `audit.hdf5`의 SHA-256을 확인합니다. 마지막 JSON에 Git SHA, HF SHA, 검증한 시연 수, 스킬 구간 수, 대기 중인 실제 run ID가 인쇄됩니다. 11/30 마감 시 운영 디렉터리와 분리한 새 checkout에서 실제로 복원했습니다. QC 완료 시연 23개, HDF5 46개의 해시, 검증된 스킬 구간 22개와 수집 중지 상태를 확인했습니다. 새 GPU 호스트의 드라이버·인증·터널 연결은 해당 호스트에서 점검합니다. [11/30 비공개 체크포인트](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/981a4dbbba554c744e412575a9678d2bbf627a08)
+
+## GPU·도구·스킬 준비
+
+전체 복원은 기존 `participant/ops/bootstrap.sh --install`로 NVIDIA/Docker 상태, 고정 Python 패키지, Codex CLI 0.166.0과 격리 actor 이미지, 공식 Isaac 빌드·자산 준비·스모크 테스트를 진행합니다. 스모크 테스트는 환경 점검용 물리 실행입니다. 새 dressing 시연은 `resume` 후부터 등록됩니다. Brev 이미지는 Ubuntu, NVIDIA 드라이버와 Container Toolkit, 동작하는 Docker, git, curl, xauth, flock, npm, ffmpeg/libx264를 갖춰야 합니다. 일반 Python 3와 venv를 사용할 수 있으면 uv가 없는 경우 로컬 도구 환경에 설치합니다. 필수 드라이버나 Docker 접근권한이 필요한 경우 아래 환경 가이드에서 해당 호스트 단계를 먼저 완료합니다. [공식 호스트 설치](../competition/SETUP.md) · [검증한 사양](atlas-environment.json)
+
+행동 모델과 독립 판독·오프라인 분석은 저장소의 **GPT‑6.2‑Astra ultra** 설정을 사용합니다. 개발용 Codex의 도구 목록과 별개로, 런타임이 쓰는 로봇 동작 예시·성공 및 실패 증거는 `output/atlas/skills.json`에 복원됩니다. 고정한 블록 조건과 카드 ID는 `campaign.json`, 다음 가설은 `analyst.json`과 `analyst/block-*.json`, 복원 연습 증거는 `output/atlas-practice/`에 있습니다. 새 Codex 세션은 저장소 `AGENTS.md`와 복원된 원장에서 다음 회차의 문맥을 얻습니다.
+
+## 사용자가 재개를 요청했을 때
+
+```bash
+python3 participant/ops/atlas_clean_server.py resume
+```
+
+이 명령에서 필요할 때만 Codex 기기 로그인을 요청합니다. 서비스가 사용할 Unix 계정의 모델 접근권한, 비공개 HF 데이터셋 쓰기 권한, systemd 서비스 설치를 위한 sudo가 필요합니다. 데이터 전용 복원이었다면 먼저 GPU 환경 준비를 마칩니다. 새 서버가 확인한 원격 revision이 달라졌으면 기존 호스트의 최종 백업을 확인하고 최신 snapshot으로 새 checkout에 복원합니다. 두 호스트가 같은 데이터셋을 동시에 쓰지 않도록 기존 수집 호스트를 먼저 마감합니다.
+
+감독을 보류 상태로 시작해 이전 종료·대기 행을 정리하고, 사용자의 명시적 명령으로만 두 레인을 엽니다. 마감된 원장은 이전 창을 이력에 남긴 뒤 `until_feedback`으로 수집합니다. 진행 중인 창이 복원되면 기존 설정을 따릅니다. 비공개 백업 서비스와 독립 체크포인트 연습 타이머도 이때 시작합니다.
+
+## 휴대폰 관제실 재연결
+
+```bash
+python3 participant/ops/atlas_clean_server.py connect
+```
+
+관제실 원본·HTTPS 터널과 종료 갤러리 게시 서비스를 설치합니다. 갤러리 게시 자격이 없는 새 호스트에서는 소유자 서비스 토큰 입력을 요청합니다. 기존 개인 Site의 `PHYRC_ORIGIN_URL`과 `PHYRC_ORIGIN_KEY`를 새 호스트의 터널·키로 연결하고 비공개 배포하면 기존 휴대폰 주소에서 새 서버를 볼 수 있습니다. 사이트 소유자 권한이 필요한 이 단계는 HF 인증과 별도입니다. 시크릿 값은 서비스 비밀 관리 기능에서 입력합니다. [관제실 접속과 터널 전환](atlas-observatory.ko.md#클린-서버와-https-연결)
 
 ## 중간 상태 복원 검증
 
@@ -55,7 +73,7 @@ systemctl list-timers phyrc-atlas-restore-practice.timer --no-pager
 
 ## 백업 범위와 확인
 
-11월 30일 현재 캠페인은 `mode=until_feedback`, `status=running`, `deadline_at=null`로 자동 수집합니다. 같은 원장을 복원하면 피드백까지 계속하는 설정도 이어집니다. 이미 진행 중인 시간제 관측을 이 모드로 바꿀 때는 `.venv/bin/python participant/ops/dressing_atlas.py --continue-until-feedback`를 사용합니다. 사용자가 전체 마감을 요청하면 `--drain`이 현재 행동 경계에서 시연을 마감합니다.
+11월 30일 마감 원장은 `mode=until_feedback`, `status=drained`, `deadline_at=null`로 보존합니다. 위의 `resume` 명령이 다시 수집할 때 새 창을 엽니다. 이미 진행 중인 시간제 관측을 이 모드로 바꿀 때는 `.venv/bin/python participant/ops/dressing_atlas.py --continue-until-feedback`를 사용합니다. 사용자가 전체 마감을 요청하면 `--drain`이 현재 행동 경계에서 시연을 마감합니다.
 
 시간을 정한 수집은 첫 새 시연을 시작한 시각과 마감 시각을 `output/atlas/campaign.json`에 기록합니다. 마감 뒤에는 다음 시연이 대기 상태가 됩니다. 복원한 서버에서도 마감된 회차를 그대로 리뷰할 수 있습니다. 이후 **새 관측 시간을 열기로 결정했을 때**, 두 레인이 정상 마감된 것을 확인한 뒤 다음 순서로 실행하면 첫 시연부터 시간을 셉니다.
 

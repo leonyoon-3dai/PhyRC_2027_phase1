@@ -41,9 +41,9 @@
 
 ## Dressing Atlas collection
 
-The November 30 review links every closed attempt to its full-resolution GIF, starting instructions and result. It tracks which motion examples were reused, which wrist-entry failures recurred, and how the paired fresh-start trials performed. [November 30 experiment review (한국어)](docs/active/20261130-atlas-review.ko.md)
+The November 30 collection closed with 23 validated fresh-start demonstrations. Twelve earned 5/50 for pickup. None earned first-sleeve passage. The review records where wrist entry failed, which grasp and transport skills remained effective on reuse, and what to test after operator review. [November 30 experiment review (한국어)](docs/active/20261130-atlas-review.ko.md)
 
-The owner-only gallery updates as each Atlas attempt closes. It groups retries under the same demonstration number and adds the full five-camera recording when the validated video is ready. [Completed demonstrations](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
+The owner-only observatory keeps the full five-camera GIFs available when the GPU host is off. Its control-room guide links the downloadable offline gallery and the clean-server recovery instructions. [Control room](docs/active/atlas-mobile.ko.md) · [Completed demonstrations](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
 
 The running collector carries camera feedback into the next attempt. Its learning audit traces what reaches the next actor, which states can be restored, and whether time to pickup has improved. [Cross-episode learning audit](docs/active/atlas-rapid-review.ko.md#atlas-learning-audit)
 

@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""Restore the private Atlas dataset into a fresh Git checkout. Starting workers is explicit."""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import uuid
+import venv
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / 'output'
+ATLAS = OUT / 'atlas'
+META = OUT / 'atlas-clean-server'
+STATE = META / 'state.json'
+MANIFEST = META / 'snapshot.json'
+CAPTURE_HASHES = META / 'capture-hashes.json'
+HOLD = ATLAS / 'defer-launch'
+PYTHON = ROOT / '.venv/bin/python'
+HF = ROOT / '.venv/bin/hf'
+MODEL_CLI = ROOT / '.runtime/codex-0.166.0/node_modules/.bin/codex'
+SERVICE = 'phyrc-dressing-atlas.service'
+REPO = 'leonayoon/phyrc-dressing-atlas'
+sys.path.insert(0, str(ROOT))
+
+
+def save(path, value):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as tmp:
+        json.dump(value, tmp, indent=2, ensure_ascii=False)
+        tmp.write('\n')
+    os.replace(tmp.name, path)
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def run(args, **kwargs):
+    return subprocess.run([str(v) for v in args], cwd=ROOT, check=True, **kwargs)
+
+
+def git_head():
+    return run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+
+
+def checksum(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def have_service():
+    return (shutil.which('systemctl') and
+            subprocess.run(['systemctl', 'is-active', '--quiet', SERVICE], capture_output=True).returncode == 0)
+
+
+def bootstrap_python():
+    bins = [str(ROOT / '.venv/bin'), str(META / 'tools/bin'), str(Path.home() / '.local/bin')]
+    os.environ['PATH'] = os.pathsep.join([*bins, os.environ.get('PATH', '')])
+    if not shutil.which('uv'):
+        tools = META / 'tools'
+        try:
+            venv.EnvBuilder(with_pip=True).create(tools)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise SystemExit('Install python3-venv or uv, then repeat this command.') from exc
+        run([tools / 'bin/python', '-m', 'pip', 'install', 'uv==0.13.10'])
+    if not PYTHON.is_file():
+        run(['uv', 'venv', '--python', '3.12', ROOT / '.venv'])
+    run(['uv', 'pip', 'install', '--python', PYTHON, 'huggingface_hub==2.5.0', 'numpy==1.26.4', 'h5py==3.12.1'])
+
+
+def claim():
+    if STATE.is_file():
+        return read(STATE)
+    if (ATLAS / 'campaign.json').exists() or HOLD.exists() or any((OUT/'collections').glob('atlas-demo*')):
+        raise SystemExit('This host or checkout already has an Atlas campaign. Use a fresh clone on the clean server.')
+    state = dict(id=uuid.uuid4().hex, git_commit=git_head(), phase='new')
+    save(STATE, state)
+    return state
+
+
+def guard(state, *, create=False):
+    owner = {'reason':'clean_restore_waiting_for_owner', 'restore_id':state['id']}
+    if not HOLD.exists() and create:
+        save(HOLD, owner)
+    if not HOLD.is_file() or read(HOLD) != owner:
+        raise SystemExit('The launch hold changed. Inspect the campaign before resuming.')
+
+
+@contextmanager
+def lock():
+    META.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (META/'lock').open('a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Another clean-server operation is running.')
+        yield
+
+
+def pin_revision(backup, requested):
+    from huggingface_hub.errors import HfHubHTTPError
+    try:
+        return backup.private_info(requested or 'main').sha
+    except HfHubHTTPError as exc:
+        if getattr(exc.response, 'status_code', None) not in (401,403,404):
+            raise
+        if not sys.stdin.isatty():
+            raise SystemExit(f'Private dataset access is required. Use {HF} auth login or grant HF_TOKEN access to {REPO}.') from exc
+        print('The private dataset could not be opened. Authenticate a dataset reader if needed.', flush=True)
+        run([HF, 'auth', 'login'])
+        return backup.private_info(requested or 'main').sha
+
+
+def record_capture_hashes(backup, state):
+    expected = {}
+    for name in read(MANIFEST)['files']:
+        if not name.endswith('/capture.tar.gz'):
+            continue
+        run_id = name.split('/')[1]
+        with tarfile.open(backup.download(name,state['revision']), 'r|gz') as archive:
+            for member in archive:
+                if member.name == 'SHA256.json':
+                    with archive.extractfile(member) as stream:
+                        members = json.load(stream)
+                    break
+            else:
+                raise ValueError(f'Missing archive checksum inventory: {run_id}')
+        for item in ('policy.hdf5', 'audit.hdf5'):
+            key = f'output/collections/{run_id}/{item}'
+            expected[key] = members[key]['sha256']
+    save(CAPTURE_HASHES,expected)
+    state['capture_index_sha256'] = checksum(CAPTURE_HASHES)
+
+
+def verify(state, *, full=False):
+    import h5py
+    if not MANIFEST.is_file() or checksum(MANIFEST) != state.get('manifest_sha256'):
+        raise ValueError('The pinned snapshot manifest differs or is missing')
+    revision = state['revision']
+    if (OUT/'atlas-backup/revision').read_text().strip() != revision:
+        raise ValueError('The restored revision differs from the pinned revision')
+    if not CAPTURE_HASHES.is_file() or checksum(CAPTURE_HASHES) != state.get('capture_index_sha256'):
+        raise ValueError('The capture checksum index differs or is missing')
+    captures = read(CAPTURE_HASHES)
+    if full:
+        for name, expected in captures.items():
+            if checksum(ROOT / name) != expected:
+                raise ValueError(f'Captured HDF5 checksum differs: {name}')
+    files = read(MANIFEST)['files']
+    ledger = read(ATLAS/'campaign.json')
+    # The restore routine hashes every transfer and checks the internal capture manifests.
+    # Check mutable supervisor receipts and camera/HDF5 boundaries locally before activation.
+    for name in ('output/atlas/campaign.json','output/atlas/skills.json','output/atlas/analyst.json',
+                 'output/atlas-performance/samples.sqlite3','output/segment-review/journal.sqlite3'):
+        if name in files and checksum(ROOT/name) != files[name]['sha256']:
+            raise ValueError(f'Restored evidence differs: {name}')
+    for name in ('output/atlas-performance/samples.sqlite3','output/segment-review/journal.sqlite3'):
+        if name in files:
+            with sqlite3.connect((ROOT/name).as_uri() + '?mode=ro', uri=True) as db:
+                if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                    raise ValueError(f'Invalid SQLite evidence: {name}')
+    checked = 0
+    for row in ledger['completed']:
+        if row.get('qc') is not True:
+            continue
+        rid = row['run_id']
+        if not re.fullmatch(r'atlas-demo\d{4,}-a\d{2,}', rid):
+            raise ValueError('Invalid campaign run ID')
+        package = files.get(f'runs/{rid}/capture.tar.gz', {})
+        n = package.get('transitions')
+        capture = OUT/'collections'/rid
+        validation = read(capture/'validation.json')
+        if (not isinstance(n,int) or n < 1 or n != row['step'] or validation.get('total_transitions') != n
+                or validation.get('quality_passed') is not True or not (capture/'audit.hdf5').is_file()):
+            raise ValueError(f'QC archive or transition count differs: {rid}')
+        with h5py.File(capture/'policy.hdf5','r') as policy:
+            if len(policy['data/demo_0/actions']) != n:
+                raise ValueError(f'HDF5 action count differs: {rid}')
+        frames = OUT/'operator-traces'/rid/'segment-frames'
+        for step in (0,n):
+            if not (frames/f'{step:06d}.jpg').is_file():
+                raise ValueError(f'Missing review frame at {rid}:{step}')
+        checked += 1
+    cards = read(ATLAS/'skills.json').get('cards',{}) if (ATLAS/'skills.json').exists() else {}
+    return dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,skill_cards=len(cards),
+                hdf5_sha256_rechecked=len(captures) if full else 0,
+                queued_or_existing_lanes=[r['run_id'] for r in ledger['lanes']],
+                window=ledger.get('collection_window',{}).get('status'))
+
+
+def restore(state, requested):
+    from scripts import atlas_backup as backup
+    if state['phase'] in ('starting','releasing','running'):
+        raise SystemExit('This checkout has already been activated. Use a fresh clone to restore another snapshot.')
+    guard(state,create=True)
+    if requested and state.get('revision') and requested != state['revision']:
+        raise SystemExit('This checkout is pinned. Use a fresh clone for a different snapshot.')
+    if not state.get('revision'):
+        state['revision'] = pin_revision(backup,requested)
+        save(STATE,state)
+    if state['phase'] == 'new':
+        manifest = backup.download('snapshot.json',state['revision'])
+        shutil.copyfile(manifest,MANIFEST)
+        state['manifest_sha256'] = checksum(MANIFEST)
+        save(STATE,state)
+        # This cache prefetch uses parallel downloads; the existing per-file restore verifies
+        # the same immutable revision and extracts reviewed frames and validated captures.
+        from huggingface_hub import snapshot_download
+        names = [name for name in read(MANIFEST)['files'] if not name.startswith('source/')]
+        if any(not backup.safe(name) for name in names):
+            raise ValueError('Unexpected snapshot member')
+        snapshot_download(repo_id=REPO,repo_type='dataset',revision=state['revision'],allow_patterns=names,max_workers=6)
+        backup.WORK.mkdir(mode=0o700,parents=True,exist_ok=True)
+        with (backup.WORK/'lock').open('a') as handle:
+            fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            backup.restore(state['revision'],keep_checkout_source=True)
+    if not state.get('capture_index_sha256'):
+        record_capture_hashes(backup,state)
+    result=verify(state)
+    state.update(phase='restored',evidence=result)
+    save(STATE,state)
+    print(json.dumps(result,ensure_ascii=False),flush=True)
+
+
+def prepare(state):
+    if not state.get('runtime_ready'):
+        run([ROOT/'participant/ops/bootstrap.sh','--install'])
+        state.update(runtime_ready=True)
+        save(STATE,state)
+
+
+def verify_backup_account():
+    # The systemd backup runs under the Unix account, without the notebook's temporary HF_TOKEN.
+    env = dict(os.environ)
+    for name in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','HF_HOME','HF_TOKEN_PATH','HF_HUB_OFFLINE','XDG_CACHE_HOME'):
+        env.pop(name,None)
+    check = [PYTHON,'-c',
+             'from huggingface_hub import HfApi; import sys; HfApi().auth_check(sys.argv[1], repo_type="dataset", write=True)',
+             REPO]
+    def authorized():
+        return subprocess.run(check,cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+    if not authorized():
+        if not sys.stdin.isatty():
+            raise SystemExit('The backup service needs a stored HF login with dataset write permission. '
+                             'Run the resume command from an interactive terminal to log in.')
+        print('Authenticate the private dataset writer used by systemd.',flush=True)
+        run([HF,'auth','login'],env=env)
+        if not authorized():
+            raise SystemExit('The service account still lacks private dataset write access.')
+
+
+def resume(state):
+    if state.get('phase') == 'running':
+        print('The campaign was already handed to systemd. Inspect the supervisor status for this checkout.')
+        return
+    if state.get('phase') == 'releasing':
+        if HOLD.exists():
+            guard(state)
+            HOLD.unlink()
+        state['phase']='running'
+        save(STATE,state)
+        return
+    if state.get('phase') not in ('restored','starting'):
+        raise SystemExit('Finish restore and verification first.')
+    guard(state)
+    if state['phase'] != 'starting':
+        verify(state)
+        if have_service():
+            raise SystemExit('A collector supervisor already runs on this host.')
+        from scripts import atlas_backup as backup
+        verify_backup_account()
+        if backup.private_info().sha != state['revision']:
+            raise SystemExit('The private dataset advanced. Restore its current revision in a fresh clone before becoming its writer.')
+        prepare(state)
+        if subprocess.run([MODEL_CLI,'login','status'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+            run([MODEL_CLI,'login','--device-auth'])
+        if not (Path.home()/'.codex/auth.json').is_file():
+            raise SystemExit('The systemd collector needs Codex device login for the current Unix account.')
+        state['phase']='starting'
+        save(STATE,state)
+    run([ROOT/'participant/ops/start_dressing_atlas.sh'])
+    # First allow the supervisor to reconcile past incomplete captures with launches blocked.
+    deadline=time.monotonic()+300
+    while True:
+        live=read(OUT/'atlas-live/state.json') if (OUT/'atlas-live/state.json').is_file() else {}
+        if live.get('lanes') and (not (ATLAS/'drain.json').exists() or live.get('drained')):
+            break
+        if time.monotonic()>deadline:
+            raise SystemExit('Waiting for old lane reconciliation. The launch hold remains; retry resume.')
+        time.sleep(1)
+    run([PYTHON,ROOT/'participant/ops/dressing_atlas.py','--resume'])
+    current=read(ATLAS/'campaign.json').get('collection_window',{})
+    request=ATLAS/'window-request.json'
+    if current.get('status') not in ('armed','running') and not request.exists():
+        save(request,dict(id=uuid.uuid4().hex,requested_at=datetime.now(timezone.utc).isoformat(),
+                          mode='until_feedback',duration_minutes=None))
+    run([ROOT/'participant/ops/start_atlas_backup.sh'])
+    run([ROOT/'participant/ops/start_atlas_restore_practice.sh'])
+    guard(state)
+    state['phase']='releasing'
+    save(STATE,state)
+    HOLD.unlink()
+    state['phase']='running'
+    save(STATE,state)
+    print('Fresh collection, checkpoint practice and private backups enabled. Check the two live lanes.')
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command',nargs='?',default='restore',choices=('restore','verify','resume','connect','plan'))
+    parser.add_argument('--revision',help='Immutable private dataset SHA (latest on first restore by default)')
+    parser.add_argument('--data-only',action='store_true',help='Defer Docker/Isaac build and smoke test until resume')
+    parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
+    args=parser.parse_args()
+    if args.revision and not re.fullmatch(r'[0-9a-f]{40}',args.revision):
+        parser.error('--revision requires a full immutable 40-character Hub commit SHA')
+    if args.command=='plan':
+        print(f'Checkout: {ROOT}\nData: {REPO} @ {args.revision or "latest private revision"}\n'
+              'restore: hash-check captures and evidence, hold both lanes; prepare runtime unless --data-only.\n'
+              'verify: local read-only evidence checks. resume: explicitly start fresh/practice/backup.\n'
+              'connect: explicitly install the authenticated origin, tunnel and owner gallery publisher.')
+        return
+    if not args.worker:
+        if args.command=='restore':
+            with lock():
+                state=claim()
+                if state['phase'] in ('starting','releasing','running'):
+                    raise SystemExit('This checkout is already serving a campaign.')
+                guard(state,create=True)
+                bootstrap_python()
+        elif not STATE.is_file() or not PYTHON.is_file():
+            raise SystemExit('Restore a clean-server snapshot before using this operation.')
+        env=dict(os.environ)
+        env['PATH']=os.pathsep.join([str(ROOT/'.venv/bin'),str(META/'tools/bin'),str(Path.home()/'.local/bin'),env.get('PATH','')])
+        os.execve(PYTHON,[str(PYTHON),str(Path(__file__).resolve()),*sys.argv[1:],'--worker'],env)
+    with lock():
+        state=read(STATE)
+        if args.command=='restore':
+            restore(state,args.revision)
+            if not args.data_only:
+                prepare(state)
+            print('Restored and held. Use resume when the owner chooses to collect.')
+        elif args.command=='verify':
+            if state['phase'] not in ('new','restored'):
+                raise SystemExit('The working campaign has been activated; use its QC and performance logs.')
+            guard(state)
+            print(json.dumps(verify(state,full=True),ensure_ascii=False))
+        elif args.command=='resume':
+            resume(state)
+        else:
+            run([ROOT/'participant/observatory/start.sh'])
+            run([ROOT/'participant/ops/start_atlas_gallery.sh'])
+            print('Connect the new tunnel URL and host origin key to the existing private Site. See docs/active/atlas-observatory.ko.md.')
+
+
+if __name__=='__main__':
+    main()

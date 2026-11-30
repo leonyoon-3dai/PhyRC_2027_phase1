@@ -2,6 +2,8 @@
 
 활성 수집은 PhyRC Dressing Atlas입니다. 두 fresh-reset 시연은 GPT-6.2-Astra ultra로만 제어합니다. 같은 서버의 활성 서비스를 먼저 확인하고 ledger와 단일 제어원을 유지합니다. 과거 1–45와 과거 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [수집·종료 조건](README.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
+새 Brev 서버에서 이 저장소 주소만 전달받으면 먼저 [관제실의 마감 기록](docs/active/atlas-mobile.ko.md)과 [클린 서버 절차](docs/active/atlas-server.ko.md)를 읽는다. 이력이 없는 호스트는 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py`로 준비하고, 기존 수집 호스트는 수집 상태부터 확인한다. 개인 계정 인증이 필요할 때만 사용자에게 안내한다. 11/30 수집은 마감되었으므로 다음 수집은 사용자 재개 지시와 리뷰 피드백을 기준으로 한다. 스킬·하네스 개선에는 [정착·재사용 증거와 승격 기준](docs/active/20261130-atlas-review.ko.md#다음-수집의-스킬하네스-점검)을 사용한다.
+
 저장소 첫 화면은 외부 독자를 위한 챌린지 소개와 공개 영상·연구 자료 중심으로 유지한다. README의 회차별 진행 상황과 다음 수집 계획은 기존 `## Dressing Atlas collection` 섹션에만 누적한다. 상단 수집 운영 메뉴는 [관제실](docs/active/atlas-mobile.ko.md) 버튼 하나로 묶는다. 상세 실험 기록과 실패 분석은 한국어 근거 문서로 연결한다.
 
 ## 필요한 파일만 읽기

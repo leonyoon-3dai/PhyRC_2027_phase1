@@ -14,7 +14,7 @@ const partialGains = {
  none:'추가 변화 미확인', new_contact:'새 접촉', support_recovered:'지지 회복',
  sightline_cleared:'시야 확보', opening_separated:'입구 분리', limb_advanced:'팔을 따라 전진',
 };
-const reasons = {recovery_exhausted:'복구 예산 소진',repeated_probe_failure:'같은 검증 반복 실패',visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'계획된 마감',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
+const reasons = {recovery_exhausted:'복구 예산 소진',repeated_probe_failure:'같은 검증 반복 실패',visual_plateau:'관측 단계 정체',bilateral_elbow_visual:'양 손목·팔꿈치 덮임 확인',full_score:'공식 50점',technical_interruption:'기술 중단',planned_shutdown:'수집 마감 요청',human_finish:'운영자 종료',environment_end:'환경 종료',hard_horizon:'환경 전이 상한',validation_failed:'마감 검증 오류'};
 const clean = x => Array.isArray(x) ? x.map(clean).join(' · ') : (typeof x === 'object' && x !== null ? Object.values(x).map(clean).join(' · ') : String(x ?? '—'));
 const duration = sec => {if(!Number.isFinite(sec) || sec < 0) return '—'; sec=Math.floor(sec); return [Math.floor(sec/3600), Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')};
 const age = (value,end=Date.now()) => value ? duration((end-Date.parse(value))/1000) : '—';
@@ -163,7 +163,7 @@ function refresh(){
  const closing=window?.deadline_at && ['running','draining'].includes(window.status);
  const kst=t=>new Date(t).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
  const continuous=window?.mode==='until_feedback' && window.status==='running';
- text($('#phaseSub'),closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
+ text($('#phaseSub'),state.drained?' 수집 마감 · 종료 시연 갤러리에서 다시 보기':closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
  const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
