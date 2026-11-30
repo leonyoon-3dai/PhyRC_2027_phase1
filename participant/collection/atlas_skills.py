@@ -19,6 +19,19 @@ FAILURE_RULE = ('If cloth stops following either pad, or a housing hides the fol
                 'stop travel, preserve the other support, change one contact or sightline, then retest.')
 
 
+COUNT_DEFINITIONS = {
+    'claimed_reuses': 'Explicit source-card tags on prospective tested actions in other completed training runs.',
+    'unmatched_claims': 'Tagged test with a different gate, tested robot or actual movement direction.',
+    'unqualified_claims': 'Source-compatible command without the required ACK, physical motion or hold evidence.',
+    'reuses': 'Source-compatible, motion-qualified tests, irrespective of the reviewed outcome.',
+    'retained': 'Matched tests independently retained in at least two public views.',
+    'lost': 'Matched physical tests for which the independent reviewer saw loss.',
+    'uncertain': 'Matched physical tests that did not establish either retained support or visible loss.',
+    'failures': 'Compatibility field; lost plus uncertain among matched physical tests.',
+    'distinct_cross_seed_reuse_seeds': 'Actual verified retained reuse seeds different from the source seed.',
+}
+
+
 def measured_motion(before, after):
     """Public measured pad-center and base translations, in their original frames."""
     delta = {}
@@ -236,28 +249,38 @@ def refresh_registry(output, rows):
             continue
         cards, trials, failures = _trace(output, row)
         sources[run] = dict(cards=cards, trials=trials, failures=failures, actual_seed=row.get('actual_seed'))
-    cards = {c['id']: dict(c, reuses=0, retained=0, distinct_reuse_seeds=[], failures=0,
+    cards = {c['id']: dict(c, claimed_reuses=0, reuses=0, retained=0, lost=0, uncertain=0, failures=0,
+                           unmatched_claims=0, unqualified_claims=0, distinct_reuse_seeds=[],
                            source_actual_seed=source.get('actual_seed'), distinct_cross_seed_reuse_seeds=[])
              for source in sources.values() for c in source['cards']}
     for source in sources.values():
         for use in source['trials']:
             c = cards.get(use['skill_id'])
-            if not c or c['gate'] != use['gate'] or c['source'] == use['run_id']:
+            if not c or c['source'] == use['run_id']:
+                continue
+            c['claimed_reuses'] += 1
+            if (c['gate'] != use['gate'] or use['proof_robot'] != c['proof_robot']
+                    or not compatible_actions(c['applied_action'], use['action'])):
+                c['unmatched_claims'] += 1
+                continue
+            if not use.get('motion_qualified'):
+                c['unqualified_claims'] += 1
                 continue
             c['reuses'] += 1
-            if (use['verdict'] == 'retained' and use['valid'] and
-                    use['proof_robot'] == c['proof_robot'] and compatible_actions(c['applied_action'], use['action'])):
+            if use['verdict'] == 'retained' and use['valid']:
                 c['retained'] += 1
                 if use['actual_seed'] is not None and use['actual_seed'] not in c['distinct_reuse_seeds']:
                     c['distinct_reuse_seeds'].append(use['actual_seed'])
             else:
+                c['lost' if use['verdict'] == 'lost' else 'uncertain'] += 1
                 c['failures'] += 1
     for card in cards.values():
         card['distinct_cross_seed_reuse_seeds'] = [
             seed for seed in card['distinct_reuse_seeds']
             if card['source_actual_seed'] is not None and seed != card['source_actual_seed']]
         card['status'] = 'reproduced_in_training' if card['retained'] else 'candidate'
-    registry = dict(schema='atlas-public-skill-memory-v1', cards=cards, sources=sources)
+    registry = dict(schema='atlas-public-skill-memory-v2', count_definitions=COUNT_DEFINITIONS,
+                    cards=cards, sources=sources)
     if registry != previous:
         with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
             json.dump(registry, stream, ensure_ascii=False, allow_nan=False)
@@ -271,7 +294,7 @@ def compatible_actions(source, applied):
     if applied is None:
         return False
     a, b = (np.asarray(x)[:, :8] for x in (source, applied))
-    return all(np.dot(u, v) >= 0.65 * np.linalg.norm(u) * np.linalg.norm(v) and np.linalg.norm(v) > 0
+    return all(np.max(np.abs(v)) >= 0.05 and np.dot(u, v) >= 0.65 * np.linalg.norm(u) * np.linalg.norm(v)
                for u, v in zip(a, b) if np.linalg.norm(u) > 0.025)
 
 

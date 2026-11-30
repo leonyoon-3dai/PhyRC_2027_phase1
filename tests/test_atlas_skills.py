@@ -41,19 +41,35 @@ class SkillMemoryTests(unittest.TestCase):
             trace(17,14,'lost',skill_id)
             trace(18,15,'retained',skill_id,qualified=False)
             trace(19,7,'retained',skill_id,qc=False)
+            trace(20,12,'retained',skill_id)
+            path = output/'operator-traces/atlas-demo0020-a01/decisions.jsonl'
+            events = [json.loads(line) for line in path.read_text().splitlines()]
+            for event in events:
+                if event.get('action_source') == 'model':
+                    # A different real lift direction can still succeed as a new opening.
+                    event['applied_action'][1][0] = .9
+            path.write_text(''.join(json.dumps(e)+'\n' for e in events))
             registry = skills.refresh_registry(output,rows)
             card = registry['cards'][skill_id]
-            self.assertEqual((card['reuses'],card['retained'],card['failures']),(3,1,2))
+            self.assertEqual((card['claimed_reuses'],card['reuses'],card['retained'],card['failures']),(4,2,1,1))
+            self.assertEqual((card['lost'],card['uncertain'],card['unqualified_claims']),(1,0,1))
             self.assertEqual(card['distinct_reuse_seeds'],[543226])
             self.assertEqual((card['source_actual_seed'],card['distinct_cross_seed_reuse_seeds']),(543225,[543226]))
             self.assertEqual(card['status'],'reproduced_in_training')
-            self.assertEqual(len(registry['cards']),2)
+            self.assertEqual(card['unmatched_claims'],1)
+            self.assertEqual(len(registry['cards']),3)
             self.assertEqual(skills.select_skills(registry),[skill_id])
             prompt = skills.actor_skill_prompt(registry,[skill_id])
             self.assertIn('yellow fold at R1 pad',prompt)
             for private in ['543226','actual_seed','score','distinct_reuse','motion_qualified']:
                 self.assertNotIn(private,prompt)
             stored = (output/'atlas/skills.json').read_bytes()
+            self.assertEqual(skills.refresh_registry(output,rows),registry)
+            self.assertEqual((output/'atlas/skills.json').read_bytes(),stored)
+            old = json.loads(stored)
+            old['schema'] = 'atlas-public-skill-memory-v1'
+            old['cards'][skill_id].update(reuses=999,failures=998)
+            (output/'atlas/skills.json').write_text(json.dumps(old))
             self.assertEqual(skills.refresh_registry(output,rows),registry)
             self.assertEqual((output/'atlas/skills.json').read_bytes(),stored)
 

@@ -652,12 +652,19 @@ def skill_counts():
     stat = path.stat()
     version = (stat.st_ino, stat.st_mtime_ns)
     if _skill_stats[0] != version:
-        cards = list(read(path).get('cards', {}).values())
+        registry = read(path)
+        cards = list(registry.get('cards', {}).values())
+        detailed = registry.get('schema') == 'atlas-public-skill-memory-v2'
         seeds = {s for card in cards for s in card['distinct_reuse_seeds']}
         novel = {s for card in cards for s in card.get('distinct_cross_seed_reuse_seeds', [])}
         _skill_stats = version, dict(cards=len(cards), bootstrap=sum(c['bootstrap'] for c in cards),
                                      minted=sum(not c['bootstrap'] for c in cards),
-                                     named_trials=sum(c['reuses'] for c in cards),
+                                     named_trials=sum(c.get('claimed_reuses', c['reuses']) for c in cards),
+                                     matched_trials=sum(c['reuses'] for c in cards) if detailed else None,
+                                     unmatched_claims=sum(c['unmatched_claims'] for c in cards) if detailed else None,
+                                     unqualified_claims=sum(c['unqualified_claims'] for c in cards) if detailed else None,
+                                     lost_trials=sum(c['lost'] for c in cards) if detailed else None,
+                                     uncertain_trials=sum(c['uncertain'] for c in cards) if detailed else None,
                                      retained_reuses=sum(c['retained'] for c in cards),
                                      reproduced_cards=sum(c['retained'] > 0 for c in cards),
                                      distinct_reuse_seeds=sorted(seeds), distinct_cross_seed_reuse_seeds=sorted(novel))

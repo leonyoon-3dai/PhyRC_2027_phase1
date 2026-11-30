@@ -257,7 +257,14 @@ function show(side){
   const gpu=perf.gpu;
   line('GPU 최근 측정',gpu?[gpu.name,gpu.utilization+'%',Math.round(gpu.used_mib)+' / '+gpu.total_mib+' MiB']:null);
   const counts=state.skill_experiment?.skill_counts;
-  if(Number.isInteger(counts?.cards))line('검증된 동작의 누적 재사용','초기 카드 '+counts.bootstrap+'개 · 추가 카드 '+counts.minted+'개 · 재사용 검증 '+counts.named_trials+'회 · 정착 뒤 유지 '+counts.retained_reuses+'회 · 유지가 관측된 카드 '+counts.reproduced_cards+'개');
+  if(Number.isInteger(counts?.cards)){
+   line('종료·검증된 회차의 동작 카드','초기 '+counts.bootstrap+'개 · 새로 저장 '+counts.minted+'개');
+   line('동작 재사용',[Number.isInteger(counts.matched_trials)?'재사용 표기 '+counts.named_trials+'회':null,
+    '실제 동작 일치 '+(counts.matched_trials??counts.named_trials)+'회','정착 뒤 유지 '+counts.retained_reuses+'회',
+    Number.isInteger(counts.unmatched_claims)?'다른 동작 '+counts.unmatched_claims+'회':null,
+    Number.isInteger(counts.unqualified_claims)?'증거 부족 '+counts.unqualified_claims+'회':null].filter(Boolean));
+   if(Array.isArray(counts.distinct_cross_seed_reuse_seeds))line('원본과 다른 시드에서 재현',counts.distinct_cross_seed_reuse_seeds.length?counts.distinct_cross_seed_reuse_seeds.join(', '):'확인된 시드 없음');
+  }
   const design=state.skill_experiment?.latest_design;
   if(design?.target_gate)line('다음 비교를 선택한 근거',[stages[design.target_gate]||design.target_gate,design.hypothesis_id,design.analyst_evidence?.diagnosis].filter(Boolean));
   for(const lane of displayedLanes()){

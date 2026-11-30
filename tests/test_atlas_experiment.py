@@ -139,6 +139,21 @@ class Experiment(unittest.TestCase):
                 atlas.update_window(data, now + timedelta(minutes=121))
                 self.assertEqual(atlas.read(atlas.DRAIN), initial)
 
+    def test_registry_projection_separates_tagged_and_matched_trials_and_preserves_legacy_unknowns(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(atlas, 'ATLAS', root):
+                base = dict(reuses=3, retained=0, bootstrap=True, distinct_reuse_seeds=[])
+                path = root/'skills.json'
+                atlas.write(path, dict(schema='atlas-public-skill-memory-v1', cards=dict(a=base)))
+                v1 = atlas.skill_counts()
+                self.assertEqual((v1['named_trials'], v1['matched_trials'], v1['retained_reuses']), (3, None, 0))
+                r = dict(base, claimed_reuses=4, unmatched_claims=1, unqualified_claims=0, lost=2, uncertain=1)
+                atlas.write(path, dict(schema='atlas-public-skill-memory-v2', cards=dict(a=r)))
+                v2 = atlas.skill_counts()
+                self.assertEqual((v2['named_trials'], v2['matched_trials'], v2['unmatched_claims']), (4, 3, 1))
+                self.assertEqual((v2['lost_trials'], v2['uncertain_trials'], v2['retained_reuses']), (2, 1, 0))
+
     def test_clean_restore_can_resume_a_finished_window_without_live_projection(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
