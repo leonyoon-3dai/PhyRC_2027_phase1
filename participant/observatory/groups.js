@@ -13,37 +13,43 @@ const AtlasGroups = (() => {
     const match = /^atlas-demo(\d{4,})-a(\d{2,})$/.exec(row.run_id || row.id || '');
     const number = match ? Number(match[1]) : row.demo;
     if (row.group_id === 'G3') {
-      return {group: 'G3', mode: row.start_mode, id: row.display_id || 'G3', bridge: row.bridge === true, number};
+      return {group: 'G3', mode: row.start_mode, id: row.display_id || 'G3', number};
     }
-    // These two launches predate the durable G3 metadata in the ledger.
-    if (row.group_id === 'G2') return {group: 'G2', mode: 'fresh', id: 'G2', bridge: false, number};
-    if (number === 25 || number === 28) {
-      return {group: 'G3', mode: 'fresh', id: number === 25 ? 'G3-F001' : 'G3-F002', bridge: true, number};
+    if (row.group_id === 'G2' || (number > 0 && (number <= 24 || number === 26))) {
+      return {group: 'G2', mode: 'fresh', id: 'G2', number};
     }
-    if (number > 0 && (number <= 24 || number === 26)) {
-      return {group: 'G2', mode: 'fresh', id: 'G2', bridge: false, number};
+    if (Number.isInteger(number) && number >= 25) {
+      const fresh = number % 2 === 1;
+      const ordinal = fresh ? (number - 25) / 2 + 1 : (number - 28) / 2 + 1;
+      return {group: 'G3', mode: fresh ? 'fresh' : 'checkpoint',
+        id: 'G3-' + (fresh ? 'F' : 'C') + String(ordinal).padStart(3, '0'), number};
     }
-    return {group: null, mode: null, id: '그룹 확인 중', bridge: false, number};
+    return {group: null, mode: null, id: '그룹 확인 중', number};
   }
 
   function caption(info) {
     if (info.group === 'G2') return 'G2 · 기존 Atlas';
-    if (info.bridge) return info.id + ' · 전환 회차 / 새 리셋';
     if (info.mode === 'checkpoint') return info.id + ' · 체크포인트 이어가기';
     if (info.mode === 'fresh') return info.id + ' · 새 리셋';
     return info.id;
   }
 
   function lineage(row) {
-    if (!row.source_continuation_run && !row.source_run) return '검증된 복원 원본 대기';
+    if (!row.source_continuation_run && !row.source_run) return '검증된 출발 자세 선택 중';
     return [row.source_continuation_run || row.source_run, Number.isInteger(row.source_checkpoint_step) ? row.source_checkpoint_step + '스텝' : null,
       stages[row.source_gate] || row.source_gate].filter(Boolean).join(' · ');
   }
 
+  function target(row) {
+    if (row.target_gate === 'one_wrist' && row.start_mode === 'checkpoint') return '왼손목 소매 통과';
+    return stages[row.target_gate] || row.target_gate || '';
+  }
+
   function galleryLink(run) {
+    if (run === '20261123T032900Z-astra62-autonomous') return '/pilot45/?demo=2#videos';
     const match = /^atlas-demo(\d{4,})-a(\d{2,})$/.exec(run || '');
     return match ? '/gallery/#' + run : null;
   }
 
-  return {identify, caption, lineage, galleryLink, stages};
+  return {identify, caption, lineage, galleryLink, target, stages};
 })();

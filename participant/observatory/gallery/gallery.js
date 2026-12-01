@@ -73,7 +73,7 @@ function attemptDetails(record, heading, gif, mp4) {
   const details = element('dl');
   if (info.mode === 'checkpoint') {
     field(details, '복원 출발점', AtlasGroups.lineage(record));
-    if (record.target_gate) field(details, '검증 목표', AtlasGroups.stages[record.target_gate] || record.target_gate);
+    if (record.target_gate) field(details, '검증 목표', AtlasGroups.target(record));
     if (record.verified_stage) field(details, '확인한 단계', AtlasGroups.stages[record.verified_stage] || record.verified_stage);
   }
   field(details, '시작 조건', record.start || '기록 없음');

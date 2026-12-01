@@ -1,10 +1,11 @@
 """Stable display numbers for the Atlas handoff; the capture and archive keys stay intact."""
 
-PROTOCOL = 'g3-fresh-and-checkpoint-v1'
+PROTOCOL = 'g3-left-fresh-right-seated-wrist-v2'
+PILOT2_RUN = '20261123T032900Z-astra62-autonomous'
 
 
 def identify(row):
-    """Map the two independent historical lane sequences, including their transition pair."""
+    """Preserve the historical lane boundaries and count fresh and checkpoint starts separately."""
     side, number = row['lane'], row['demo']
     if not isinstance(number, int) or number < 1 or side not in ('left', 'right'):
         raise ValueError('Invalid Atlas lane or demonstration number')
@@ -12,12 +13,10 @@ def identify(row):
     if number <= boundary:
         return dict(group_id='G2', display_id=f'G2-{number:03}', start_mode='fresh', bridge=False)
     if side == 'left' and number % 2 == 1:
-        ordinal = 1 if number == 25 else (number - 27) // 2 + 3
-        return dict(group_id='G3', display_id=f'G3-F{ordinal:03}', start_mode='fresh', bridge=number == 25)
+        return dict(group_id='G3', display_id=f'G3-F{(number - 25) // 2 + 1:03}',
+                    start_mode='fresh', bridge=False)
     if side == 'right' and number % 2 == 0:
-        if number == 28:
-            return dict(group_id='G3', display_id='G3-F002', start_mode='fresh', bridge=True)
-        return dict(group_id='G3', display_id=f'G3-C{(number - 30) // 2 + 1:03}',
+        return dict(group_id='G3', display_id=f'G3-C{(number - 28) // 2 + 1:03}',
                     start_mode='checkpoint', bridge=False)
     raise ValueError('Unexpected demonstration number in Group 3')
 
@@ -29,14 +28,32 @@ def assign_identity(row):
     row.update(fields)
 
 
-def activate(campaign):
+def activate(campaign, *, started_run_ids=()):
     """Activate under the single supervisor lock and never relabel an actual fresh start as C."""
     if campaign.get('group_protocol') == PROTOCOL:
         return
-    for row in campaign['completed'] + campaign['lanes']:
+    rows = campaign['completed'] + campaign['lanes']
+    for row in rows:
         if identify(row)['start_mode'] == 'checkpoint' and (
-                row.get('started_at') or row.get('experiment') or row.get('status') != 'queued'):
-            raise ValueError('The proposed first continuation was already assigned or started as a fresh run')
-    for row in campaign['completed'] + campaign['lanes']:
+                row.get('started_at') or row['run_id'] in started_run_ids or row.get('status') != 'queued'):
+            raise ValueError('Cannot change the identity of a previously started run')
+    for row in rows:
+        if identify(row)['start_mode'] == 'checkpoint':
+            # The legacy scheduler can reserve a paired fresh plan while the launch hold is set.
+            # Release only the reservation for this queued row. Its fresh counterpart keeps its record.
+            pair_id = (row.get('experiment') or {}).get('pair')
+            pair = (campaign.get('skill_experiment') or {}).get('pairs', {}).get(str(pair_id), {})
+            if pair.get('demos', {}).get('right') == row['demo']:
+                del pair['demos']['right']
+                for key in ('deployment_arms', 'deployment_recipes'):
+                    pair.get(key, {}).pop('right', None)
+            for key in ('experiment','skill_cards','skill_prompt','wrist_prompt','recipe_prompt','recipe_summary',
+                        'technique_reference_run','correction','source_report','source_run','source_slot_sha256',
+                        'source_gate','source_checkpoint_step','source_continuation_run','target_gate',
+                        'continuation_method','next_selection_at','display_id','start_mode','bridge'):
+                row.pop(key, None)
+            row.update(method=9, seed=None, goal='next_gate', fresh_evaluation=False)
+        elif row.get('bridge') and row['demo'] == 25 and row['lane'] == 'left':
+            row['bridge'] = False
         assign_identity(row)
     campaign['group_protocol'] = PROTOCOL

@@ -19,6 +19,7 @@ from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from participant.ops.atlas_groups import PILOT2_RUN
 BASE = '21e3f8c256144cba65fbcd9dda56c94e23600a0e'
 REPO = 'leonayoon/phyrc-dressing-atlas'
 RUN = r'atlas-demo[0-9]{4,}-a[0-9]{2,}'
@@ -27,9 +28,10 @@ API = HfApi()
 SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|docs/assets/(?:mobile-observatory-menu|atlas-1130-review)\.svg|tools/[\w.-]+|tests/test_(?:dressing_atlas|autonomous|atlas_[\w]+|replay_checkpoints|preserve_collection)\.py|config/[\w.-]+|\.gitignore|run\.sh)')
 TEXT = {'.md', '.py', '.json', '.sh', '.js', '.mjs', '.html', '.css', '.txt', '.service', '.timer', '.svg'}
 FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|analyst|analyst/block-[0-9]{{4,}})\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
+PRACTICE_RUN = rf'(?:{RUN}|{re.escape(PILOT2_RUN)})'
 PRACTICE_GATE = r'(?:[a-z_]+-[0-9]{6}|earned-[a-z_]+-[a-f0-9]{16})'
-PRACTICE = re.compile(rf'output/atlas-practice/{RUN}/{PRACTICE_GATE}/(?:stabilized/)?(?:report\.json|(?:source|restored|replayed|precondition|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
-NEXT_PRACTICE = re.compile(rf'output/atlas-practice/{RUN}/{PRACTICE_GATE}/(?:stabilized/)?next-[a-z_]+/(?:(?:report|actions|(?:stabilized-)?restore-result)\.json|practice\.gif|frames/\d{{6}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
+PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?:stabilized/)?(?:report\.json|(?:source|restored|replayed|precondition|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
+NEXT_PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?:stabilized/)?next-[a-z_]+/(?:(?:report|actions|(?:stabilized-)?restore-result)\.json|practice\.gif|frames/\d{{6}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 CONTINUATION = re.compile(rf'output/atlas-continuations/{RUN}/(?:(?:report|state|actions|restore-result)\.json|practice\.gif|frames/\d{{6,}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 WINDOW_SAMPLES = re.compile(r'output/atlas-ops/window-\d{8}/samples\.jsonl')
 
@@ -124,7 +126,10 @@ def snapshot(previous, tmp):
         if WINDOW_SAMPLES.fullmatch(name):
             copy_small(name, samples)
     # A completed report is the commit point for its independent recovery trial.
-    for report in ROOT.glob('output/atlas-practice/atlas-demo*-a*/**/report.json'):
+    practice_root = ROOT / 'output/atlas-practice'
+    reports = [*practice_root.glob('atlas-demo*-a*/**/report.json'),
+               *(practice_root / PILOT2_RUN).glob('**/report.json')]
+    for report in reports:
         relative = report.relative_to(ROOT).as_posix()
         allowed = NEXT_PRACTICE if NEXT_PRACTICE.fullmatch(relative) else PRACTICE
         if not allowed.fullmatch(relative):

@@ -254,9 +254,20 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
     # The simulator's container uses a different UID, with this process's group.
     dest = folder / label
     folder.chmod(0o770)
+    prompt = prompt or 'Isolated unscored slot practice.'
+    # Match fresh collection: Kit also sees native argv, including text that
+    # Python's own sys.argv isolation has already removed.
+    if model:
+        prompt_file = folder / (label + '-prompt.txt')
+        with prompt_file.open('x', encoding='utf-8') as stream:
+            os.fchmod(stream.fileno(), 0o640)
+            stream.write(prompt)
+        prompt_option = ['--prompt-file', out_path(prompt_file)]
+    else:
+        prompt_option = ['--prompt', prompt]
     command = ['./run.sh', 'python', '-X', 'faulthandler', '/scripts/collect_operator.py',
                '--output', out_path(dest), '--source', 'gpt' if model else 'integration_test', '--source-group', group,
-               '--model-id', model or 'trusted-bounded-practice-probe', '--prompt', prompt or 'Isolated unscored slot practice.',
+               '--model-id', model or 'trusted-bounded-practice-probe', *prompt_option,
                '--input-timeout', '420', '--max-steps', str(horizon), *options]
     if model:
         command += ['--gpt-only', '--close-on-disconnect']
@@ -324,7 +335,7 @@ def apply_prefix(sim, actions, obs, report):
     return obs
 
 
-def replay_slot(folder, run, gate, step, data, *, training=None):
+def replay_slot(folder, run, gate, step, data, *, training=None, source_root=ROOT):
     if training:
         from participant.ops.atlas_gate_practice import verified_actions
         parent, original, actions, original_pose = verified_actions(training)
@@ -336,7 +347,7 @@ def replay_slot(folder, run, gate, step, data, *, training=None):
                                       source_report_sha256=sha256(training), actions_sha256=original['actions_sha256'],
                                       transitions=len(actions))
     else:
-        replay = load_replay_prefix(ROOT, run, step)
+        replay = load_replay_prefix(source_root, run, step)
         actions, group = replay.actions, replay.trusted_metadata['source_group']
         opts = ('--nearest-table', '--reset-seed', str(replay.trusted_metadata['reset_seed']))
         data['replay_lineage'] = replay.public_lineage
@@ -369,16 +380,16 @@ def replay_slot(folder, run, gate, step, data, *, training=None):
     return receipt, pose(obs) if stabilize else original_pose, original_pose
 
 
-def probe_slot(folder, run, record, evidence, report, *, training=None):
+def probe_slot(folder, run, record, evidence, report, *, training=None, source_root=ROOT, source_frame=None):
     gate, step = evidence['gate'], evidence['settled_step']
     frame_dir = training.parent / 'frames' if training else OUT / 'operator-traces' / run / 'segment-frames'
-    shutil.copyfile(frame_dir / f'{step:06d}.jpg', folder / 'source.jpg')
+    shutil.copyfile(source_frame or frame_dir / f'{step:06d}.jpg', folder / 'source.jpg')
     direct = report['source_kind'] in ('captured_slot', 'earned_practice_slot')
     if direct:
         receipt = record['receipt']
         source_pose = original_pose = record['public_pose']
     else:
-        receipt, source_pose, original_pose = replay_slot(folder, run, gate, step, report, training=training)
+        receipt, source_pose, original_pose = replay_slot(folder, run, gate, step, report, training=training, source_root=source_root)
     slot = Path(receipt['slot_path']).relative_to('/output')
     expected_parent = (training.parent / 'rollout' if training else OUT / 'collections' / run) if direct else folder / 'replay'
     expected_step = report['conditioning'][-1]['step'] if report.get('conditioning') else step
@@ -477,7 +488,11 @@ def review_frames(folder, runtime, report):
         finally:
             actor.close()
     report['review'] = review
-    return classify(review, report['reset_drift'], report['probe_motion'], np.asarray(report['probe_action'])[:, 3] > 0)
+    status = classify(review, report['reset_drift'], report['probe_motion'], np.asarray(report['probe_action'])[:, 3] > 0)
+    from participant.ops.atlas_continuation import target_for, slot_wrist_review
+    if status == 'validated' and report['gate'] != 'carried_to_hands' and target_for(report['gate']):
+        report['wrist_restore_proof'] = slot_wrist_review(folder, runtime, report)
+    return status
 
 
 def intact_frames(folder, prior, record, evidence, *, stabilize=False):

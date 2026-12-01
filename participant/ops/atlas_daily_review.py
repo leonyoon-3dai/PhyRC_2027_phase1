@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
 from participant.ops.atlas_gallery import METHODS, REASONS, RUN_ID
-from participant.ops.atlas_groups import identify
+from participant.ops.atlas_groups import PILOT2_RUN, identify
 from participant.ops.atlas_recipes import HYPOTHESES, assignment_label
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,8 +147,10 @@ def continuation_row(out, row):
     gate = report.get('source_gate') or row.get('source_gate')
     checkpoint = report.get('checkpoint_step',row.get('source_checkpoint_step'))
     start = '부모 자세 확인 대기'
-    if isinstance(parent,str) and RUN_ID.fullmatch(parent) and gate in GATES and type(checkpoint) is int:
-        start = f'{parent} · {GATES[gate]} · 부모 {checkpoint}전이'
+    if (isinstance(parent,str) and (RUN_ID.fullmatch(parent) or parent == PILOT2_RUN)
+            and gate in GATES and type(checkpoint) is int):
+        name = 'G1 Pilot 2' if parent == PILOT2_RUN else parent
+        start = f'{name} · {GATES[gate]} · 부모 {checkpoint}전이'
         start += ' · 신규 0스텝 화면 ' + ('확인' if (folder/'frames/000000.jpg').is_file() else '대기')
         contact = (report.get('source_check') or {}).get('verdict')
         if contact in VERDICTS:
@@ -168,9 +170,15 @@ def continuation_row(out, row):
     state = statuses.get(report.get('status'),'기타 종료' if row['status'] == 'closed' else '복원·수집 중')
     if row['status'] != 'closed' and activity == 'waiting_resources':
         state = '실행 자원 대기'
-    method = {'unmask_second_lip':'가려진 소매 반대쪽 가장자리 확인', 'opposite_visible_cuff':'반대 손의 보이는 소매 진입',
+    method_id = report.get('method') or row.get('continuation_method') or ''
+    method = {'left_sleeve_reveal_from_hands':'왼손 소매의 두 가장자리 드러내기',
+              'left_sleeve_below_fingertips':'왼손 끝 아래에서 소매 맞추기',
+              'left_sleeve_slack_regrasp':'왼손 소매에 여유를 주고 다시 파지',
+              'anchor_left_present_right':'왼손목 유지 후 오른손 진입',
+              'oblique_right_cuff':'오른손 소매 사선 접근', 'right_edge_regrasp':'오른쪽 소매 다시 파지',
+              'unmask_second_lip':'가려진 소매 반대쪽 가장자리 확인', 'opposite_visible_cuff':'반대 손의 보이는 소매 진입',
               'supported_progress':'지지를 유지하며 다음 단계 진행', 'oblique_recovery':'사선 시야에서 다시 접촉'}.get(
-                  report.get('method') or row.get('continuation_method'),'체크포인트 복원')
+                  method_id.partition('--retry-')[0],'체크포인트 복원')
     qc = ('QC 통과' if checked is not None else ('전수 QC 미확인' if row['status']=='closed' else '종료 전'))
     cells = [identity(row),period_label(row),actor,method + ' · 목표 ' + target,start,
              str(steps) if type(steps) is int and steps>=0 else '대기',retained,verdict or '시험 대기',
@@ -241,6 +249,8 @@ def evidence_row(out, row):
     if method in (9,10) and (factor in HYPOTHESES or experiment.get('role') == 'collection'):
         arm = experiment.get('arm') or ('baseline' if method == 9 else 'candidate')
         plan = assignment_label(experiment.get('role'), arm, factor, experiment.get('first_transport_max_steps'))
+        if experiment.get('fresh_variation') in HYPOTHESES:
+            plan = '새 테이블 · ' + HYPOTHESES[experiment['fresh_variation']][1]
     goal = {'elbows':'양 팔꿈치 정착', 'full_dressing':'최종 착의'}.get(row.get('goal'))
     if row.get('bridge') is True:
         plan += ' · 전환 회차 새 테이블'
@@ -272,18 +282,25 @@ def refresh(root, day):
         if rows:
             generated = [HEADER, '|' + '---|' * (HEADER.count('|') - 1)]
             groups = {}
+            restored_starts = moving_starts = 0
             for r in sorted(rows.values(), key=lambda r: r['started_at']):
                 rendered, steps, score = evidence_row(out,r)
                 generated.append(rendered)
                 demo = int(RUN_ID.fullmatch(r['run_id'])[1])
                 group = identify({'lane':r['lane'],'demo':demo})['group_id']
                 name = 'G3-C' if r.get('start_mode') == 'checkpoint' else ('G3-F' if group == 'G3' else 'G2')
+                if name == 'G3-C':
+                    frames = out/'atlas-continuations'/r['run_id']/'frames'
+                    restored_starts += int((frames/'000000.jpg').is_file())
+                    moving_starts += int((frames/'000001.jpg').is_file())
                 groups.setdefault(name, []).append((steps,score))
             generated.append('')
             for name, records in sorted(groups.items()):
                 closed_steps = [n for n,_ in records if n is not None]
                 scores = [v for _,v in records if v is not None]
-                line = f'{name} 시작 {len(records)}회 · 전수 QC 확인 {len(closed_steps)}회 · 검증된 신규 전이 {sum(closed_steps)}'
+                starts = (f'실행 요청 {len(records)}회 · 복원 첫 화면 {restored_starts}회 · 신규 전이 실행 {moving_starts}회'
+                          if name == 'G3-C' else f'시작 {len(records)}회')
+                line = f'{name} {starts} · 전수 QC 확인 {len(closed_steps)}회 · 검증된 신규 전이 {sum(closed_steps)}'
                 if scores:
                     line += f' · 유효 평가 {len(scores)}회 평균 {sum(scores)/len(scores):.2f}/50'
                 generated.append(line + (' · 공식 채점 제외' if name == 'G3-C' else '') + '.')

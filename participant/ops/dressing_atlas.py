@@ -310,7 +310,7 @@ def project_continuation(row):
     panel = folder / 'frames' / f'{step:06d}.jpg'
     frame, version = media(panel, LIVE / 'right.jpg', f"{row['run_id']}-{step}")
     info = dict(row, step=step, frame=frame, frame_version=version, clip=None, clip_version=None,
-                score=None, activity=state.get('activity'), stage=state.get('verified_stage') or row.get('source_gate'),
+                score=None, activity=state.get('activity'), stage=state.get('verified_stage'),
                 verified_stage=state.get('verified_stage'), updated_at=state.get('updated_at') or row['updated_at'],
                 diagnostic=state.get('diagnostic'), actor_calls=state.get('actor_calls', state.get('decision_count', 0)),
                 plan='검증된 자세 복원 · 다음 착의 단계 연습', stop_conditions='다음 단계 정착 · 지지 이탈 · 판독 불확실 · 연습 예산 소진')
@@ -679,18 +679,22 @@ def prepare_queued(data, row):
         if row['start_mode'] == 'checkpoint':
             row.update(goal='next_gate', seed=None, fresh_evaluation=False)
             return
-        if row['lane'] == 'left' and row['demo'] >= 29 and not row.get('experiment') and row['status'] == 'queued':
+        if row['lane'] == 'left' and row['demo'] >= 27 and not row.get('experiment') and row['status'] == 'queued':
             # The right lane now studies restored states. Collect fresh runs without inventing a matched arm.
             study = experiment.experiment_state(data)
-            recipe_id = study.get('default_recipe', recipes.BASE)
-            recipe = recipes.catalog(study)[recipe_id]
+            recipe, variation = recipes.fresh_variation(study, data['completed'], row['goal'])
+            label = recipes.HYPOTHESES[variation][1] if variation else '채택한 동작'
             ids, prompt = skill_context(data)
-            row.update(method=9, skill_cards=ids, skill_prompt=prompt, wrist_prompt=study['common_protocol']['prompt'],
-                       recipe_summary='새 테이블 · 채택한 운반 및 소매 진입 방법',
+            wrist_prompt = (study['common_protocol']['prompt'] +
+                            ' When both sides are accessible, try the mannequin left sleeve first and retain it '
+                            'while positioning the right. Capture a verified seated wrist for segment practice.')
+            row.update(method=9, skill_cards=ids, skill_prompt=prompt, wrist_prompt=wrist_prompt,
+                       recipe_summary='새 테이블 · ' + label,
                        recipe_prompt=recipes.recipe_prompt(recipe, row['goal']),
                        seed=10000 + ((row['demo'] - 1) // 2) * 4096,
                        experiment=dict(protocol=experiment.VERSION, role='collection', arm='baseline',
-                                       first_transport_max_steps=recipe['transport_limit'], recipe_id=recipe_id,
+                                       first_transport_max_steps=recipe['transport_limit'], recipe_id=recipe['id'],
+                                       fresh_variation=variation,
                                        wrist_policy=study['common_protocol']['id']))
             if recipe.get('presentation_recovery'):
                 row['experiment']['presentation_recovery'] = True
@@ -710,7 +714,8 @@ def continuation_ready(row):
     from participant.ops import atlas_continuation as continuation
     selected = continuation.select_start()
     if not selected:
-        row.update(reason='검증된 출발 자세 또는 새 복구 방법 대기', next_selection_at=time.time() + 30)
+        row.update(reason='손 앞 운반·왼손목 정착 또는 그 이후의 검증된 자세와 다음 진입 방법 대기',
+                   next_selection_at=time.time() + 30)
         return False
     path, method = selected
     parent = read(path)
@@ -718,6 +723,8 @@ def continuation_ready(row):
                source_slot_sha256=parent['slot_sha256'], source_run=parent['source_run'],
                source_checkpoint_step=parent['checkpoint_step'], source_gate=parent['gate'],
                target_gate=continuation.target_for(parent['gate']))
+    if parent['gate'] != 'carried_to_hands':
+        row['required_seated_side'] = 'left_wrist'
     training = Path(parent.get('parent_training_report', ''))
     if training.parts[:1] == ('atlas-continuations',) and len(training.parts) == 3:
         row['source_continuation_run'] = training.parts[1]
@@ -926,7 +933,10 @@ def main():
         with (ATLAS / 'scheduler.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             data = read(LEDGER)
-            groups.activate(data)
+            run_roots = (ATLAS / 'runs', OUT / 'collections', OUT / 'atlas-continuations')
+            started_ids = {r['run_id'] for r in data['lanes']
+                           if any((folder / r['run_id']).exists() for folder in run_roots)}
+            groups.activate(data, started_run_ids=started_ids)
             write(LEDGER, data)
         return
     if args.activate_recovery:

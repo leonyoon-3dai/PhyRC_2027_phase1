@@ -17,6 +17,31 @@ def poses():
 
 
 class PracticeTest(unittest.TestCase):
+    def test_modeled_collector_keeps_exact_unicode_prompt_out_of_native_argv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / 'private-practice'
+            folder.mkdir()
+            with patch.object(practice, 'OUT', root), patch.object(practice, 'Simulator') as launch:
+                sim = launch.return_value
+                sim.receive.return_value = dict(ready=True, observation={})
+                sim.observation_step, sim.pending_request = 0, None
+                sim.process.poll.return_value = None
+                sim.close.return_value = 0
+                content = 'Wearer’s left wrist.\n두 시점에서 소매 입구를 확인.'
+                with practice.simulation(folder,'rollout','source',10,model='gpt-6.2-astra',prompt=content):
+                    command = launch.call_args.args[0]
+                    arg = command[command.index('--prompt-file') + 1]
+                    self.assertEqual(arg, '/output/private-practice/rollout-prompt.txt')
+                    self.assertNotIn(content, command)
+                    prompt = root / Path(arg).relative_to('/output')
+                    self.assertEqual(prompt.read_text(encoding='utf-8'), content)
+                    self.assertEqual(prompt.stat().st_mode & 0o777, 0o640)
+                with practice.simulation(folder,'replay','source',10,guided=True):
+                    command = launch.call_args.args[0]
+                    self.assertNotIn('--prompt-file', command)
+                    self.assertEqual(command[command.index('--prompt')+1], 'Isolated unscored slot practice.')
+
     def test_validation_needs_same_contact_two_views_registered_poses_and_measured_lift(self):
         original, restored, moved = poses(), poses(), poses()
         restored['grasp_pose_base'][0, 3] = -1  # same orientation in the other quaternion representation

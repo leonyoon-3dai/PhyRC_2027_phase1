@@ -18,6 +18,7 @@ from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.collection.codex_client import prepare_observation
 from participant.collection.validate_capture import validate_capture
 from participant.ops import atlas_restore_practice as practice
+from participant.ops.atlas_groups import PILOT2_RUN
 
 MAX_DECISIONS = 4
 MAX_ACTION_STEPS = 5
@@ -27,9 +28,14 @@ HORIZON = (MAX_DECISIONS - 1) * (MAX_TRANSPORT_STEPS + SETTLE) + MAX_ACTION_STEP
 GATE_ORDER = tuple(g for g in MILESTONES if g in GATES)
 VELOCITY_LIMIT = .30
 ANCHORED_RIGHT_CUFF = 'anchored_right_cuff'
+PILOT2_STEP = 698
+PILOT2_KIND = 'pilot2_historical_replay'
+# Member digests from the checksum-verified private Pilot 2 episode and frame archive.
+PILOT2_POLICY_SHA = '3b2afa183e45f0cf5d9cc0e6d2fd323a57e1b31285e8f3b14ce43c008267eb64'
+PILOT2_FRAME_SHA = '9e5b21da2af1d73e56e5e6e130e6ef0dce935e37483f4acca55fa52a2cd1a74f'
 DRESSED = 'full_dressing_visual'
 DRESSED_STEPS = 10
-DRESSED_CRITERION = ('Maintain both hands and wrists outside separate sleeves, both upper arms covered, head '
+DRESSED_CRITERION = ('Maintain each hand and wrist outside its anatomically correct, distinct sleeve, both upper arms covered, head '
                      'and neck out of the true collar, and the V-neck facing forward, simultaneously for 0.5 s. '
                      'If already arranged correctly, keep all commands neutral and observe the sustained state.')
 DRESSED_ITEMS = ('hands_out_distinct_sleeves', 'left_upper_arm', 'right_upper_arm', 'head_neck_out', 'v_neck_forward')
@@ -119,12 +125,69 @@ def earned_candidate(*, conditioned=False, continuation_only=False):
     return None
 
 
+def verify_pilot_source(path, source, slot):
+    from participant.ops.atlas_continuation import qualified_parent
+    if not qualified_parent(source):
+        raise ValueError('Pilot 2 requires anatomically verified sleeve retention')
+    kind = source['source_kind']
+    if kind in ('earned_practice_slot', 'stabilized_earned_slot'):
+        training = practice.OUT / source['parent_training_report']
+        if (training.resolve() != training or training.parent.parent != practice.OUT / 'atlas-continuations'
+                or not practice.RUN.fullmatch(training.parent.name) or training.name != 'report.json'
+                or sha256(training) != source['parent_training_sha256']):
+            raise ValueError('invalid Pilot 2 descendant trajectory')
+        trial = practice.read(training)
+        upstream = practice.OUT / trial['parent_report']
+        if (trial['run_id'] != training.parent.name or trial['source_run'] != PILOT2_RUN
+                or trial['status'] != 'retained' or trial['capture_qc'] is not True
+                or trial['target'] != source['gate'] or next_gate(trial['source_gate']) != source['gate']
+                or sha256(upstream) != trial['parent_report_sha256']
+                or upstream.resolve() != upstream or practice.PRACTICE / PILOT2_RUN not in upstream.parents):
+            raise ValueError('invalid Pilot 2 descendant parent')
+        predecessor = practice.read(upstream)
+        if (predecessor['gate'] != trial['source_gate'] or predecessor['slot_sha256'] != trial['source_slot_sha256']
+                or trial['acquired_checkpoint']['slot_sha256'] != (source['parent_slot_sha256']
+                if kind == 'stabilized_earned_slot' else source['slot_sha256'])):
+            raise ValueError('Pilot 2 earned slot differs from its parent')
+        source_report(upstream)
+        return
+    attempt = source.get('attempt', 1)
+    if type(attempt) is not int or attempt < 1:
+        raise ValueError('invalid Pilot 2 registration attempt')
+    work = path.parent if attempt == 1 else path.parent / f'retry-{attempt:03d}'
+    if (kind != PILOT2_KIND or path != practice.PRACTICE / PILOT2_RUN / 'one_wrist-000698/report.json'
+            or source['checkpoint_step'] != PILOT2_STEP or source['gate'] != 'one_wrist'
+            or slot != work / 'replay/checkpoints/milestone-one_wrist-000698/slot_milestone-one_wrist-000698.npz'):
+        raise ValueError('unrecognized Pilot 2 registration')
+    receipt = practice.read(practice.ROOT / 'docs/active/20261125-demo1-18-private-backup.json')
+    original = next(row for row in receipt['runs'] if row['run_id'] == PILOT2_RUN)
+    expected = dict(dataset='phyrc-dressing-pilot-45', demo=2, source_run=PILOT2_RUN, source_step=PILOT2_STEP,
+                    repo_id=receipt['repo_id'], revision=receipt['revision'], archive_sha256=original['archive']['sha256'],
+                    frames_sha256=original['review_frames']['sha256'], manifest_sha256=original['manifest_sha256'],
+                    source_commit='275ef4b57458e2bdc86014677c3caaee1dff971d', policy_sha256=PILOT2_POLICY_SHA,
+                    validated_transitions=original['qc']['transitions'], source_frame_sha256=PILOT2_FRAME_SHA)
+    lineage = source['replay_lineage']
+    if (not original['qc']['quality_passed'] or any(source['pilot_source'].get(k) != v for k, v in expected.items())
+            or lineage['parent_attempt'] != PILOT2_RUN or lineage['source_group'] != PILOT2_RUN
+            or lineage['source_steps'] != expected['validated_transitions'] or lineage['replay_steps'] != PILOT2_STEP
+            or lineage['source_policy_sha256'] != PILOT2_POLICY_SHA
+            or source['public_frame_sha256']['source.jpg'] != PILOT2_FRAME_SHA
+            or not practice.within_pose_limit(source['original_to_replayed'])
+            or practice.classify(source['review'], source['reset_drift'], source['probe_motion'],
+                                 np.asarray(source['probe_action'])[:, 3] > 0) != 'validated'):
+        raise ValueError('Pilot 2 replay differs from pinned source')
+    for name in ('source.jpg', 'replayed.jpg', 'restored.jpg', 'moved.jpg', 'settled.jpg'):
+        frame = path.parent / name
+        if frame.is_symlink() or sha256(frame) != source['public_frame_sha256'][name]:
+            raise ValueError('Pilot 2 validation camera checksum mismatch')
+
+
 def source_report(path, *, terminal_source=False):
-    # Accept only canonical Atlas practice reports under this private output tree.
     path = path.absolute()
     relative = path.relative_to(practice.PRACTICE)
     if (path.resolve() != path or len(relative.parts) not in (3, 4) or relative.parts[-1] != 'report.json'
-            or not practice.RUN.fullmatch(relative.parts[0]) or (len(relative.parts) == 4 and relative.parts[2] != 'stabilized')):
+            or not (practice.RUN.fullmatch(relative.parts[0]) or relative.parts[0] == PILOT2_RUN)
+            or (len(relative.parts) == 4 and relative.parts[2] != 'stabilized')):
         raise ValueError('invalid source report path')
     source = practice.read(path)
     gate = source['gate']
@@ -137,6 +200,8 @@ def source_report(path, *, terminal_source=False):
             or source['source_run'] != relative.parts[0] or relative.parts[1] != directory):
         raise ValueError('source is not a validated reusable practice start')
     slot = practice.OUT / Path(source['slot_path']).relative_to('/output')
+    if source['source_run'] == PILOT2_RUN:
+        verify_pilot_source(path, source, slot)
     receipt = verify_checkpoint(slot, source_group=source['source_run'])
     if (receipt['slot_sha256'] != source['slot_sha256'] or sha256(slot.parent / 'receipt.json') != source['slot_receipt_sha256']
             or receipt['observation_step'] != source['checkpoint_step']):
@@ -322,10 +387,14 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         elif qualified:
             report['activity'] = 'independent_review'
             write_report(folder, report, on_update)
-            review = blinded_probe(lambda name: practice.make_actor(folder / ('reviewer-' + name)), frames,
-                                   target, decision['prediction'], start, immediate, settled,
-                                   wrist_proof=target in ('one_wrist', 'both_wrists'),
-                                   presentation=target == atlas_presentation.FACTOR)
+            if report.get('run_id') or method == 'left_sleeve':
+                from participant.ops.atlas_continuation import review_motion
+                review = review_motion(folder, target, decision['prediction'], start, immediate, settled)
+            else:
+                review = blinded_probe(lambda name: practice.make_actor(folder / ('reviewer-' + name)), frames,
+                                       target, decision['prediction'], start, immediate, settled,
+                                       wrist_proof=target in ('one_wrist', 'both_wrists'),
+                                       presentation=target == atlas_presentation.FACTOR)
             if method == ANCHORED_RIGHT_CUFF and review['verdict'] == 'retained' and 'right_wrist' not in review['seated_wrists']:
                 review.update(generic_verdict='retained', verdict='uncertain')
             if target == atlas_presentation.FACTOR:
@@ -337,6 +406,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         item['independent_review'] = last_evidence = review
         report['last_review'] = review
         practice.write(folder / 'actions.json', actions)
+        if review.get('source_anchor_lost'):
+            return 'lost'
         if review['verdict'] == 'retained':
             if target in (atlas_presentation.FACTOR, DRESSED):
                 return 'retained'
@@ -388,12 +459,15 @@ def source_lock(source, target):
             yield True
 
 
-def train(path, *, presentation=False, anchored_right_cuff=False):
+def train(path, *, presentation=False, anchored_right_cuff=False, left_sleeve=False):
     source = source_report(path)
-    if (presentation or anchored_right_cuff) and source['gate'] != 'carried_to_hands':
+    if (presentation or anchored_right_cuff or left_sleeve) and source['gate'] != 'carried_to_hands':
         raise ValueError('presentation pilot requires a validated hand waypoint')
     target = atlas_presentation.FACTOR if presentation else next_gate(source['gate'])
-    folder = path.parent / ('next-' + target + ('_' + ANCHORED_RIGHT_CUFF if anchored_right_cuff else ''))
+    suffix = '_' + ANCHORED_RIGHT_CUFF if anchored_right_cuff else ''
+    if left_sleeve:
+        suffix = '_left_sleeve'
+    folder = path.parent / ('next-' + target + suffix)
     report_path = folder / 'report.json'
     if report_path.exists():
         return 'already_attempted'
@@ -401,6 +475,9 @@ def train(path, *, presentation=False, anchored_right_cuff=False):
     if not practice.has_headroom(room):
         return 'deferred_headroom'
     metadata = {}
+    if left_sleeve:
+        from participant.ops.atlas_continuation import LEFT_PREP, LEFT_GUIDE
+        metadata.update(method=LEFT_PREP, correction=LEFT_GUIDE, start_mode='preparatory')
     if presentation:
         metadata.update(method='registered_presentation_pilot', protocol='bilateral hem before threading',
                       anatomical_cuff_credit=False)
@@ -505,6 +582,8 @@ def verified_actions(path):
     expected = 'next-' + target if isinstance(target, str) else None
     if origin.get('method') == ANCHORED_RIGHT_CUFF and target == 'one_wrist' and source['gate'] == 'carried_to_hands':
         expected += '_' + ANCHORED_RIGHT_CUFF
+    if origin.get('method') == 'left_sleeve' and target == 'one_wrist' and source['gate'] == 'carried_to_hands':
+        expected += '_left_sleeve'
     final = continuation and target == DRESSED and source['gate'] == 'both_shoulders'
     if (not (pilot or final or target == next_gate(source['gate'])) or path.name != 'report.json' or (not continuation and path.parent.name != expected)
             or path.resolve() != path or origin.get('capture_qc') is not True
@@ -584,11 +663,12 @@ def main():
     mode.add_argument('--replay', type=Path, help='Re-execute the actions from a completed next-gate practice report in isolation')
     mode.add_argument('--backfill-gifs', action='store_true', help='Export GIFs of completed, QC-passing practice rollouts')
     variants = parser.add_mutually_exclusive_group()
+    variants.add_argument('--left-sleeve', action='store_true', help='Unscored preparation of an anatomical left-sleeve start')
     variants.add_argument('--anchored-right-cuff', action='store_true',
                           help='Test a stationary far grip and lateral right sleeve entry from a validated hand waypoint')
     variants.add_argument('--presentation', action='store_true', help='Run the registered bilateral hem presentation pilot on a validated hand waypoint')
     args = parser.parse_args()
-    if (args.presentation or args.anchored_right_cuff) and not args.parent:
+    if (args.presentation or args.anchored_right_cuff or args.left_sleeve) and not args.parent:
         parser.error('wrist variants require an explicit --parent hand-waypoint report')
     if args.backfill_gifs:
         for path in (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
@@ -608,7 +688,7 @@ def main():
             status = replay_actions(args.replay)
         else:
             path = args.parent.absolute() if args.parent else candidates()
-            status = train(path, presentation=args.presentation, anchored_right_cuff=args.anchored_right_cuff) if path else 'no_validated_start'
+            status = train(path, presentation=args.presentation, anchored_right_cuff=args.anchored_right_cuff, left_sleeve=args.left_sleeve) if path else 'no_validated_start'
         print(status, flush=True)
         if status == 'error':
             raise SystemExit(1)

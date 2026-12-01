@@ -3,26 +3,41 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
-import tempfile
 import time
 
-from PIL import Image
-
-from participant.collection.atlas import CAMERAS, GATES
+from participant.collection.atlas import CAMERAS, GATES, grounded_wrists, localized_wrist_schema
 from participant.collection.checkpoint import sha256
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
 
 CONTINUATIONS = practice.OUT / 'atlas-continuations'
 # Each change is checked against the current images by the actor and a separate reviewer.
-WRIST_METHODS = {
-    'unmask_second_lip': 'The near pad can hide the second sleeve lip even after lifting with the far grip anchored. '
-        'Change its view of the aperture: use a small working wrist roll to turn the pad face away from the mouth '
-        'while the far side supports the load. Trace both lips of the actual cuff and the same fingertips from two '
-        'views before moving that opening beyond the fingertips. Stop if a new safe physical test is unavailable.',
-    'opposite_visible_cuff': 'Begin with the opposite anatomical hand if both genuine cuff lips are visible there. '
-        'Maintain the supporting side, approach the chosen fingertips from the visible side and check that the '
-        'same cuff passes its wrist after settling. If no such aperture is visible, stop.',
+LEFT_PREP = 'left_sleeve'
+LEFT_GUIDE = ('The target is the mannequin wearer’s anatomical LEFT hand through the garment’s actual LEFT sleeve. '
+              'Trace the left forearm to fingertips and identify the true sleeve from the garment shoulder, seam '
+              'and separate opening in two views. Use an oblique sightline if the near pad obscures a lip. '
+              'Preserve the other supporting fold while admitting slack and positioning the left fingertips '
+              'between the two lips. Advance only the traced left cuff, then check its settled encirclement.')
+HAND_METHODS = {
+    'left_sleeve_reveal_from_hands': LEFT_GUIDE + ' First rotate the working pad out of the view of the two actual sleeve lips.',
+    'left_sleeve_below_fingertips': LEFT_GUIDE + ' Bring the near lip back in front of and slightly below the '
+        'left fingertips before opening laterally. Reposition the rim rather than dragging the body hem.',
+    'left_sleeve_slack_regrasp': LEFT_GUIDE + ' Keep the best support while feeding local slack. Select a '
+        'visible fold outside the true left cuff so the working pad no longer obscures its second lip.',
 }
+WRIST_METHODS = {
+    'anchor_left_present_right': 'Keep the already threaded anatomical left wrist inside its correct left sleeve. '
+        'Trace the garment’s separate right sleeve and both lips from a second view, bring the right opening '
+        'in front of the right fingertips, and advance with lateral slack while watching the seated left cuff.',
+    'oblique_right_cuff': 'Protect the seated left cuff and change the working wrist sightline so the near pad '
+        'exposes the second lip of the right sleeve. Feed the right fingertips between the visible lips; '
+        'advance only if the same right cuff passes the wrist and the left remains seated.',
+    'right_edge_regrasp': 'Support the seated left sleeve with slack. At the right sleeve pick a newly visible '
+        'outer fold outside its mouth, keep the right opening visible through regrasp, then align at fingertip '
+        'height. Stop when a changed physical test cannot be justified from the views.',
+}
+ANCHOR_RULE = (' Keep the left hand through the anatomical left sleeve at every boundary. If its seating '
+               'becomes uncertain change sightline before another pull. If it visibly leaves the sleeve, stop. '
+               'After both wrists are seated preserve both in distinct correct sleeves through downstream stages.')
 OTHER_METHODS = {
     'supported_progress': 'Retain the last independently verified relation while testing only the adjacent goal. '
         'Use a short motion with the opposite support steady and verify the contact after relaxing.',
@@ -32,11 +47,44 @@ OTHER_METHODS = {
 
 
 def target_for(gate):
+    if gate not in gates.GATE_ORDER or gates.GATE_ORDER.index(gate) < gates.GATE_ORDER.index('carried_to_hands'):
+        return None
     return gates.DRESSED if gate == 'both_shoulders' else gates.next_gate(gate)
 
 
 def method_options(target):
-    return WRIST_METHODS if target == 'one_wrist' else OTHER_METHODS
+    if target == 'one_wrist':
+        return HAND_METHODS
+    return WRIST_METHODS if target == 'both_wrists' else OTHER_METHODS
+
+
+def select_method(target, prior):
+    options = list(method_options(target))
+    used = {row.get('method', 'supported_progress') for _, row in prior}
+    for method in options:
+        if method not in used:
+            return method
+    # Another physical exposure is useful only if there is actual contact/visibility evidence to correct.
+    recent = sorted((r for _, r in prior if r.get('run_id')), key=lambda r: r.get('finished_utc') or '')
+    if len(recent) >= len(options) and all(not r.get('acknowledged_steps') for r in recent[-len(options):]):
+        return None
+    physical = [r for _, r in prior if r.get('acknowledged_steps', 0) > 0 and (r.get('last_review') or {}).get('evidence')]
+    if not physical:
+        return None
+    last = max(physical, key=lambda r: r.get('finished_utc') or '')
+    relation = (last.get('last_review') or {}).get('wrist_relation')
+    if relation in ('fingertip_outside', 'overhead_pass', 'loose_drape'):
+        preferred = options[-1]
+    elif relation == 'sightline_uncertain':
+        preferred = options[0]
+    else:
+        preferred = options[1]
+    prior_method = (last.get('method') or '').partition('--retry-')[0]
+    if preferred == prior_method:
+        preferred = options[(options.index(preferred) + 1) % len(options)]
+    attempt = 1 + sum(m is not None and m.startswith(preferred+'--retry-') for m in used)
+    return f'{preferred}--retry-{attempt}'
+
 
 
 def completed_by_slot():
@@ -64,14 +112,15 @@ def awaiting_next_gate(path, row):
 def select_start():
     """Freeze a verified parent and an unused change. Historical failures consume no new demo IDs."""
     history = completed_by_slot()
-    reports = [*practice.PRACTICE.glob('atlas-demo*-a*/*/report.json'),
-               *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/report.json')]
+    reports = [path for source in ('atlas-demo*-a*', gates.PILOT2_RUN)
+               for kind in ('*/report.json', '*/stabilized/report.json')
+               for path in practice.PRACTICE.glob(f'{source}/{kind}')]
     ranked = []
     for path in reports:
         data = practice.read(path)
         gate = data.get('gate')
         target = target_for(gate)
-        if not target or data.get('status') != 'validated' or not data.get('finished_utc'):
+        if not target or not qualified_parent(data):
             continue
         prior = history.get((data['slot_sha256'], target), [])
         prior = list(prior)
@@ -83,8 +132,7 @@ def select_start():
             continue
         if any(awaiting_next_gate(p, r) for p, r in prior):
             continue
-        used = {r.get('method', 'supported_progress') for _, r in prior}
-        method = next((m for m in method_options(target) if m not in used), None)
+        method = select_method(target, prior)
         if method:
             ranked.append((-gates.GATE_ORDER.index(gate), len(prior), str(path), method))
     for _, _, name, method in sorted(ranked):
@@ -104,7 +152,7 @@ def prior_evidence(path, source, target):
         if row.get('finished_utc') and row.get('source_slot_sha256') == source['slot_sha256']:
             history.append((previous, row))
     evidence = []
-    for previous, row in history:
+    for previous, row in sorted(history, key=lambda item: item[1].get('finished_utc') or ''):
         review = row.get('last_review') or {}
         if review.get('evidence'):
             evidence.append(dict(report=previous.relative_to(practice.OUT).as_posix(), sha256=sha256(previous),
@@ -113,37 +161,136 @@ def prior_evidence(path, source, target):
     return evidence
 
 
+def grounded_sides(review):
+    """Recompute both anatomical assignments from observed two-view traces."""
+    proofs = [p for p in review['wrist_proofs'] if p.get('correct_anatomical_sleeve') is True]
+    checked = grounded_wrists(dict(review, wrist_proofs=proofs), 'one_wrist')
+    return set(checked['seated_wrists'])
+
+
+def required_sides(gate):
+    return {'left_wrist'} if gate == 'one_wrist' else {'left_wrist', 'right_wrist'}
+
+
+def qualified_parent(source):
+    gate = source.get('gate')
+    if not target_for(gate) or source.get('status') != 'validated' or not source.get('finished_utc'):
+        return False
+    if gate == 'carried_to_hands':
+        orig = source.get('public_source_review') or {}
+        checked = source.get('review') or {}
+        return (orig.get('gate') == gate and orig.get('verdict') == 'retained' and
+                checked.get('same_contact') == checked.get('after_motion') == 'retained' and
+                all(len(set(r.get('views', [])) & set(CAMERAS)) >= 2 for r in (orig, checked)) and
+                bool(source.get('public_frame_sha256', {}).get('restored.jpg')))
+    proof = source.get('wrist_restore_proof') or {}
+    if (proof.get('verdict') != 'retained' or proof.get('left_retained_throughout') is not True or not source.get('slot_sha256')
+            or proof.get('slot_sha256') != source['slot_sha256']
+            or proof.get('checkpoint_step') != source.get('checkpoint_step')):
+        return False
+    hashes = source.get('public_frame_sha256', {})
+    required = {'source.jpg', 'restored.jpg', 'moved.jpg', 'settled.jpg'}
+    if 'stabilized' in source.get('source_kind', '') or source.get('source_kind') == gates.PILOT2_KIND:
+        required.add('replayed.jpg')
+    if not all(proof.get('frame_sha256', {}).get(n) == hashes.get(n) and hashes.get(n) for n in required):
+        return False
+    try:
+        return required_sides(gate) <= grounded_sides(proof)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def review_cuffs(folder, images, gate, context, *, preserve_left=True):
+    schema = localized_wrist_schema()
+    schema['properties']['left_retained_throughout'] = {'type':'boolean'}
+    schema['required'] = [*schema['required'], 'left_retained_throughout']
+    side = schema['properties']['wrist_proofs']['items']
+    side['properties']['correct_anatomical_sleeve'] = {'type':'boolean'}
+    side['required'].append('correct_anatomical_sleeve')
+    required = required_sides(gate)
+    aim = ('Prove the LEFT wrist in the anatomically LEFT sleeve. The right may be unthreaded.'
+           if len(required)==1 else 'Prove both wrists in the distinct, anatomically corresponding sleeves.')
+    prompt = (context + ' ' + aim + ' Check this stage as well: ' + GATES[gate] +
+              ' Trace each anatomical forearm, fingertips and wrist, then trace the actual cuff to its garment '
+              'side via the sleeve seam, body and neckline. Label the two true sleeve mouths opening_A/B '
+              'consistently in this review. A lower hem, overhead drape or the wrong sleeve fails. '
+              'For each side give two actual corroborating named views, and set correct_anatomical_sleeve '
+              'true only for the correct garment side. Set left_retained_throughout only when the same left '
+              'cuff is visible on the wrist in all panels. Retained requires the whole target in the settled '
+              'boundary, including all required sides. Describe evidence and any lost or occluded side in Korean.')
+    actor = practice.make_actor(folder)
+    try:
+        review = actor.invoke(prompt, images, schema)['decision']
+    finally:
+        actor.close()
+    named = set(review['views'])
+    if not named <= set(CAMERAS) or not review['evidence'].strip() or review['verdict'] not in practice.VERDICTS:
+        raise ValueError('invalid cuff review')
+    sides = grounded_sides(review)
+    judged = grounded_wrists(review, 'one_wrist' if len(required)==1 else 'both_wrists')
+    verdict = judged['verdict']
+    if verdict == 'retained' and (len(named)<2 or not required <= sides or (preserve_left and not review['left_retained_throughout'])):
+        verdict = 'uncertain'
+    side_status = {side: ('unconfirmed' if status == 'seated' and side not in sides else status)
+                   for side, status in judged['wrist_side_status'].items()}
+    return dict(review, gate=gate, verdict=verdict, seated_wrists=sorted(sides), wrist_side_status=side_status)
+
+
+def slot_wrist_review(folder, runtime, report):
+    names = ['source.jpg']
+    if 'replayed.jpg' in report['public_frame_sha256']:
+        names.append('replayed.jpg')
+    names += ['restored.jpg','moved.jpg','settled.jpg']
+    frames = [folder / n for n in names]
+    hashes = {n:sha256(folder/n) for n in names}
+    if any(v != report['public_frame_sha256'].get(k) for k,v in hashes.items()):
+        raise ValueError('wrist registration frames differ from the physical restore trial')
+    review = review_cuffs(runtime/'wrist-registration-reviewer', frames, report['gate'],
+                          'Panels show the original source, optional replay at the actual saved boundary, '
+                          'current reset from that slot, test lift and its neutral settle. Require the same '
+                          'sleeve contact in ALL panels through the actual reset and settled lift.')
+    return dict(review, slot_sha256=report['slot_sha256'], checkpoint_step=report['checkpoint_step'],frame_sha256=hashes)
+
+
 def review_start(parent, folder, source):
-    schema = {'type': 'object', 'additionalProperties': False, 'required': ['verdict', 'views', 'evidence'],
-              'properties': {'verdict': {'type': 'string', 'enum': list(practice.VERDICTS)},
-                             'views': {'type': 'array', 'items': {'type': 'string', 'enum': list(CAMERAS)}},
-                             'evidence': {'type': 'string'}}}
     reference, current = parent.parent / 'restored.jpg', folder / 'frames/000000.jpg'
     if sha256(reference) != source['public_frame_sha256']['restored.jpg']:
         raise ValueError('validated reference frame hash mismatch')
-    prompt = ('Compare two five-view camera panels: a validated source and the current reset at local step zero. '
-              'Does the current scene still show the same contact? ' + GATES[source['gate']] +
-              ' Require two named current views for retained. Use uncertain for occlusion, lost for visible failure. '
-              'Describe the actual contact and anatomical landmarks in Korean.')
-    with tempfile.TemporaryDirectory(dir=folder) as directory:
-        images = []
-        for index, jpg in enumerate((reference, current)):
-            png = Path(directory) / f'panel-{index}.png'
-            with Image.open(jpg) as frame:
-                frame.save(png)
-            images.append(png)
-        actor = practice.make_actor(folder / 'source-reviewer')
+    if source['gate'] == 'carried_to_hands':
+        schema = {'type':'object','additionalProperties':False,'required':['verdict','views','evidence'],
+                  'properties':{'verdict':{'type':'string','enum':list(practice.VERDICTS)},
+                                'views':{'type':'array','items':{'type':'string','enum':list(CAMERAS)}},
+                                'evidence':{'type':'string'}}}
+        actor = practice.make_actor(folder/'source-reviewer')
         try:
-            review = actor.invoke(prompt, images, schema)['decision']
+            review = actor.invoke('Compare the validated hand waypoint and the current reset. Confirm the same '
+                'garment opening at the identifiable hands and BOTH supported folds in two current views. '
+                'Report uncertain for occlusion, lost for a clear miss. Describe the evidence in Korean.',
+                [reference,current],schema)['decision']
         finally:
             actor.close()
-    views = set(review['views'])
-    if (review['verdict'] not in practice.VERDICTS or not views <= set(CAMERAS) or
-            not review['evidence'].strip()):
-        raise ValueError('invalid continuation source review')
-    if review['verdict'] == 'retained' and len(views) < 2:
-        review['verdict'] = 'uncertain'
+        views = set(review['views'])
+        if review['verdict'] not in practice.VERDICTS or not views <= set(CAMERAS) or not review['evidence'].strip():
+            raise ValueError('invalid restored hand waypoint review')
+        if review['verdict'] == 'retained' and len(views) < 2:
+            review['verdict'] = 'uncertain'
+    else:
+        review = review_cuffs(folder/'source-reviewer', [reference,current], source['gate'],
+                              'Panels show the validated reference reset and the new active reset at local step zero. '
+                              'The same required anatomical contacts and source stage must be present in BOTH panels.')
     return dict(review, reference_sha256=sha256(reference), current_sha256=sha256(current))
+
+
+def review_motion(folder, gate, prediction, start, immediate, settled):
+    frames = [folder/'frames'/f'{i:06d}.jpg' for i in (start, immediate, settled)]
+    context = ('Panels show before action, immediately after, and after neutral settling. '
+               'Judge actual changes independently of this prospective prediction: ' + prediction)
+    if gate != 'one_wrist':
+        context += ' Check that the left cuff remained on its original wrist throughout the interval.'
+    review = review_cuffs(folder/f'cuff-reviewer-{settled:06d}', frames, gate, context, preserve_left=gate != 'one_wrist')
+    left = review['wrist_side_status']['left_wrist']
+    lost_left = gate != 'one_wrist' and left in ('overhead_pass','loose_drape','fingertip_outside','first_wrist_lost')
+    return dict(review, start_step=start, action_end_step=immediate, settled_step=settled, source_anchor_lost=lost_left)
 
 
 def publish(folder, report):
@@ -171,17 +318,27 @@ def publish(folder, report):
 def run(folder, parent, method):
     source = gates.source_report(parent, terminal_source=True)
     target = target_for(source['gate'])
+    if not target or not qualified_parent(source):
+        raise ValueError('continuation requires a validated hand waypoint or a side-proven wrist at this checkpoint')
     options = method_options(target)
-    if method not in options:
+    base_method, suffix, retry = method.partition('--retry-')
+    if base_method not in options or (suffix and not (retry.isdecimal() and int(retry) > 0)):
         raise ValueError('invalid frozen method for the source gate')
     basis = prior_evidence(parent, source, target)
-    correction = options[method]
+    correction = options[base_method]
+    if target != 'one_wrist':
+        correction += ANCHOR_RULE
+    if suffix:
+        correction += ' This is a retry from the same verified source. Use the last independent failure below '
+        correction += 'to change contact, approach or camera angle before repeating the bounded physical proof.'
     if basis:
         correction += '\nPrevious independent public-camera observations; recheck in the present scene:\n' + '\n'.join(
             v['evidence'][:550] for v in basis[-3:])
     relative = parent.relative_to(practice.OUT).as_posix()
     meta = dict(run_id=folder.name, method=method, correction=correction, prior_trials=basis,
                 source_report=relative, source_checkpoint_step=source['checkpoint_step'])
+    if source.get('source_kind') == gates.PILOT2_KIND:
+        meta.update(source_kind=source['source_kind'], pilot_source=source['pilot_source'])
     waiting = dict(meta, parent_report=relative, parent_report_sha256=sha256(parent), source_run=source['source_run'],
                    source_gate=source['gate'], source_slot_sha256=source['slot_sha256'],
                    checkpoint_step=source['checkpoint_step'], target=target, status='waiting_resources',

@@ -8,28 +8,43 @@ from participant.ops import dressing_atlas as atlas
 
 
 class AtlasGroupTest(unittest.TestCase):
-    def test_boundary_preserves_ids_and_both_fresh_bridge_runs(self):
+    def test_boundary_preserves_ids_and_independent_fresh_and_checkpoint_sequences(self):
         rows = [atlas.fresh(side, demo, 7, 'elbows', attempt)
                 for side, demo, attempt in [('left', 21, 2), ('left', 23, 1), ('right', 24, 2),
                                             ('right', 26, 1), ('left', 25, 1), ('right', 28, 1)]]
         campaign = dict(completed=rows[:4], lanes=rows[4:])
         groups.activate(campaign)
         groups.activate(campaign)
-        self.assertEqual([r['display_id'] for r in rows], ['G2-021','G2-023','G2-024','G2-026','G3-F001','G3-F002'])
-        self.assertTrue(all(r['start_mode']=='fresh' for r in rows))
+        self.assertEqual([r['display_id'] for r in rows], ['G2-021','G2-023','G2-024','G2-026','G3-F001','G3-C001'])
+        self.assertTrue(all(r['start_mode']=='fresh' for r in rows[:-1]))
+        self.assertEqual(rows[-1]['start_mode'], 'checkpoint')
         self.assertEqual(rows[0]['run_id'], 'atlas-demo0021-a02')
-        self.assertTrue(rows[4]['bridge'] and rows[5]['bridge'])
+        self.assertFalse(any(r['bridge'] for r in rows))
+        self.assertEqual(groups.identify(dict(lane='left',demo=27))['display_id'], 'G3-F002')
 
     def test_never_relabels_an_existing_fresh_capture_as_continuation(self):
-        row=atlas.fresh('right', 30, 7, 'elbows')
+        row=atlas.fresh('right', 28, 7, 'elbows')
         row['started_at']='2026-12-01'
         with self.assertRaises(ValueError):
             groups.activate(dict(completed=[],lanes=[row]))
         self.assertNotIn('group_id',row)
 
+    def test_unstarted_right_reservation_can_be_released_without_touching_left(self):
+        row = atlas.fresh('right', 28, 9, 'elbows')
+        row['experiment'] = {'pair': 6}
+        pair = {'demos': {'right': 28, 'left': 27}}
+        campaign = dict(completed=[], lanes=[row], skill_experiment={'pairs': {'6': pair}})
+        with self.assertRaises(ValueError):
+            groups.activate(campaign, started_run_ids={row['run_id']})
+        groups.activate(campaign)
+        self.assertEqual(pair['demos'], {'left': 27})
+        self.assertNotIn('experiment', row)
+        self.assertIsNone(row['seed'])
+        self.assertEqual(row['display_id'], 'G3-C001')
+
     def test_checkpoint_avoids_fresh_allocator_and_preserves_retry_parent(self):
         campaign=dict(group_protocol=groups.PROTOCOL)
-        row=atlas.fresh('right',30,9,'elbows')
+        row=atlas.fresh('right',28,9,'elbows')
         with patch.object(atlas.experiment,'assign',side_effect=AssertionError):
             atlas.prepare_queued(campaign,row)
         self.assertEqual((row['display_id'],row['seed'],row['goal']),('G3-C001',None,'next_gate'))
@@ -44,7 +59,7 @@ class AtlasGroupTest(unittest.TestCase):
             self.assertNotIn('source_report',following)
 
     def test_queued_checkpoint_waits_for_a_real_source(self):
-        row=atlas.fresh('right',30,9,'next_gate')
+        row=atlas.fresh('right',28,9,'next_gate')
         groups.assign_identity(row)
         from participant.ops import atlas_continuation
         with patch.object(atlas_continuation,'select_start',return_value=None) as select:
@@ -55,7 +70,7 @@ class AtlasGroupTest(unittest.TestCase):
 
     def test_source_hash_and_checkpoint_step_are_frozen_before_execution(self):
         from participant.ops import atlas_continuation
-        row=atlas.fresh('right',30,9,'next_gate')
+        row=atlas.fresh('right',28,9,'next_gate')
         groups.assign_identity(row)
         with TemporaryDirectory() as tmp:
             root=Path(tmp)

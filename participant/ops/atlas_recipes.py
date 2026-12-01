@@ -103,6 +103,20 @@ def bottleneck(rows, goal):
     return max(histogram, key=histogram.get), histogram
 
 
+def fresh_variation(study, history, goal):
+    """Change one maneuver at the latest left-lane bottleneck, preferring the least tried option."""
+    base = catalog(study)[study.get('default_recipe', BASE)]
+    left = [row for row in training(history) if row['lane'] == 'left']
+    target, _ = bottleneck(left[-1:], goal)
+    options = [name for name, spec in HYPOTHESES.items() if spec[0] == target
+               and name not in base['factors'] and not (name == 'transport_short' and base['transport_limit'] <= 5)]
+    if not options:
+        return base, None
+    used = [(row.get('experiment') or {}).get('fresh_variation') for row in left]
+    factor = min(options, key=used.count)
+    return insert_recipe(study, base, factor), factor
+
+
 def pick_block(data, block, goal, analyst=None):
     study = data['skill_experiment']
     recipes = catalog(study)

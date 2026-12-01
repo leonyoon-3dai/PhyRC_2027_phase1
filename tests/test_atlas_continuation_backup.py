@@ -25,21 +25,26 @@ class ContinuationEvidence(unittest.TestCase):
             parent.write_text(json.dumps({'status':'validated','parent_training_report':trial.relative_to(out).as_posix(),
                                           'parent_training_sha256':backup.digest(trial)}))
             report = {'parent_report':parent.relative_to(out).as_posix(),'parent_report_sha256':backup.digest(parent)}
-            self.assertEqual(earned_parent(out, report),'G3-C001 (atlas-demo0030-a01) 12전이')
+            self.assertEqual(earned_parent(out, report),'G3-C002 (atlas-demo0030-a01) 12전이')
             trial.write_text('{}')
             self.assertIsNone(earned_parent(out,report))
 
     def test_unscored_rollout_roundtrip_and_parent_pose_provenance(self):
+        for origin, gate, step in [('atlas-demo0015-a01', 'carried_to_hands', 197),
+                                   (backup.PILOT2_RUN, 'one_wrist', 698)]:
+            with self.subTest(origin=origin):
+                self.check_roundtrip(origin, gate, step)
+
+    def check_roundtrip(self, origin, gate, step):
         with TemporaryDirectory() as tmp:
             base = Path(tmp)
             root, restored, staging, remote = (base/name for name in ('src','dst','staging','remote'))
             out = root/'output'
             rid = 'atlas-demo0030-a01'
-            origin = 'atlas-demo0015-a01'
             c = out/'atlas-continuations'/rid
-            parent = out/'atlas-practice'/origin/'carried_to_hands-000177/stabilized'
-            slot_dir = parent/'replay/checkpoints/milestone-carried_to_hands-000197'
-            slot = slot_dir/'slot_milestone-carried_to_hands-000197.npz'
+            parent = out/'atlas-practice'/origin/(f'{gate}-{step:06d}' if origin == backup.PILOT2_RUN else 'carried_to_hands-000177/stabilized')
+            slot_dir = parent/'replay/checkpoints'/f'milestone-{gate}-{step:06d}'
+            slot = slot_dir/f'slot_milestone-{gate}-{step:06d}.npz'
             settled = '2026-12-01T04:01:00+00:00'
 
             def put(p, value):
@@ -48,13 +53,13 @@ class ContinuationEvidence(unittest.TestCase):
                 return hashlib.sha256(p.read_bytes()).hexdigest()
 
             slot_hash = put(slot,b'stabilized pose')
-            receipt_hash = put(slot_dir/'receipt.json',{'observation_step':197})
+            receipt_hash = put(slot_dir/'receipt.json',{'observation_step':step})
             parent_hash = put(parent/'report.json',dict(status='validated',finished_utc=settled, source_run=origin,
-                gate='carried_to_hands',checkpoint_step=197,slot_path='/'+slot.relative_to(root).as_posix(),
+                gate=gate,checkpoint_step=step,slot_path='/'+slot.relative_to(root).as_posix(),
                 slot_sha256=slot_hash,slot_receipt_sha256=receipt_hash))
-            report = dict(status='uncertain', finished_utc=settled, source_run=origin, source_gate='carried_to_hands',
+            report = dict(status='uncertain', finished_utc=settled, source_run=origin, source_gate=gate,
                           source_slot_sha256=slot_hash, parent_report=(parent/'report.json').relative_to(out).as_posix(),
-                          parent_report_sha256=parent_hash, checkpoint_step=197, target='one_wrist',
+                          parent_report_sha256=parent_hash, checkpoint_step=step, target='both_wrists' if gate=='one_wrist' else 'one_wrist',
                           acknowledged_steps=2, capture_qc=True, fresh_evaluation=False,
                           model='gpt-6.2-astra',effort='ultra',last_review={'verdict':'uncertain'})
             put(c/'report.json',report)
@@ -67,9 +72,9 @@ class ContinuationEvidence(unittest.TestCase):
                 pass
             for i in range(3):
                 put(c/'frames'/f'{i:06d}.jpg',b'frame' + bytes([i]))
-            row = dict(run_id=rid,demo=30,lane='right',group_id='G3',display_id='G3-C001',start_mode='checkpoint',
+            row = dict(run_id=rid,demo=30,lane='right',group_id='G3',display_id='G3-C002',start_mode='checkpoint',
                        status='closed',started_at='2026-12-01T04:00:00+00:00',updated_at=settled,
-                       qc=True,step=2,source_checkpoint_step=197,evaluation_valid=False)
+                       qc=True,step=2,source_checkpoint_step=step,evaluation_valid=False)
             put(out/'atlas/campaign.json',dict(lanes=[],completed=[row]))
             staging.mkdir()
             with patch.object(backup,'ROOT',root), patch.object(backup,'source_names',return_value=[]):
@@ -100,8 +105,10 @@ class ContinuationEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'Continuation evidence differs'):
                     clean.verify(state,full=True)
             line = table_row(restored/'output',row)
-            self.assertIn('G3-C001',line)
-            self.assertIn('부모 197전이',line)
+            self.assertIn('G3-C002',line)
+            self.assertIn(f'부모 {step}전이',line)
+            if origin == backup.PILOT2_RUN:
+                self.assertIn('G1 Pilot 2',line)
             self.assertIn('신규 0스텝 화면 확인 | 2 |',line)
             self.assertIn('QC 통과 · 공식 채점 제외',line)
             self.assertNotIn('/50',line)

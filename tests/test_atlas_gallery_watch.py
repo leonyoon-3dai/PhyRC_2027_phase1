@@ -102,7 +102,7 @@ class GalleryWatchTest(unittest.TestCase):
             self.assertEqual(list((self.stage / 'media').iterdir()), [])
 
     def test_checkpoint_lineage_survives_reconciliation_without_a_fresh_score(self):
-        row = self.row(30, group_id='G3', display_id='G3-C001', start_mode='checkpoint',
+        row = self.row(30, group_id='G3', display_id='G3-C002', start_mode='checkpoint',
                        source_run='atlas-demo0024-a02', source_continuation_run='atlas-demo0028-a01',
                        source_gate='first_supported_grasp', source_checkpoint_step=79,
                        target_gate='two_supported_grasps', evaluation_valid=True, score=5.0)

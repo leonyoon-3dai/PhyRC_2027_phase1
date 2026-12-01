@@ -34,6 +34,17 @@ def simulate(data, index, candidate_points=5, has_motion=True):
 
 
 class Recipes(unittest.TestCase):
+    def test_fresh_variations_use_the_latest_left_failure_and_change_the_approach(self):
+        left = dict(lane='left', qc=True, reset_verified=True, evaluation_valid=True, actual_seed=19,
+                    reason='recovery_exhausted', verified_landmarks={'opening_lifted': 80})
+        right = dict(left, lane='right', verified_landmarks={'one_wrist': 95})
+        study = {}
+        first, factor = rr.fresh_variation(study, [left, right], 'elbows')
+        self.assertEqual((factor, first['transport_limit']), ('transport_short', 5))
+        retry = dict(left, experiment={'role': 'collection', 'fresh_variation': factor})
+        second, factor = rr.fresh_variation(study, [left, retry, right], 'elbows')
+        self.assertEqual((factor, second['factors']), ('transport_oblique', ['transport_oblique']))
+
     def test_single_change_frozen_and_partial_score_can_promote_only_with_actual_exposure(self):
         for observed in (True, False):
             data = cohort()

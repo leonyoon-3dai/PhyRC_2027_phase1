@@ -165,9 +165,6 @@ function refresh(){
  const continuous=window?.mode==='until_feedback' && window.status==='running';
  text($('#phaseSub'),state.drained?' 수집 마감 · 종료 시연 갤러리에서 다시 보기':closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
- const lanes=state.lanes||[];
- const bridge=lanes.some(l=>AtlasGroups.identify(l).bridge);
- text($('#lanePlan'),bridge?'전환 회차는 양쪽 모두 새 리셋입니다. 이후 왼쪽은 G3-F, 오른쪽은 G3-C로 이어갑니다.':'G3 운영 · 왼쪽 F는 새 리셋, 오른쪽 C는 검증된 체크포인트에서 시작합니다.');
  const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
  for(const l of displayedLanes()){
@@ -179,7 +176,7 @@ function refresh(){
   text(p.el.querySelector('h2'),AtlasGroups.caption(group));
   const lineage=p.el.querySelector('.lineage');
   lineage.hidden=group.mode!=='checkpoint';
-  if(!lineage.hidden)text(lineage,AtlasGroups.lineage(l)+(l.target_gate?' → '+(stages[l.target_gate]||l.target_gate):''));
+  if(!lineage.hidden)text(lineage,AtlasGroups.lineage(l)+(l.target_gate?' → '+AtlasGroups.target(l):''));
   const statusLabel=l.recovery?.active && l.status==='running'?'자동 복구 중':(labels[l.status]??l.status);
   text(p.el.querySelector('.status'),[statusLabel,group.mode!=='checkpoint'&&Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
   const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
@@ -236,7 +233,7 @@ function show(side){
     const href=AtlasGroups.galleryLink(run);
     if(href){const a=document.createElement('a');a.href=href;a.textContent=title+' · '+run+' ↗';body.append(a)}
    }
-   if(l.target_gate)line('검증 목표',stages[l.target_gate]||l.target_gate);
+   if(l.target_gate)line('검증 목표',AtlasGroups.target(l));
    line('평가 범위','복원 이후 신규 전이와 단계 검증');
   }
   if(l.experiment && group.mode!=='checkpoint'){
