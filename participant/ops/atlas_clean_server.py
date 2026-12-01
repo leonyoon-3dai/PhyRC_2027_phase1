@@ -173,7 +173,48 @@ def verify_continuation(row,files):
             raise ValueError(f"Continuation HDF5 count differs: {row['run_id']}")
     for i in (0,n):
         checked_file(folder/'frames'/f'{i:06d}.jpg')
-    parent = read(checked_file(OUT/report['parent_report'],report['parent_report_sha256']))
+    parent_path = checked_file(OUT/report['parent_report'],report['parent_report_sha256'])
+    parent = read(parent_path)
+    if parent.get('schema') == 'phyrc-atlas-branch-source-v1':
+        from participant.ops.atlas_branch_source import read_source
+        import numpy as np
+
+        def verify_end_cameras(path, source):
+            proof = read(checked_file(path.parent/'end-validation.json',source['end_validation_sha256']))
+            frames = (OUT/source['source_frame'],path.parent/'end-validation/restored.jpg',
+                      path.parent/'end-validation/settled.jpg')
+            for frame, digest in zip(frames,proof['frames_sha256'],strict=True):
+                checked_file(frame,digest)
+
+        parent = read_source(parent_path)
+        if (report.get('source_kind') != parent['kind'] or report.get('source_run') != parent['source_run']
+                or report.get('source_gate') != parent['source_gate']
+                or report.get('checkpoint_step') != parent['source_step']
+                or report.get('source_slot_sha256') != parent.get('slot_sha256')
+                or report.get('prefix_steps') != parent.get('prefix_steps',0)):
+            raise ValueError(f"Branch source differs: {row['run_id']}")
+        if parent['kind'] == 'seed_prefix':
+            actions = np.load(checked_file(folder/'prefix-actions.npy'), allow_pickle=False)
+            if actions.shape != (parent['prefix_steps'],2,9) or hashlib.sha256(actions.tobytes()).hexdigest() != parent['prefix_action_sha256']:
+                raise ValueError(f"Branch replay prefix differs: {row['run_id']}")
+            progress = read(checked_file(folder/'prefix-progress.json'))
+            frame = f"prefix-frames/{parent['prefix_steps']:06d}.jpg"
+            if progress.get('step') != progress.get('target') or progress.get('step') != parent['prefix_steps'] or progress.get('frame') != frame:
+                raise ValueError(f"Branch replay did not reach its boundary: {row['run_id']}")
+            checked_file(folder/frame, files.get((folder/frame).relative_to(ROOT).as_posix(),{}).get('sha256'))
+        if parent['kind'] == 'verified_end':
+            verify_end_cameras(parent_path,parent)
+        if parent.get('slot_path'):
+            slot = OUT/Path(parent['slot_path']).relative_to('/output')
+            checked_file(slot,parent['slot_sha256'])
+            checked_file(slot.parent/'receipt.json',parent['slot_receipt_sha256'])
+        if report.get('verified_end_source'):
+            expected = folder/'end-source.json'
+            if OUT/report['verified_end_source'] != expected:
+                raise ValueError(f"Branch end path differs: {row['run_id']}")
+            end = read_source(checked_file(expected,report['verified_end_source_sha256']))
+            verify_end_cameras(expected,end)
+        return
     if (parent.get('status') != 'validated' or parent.get('gate') != report.get('source_gate')
             or parent.get('source_run') != report.get('source_run')
             or parent.get('checkpoint_step') != report.get('checkpoint_step')
@@ -337,6 +378,21 @@ def resume(state):
             raise SystemExit('The systemd collector needs Codex device login for the current Unix account.')
         state['phase']='starting'
         save(STATE,state)
+    from participant.ops.atlas_groups import PAIRED_PROTOCOL
+    campaign = read(ATLAS/'campaign.json')
+    paired = campaign.get('group_protocol') == PAIRED_PROTOCOL
+    rows = campaign.get('lanes',[])
+    armed_pair = (paired and campaign.get('collection_window',{}).get('status') == 'armed'
+                  and {row.get('lane') for row in rows} == {'left','right'} and len(rows) == 2
+                  and all(row.get('branch_round') and row.get('status') == 'queued' for row in rows))
+    release = [PYTHON,ROOT/'participant/ops/dressing_atlas.py','--resume']
+    if paired:
+        timer = 'phyrc-atlas-restore-practice.timer'
+        if subprocess.run(['systemctl','cat',timer],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0:
+            run(['sudo','systemctl','disable','--now',timer])
+    if armed_pair and (ATLAS/'drain.json').is_file():
+        # A staged pair has no interrupted workers. The owned HOLD still fences both launches.
+        run(release)
     run([ROOT/'participant/ops/start_dressing_atlas.sh'])
     # First allow the supervisor to reconcile past incomplete captures with launches blocked.
     deadline=time.monotonic()+300
@@ -347,21 +403,23 @@ def resume(state):
         if time.monotonic()>deadline:
             raise SystemExit('Waiting for old lane reconciliation. The launch hold remains; retry resume.')
         time.sleep(1)
-    run([PYTHON,ROOT/'participant/ops/dressing_atlas.py','--resume'])
+    if not armed_pair or (ATLAS/'drain.json').is_file():
+        run(release)
     current=read(ATLAS/'campaign.json').get('collection_window',{})
     request=ATLAS/'window-request.json'
     if current.get('status') not in ('armed','running') and not request.exists():
         save(request,dict(id=uuid.uuid4().hex,requested_at=datetime.now(timezone.utc).isoformat(),
                           mode='until_feedback',duration_minutes=None))
     run([ROOT/'participant/ops/start_atlas_backup.sh'])
-    run([ROOT/'participant/ops/start_atlas_restore_practice.sh'])
+    if not paired:
+        run([ROOT/'participant/ops/start_atlas_restore_practice.sh'])
     guard(state)
     state['phase']='releasing'
     save(STATE,state)
     HOLD.unlink()
     state['phase']='running'
     save(STATE,state)
-    print('Fresh collection, checkpoint practice and private backups enabled. Check the two live lanes.')
+    print('The two campaign lanes and private backups are active.')
 
 
 def main():

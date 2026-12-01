@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import h5py
+import numpy as np
 
 from participant.ops import atlas_clean_server as clean
 from participant.ops.atlas_daily_review import earned_parent, table_row
@@ -14,6 +15,108 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_restored_prefix_clock_and_digest_are_independent_of_new_qc(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root/'output'
+            rid = 'atlas-demo0033-a01'
+            folder = out/'atlas-continuations'/rid
+            policy = folder/'rollout/policy.hdf5'
+            policy.parent.mkdir(parents=True)
+            with h5py.File(policy,'w') as h:
+                h.create_dataset('data/demo_0/actions',shape=(2,18))
+            with h5py.File(folder/'rollout/audit.hdf5','w'):
+                pass
+            (folder/'frames').mkdir()
+            for step in (0,2):
+                (folder/'frames'/f'{step:06d}.jpg').write_bytes(b'frame')
+            prefix = np.zeros((239,2,9),dtype='float32')
+            np.save(folder/'prefix-actions.npy',prefix)
+            (folder/'prefix-frames').mkdir()
+            (folder/'prefix-frames/000239.jpg').write_bytes(b'replay boundary')
+            (folder/'prefix-progress.json').write_text(json.dumps(dict(step=239,target=239,
+                                                                       frame='prefix-frames/000239.jpg')))
+            parent = out/'atlas-branches/sources/26-prefix-239.json'
+            parent.parent.mkdir(parents=True)
+            donor = dict(schema='phyrc-atlas-branch-source-v1',kind='seed_prefix',source_run='atlas-demo0026-a01',
+                         source_gate='carried_to_hands',source_step=239,prefix_steps=239,
+                         prefix_action_sha256=hashlib.sha256(prefix.tobytes()).hexdigest())
+            parent.write_text(json.dumps(donor))
+            report = dict(fresh_evaluation=False,capture_qc=True,acknowledged_steps=2,finished_utc='closed',
+                          parent_report=parent.relative_to(out).as_posix(),parent_report_sha256=backup.digest(parent),
+                          source_kind='seed_prefix',source_run=donor['source_run'],source_gate=donor['source_gate'],
+                          checkpoint_step=239,prefix_steps=239)
+            (folder/'report.json').write_text(json.dumps(report))
+            (folder/'rollout/validation.json').write_text(json.dumps(dict(quality_passed=True,
+                                                    validated_transitions=2,total_transitions=2)))
+            files = {f.relative_to(root).as_posix():{'sha256':backup.digest(f)}
+                     for f in out.rglob('*') if f.is_file()}
+            with patch.multiple(clean,ROOT=root,OUT=out), patch(
+                    'participant.ops.atlas_branch_source.read_source',return_value=donor):
+                clean.verify_continuation(dict(run_id=rid,step=2),files)
+                prefix[0,0,0] = 1
+                np.save(folder/'prefix-actions.npy',prefix)
+                with self.assertRaisesRegex(ValueError,'Branch replay prefix differs'):
+                    clean.verify_continuation(dict(run_id=rid,step=2),files)
+
+    def test_branch_snapshot_includes_exact_donor_and_separate_prefix_and_final_evidence(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def put(name, value):
+                path = root/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(value if isinstance(value, bytes) else json.dumps(value).encode())
+                return backup.digest(path)
+
+            donor = {'slot_path':'/'+backup.ORIGINAL_SLOT, 'source_step':203,
+                     'slot_sha256':put(backup.ORIGINAL_SLOT,b'original'),
+                     'slot_receipt_sha256':put(backup.ORIGINAL_RECEIPT,{'observation_step':203})}
+            descriptors = ('output/atlas-branches/sources/26-slot-203.json',
+                           'output/atlas-branches/sources/26-prefix-239.json',
+                           'output/atlas-branches/campaign-before-g3.json')
+            for name in descriptors:
+                put(name,donor)
+            branch = 'output/atlas-continuations/atlas-demo0033-a01/'
+            paths = ['prefix-progress.json','prefix-actions.npy','prefix-frames/000239.jpg',
+                     'end-source.json','end-validation.json','end-validation/restored.jpg',
+                     'end-validation/settled.jpg','rollout/checkpoints/branch-end-000008/receipt.json',
+                     'rollout/checkpoints/branch-end-000008/slot_branch-end-000008.npz']
+            for item in paths + ['end-validation/reviewer.json','prefix-frames/actor.jpg',
+                                 'rollout/checkpoints/branch-end-000008/slot_branch-end-000009.npz']:
+                put(branch+item,{} if item.endswith('.json') else b'evidence')
+            with patch.object(backup, 'ROOT',root), patch.object(backup,'source_names',return_value=[]):
+                files, _ = backup.snapshot({},root/'copy')
+                self.assertEqual(set(files), {backup.ORIGINAL_SLOT,backup.ORIGINAL_RECEIPT,*descriptors,
+                                              *(branch+item for item in paths)})
+                put(backup.ORIGINAL_SLOT,b'changed')
+                with self.assertRaisesRegex(ValueError,'Original Atlas 26 source digest differs'):
+                    backup.snapshot({},root/'new-copy')
+
+    def test_live_candidate_snapshot_checks_its_own_slot_and_receipt(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rid = 'atlas-demo0030-a01'
+            for kind in ('operator-traces', 'atlas-continuations'):
+                index = root/'output'/kind/rid/'wrist-candidates.json'
+                index.parent.mkdir(parents=True)
+                capture = root/'output/collections'/rid if kind == 'operator-traces' else index.parent/'rollout'
+                folder = capture/'checkpoints/candidate-wrist-000004'
+                folder.mkdir(parents=True)
+                slot = folder/'slot_candidate-wrist-000004.npz'
+                slot.write_bytes(b'candidate')
+                receipt = folder/'receipt.json'
+                receipt.write_text('{}')
+                entry = dict(status='saved', step=4, slot_path='/'+slot.relative_to(root).as_posix(),
+                             slot_sha256=backup.digest(slot), slot_receipt_sha256=backup.digest(receipt))
+                index.write_text(json.dumps(dict(schema='phyrc-atlas-wrist-candidates-v1', run_id=rid,
+                                                 candidates={'000004': entry})))
+            with patch.object(backup, 'ROOT', root), patch.object(backup, 'source_names', return_value=[]):
+                files, _ = backup.snapshot({}, root/'copy')
+                self.assertEqual(len([p for p in files if 'candidate' in p]), 6)
+                slot.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'Candidate checkpoint hash differs'):
+                    backup.snapshot({}, root/'bad-copy')
+
     def test_earned_pose_lists_hash_verified_immediate_continuation(self):
         with TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -25,7 +128,7 @@ class ContinuationEvidence(unittest.TestCase):
             parent.write_text(json.dumps({'status':'validated','parent_training_report':trial.relative_to(out).as_posix(),
                                           'parent_training_sha256':backup.digest(trial)}))
             report = {'parent_report':parent.relative_to(out).as_posix(),'parent_report_sha256':backup.digest(parent)}
-            self.assertEqual(earned_parent(out, report),'G3-C002 (atlas-demo0030-a01) 12전이')
+            self.assertEqual(earned_parent(out, report),'atlas-demo0030-a01 12전이')
             trial.write_text('{}')
             self.assertIsNone(earned_parent(out,report))
 
@@ -105,7 +208,7 @@ class ContinuationEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'Continuation evidence differs'):
                     clean.verify(state,full=True)
             line = table_row(restored/'output',row)
-            self.assertIn('G3-C002',line)
+            self.assertIn('G2-030',line)
             self.assertIn(f'부모 {step}전이',line)
             if origin == backup.PILOT2_RUN:
                 self.assertIn('G1 Pilot 2',line)

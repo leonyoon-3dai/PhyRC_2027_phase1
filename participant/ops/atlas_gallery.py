@@ -56,6 +56,9 @@ REASONS = {
 }
 FPS = 20
 SIZE = (768, 552)
+GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branch_round', 'branch_source', 'source_kind',
+                'source_run', 'source_continuation_run', 'source_gate', 'source_checkpoint_step', 'source_slot_sha256',
+                'target_gate', 'verified_stage', 'start_only_observation', 'wrist_levels', 'end_validation')
 
 
 def verify_video(path, count):
@@ -132,8 +135,13 @@ def summary(row, rid):
     else:
         first, last = source
     start = []
-    checkpoint = row.get('group_id') == 'G3' and row.get('start_mode') == 'checkpoint'
-    if checkpoint:
+    checkpoint = row.get('start_mode') == 'checkpoint'
+    source_methods = {'seed_prefix':'원본 동작 재생', 'snapshot':'저장 슬롯 복원', 'verified_end':'검증된 종료 자세 복원'}
+    if checkpoint and row.get('source_kind') in source_methods:
+        start.append(source_methods[row['source_kind']])
+        if row.get('source_run') and type(row.get('source_checkpoint_step')) is int:
+            start.append(f"{row['source_run']} · {row['source_checkpoint_step']}전이")
+    elif checkpoint:
         start.append('승인된 체크포인트 복원' if row.get('source_run') else '복원 원본 대기')
     elif row.get('reset_verified') is True:
         # Atlas fresh_start.verify_reset accepts a reset only after checking the
@@ -161,10 +169,16 @@ def summary(row, rid):
                   elapsedSeconds=elapsed, first=first, last=last, score=score if score_valid else None,
                   scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
     if row.get('group_id') in ('G2', 'G3'):
-        for key in ('group_id', 'display_id', 'start_mode', 'bridge', 'source_run', 'source_continuation_run', 'source_gate',
-                    'source_checkpoint_step', 'target_gate', 'verified_stage', 'start_only_observation'):
+        for key in GROUP_FIELDS:
             if row.get(key) is not None:
                 record[key] = row[key]
+        if isinstance(record.get('end_validation'), dict):
+            result = record['end_validation']
+            record['end_validation'] = {k: result[k] for k in ('qualified', 'source_gate', 'wrist_levels') if k in result}
+        if not record.get('wrist_levels') and isinstance(row.get('diagnostic'), dict) and row['diagnostic'].get('wrist_levels'):
+            record['wrist_levels'] = row['diagnostic']['wrist_levels']
+        if row.get('group_id') == 'G3' and re.fullmatch(r'G3-[FC]\d+', row.get('display_id', '')):
+            record.update(group_id='G2', display_id=f'G2-{int(RUN_ID.fullmatch(rid)[1]):03d}')
     observation = row.get('observation')
     if checkpoint and not observation and isinstance(row.get('diagnostic'), dict):
         observation = row['diagnostic'].get('evidence')
@@ -254,6 +268,7 @@ def append_gallery(state_file, media_dir, output, through):
                     raise ValueError(f'{rid}: archived transition range differs from closeout')
                 if entry.get('observation'):
                     archived['observation'] = entry['observation']
+                archived.update({k: entry[k] for k in GROUP_FIELDS if k in entry})
                 continue
             if row.get('qc') is True:
                 source = media_dir / f'{rid}.mp4'

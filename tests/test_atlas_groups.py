@@ -29,7 +29,7 @@ class AtlasGroupTest(unittest.TestCase):
         self.assertEqual(rows[-1]['start_mode'], 'checkpoint')
         self.assertEqual(rows[0]['run_id'], 'atlas-demo0021-a02')
         self.assertFalse(any(r['bridge'] for r in rows))
-        self.assertEqual(groups.identify(dict(lane='left',demo=27))['display_id'], 'G3-F002')
+        self.assertEqual(groups.legacy_identify(dict(lane='left',demo=27))['display_id'], 'G3-F002')
 
     def test_never_relabels_an_existing_fresh_capture_as_continuation(self):
         row=atlas.fresh('right', 28, 7, 'elbows')

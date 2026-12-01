@@ -116,6 +116,23 @@ class GalleryWatchTest(unittest.TestCase):
         self.assertTrue(self.sync([row]))
         self.assertEqual(saved, self.site.doc['demos'][0]['attempts'][0])
 
+    def test_regrouping_preserves_checkpoint_provenance_and_immutable_media(self):
+        old = self.row(28, attempt=4, group_id='G3', display_id='G3-C001', start_mode='checkpoint',
+                       source_run='atlas-demo0021-a01', source_checkpoint_step=219, source_gate='carried_to_hands',
+                       target_gate='one_wrist', evaluation_valid=False)
+        (self.root / (old['run_id'] + '.mp4')).write_bytes(b'old recording')
+        with patch.object(watch.gallery, 'video_fields', side_effect=self.encode) as encode:
+            self.assertTrue(self.sync([old]))
+            prior = self.site.doc['demos'][0]['attempts'][0]
+            prior.update(group_id='G3', display_id='G3-C001')
+            first = prior.copy()
+            assets = self.site.doc['assets'].copy()
+            self.assertTrue(self.sync([old]))
+            current = self.site.doc['demos'][0]['attempts'][0]
+            self.assertEqual(current, {**first, 'group_id':'G2', 'display_id':'G2-028'})
+            self.assertEqual(self.site.doc['assets'], assets)
+            self.assertEqual(encode.call_count, 1)
+
     def test_private_startup_record_removes_only_its_empty_public_placeholder(self):
         aborted = {**self.row(28), 'step': 0, 'qc': False, 'reason': 'technical_interruption'}
         observed = {**aborted, 'attempt': 2, 'run_id': 'atlas-demo0028-a02',

@@ -6,7 +6,8 @@ let demos = [];
 let shown = 0;
 let playing = null;
 const requested = new URLSearchParams(location.search).get('group');
-const filter = ['G2', 'G3', 'G3-F', 'G3-C'].includes(requested) ? requested : 'all';
+const prior = requested === 'G3-F' || requested === 'G3-C';
+const filter = prior ? 'G2' : ['G2', 'G3', 'G3-L', 'G3-R'].includes(requested) ? requested : 'all';
 const groupFilter = filter.startsWith('G3') ? 'G3' : filter;
 document.querySelector('[data-group="' + groupFilter + '"]').setAttribute('aria-current', 'page');
 document.querySelector('.modes').hidden = groupFilter !== 'G3';
@@ -16,8 +17,8 @@ document.querySelector('.offline-download').hidden = groupFilter === 'G3';
 function matches(record) {
   const info = AtlasGroups.identify(record);
   if (filter === 'all') return true;
-  if (filter === 'G3-F') return info.group === 'G3' && info.mode === 'fresh';
-  if (filter === 'G3-C') return info.group === 'G3' && info.mode === 'checkpoint';
+  if (filter === 'G3-L') return info.group === 'G3' && info.lane === 'left';
+  if (filter === 'G3-R') return info.group === 'G3' && info.lane === 'right';
   return info.group === filter;
 }
 
@@ -71,10 +72,13 @@ function attemptDetails(record, heading, gif, mp4) {
   content.append(element('h3', 'attempt-heading', AtlasGroups.caption(info) + ' · 시도 ' + (attempt || heading)));
 
   const details = element('dl');
-  if (info.mode === 'checkpoint') {
+  if (AtlasGroups.hasSource(record)) {
     field(details, '복원 출발점', AtlasGroups.lineage(record));
     if (record.target_gate) field(details, '검증 목표', AtlasGroups.target(record));
     if (record.verified_stage) field(details, '확인한 단계', AtlasGroups.stages[record.verified_stage] || record.verified_stage);
+    const wrists = AtlasGroups.wrists(record);
+    if (wrists) field(details, '손목별 판독', wrists);
+    if (record.end_validation?.qualified === true) field(details, '다음 출발점', '종료 자세 재검증 통과');
   }
   field(details, '시작 조건', record.start || '기록 없음');
   field(details, '종료 조건', record.end || '기록 없음');
@@ -84,7 +88,7 @@ function attemptDetails(record, heading, gif, mp4) {
   field(metrics, '전이 구간', range ? record.first + '–' + record.last : '기록 없음');
   field(metrics, '실행 시간', duration(record.elapsedSeconds));
   field(metrics, '시뮬레이션', range ? Number(((record.last - record.first) / 20).toFixed(2)) + '초' : '기록 없음');
-  if (info.mode === 'checkpoint') field(metrics, '평가 범위', '복원 후 단계 검증');
+  if (AtlasGroups.hasSource(record)) field(metrics, '평가 범위', '출발 자세 이후의 단계 검증');
   else if (record.scoreValid === true && Number.isFinite(record.score)) {
     field(metrics, '로컬 평가', record.score + '/50점');
     if (typeof record.success === 'boolean') field(metrics, '착의 성공', record.success ? '달성' : '미달');
@@ -93,7 +97,7 @@ function attemptDetails(record, heading, gif, mp4) {
   }
   content.append(details, metrics);
   const links = element('div', 'links');
-  if (info.mode === 'checkpoint') {
+  if (AtlasGroups.hasSource(record)) {
     const parent = AtlasGroups.galleryLink(record.source_continuation_run);
     const capture = AtlasGroups.galleryLink(record.source_run);
     if (parent) links.append(link(parent, '직전 복원 시연 · ' + record.source_continuation_run + ' ↗'));
@@ -260,7 +264,7 @@ async function loadCatalog() {
   }
   document.querySelector('#count').textContent = demos.length + '개 시연 · 시연 번호 내림차순';
   notice.hidden = demos.length > 0;
-  if (!demos.length) notice.textContent = filter === 'G3-C' ? '아직 종료된 체크포인트 이어가기 시연이 없습니다.' : '이 그룹에 등록된 종료 시연이 없습니다.';
+  if (!demos.length) notice.textContent = groupFilter === 'G3' ? '아직 종료된 G3 좌우 비교 시연이 없습니다.' : '이 그룹에 등록된 종료 시연이 없습니다.';
   renderThrough(Math.max(pageSize, demos.findIndex(demo => demo.number === oldestShown) + 1));
   if (!loaded) revealHash();
   else if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - top);

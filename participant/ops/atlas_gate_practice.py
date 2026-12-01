@@ -30,6 +30,7 @@ VELOCITY_LIMIT = .30
 ANCHORED_RIGHT_CUFF = 'anchored_right_cuff'
 PILOT2_STEP = 698
 PILOT2_KIND = 'pilot2_historical_replay'
+PILOT2_DERIVED = 'pilot2_stabilized_descendant'
 # Member digests from the checksum-verified private Pilot 2 episode and frame archive.
 PILOT2_POLICY_SHA = '3b2afa183e45f0cf5d9cc0e6d2fd323a57e1b31285e8f3b14ce43c008267eb64'
 PILOT2_FRAME_SHA = '9e5b21da2af1d73e56e5e6e130e6ef0dce935e37483f4acca55fa52a2cd1a74f'
@@ -125,9 +126,13 @@ def earned_candidate(*, conditioned=False, continuation_only=False):
     return None
 
 
-def verify_pilot_source(path, source, slot):
-    from participant.ops.atlas_continuation import qualified_parent
-    if not qualified_parent(source):
+def verify_pilot_source(path, source, slot, *, historical_evidence=False):
+    from participant.ops.atlas_continuation import qualified_parent, wrist_proof_matches
+    if historical_evidence:
+        if (source['status'] != 'uncertain' or source['source_kind'] != PILOT2_KIND or not source.get('finished_utc')
+                or not wrist_proof_matches(source)):
+            raise ValueError('Pilot 2 lineage needs the reviewed historical source')
+    elif not qualified_parent(source):
         raise ValueError('Pilot 2 requires anatomically verified sleeve retention')
     kind = source['source_kind']
     if kind in ('earned_practice_slot', 'stabilized_earned_slot'):
@@ -155,10 +160,31 @@ def verify_pilot_source(path, source, slot):
     if type(attempt) is not int or attempt < 1:
         raise ValueError('invalid Pilot 2 registration attempt')
     work = path.parent if attempt == 1 else path.parent / f'retry-{attempt:03d}'
-    if (kind != PILOT2_KIND or path != practice.PRACTICE / PILOT2_RUN / 'one_wrist-000698/report.json'
-            or source['checkpoint_step'] != PILOT2_STEP or source['gate'] != 'one_wrist'
-            or slot != work / 'replay/checkpoints/milestone-one_wrist-000698/slot_milestone-one_wrist-000698.npz'):
+    original_report = practice.PRACTICE / PILOT2_RUN / 'one_wrist-000698/report.json'
+    derived = kind == PILOT2_DERIVED
+    step = source['checkpoint_step']
+    key = f'milestone-one_wrist-{step:06d}'
+    if (source['gate'] != 'one_wrist' or source['settled_step'] != PILOT2_STEP
+            or slot != work / 'replay/checkpoints' / key / ('slot_'+key+'.npz')):
         raise ValueError('unrecognized Pilot 2 registration')
+    if derived:
+        parent = practice.read(original_report)
+        conditioning = source.get('conditioning') or []
+        if (path != original_report.parent/'stabilized/report.json' or source['registration_reference'] != 'new_conditioned_boundary'
+                or not conditioning or conditioning[-1]['step'] != step or conditioning[-1]['quiet_blocks'] < 2
+                or not 0 < step <= practice.MAX_EXTRA_NEUTRAL or source['parent_report'] != original_report.relative_to(practice.OUT).as_posix()
+                or source['parent_report_sha256'] != sha256(original_report) or source['parent_slot_sha256'] != parent['slot_sha256']
+                or source['slot_sha256'] == parent['slot_sha256'] or source['pilot_source'] != parent['pilot_source']
+                or source['replay_lineage'] != parent['replay_lineage'] or not practice.within_pose_limit(source['parent_restore_repeatability'])):
+            raise ValueError('Pilot 2 conditioned boundary differs from its reviewed parent')
+        parent_slot = practice.OUT / Path(parent['slot_path']).relative_to('/output')
+        verify_pilot_source(original_report,parent,parent_slot,historical_evidence=True)
+        original_receipt = verify_checkpoint(parent_slot,source_group=PILOT2_RUN)
+        if (original_receipt['slot_sha256'] != parent['slot_sha256'] or original_receipt['observation_step'] != PILOT2_STEP
+                or sha256(parent_slot.parent/'receipt.json') != parent['slot_receipt_sha256']):
+            raise ValueError('Pilot 2 historical held receipt mismatch')
+    elif kind != PILOT2_KIND or path != original_report or step != PILOT2_STEP:
+        raise ValueError('unrecognized Pilot 2 historical boundary')
     receipt = practice.read(practice.ROOT / 'docs/active/20261125-demo1-18-private-backup.json')
     original = next(row for row in receipt['runs'] if row['run_id'] == PILOT2_RUN)
     expected = dict(dataset='phyrc-dressing-pilot-45', demo=2, source_run=PILOT2_RUN, source_step=PILOT2_STEP,
@@ -172,11 +198,18 @@ def verify_pilot_source(path, source, slot):
             or lineage['source_steps'] != expected['validated_transitions'] or lineage['replay_steps'] != PILOT2_STEP
             or lineage['source_policy_sha256'] != PILOT2_POLICY_SHA
             or source['public_frame_sha256']['source.jpg'] != PILOT2_FRAME_SHA
-            or not practice.within_pose_limit(source['original_to_replayed'])
-            or practice.classify(source['review'], source['reset_drift'], source['probe_motion'],
-                                 np.asarray(source['probe_action'])[:, 3] > 0) != 'validated'):
+            or source['review']['same_contact'] != 'retained' or source['review']['after_motion'] != 'retained'
+            or len(set(source['review']['views']) & set(CAMERAS)) < 2):
         raise ValueError('Pilot 2 replay differs from pinned source')
-    for name in ('source.jpg', 'replayed.jpg', 'restored.jpg', 'moved.jpg', 'settled.jpg'):
+    if not historical_evidence:
+        if (not derived and not practice.within_pose_limit(source['original_to_replayed'])
+                or practice.classify(source['review'],source['reset_drift'],source['probe_motion'],
+                                     np.asarray(source['probe_action'])[:,3]>0) != 'validated'):
+            raise ValueError('Pilot 2 boundary failed physical pose or lift registration')
+    filenames = ['source.jpg', 'replayed.jpg', 'restored.jpg', 'moved.jpg', 'settled.jpg']
+    if derived:
+        filenames.append('precondition.jpg')
+    for name in filenames:
         frame = path.parent / name
         if frame.is_symlink() or sha256(frame) != source['public_frame_sha256'][name]:
             raise ValueError('Pilot 2 validation camera checksum mismatch')
@@ -311,6 +344,7 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     previous_side = None
     rejection = None
     insertion_seen = False
+    declined = False
     for index in range(report.get('max_decisions', MAX_DECISIONS)):
         practice.check_window()
         start = sim.observation_step
@@ -319,8 +353,11 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             payload, images = prepare_observation(obs, Path(tmp) / 'current')
             if index == 0:
-                reference_dir = (practice.OUT / report['parent_report']).parent if report.get('parent_report') else folder.parent
-                images.append(reference_dir / 'restored.jpg')
+                if report.get('source_reference_frame'):
+                    images.append(practice.OUT/report['source_reference_frame'])
+                else:
+                    reference_dir = (practice.OUT / report['parent_report']).parent if report.get('parent_report') else folder.parent
+                    images.append(reference_dir / 'restored.jpg')
             prompt = guidance + '\nCURRENT public observation: ' + json.dumps(payload, ensure_ascii=False)
             if last_evidence:
                 prompt += '\nPrevious motion test in this episode: ' + json.dumps(last_evidence, ensure_ascii=False)
@@ -359,13 +396,26 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             if (last_evidence or {}).get('contact_issue') == 'unsafe':
                 return 'uncertain'
             try:
-                if not decision['continue'] or (decision['source_contact'] != 'retained' and decision['purpose'] != 'observe'):
-                    raise ValueError('Inspect using stationary observe, or choose a safe bounded motion from the review')
+                if not decision['continue']:
+                    if declined or report.get('acknowledged_steps',0):
+                        return 'uncertain' if report.get('last_review') else 'policy_no_motion'
+                    declined = True
+                    raise ValueError('No action was sent. For a safe inspection use continue=true, purpose=observe, '
+                                     'side=left_wrist or right_wrist, steps=1, all 18 commands zero. If no safe '
+                                     'change or useful inspection remains, choose continue=false to close this trial.')
+                if decision['source_contact'] != 'retained' and decision['purpose'] != 'observe':
+                    raise ValueError('For unconfirmed support, use continue=true, purpose=observe, steps=1, '
+                                     'name the inspected anatomical side and keep every channel zero.')
                 if not decision['prediction'].strip() or len(set(decision['views']) & set(CAMERAS)) < 2:
                     raise ValueError('Identify two current cameras and predict the settled result')
                 action = validate_action(named_actions.pack(decision['action']), decision['steps'])
                 micro.validate(action,decision['steps'],purpose=decision['purpose'],side=decision['side'],
                                cue=last_evidence or {},previous_side=previous_side,closed_grips=atlas_skills.closed_grips(obs))
+                if report.get('branch_source'):
+                    from participant.ops import atlas_branch
+                    prior=[t for h in report.get('prior_same_source_trials',[]) for t in h['tests']]
+                    atlas_branch.forbid_repeated_reveal(action,decision,last_evidence or {},
+                                                        prior+atlas_branch.observed_actions(actions[:-1]))
             except ValueError as exc:
                 item['held_without_motion'] = rejection = str(exc)
                 practice.write(folder/'actions.json',actions)
@@ -420,6 +470,11 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         write_report(folder, report, on_update)
         if decision['steps'] > MAX_ACTION_STEPS:
             review = dict(verdict='uncertain', views=[], evidence='긴 준비 이송 완료. 현재 시야로 2–5스텝 확인 동작을 선택하십시오.')
+        elif report.get('branch_source'):
+            from participant.ops import atlas_branch
+            report['activity']='independent_review'
+            write_report(folder,report,on_update)
+            review=atlas_branch.interval(folder,source,report,decision,start,immediate,settled,action,physical)
         elif target == DRESSED:
             report['activity'] = 'independent_review'
             write_report(folder, report, on_update)
@@ -454,10 +509,33 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         item['independent_review'] = last_evidence = review
         report['last_review'] = review
         practice.write(folder / 'actions.json', actions)
+        if wrist_micro and review.get('candidate_sides'):
+            from participant.collection import atlas_wrist_candidates as candidates
+            from participant.collection.codex_client import SimulatorRequestRejected
+            candidate = candidates.save(sim,obs,review=review,action=action,run_id=report['run_id'],
+                source_group=source.get('source_group',source['source_run']),out=practice.OUT,rollout=folder/'rollout',trace=folder,
+                frames=frames,rejected=SimulatorRequestRejected,parent_report=report['parent_report'],
+                parent_slot=source['slot_sha256'])
+            if candidate:
+                item['wrist_candidate'] = report['wrist_candidate'] = dict(
+                    step=settled,status=candidate['status'],basis=candidate['basis'],sides=candidate['sides'])
+                practice.write(folder/'actions.json',actions)
+                write_report(folder,report,on_update)
         if review.get('source_anchor_lost') or (wrist_micro and review.get('contact_issue') == 'slipped_wrist'):
             return 'lost'
         if wrist_micro and review.get('contact_issue') == 'unsafe':
             return 'uncertain'
+        if report.get('branch_source'):
+            if not review.get('branch_advance'):
+                continue
+            key=f'branch-end-{settled:06d}'
+            sim.dispatch('hold',{'hold_id':key,'reason':'independently reviewed branch advance'})
+            end=sim.dispatch('save_checkpoint',{'key':key})['checkpoint']
+            if end['observation_step']!=settled or end['simulation_time_s']!=obs['simulation_time_s']:
+                raise RuntimeError('Branch endpoint differed from its observed settled boundary')
+            report.update(acquired_checkpoint=end,acquired_public_pose=practice.recorded_pose(obs),
+                          acquired_reference_sha256=sha256(frames/f'{settled:06d}.jpg'))
+            return 'retained' if review['verdict']=='retained' else 'progressed'
         if review['verdict'] == 'retained':
             if target in (atlas_presentation.FACTOR, DRESSED):
                 return 'retained'
@@ -471,6 +549,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                           acquired_slot_restore_status='pending',
                           acquired_restore_result='restore-result.json')
             return 'retained'
+    if wrist_micro and not report.get('acknowledged_steps') and not report.get('last_review'):
+        return 'policy_no_motion'
     return 'budget_exhausted'
 
 

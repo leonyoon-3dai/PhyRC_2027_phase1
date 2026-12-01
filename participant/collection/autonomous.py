@@ -610,9 +610,9 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                         check = {'wrist_proof': True} if v4 and gate in WRIST_GATES else {}
                         if check and tested_factor:
                             check['localized_sides'] = True
-                        if micro_enabled and (gate == 'carried_to_hands' or micro_active):
+                        if micro_enabled and (gate == 'carried_to_hands' or gate in micro.TARGETS):
                             check['wrist_micro'] = True
-                            if micro_active:
+                            if gate in micro.TARGETS:
                                 check['localized_sides'] = True
                         if presentation and review_index == 0:
                             check['presentation'] = True
@@ -659,6 +659,16 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                                       closed_grips_before_immediate_settled=[prior_grips, moved_grips, skills.closed_grips(obs)],
                                       skill_id=(manifest['atlas_progress']['skill_id']
                                                 if gate == manifest['atlas_progress']['probe_gate'] else 'none'))
+                    if micro_enabled and gate in micro.TARGETS and diagnostic.get('candidate_sides'):
+                        from participant.collection import atlas_wrist_candidates as candidates
+                        from participant.collection.codex_client import SimulatorRequestRejected
+                        candidate = candidates.save(sim,obs,review=diagnostic,action=action,run_id=run,
+                            source_group=manifest['source_group'],out=root/'output',rollout=root/'output/collections'/run,
+                            trace=trace,frames=web.frames,rejected=checkpoint_rejected or SimulatorRequestRejected)
+                        if candidate:
+                            manifest['atlas_wrist_candidate'] = dict(step=acknowledged_step,status=candidate['status'],
+                                sides=candidate['sides'],basis=candidate['basis'])
+                            event(dict(type='atlas_wrist_candidate',**candidate))
                     metrics = dict(diagnostic, actor_calls=manifest['actor_calls_attempted'],
                                    reviewer_calls=manifest.get('reviewer_calls', 0),
                                    review_wall_s=diagnostic['wall_s'], wall_s=round(time.monotonic()-run_started, 3))

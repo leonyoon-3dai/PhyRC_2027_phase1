@@ -187,7 +187,11 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
         prompt += micro.REVIEW_PROMPT
         if wrist_proof:
             from copy import deepcopy
+            from participant.collection import atlas_wrist_candidates as candidates
             schema = deepcopy(schema)
+            schema['properties'].update(candidates.FIELDS)
+            schema['required'].extend(candidates.FIELDS)
+            prompt += candidates.GUIDE
             proof = schema['properties']['wrist_proofs']['items']
             proof['properties']['correct_anatomical_sleeve'] = {'type':'boolean'}
             proof['required'].append('correct_anatomical_sleeve')
@@ -220,6 +224,8 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
                 raise ValueError('invalid settled wrist microstep cue')
             clear = [side for side in sides if side not in result.get('seated_wrists',())]
             result.update(contact_issue=review['contact_issue'],safe_next_sides=clear if len(views)>=2 else [])
+            if wrist_proof:
+                result.update(candidate_sides=review['candidate_sides'],candidate_basis=review['candidate_basis'])
         if presentation:
             result['bilateral_presentation'] = atlas_presentation.grounded(review['bilateral_presentation'], CAMERAS)
         return result

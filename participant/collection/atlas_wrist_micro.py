@@ -16,7 +16,8 @@ GUIDE = ('For cuff work this policy takes precedence over earlier approach, reve
          'neutral steps and compare both wrists. Keep the other pad stationary and its grip unchanged. '
          'When both sides have safe clearance, alternate anatomical sides. Leave a seated, secure cuff alone. '
          'A covered wrist is not proof of entry. Do not push an ambiguous hem, yaw, roll or sweep both pads. '
-         'Inspect the head and wrist views with a stationary observe if uncertain. For a two-view documented '
+         'For stationary observe, name the anatomical side you want to inspect (or none), use all eighteen '
+         'commands zero, and choose one step. This can inspect the head and wrist views when uncertain. For a two-view documented '
          'occluded lip or loose supporting fold only, recover with one tiny single-axis step; preserve every '
          'secure grip. Stop on actual withdrawal or unsafe tension. Name the anatomical side separately '
          'from the robot, predict the visible change and identify both checked camera views.')
@@ -54,8 +55,8 @@ def validate(action, steps, *, purpose, side, cue, previous_side=None, closed_gr
     if cue.get('contact_issue') in ('slipped_wrist', 'unsafe'):
         raise ValueError('The settled review reports an actual withdrawal or unsafe tension')
     if purpose == 'observe':
-        if side != 'none' or np.any(a):
-            raise ValueError('Inspect head/wrist camera views with all pad and jaw commands neutral')
+        if side not in (*SIDES,'none') or np.any(a):
+            raise ValueError('Use purpose=observe, side=left_wrist, right_wrist or none, steps=1, and all 18 commands zero')
         return
     views = set(cue.get('views') or ())
     if side not in SIDES or len(views & set(CAMERAS)) < 2 or not (cue.get('evidence') or '').strip():

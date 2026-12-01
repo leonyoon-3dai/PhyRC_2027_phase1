@@ -41,7 +41,7 @@
 
 ## Dressing Atlas collection
 
-The December 1 log tracks three groups. G1 preserves Pilot 1–45. G2 contains the earlier Atlas fresh starts through left-lane 23 and right-lane 26. G3 opens with two fresh starts (left 25 and right 28), then assigns fresh starts to the left lane and checkpoint continuations to the right lane. The log records the parent pose and new transitions for each continuation. [December 1 experiment log (한국어)](docs/active/20261201-atlas-review.ko.md)
+G1 preserves Pilot 1–45. G2 contains all Atlas runs completed before the December 1 paired restart, including the earlier fresh and checkpoint attempts. G3 numbers each new pair by round and lane. In round 001, the left lane replays Atlas 26 from reset through transition 239 and the right lane restores its transition 203 physics slot. New actions start at local step zero. Each lane keeps its verified endpoint when both advance. If only one advances, both inherit that endpoint. If neither advances, both retry their respective sources. [December 1 experiment log (한국어)](docs/active/20261201-atlas-review.ko.md)
 
 The November 30 collection closed with 23 validated fresh-start demonstrations. Twelve earned 5/50 for pickup. None earned first-sleeve passage. The review records where wrist entry failed, which grasp and transport skills remained effective on reuse, and what to test after operator review. [November 30 experiment review (한국어)](docs/active/20261130-atlas-review.ko.md)
 

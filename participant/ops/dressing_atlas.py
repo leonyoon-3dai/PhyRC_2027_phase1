@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.ops import atlas_experiment as experiment
 from participant.ops import atlas_groups as groups
+from participant.ops import atlas_branch_campaign as branches
 from participant.ops import atlas_recipes as recipes
 from participant.collection import atlas_presentation
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
@@ -224,11 +225,14 @@ def launch(row, history, gpu):
     spec.mkdir(parents=True, exist_ok=False)
     if row.get('start_mode') == 'checkpoint':
         folder = OUT / 'atlas-continuations' / row['run_id']
-        parent = OUT / row['source_report']
         cmd = [str(PYTHON), '-m', 'participant.ops.atlas_continuation', '--run-id', row['run_id'],
-               '--output', str(folder), '--parent', str(parent), '--method', row['continuation_method']]
-        (spec / 'task.txt').write_text(f"Restore {row['source_run']} at {row['source_checkpoint_step']}. "
-                                      f"Practice {row['target_gate']} with {row['continuation_method']}.\n")
+               '--output', str(folder), '--method', row['continuation_method']]
+        if row.get('branch_source'):
+            cmd += ['--lane', row['lane'], '--branch-source', str(OUT / row['branch_source'])]
+        else:
+            cmd += ['--parent', str(OUT / row['source_report'])]
+        (spec / 'task.txt').write_text(f"{row.get('source_kind', 'snapshot')} {row['source_run']} "
+                                      f"at {row['source_checkpoint_step']}; {row['continuation_method']}.\n")
         env = dict(os.environ, PYTHONPATH='.:src/PhyRC_Sim')
         with (spec / 'client.log').open('xb') as log:
             child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -305,20 +309,48 @@ def media(source, dest, version):
     return dest.name, version
 
 
+def branch_review_fields(state):
+    fields = {}
+    levels = (state.get('diagnostic') or {}).get('wrist_levels')
+    if isinstance(levels, dict):
+        fields['wrist_levels'] = levels
+    end = state.get('end_validation')
+    if isinstance(end, dict):
+        fields['end_validation'] = {k: end[k] for k in ('qualified', 'local_step', 'source_gate', 'wrist_levels') if k in end}
+    return fields
+
+
 def project_continuation(row):
     folder = OUT / 'atlas-continuations' / row['run_id']
     state = read(folder / 'state.json')
     step = state.get('step', 0)
     panel = folder / 'frames' / f'{step:06d}.jpg'
-    frame, version = media(panel, LIVE / 'right.jpg', f"{row['run_id']}-{step}")
+    prefix = read(folder / 'prefix-progress.json') if row.get('source_kind') == 'seed_prefix' else {}
+    prefix_step = prefix.get('step')
+    tag = f'suffix-{step}'
+    if prefix_step is not None and not panel.is_file():
+        candidates = sorted((folder / 'prefix-frames').glob('*.jpg'))
+        if candidates:
+            panel = candidates[-1]
+            tag = f'prefix-{panel.stem}'
+    frame, version = media(panel, LIVE / f"{row['lane']}.jpg", f"{row['run_id']}-{tag}")
     info = dict(row, step=step, frame=frame, frame_version=version, clip=None, clip_version=None,
-                score=None, activity=state.get('activity'), stage=state.get('verified_stage'),
+                score=None, prefix_step=prefix_step, activity=state.get('activity'), stage=state.get('verified_stage'),
                 verified_stage=state.get('verified_stage'), updated_at=state.get('updated_at') or row['updated_at'],
                 diagnostic=state.get('diagnostic'), actor_calls=state.get('actor_calls', state.get('decision_count', 0)),
                 plan='검증된 자세 복원 · 다음 착의 단계 연습', stop_conditions='다음 단계 정착 · 지지 이탈 · 판독 불확실 · 연습 예산 소진')
     if row['status'] in ('starting', 'running') and state:
         info['status'] = 'running' if frame else 'starting'
         info['activity'] = state.get('activity') or state.get('status')
+    if row.get('branch_round'):
+        info.update(branch_review_fields(state))
+        info['target_gate'] = state.get('target_gate') or row.get('target_gate')
+        info['plan'] = (f"원본 {row['source_checkpoint_step']}전이까지 행동 재생 후 분기"
+                        if row['source_kind'] == 'seed_prefix' else f"물리 슬롯 {row['source_checkpoint_step']}전이 복원 후 분기")
+        if prefix and not (folder / 'frames/000000.jpg').is_file():
+            info.update(activity=f"원본 행동 재생 {prefix_step}/{row['source_checkpoint_step']}", status=row['status'])
+            if frame and row['status'] in ('running', 'starting'):
+                info['status'] = 'running'
     return info
 
 
@@ -397,6 +429,9 @@ def closeout(row, info):
                                and report.get('finished_utc') and state.get('run_id') == row['run_id'])
         if reason == 'stopped_by_window' or row.get('drain_requested'):
             reason = 'planned_shutdown'
+        elif (steps == 0 and state.get('physical_started') and not report.get('last_review')
+              and reason in ('budget_exhausted','policy_no_motion') and report.get('decision_count', 0) > 0):
+            reason = 'policy_no_motion'
         elif not complete and not observed_start_only and reason != 'technical_interruption':
             reason = 'validation_failed'
         row.update(status='closed', reason=reason or 'technical_interruption', step=steps,
@@ -405,6 +440,14 @@ def closeout(row, info):
                    evaluation_valid=False, fresh_evaluation=False, score=None,
                    diagnostic=state.get('diagnostic'), verified_stage=state.get('verified_stage'),
                    verified_landmarks={}, source_transitions=[0, steps])
+        if row.get('branch_round'):
+            row.update(branch_review_fields(state))
+            row['target_gate'] = state.get('target_gate') or row.get('target_gate')
+        if row.get('branch_round') and complete:
+            expected = f"atlas-continuations/{row['run_id']}/end-source.json"
+            verified = report.get('verified_end_source') or state.get('verified_end_source')
+            if verified and (OUT / verified) == OUT / expected and (OUT / expected).is_file():
+                row['verified_end_source'] = expected
         return
     capture = OUT / 'collections' / row['run_id']
     report = read(capture / 'validation.json')
@@ -479,9 +522,10 @@ def successor(row, history):
                     1 if physical_stop else row['attempt'] + 1)
         groups.assign_identity(new)
         new.update(parent_run_id=row['run_id'], parent_step_range=[0, row.get('step', 0)])
-        if not physical_stop:
+        if not physical_stop and row['reason'] != 'policy_no_motion':
             for field in ('source_report', 'source_run', 'source_gate', 'source_checkpoint_step',
-                          'source_slot_sha256', 'target_gate', 'continuation_method', 'source_continuation_run'):
+                          'source_slot_sha256', 'target_gate', 'continuation_method', 'source_continuation_run',
+                          'source_request_id', 'original_checkpoint_step', 'neutral_conditioning_steps'):
                 if field in row:
                     new[field] = row[field]
             errors = [r for r in history if r['demo'] == row['demo'] and r['reason'] not in ('planned_shutdown',)]
@@ -620,7 +664,7 @@ def deliver_guidance(row, data):
         path.unlink(missing_ok=True)
         return
     direction = message['direction']
-    if row['status'] in ('queued', 'technical_hold', 'feedback_requested'):
+    if row['status'] in ('queued', 'technical_hold', 'feedback_requested', 'waiting_peer', 'goal_reached'):
         row.update(status='queued', feedback=direction, reason=None)
         write(LEDGER, data)
         path.unlink(missing_ok=True)
@@ -678,6 +722,13 @@ def skill_context(data):
 
 
 def prepare_queued(data, row):
+    if data.get('group_protocol') == groups.PAIRED_PROTOCOL:
+        if not row.get('branch_round') or not row.get('branch_source'):
+            raise ValueError('Paired lane lacks a frozen source')
+        if not row.get('target_gate'):
+            stages = (*MILESTONES, 'full_dressing_visual')
+            row['target_gate'] = stages[stages.index(row['source_gate']) + 1]
+        return
     if data.get('group_protocol') == groups.PROTOCOL:
         groups.assign_identity(row)
         if row['start_mode'] == 'checkpoint':
@@ -710,13 +761,18 @@ def prepare_queued(data, row):
         experiment.assign(data, row, lambda: skill_context(data), get_analyst=lambda: read_analyst(data))
 
 
-def continuation_ready(row):
+def continuation_ready(row, history=()):
+    if row.get('branch_source'):
+        return time.time() >= row.get('retry_after', 0)
     if row.get('start_mode') != 'checkpoint' or row.get('source_report'):
         return True
     if row.get('next_selection_at', 0) > time.time():
         return False
     from participant.ops import atlas_continuation as continuation
-    selected = continuation.select_start()
+    request = read(ATLAS / 'checkpoint-request.json')
+    if request and any(r.get('source_request_id') == request.get('id') for r in history):
+        request = {}
+    selected = continuation.select_start(preferred=request) if request else continuation.select_start()
     if not selected:
         row.update(reason='손 앞 운반·왼손목 정착 또는 그 이후의 검증된 자세와 다음 진입 방법 대기',
                    next_selection_at=time.time() + 30)
@@ -729,6 +785,12 @@ def continuation_ready(row):
                target_gate=continuation.target_for(parent['gate']))
     if parent['gate'] != 'carried_to_hands':
         row['required_seated_side'] = 'left_wrist'
+    if request and (parent['source_run'],parent.get('settled_step'),parent['gate']) == (
+            request['source_run'],request['original_step'],request['gate']):
+        row['source_request_id'] = request['id']
+    if parent.get('conditioning'):
+        row['original_checkpoint_step'] = parent['settled_step']
+        row['neutral_conditioning_steps'] = len(parent['conditioning']) * continuation.practice.SETTLE_BLOCK
     training = Path(parent.get('parent_training_report', ''))
     if training.parts[:1] == ('atlas-continuations',) and len(training.parts) == 3:
         row['source_continuation_run'] = training.parts[1]
@@ -928,11 +990,41 @@ def main():
     migration.add_argument('--collect-for-minutes', type=int, metavar='N',
                            help='Arm a timed session beginning at the first new fresh v4 launch')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
+    migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
+    migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
+                           help='Prefer this independently validated source once for a future right segment')
     args = parser.parse_args()
     os.umask(0o027)
     ATLAS.mkdir(parents=True, exist_ok=True)
     LIVE.mkdir(parents=True, exist_ok=True)
+    if args.prefer_checkpoint:
+        from participant.ops import atlas_continuation as continuation
+        rid, gate, text_step = args.prefer_checkpoint
+        if (not (continuation.practice.RUN.fullmatch(rid) or rid == groups.PILOT2_RUN)
+                or not continuation.target_for(gate) or not text_step.isascii() or not text_step.isdecimal()):
+            parser.error('Expected a known run ID, a supported checkpoint gate and a nonnegative source step')
+        write(ATLAS/'checkpoint-request.json', dict(id=uuid.uuid4().hex, requested_at=stamp(),
+              source_run=rid, gate=gate, original_step=int(text_step)))
+        return
+    if args.activate_branches:
+        from participant.ops.atlas_branch_source import read_source, put_new
+        with (ATLAS / 'scheduler.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            data = read(LEDGER)
+            if data.get('group_protocol') == groups.PAIRED_PROTOCOL:
+                return
+            if not DRAIN.exists():
+                parser.error('Drain before changing groups')
+            roots = (ATLAS / 'runs', OUT / 'collections', OUT / 'atlas-continuations')
+            started = {r['run_id'] for r in data['lanes'] if any((root/r['run_id']).exists() for root in roots)}
+            archive = OUT / 'atlas-branches/campaign-before-g3.json'
+            put_new(archive, data)
+            branches.activate(data, started, OUT, fresh, read_source, stamp)
+            if any((root/r['run_id']).exists() for root in roots for r in data['lanes']):
+                raise ValueError('New G3 identifiers have prior artifacts')
+            write(LEDGER, data)
+        return
     if args.activate_groups:
         with (ATLAS / 'scheduler.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -987,10 +1079,13 @@ def main():
         data = read(LEDGER)
         window = data.get('collection_window', {})
         idle = bool(data.get('lanes')) and all(
-            r['status'] in ('queued', 'technical_hold', 'feedback_requested') for r in data['lanes'])
+            r['status'] in ('queued', 'technical_hold', 'feedback_requested', 'waiting_peer', 'goal_reached') for r in data['lanes'])
         # The public live projection is regenerated on a clean host. Honor the durable
         # completed window when restoring a ledger that was already fully drained.
-        restored_drain = window.get('status') == 'drained' and idle
+        paired_first_launch = (data.get('group_protocol') == groups.PAIRED_PROTOCOL
+                               and window.get('status') == 'armed'
+                               and all(r['status'] == 'queued' and r.get('branch_round') for r in data['lanes']))
+        restored_drain = idle and (window.get('status') == 'drained' or paired_first_launch)
         if DRAIN.exists() and not restored_drain and not read(LIVE / 'state.json').get('drained'):
             parser.error('allow in-flight work to finish draining before resuming')
         DRAIN.unlink(missing_ok=True)
@@ -1048,7 +1143,7 @@ def main():
                             if alive(dict(row, pid=int(p.name)))), None)
                 row.update(status='starting', pid=pid)
             if (row['status'] == 'queued' and not draining and not (ATLAS / 'defer-launch').exists()
-                    and continuation_ready(row)):
+                    and continuation_ready(row, data['completed'])):
                 if shutil.disk_usage(OUT).free < 15 * 1024**3:
                     row.update(status='technical_hold', reason='저장 공간 15 GiB 미만')
                 else:
@@ -1076,18 +1171,31 @@ def main():
                 if row.get('experiment'):
                     experiment.update_decisions(data, PROGRESS_ENDS)
                     refresh_skills(data)
-                data['lanes'][i] = successor(row, data['completed'])
-                prepare_queued(data, data['lanes'][i])
+                if row.get('branch_round'):
+                    if groups.technical_only(row) and not draining:
+                        new = branches.retry(row, run_id, stamp, time.time())
+                        data['lanes'][i] = new
+                    else:
+                        data['lanes'][i] = dict(row, status='waiting_peer')
+                else:
+                    data['lanes'][i] = successor(row, data['completed'])
+                    prepare_queued(data, data['lanes'][i])
                 write(LEDGER, data)
                 info = project(data['lanes'][i])
             states.append(info)
+        if (not DRAIN.exists() and data.get('group_protocol') == groups.PAIRED_PROTOCOL
+                and all(r['status'] == 'waiting_peer' for r in data['lanes'])):
+            from participant.ops.atlas_branch_source import read_source
+            branches.advance(data, OUT, fresh, read_source, stamp)
+            write(LEDGER, data)
+            states = [project(r) for r in data['lanes']]
         sync_media(data['completed'], media_workers)
-        if not draining:
+        if not draining and data.get('group_protocol') != groups.PAIRED_PROTOCOL:
             analyst_worker = poll_analyst(data, analyst_worker)
         if before != json.dumps(data):
             write(LEDGER, data)
         drained = draining and not validations and not media_workers and all(
-            r['status'] in ('queued','technical_hold','feedback_requested') for r in data['lanes'])
+            r['status'] in ('queued','technical_hold','feedback_requested','waiting_peer','goal_reached') for r in data['lanes'])
         window = data.get('collection_window', {})
         if drained and window.get('status') in ('armed', 'running', 'draining'):
             window.update(status='drained', drained_at=stamp())
@@ -1095,6 +1203,7 @@ def main():
         write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
                                         collection_window=window, skill_experiment=public_experiment(data),
                                         draining=draining, drained=drained, updated_at=stamp(),
+                                        branch_decision=(data.get('branch_decisions') or [None])[-1],
                                         lanes=states, completed=[r for r in data['completed'] if not groups.technical_only(r)]))
         time.sleep(2)
 

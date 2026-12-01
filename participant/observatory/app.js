@@ -1,6 +1,6 @@
 'use strict';
 const $ = s => document.querySelector(s);
-const labels = {technical_hold:'장비 점검', feedback_requested:'피드백 대기', closed:'종료', pending:'시작 대기', initializing:'초기화 중', starting:'시작 중', running:'수집 중', warming:'준비 중', preparing:'준비 중', queued:'대기 중', finished:'종료', completed:'종료', stalled:'진전 정체', waiting:'대기 중', paused:'일시 중지', error:'실행 오류', blocked:'실행 대기', feedback:'피드백 대기', failed:'실행 오류', interrupted:'중단', reviewing:'관측 검토 중'};
+const labels = {waiting_peer:'상대 레인 종료 대기', goal_reached:'목표 달성', technical_hold:'장비 점검', feedback_requested:'피드백 대기', closed:'종료', pending:'시작 대기', initializing:'초기화 중', starting:'시작 중', running:'수집 중', warming:'준비 중', preparing:'준비 중', queued:'대기 중', finished:'종료', completed:'종료', stalled:'진전 정체', waiting:'대기 중', paused:'일시 중지', error:'실행 오류', blocked:'실행 대기', feedback:'피드백 대기', failed:'실행 오류', interrupted:'중단', reviewing:'관측 검토 중'};
 const stages = AtlasGroups.stages;
 const failures = {grasp:'파지 실패',opening:'입구 정렬 정체',wrist_unconfirmed:'손목 통과 미확인',left_wrist:'왼손목 정체',right_wrist:'오른손목 정체'};
 const verdicts = {retained:'유지', lost:'이탈', uncertain:'미확인'};
@@ -27,7 +27,7 @@ function laneVersion(l){
 }
 function displayedLanes(){
  return (state.lanes||[]).map(l=>{
-  if(!(state.draining||state.drained) || l.status!=='queued')return l;
+  if(!(state.draining||state.drained) || l.status!=='queued' || AtlasGroups.identify(l).group==='G3')return l;
   const last=(state.completed||[]).filter(r=>r.lane===l.lane).at(-1);
   return last?{...last,ended_at:last.updated_at,next_demo:l.demo}:l;
  });
@@ -78,7 +78,7 @@ function presentMedia(p,item){
  node.classList.remove('media-preload');
  releaseMedia(previous);
  if(!(node instanceof HTMLVideoElement)){
-  text(p.label,'5-CAM / 최신 관측');
+  text(p.label,item.prefixLabel || '5-CAM / 최신 관측');
   return;
  }
  const updateLabel=()=>{
@@ -100,15 +100,18 @@ function presentMedia(p,item){
 }
 function media(p,l){
  const hasFrame=l.frame===l.lane+'.jpg';
- const replay=!p.frameOnly && Number.isSafeInteger(l.step) && (l.step>0 || (l.step===0 && hasFrame))
+ const prefix=hasFrame && l.source_kind==='seed_prefix' && l.frame_version?.startsWith(l.run_id+'-prefix-');
+ const replay=!prefix && !p.frameOnly && Number.isSafeInteger(l.step) && (l.step>0 || (l.step===0 && hasFrame))
   && /^atlas-demo[0-9]{4,}-a[0-9]{2,}$/.test(l.run_id);
- if(!replay && !(p.frameOnly && hasFrame))return;
+ if(!replay && !(hasFrame && (p.frameOnly || prefix)))return;
  const stamp=replay?l.run_id+'/replay/'+l.step:l.run_id+'/frame/'+(l.frame_version??l.step);
  if(p.next && p.next.replay!==replay)discardPending(p);
  if(p.stamp===stamp || p.next || (stamp===p.failedStamp && Date.now()<p.retryAt))return;
  const url=replay?(l.status==='closed' && l.video?'/live/runs/'+l.run_id+'.mp4':'/live/replay/'+l.run_id+'/'+l.step+'.mp4'):'/live/'+l.frame+'?v='+encodeURIComponent(stamp);
  const node=document.createElement(replay?'video':'img');
- const item={node,stamp,replay,lastStep:l.step,ready:false};p.next=item;
+ const item={node,stamp,replay,lastStep:l.step,ready:false};
+ if(prefix)item.prefixLabel='원본 재생 '+Number(l.frame_version.split('-').at(-1))+' / '+l.source_checkpoint_step;
+ p.next=item;
  function failed(){
   if(p.next!==item)return;
   discardPending(p);p.failedStamp=stamp;p.retryAt=Date.now()+5000;
@@ -151,6 +154,8 @@ function row(l,k){
  if(k==='observation')return l.observation||l.reason||l.history?.at(-1)?.text;
  if(k==='diagnosis'){
   const probe=l.diagnostic;
+  const sides=AtlasGroups.wrists(l);
+  if(AtlasGroups.identify(l).group==='G3' && sides)return [sides,probe?.settled_step==null?null:probe.settled_step+'전이'].filter(Boolean).join(' · ');
   if(!probe?.verdict)return '검증 기록 대기';
   return [stages[probe.gate]||probe.gate,verdicts[probe.verdict]||probe.verdict,probe.settled_step==null?null:probe.settled_step+'전이'].filter(Boolean).join(' · ');
  }
@@ -163,9 +168,9 @@ function refresh(){
  const closing=window?.deadline_at && ['running','draining'].includes(window.status);
  const kst=t=>new Date(t).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
  const continuous=window?.mode==='until_feedback' && window.status==='running';
- text($('#phaseSub'),state.drained?' 수집 마감 · 종료 시연 갤러리에서 다시 보기':closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
+ text($('#phaseSub'),state.drained?' 수집 마감 · 종료 시연 갤러리에서 다시 보기':closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 손목 정착 후 양 팔꿈치로 진행');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
- const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
+ const transport=!networkOk?'수집기 연결 확인 중':state.drained?'수집 마감 · 다음 실행 대기':stale?'수집 상태 갱신 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
  for(const l of displayedLanes()){
   const p=panels.get(l.lane);if(!p)continue;
@@ -175,13 +180,16 @@ function refresh(){
   text(p.el.querySelector('.lane'),(l.lane==='left'?'왼쪽':'오른쪽')+' · Atlas '+l.demo+' · 시도 '+attemptNumber(l));
   text(p.el.querySelector('h2'),AtlasGroups.caption(group));
   const lineage=p.el.querySelector('.lineage');
-  lineage.hidden=group.mode!=='checkpoint';
-  if(!lineage.hidden)text(lineage,AtlasGroups.lineage(l)+(l.target_gate?' → '+AtlasGroups.target(l):''));
+  lineage.hidden=!AtlasGroups.hasSource(l);
+  if(!lineage.hidden){
+   const prefix=l.source_kind==='seed_prefix'&&Number.isInteger(l.prefix_step)&&l.prefix_step<l.source_checkpoint_step ? ' · 재생 '+l.prefix_step+'/'+l.source_checkpoint_step : '';
+   text(lineage,AtlasGroups.lineage(l)+prefix+(l.target_gate?' → '+AtlasGroups.target(l):''));
+  }
   const statusLabel=l.recovery?.active && l.status==='running'?'자동 복구 중':(labels[l.status]??l.status);
-  text(p.el.querySelector('.status'),[statusLabel,group.mode!=='checkpoint'&&Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
+  text(p.el.querySelector('.status'),[statusLabel,!AtlasGroups.hasSource(l)&&Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
   const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
   text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
-  const ended=l.ended_at||l.finished_at||(['stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
+  const ended=l.ended_at||l.finished_at||(['waiting_peer','goal_reached','stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
   text(get('elapsed'),age(l.started_at,ended?Date.parse(ended):stale?Date.parse(state.updated_at):Date.now()));
   for(const [k] of rows){const val=clean(row(l,k));text(get(k),val);get(k).title=val}
   const status=p.el.querySelector('.statusline');
@@ -227,16 +235,19 @@ function show(side){
  text($('#dialog h2'),l?AtlasGroups.caption(AtlasGroups.identify(l))+' · Atlas '+l.demo:'수집 이력');
  if(l){
   const group=AtlasGroups.identify(l);
-  if(group.mode==='checkpoint'){
+  if(AtlasGroups.hasSource(l)){
    line('복원 출발점',AtlasGroups.lineage(l));
    for(const [run,title] of [[l.source_continuation_run,'직전 복원 시연'],[l.source_run,'최초 수집 시연']]){
     const href=AtlasGroups.galleryLink(run);
     if(href){const a=document.createElement('a');a.href=href;a.textContent=title+' · '+run+' ↗';body.append(a)}
    }
    if(l.target_gate)line('검증 목표',AtlasGroups.target(l));
+   const wrist=AtlasGroups.wrists(l);
+   if(wrist)line('손목별 판독',wrist);
+   if(l.end_validation?.qualified===true)line('다음 출발점','종료 자세 재검증 통과');
    line('평가 범위','복원 이후 신규 전이와 단계 검증');
   }
-  if(l.experiment && group.mode!=='checkpoint'){
+  if(l.experiment && !AtlasGroups.hasSource(l)){
    const e=l.experiment, roles={development:'개발 시드',heldout:'선정에 쓰지 않은 시드',collection:'현재 채택 방법 수집'};
    line('비교 조건',(roles[e.role]||e.role)+' · '+(e.arm==='candidate'?'후보':'기준')+' · 첫 운반 최대 '+e.first_transport_max_steps+'스텝');
    if(l.recipe_summary)line('비교할 동작',l.recipe_summary);
@@ -266,7 +277,7 @@ function show(side){
   if(l.repeated_failures)line('반복 실패 검증',[failures[l.failure_mode]||l.failure_mode||'동일 검증',l.repeated_failures+'회']);
   if(l.reviewer_calls!=null)line('독립 검토 누계',l.reviewer_calls+'회'+(l.reviewer_wall_s==null?'':' · '+Number(l.reviewer_wall_s).toFixed(1)+'초'));
   line('모델 · 추론 강도',[l.model||'gpt-6.2-astra',l.effort||'ultra']);line('모델 호출 횟수',l.actor_calls);
-  line('최근 시뮬레이터 명령 처리 (초)',l.last_dispatch_wall_s);if(group.mode!=='checkpoint')line('로컬 평가',l.score);
+  line('최근 시뮬레이터 명령 처리 (초)',l.last_dispatch_wall_s);if(!AtlasGroups.hasSource(l))line('로컬 평가',l.score);
   for(const h of (l.history||[]).slice(-12).reverse())line(h.step+' 전이',h.text);
  }else if(side==='performance'){
   text($('#dialog h2'),'실행 성능');

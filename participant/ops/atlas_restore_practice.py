@@ -111,14 +111,14 @@ def needs_conditioning(parent):
             and not within_pose_limit(parent['reset_drift']))
 
 
-def classify(review, reset, movement, support):
+def classify(review, reset, movement, support, *, min_views=2):
     verdicts = (review['same_contact'], review['after_motion'])
     if any(v not in VERDICTS for v in verdicts) or not review['evidence'].strip():
         raise ValueError('invalid independent practice review')
     if 'lost' in verdicts:
         return 'lost'
     views = set(review['views'])
-    if len(views) < 2 or not views <= set(CAMERAS) or 'uncertain' in verdicts:
+    if len(views) < min_views or not views <= set(CAMERAS) or 'uncertain' in verdicts:
         return 'uncertain'
     if not within_pose_limit(reset):
         return 'uncertain'
@@ -250,7 +250,7 @@ def panel(folder, name, obs, step):
 
 
 @contextmanager
-def simulation(folder, label, group, horizon, options=(), *, guided=False, model=None, prompt=None):
+def simulation(folder, label, group, horizon, options=(), *, guided=False, model=None, prompt=None, prefix=False):
     # The simulator's container uses a different UID, with this process's group.
     dest = folder / label
     folder.chmod(0o770)
@@ -265,7 +265,8 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
         prompt_option = ['--prompt-file', out_path(prompt_file)]
     else:
         prompt_option = ['--prompt', prompt]
-    command = ['./run.sh', 'python', '-X', 'faulthandler', '/scripts/collect_operator.py',
+    entry = '/scripts/collect_atlas_branch.py' if prefix else '/scripts/collect_operator.py'
+    command = ['./run.sh', 'python', '-X', 'faulthandler', entry,
                '--output', out_path(dest), '--source', 'gpt' if model else 'integration_test', '--source-group', group,
                '--model-id', model or 'trusted-bounded-practice-probe', *prompt_option,
                '--input-timeout', '420', '--max-steps', str(horizon), *options]
@@ -274,7 +275,7 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
     elif guided:
         command += ['--user-guided']
     with (folder / (label + '-simulator.log')).open('x') as log:
-        sim = Simulator(command, ROOT, log, timeout_s=240)
+        sim = Simulator(command, ROOT, log, timeout_s=1800 if prefix else 240)
         finished = False
         initialized = False
         try:
@@ -303,7 +304,7 @@ class Unsettled(RuntimeError):
     pass
 
 
-def settle_candidate(sim, initial, report):
+def settle_candidate(sim, initial, report, *, expected_grips=None):
     """Wait for two quiet public-pose windows in this practice replay only."""
     previous = initial
     quiet = 0
@@ -315,6 +316,8 @@ def settle_candidate(sim, initial, report):
         if not result.get('active') or sim.observation_step != start + SETTLE_BLOCK:
             raise RuntimeError('conditioning boundary was not acknowledged')
         obs = result['observation']
+        if expected_grips is not None and not np.array_equal(pose(obs)['gripper_close_command'], expected_grips):
+            raise Unsettled('gripper intent changed during neutral conditioning')
         travel = pose_change(previous, obs)['grasp_pose_base_translation_m']
         lift_speed = np.asarray(obs['joint_velocity']).reshape(2, 13)[:, 3].tolist()
         quiet = quiet + 1 if max(travel) <= .003 and max(abs(v) for v in lift_speed) <= .015 else 0
@@ -380,7 +383,38 @@ def replay_slot(folder, run, gate, step, data, *, training=None, source_root=ROO
     return receipt, pose(obs) if stabilize else original_pose, original_pose
 
 
-def probe_slot(folder, run, record, evidence, report, *, training=None, source_root=ROOT, source_frame=None):
+def condition_physical_slot(folder, run, gate, parent, report):
+    """Load the named physical parent, then save a quiet descendant on its local clock."""
+    slot = OUT/Path(parent['slot_path']).relative_to('/output')
+    receipt = verify_checkpoint(slot, source_group=run)
+    if receipt['slot_sha256'] != parent['slot_sha256'] or receipt['observation_step'] != parent['checkpoint_step']:
+        raise ValueError('Original physical parent no longer matches its registered receipt')
+    original = parent['public_pose']['original']
+    grips = pose(original)['gripper_close_command']
+    if gate == 'carried_to_hands' and not grips.all():
+        raise Unsettled('hand waypoint requires the two original supported grippers')
+    report.update(parent_slot_sha256=receipt['slot_sha256'],parent_checkpoint_step=receipt['observation_step'],
+                  parent_slot_receipt_sha256=sha256(slot.parent/'receipt.json'),conditioning_start_step=0,
+                  conditioning_kind='neutral_after_physical_slot_restore')
+    wait_for_fresh(report)
+    with simulation(folder,'replay',run,MAX_EXTRA_NEUTRAL+1,('--initial-slot',parent['slot_path']),guided=True) as (sim,initial):
+        if sim.observation_step != 0 or not np.array_equal(pose(initial)['gripper_close_command'],grips):
+            raise Unsettled('physical parent reset did not preserve the original grip intents at step zero')
+        report['parent_restore_repeatability'] = pose_change(parent['public_pose']['restored'],initial)
+        panel(folder,'precondition.jpg',initial,0)
+        settled = settle_candidate(sim,initial,report,expected_grips=grips)
+        step = sim.observation_step
+        key = f'milestone-{gate}-{step:06d}'
+        sim.dispatch('hold',{'hold_id':key,'reason':'quiet descendant of registered physical slot'})
+        child = sim.dispatch('save_checkpoint',{'key':key})['checkpoint']
+        if child['observation_step'] != step or child['simulation_time_s'] != settled['simulation_time_s']:
+            raise ValueError('Derived slot boundary differs from its held observation')
+        panel(folder,'replayed.jpg',settled,step)
+        report.update(conditioning_steps=step,original_to_conditioned=pose_change(original,settled))
+        return child,pose(settled),original
+
+
+def probe_slot(folder, run, record, evidence, report, *, training=None, source_root=ROOT, source_frame=None, candidate=None):
     gate, step = evidence['gate'], evidence['settled_step']
     frame_dir = training.parent / 'frames' if training else OUT / 'operator-traces' / run / 'segment-frames'
     shutil.copyfile(source_frame or frame_dir / f'{step:06d}.jpg', folder / 'source.jpg')
@@ -388,6 +422,8 @@ def probe_slot(folder, run, record, evidence, report, *, training=None, source_r
     if direct:
         receipt = record['receipt']
         source_pose = original_pose = record['public_pose']
+    elif candidate is not None:
+        receipt, source_pose, original_pose = candidate
     else:
         receipt, source_pose, original_pose = replay_slot(folder, run, gate, step, report, training=training, source_root=source_root)
     slot = Path(receipt['slot_path']).relative_to('/output')
@@ -467,12 +503,16 @@ def review_frames(folder, runtime, report):
     names += ['restored.jpg', 'moved.jpg', 'settled.jpg']
     labels += ['restored approximate slot after 90 control ticks of physics', 'after 5-step lift test',
                'after 2 neutral settling steps']
+    min_views = report.get('limits',{}).get('min_cameras',2)
+    if report.get('conditioning_kind') == 'neutral_after_physical_slot_restore':
+        labels[names.index('precondition.jpg')] = 'actual parent slot restored at local step zero'
+        labels[names.index('replayed.jpg')] = 'newly saved local boundary after neutral conditioning'
     prompt = (f'Compare these five-view PUBLIC camera panels in order: {", ".join(labels)}. '
               f'Criterion: {GATES[report["gate"]]} For same_contact, check if the original source, any action replay, '
               'and restored boundary show the SAME tracked cloth and body/pad relationship. For after_motion, '
               'judge whether that relationship persists through the test lift and relaxation. Distinguish a held '
               'fold from a corner on the table or a closed empty pad. Use retained only with positive visible '
-              'evidence from at least two named camera views; uncertain for insufficient viewpoint or motion; '
+              f'evidence from at least {min_views} named camera views; uncertain for insufficient viewpoint or motion; '
               'lost for a visible failure. Describe the observations in Korean.')
     # Actor receives only actual JPGs converted to PNG, never paths, slots, state, or scores.
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -488,7 +528,7 @@ def review_frames(folder, runtime, report):
         finally:
             actor.close()
     report['review'] = review
-    status = classify(review, report['reset_drift'], report['probe_motion'], np.asarray(report['probe_action'])[:, 3] > 0)
+    status = classify(review, report['reset_drift'], report['probe_motion'], np.asarray(report['probe_action'])[:, 3] > 0,min_views=min_views)
     from participant.ops.atlas_continuation import target_for, slot_wrist_review
     if status == 'validated' and report['gate'] != 'carried_to_hands' and target_for(report['gate']):
         report['wrist_restore_proof'] = slot_wrist_review(folder, runtime, report)
@@ -509,7 +549,9 @@ def intact_frames(folder, prior, record, evidence, *, stabilize=False):
                     and sha256(folder / name) == hashes[name] for name in names))
 
 
-def verify(run, gate, *, historical=False, stabilize=False, training=None):
+def verify(run, gate, *, historical=False, stabilize=False, training=None, direct_captured=False):
+    if direct_captured and (not stabilize or historical or training):
+        raise ValueError('direct physical conditioning requires a saved fresh source and stabilize')
     if training:
         if training.parent.parent == OUT / 'atlas-continuations':
             from participant.ops.atlas_gate_practice import verified_actions
@@ -532,6 +574,18 @@ def verify(run, gate, *, historical=False, stabilize=False, training=None):
         parent = read(folder / 'report.json')
         if not needs_conditioning(parent):
             raise ValueError('conditioning needs a previously reviewed, pose-uncertain original slot')
+        parent_path = folder/'report.json'
+        previous = folder/'stabilized/report.json'
+        registered = read(previous) if previous.is_file() else {}
+        if registered.get('source_kind') == 'stabilized_captured_slot':
+            direct_captured = True
+        elif direct_captured and registered.get('source_kind'):
+            raise ValueError('This canonical child already records a different stabilization method')
+        if direct_captured:
+            if (record.get('status') != 'saved' or parent.get('source_kind') != 'captured_slot'
+                    or parent['slot_sha256'] != record['receipt']['slot_sha256']
+                    or parent['checkpoint_step'] != step or parent['public_source_review'] != evidence):
+                raise ValueError('Direct conditioning requires matching original slot and independent source evidence')
         folder = folder / 'stabilized'
     path = folder / 'report.json'
     prior = read(path) if path.exists() else {}
@@ -552,27 +606,31 @@ def verify(run, gate, *, historical=False, stabilize=False, training=None):
     if training:
         source_kind = 'stabilized_earned_slot' if stabilize else 'earned_practice_slot'
     elif stabilize:
-        source_kind = 'stabilized_replay_slot'
+        source_kind = 'stabilized_captured_slot' if direct_captured else 'stabilized_replay_slot'
     report = dict(prior if cached else {}, schema='phyrc-atlas-restore-practice-v1', status='running', attempt=attempt,
                   source_run=run, gate=gate, settled_step=step, opened_utc=now(),
                   public_source_review=evidence, source_kind=source_kind,
                   exact_physics_checkpoint=False, fresh_evaluation=False, evaluation_enabled=False,
                   training_approval='unreviewed', model=DEFAULT_MODEL, effort='ultra', resources_before=headroom,
                   reused_probe_evidence=cached, limits=dict(max_reset_translation_m=MAX_RESTORE_DRIFT_M,
-                  max_reset_rotation_deg=5, min_each_commanded_lift_m=MIN_PROBE_TRAVEL_M, min_cameras=2))
+                  max_reset_rotation_deg=5, min_each_commanded_lift_m=MIN_PROBE_TRAVEL_M, min_cameras=3 if direct_captured else 2))
     report.pop('error', None)
     if training:
         report.update(parent_training_report=training.relative_to(OUT).as_posix(),
                       parent_training_sha256=sha256(training), parent_slot_sha256=result['source_slot_sha256'])
     if stabilize:
         report.update(parent_slot_sha256=parent['slot_sha256'], parent_status=parent['status'])
+    if direct_captured:
+        report.update(parent_report=parent_path.relative_to(OUT).as_posix(),parent_report_sha256=sha256(parent_path),
+                      parent_checkpoint_step=step, conditioning_kind='neutral_after_physical_slot_restore')
     write(path, report)
     started = time.monotonic()
     try:
         if not cached:
             prepare(headroom['uuid'])
             probe_started = time.monotonic()
-            probe_slot(work, run, record, evidence, report, training=training)
+            candidate = condition_physical_slot(work,run,gate,parent,report) if direct_captured else None
+            probe_slot(work, run, record, evidence, report, training=training,candidate=candidate)
             report['simulator_wall_s'] = round(time.monotonic() - probe_started, 2)
             if work != folder:
                 for name in report['public_frame_sha256']:
@@ -642,7 +700,10 @@ def main():
     parser.add_argument('--gate', choices=GATES)
     parser.add_argument('--historical', action='store_true', help='Reconstruct a missing historical slot from a QC-verified action prefix')
     parser.add_argument('--stabilize', action='store_true', help='Test a separate quiet replay-derived child of a pose-uncertain slot')
+    parser.add_argument('--direct-captured',action='store_true',help='Condition the original saved slot, using a new local step clock')
     args = parser.parse_args()
+    if args.direct_captured and (not args.stabilize or args.historical or not args.run):
+        parser.error('--direct-captured requires --run, --gate and --stabilize')
     if bool(args.run) != bool(args.gate) or ((args.historical or args.stabilize) and not args.run):
         parser.error('--run and --gate are required together for an explicit candidate')
     PRACTICE.mkdir(exist_ok=True)
@@ -701,7 +762,7 @@ def main():
                     if status == 'error':
                         raise SystemExit(1)
                     return
-        status = verify(*candidate, historical=args.historical, stabilize=stabilize) if candidate else 'no_pending_slot'
+        status = verify(*candidate, historical=args.historical, stabilize=stabilize,direct_captured=args.direct_captured) if candidate else 'no_pending_slot'
         print(status, *candidate if candidate else (), flush=True)
         if status == 'error':
             raise SystemExit(1)

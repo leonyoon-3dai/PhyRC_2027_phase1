@@ -27,13 +27,24 @@ WORK = ROOT / 'output/atlas-backup'
 API = HfApi()
 SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|docs/assets/(?:mobile-observatory-menu|atlas-1130-review)\.svg|tools/[\w.-]+|tests/test_(?:dressing_atlas|autonomous|atlas_[\w]+|replay_checkpoints|preserve_collection)\.py|config/[\w.-]+|\.gitignore|run\.sh)')
 TEXT = {'.md', '.py', '.json', '.sh', '.js', '.mjs', '.html', '.css', '.txt', '.service', '.timer', '.svg'}
-FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|analyst|analyst/block-[0-9]{{4,}})\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
+FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|checkpoint-request|analyst|analyst/block-[0-9]{{4,}})\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
 PRACTICE_RUN = rf'(?:{RUN}|{re.escape(PILOT2_RUN)})'
 PRACTICE_GATE = r'(?:[a-z_]+-[0-9]{6}|earned-[a-z_]+-[a-f0-9]{16})'
 PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?:stabilized/)?(?:report\.json|(?:source|restored|replayed|precondition|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
 NEXT_PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?:stabilized/)?next-[a-z_]+/(?:(?:report|actions|(?:stabilized-)?restore-result)\.json|practice\.gif|frames/\d{{6}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 CONTINUATION = re.compile(rf'output/atlas-continuations/{RUN}/(?:(?:report|state|actions|restore-result)\.json|practice\.gif|frames/\d{{6,}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 WINDOW_SAMPLES = re.compile(r'output/atlas-ops/window-\d{8}/samples\.jsonl')
+CANDIDATE_INDEX = re.compile(rf'output/(?:operator-traces|atlas-continuations)/{RUN}/wrist-candidates\.json')
+CANDIDATE_SLOT = re.compile(rf'output/(?:collections/{RUN}|atlas-continuations/{RUN}/rollout)/checkpoints/'
+                            r'candidate-wrist-(\d{6})/(?:receipt\.json|slot_candidate-wrist-\1\.npz)')
+BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203))\.json')
+BRANCH_EVIDENCE = re.compile(rf'output/atlas-continuations/{RUN}/(?:prefix-progress\.json|prefix-actions\.npy|'
+                             r'prefix-frames/\d{6,}\.jpg|end-(?:source|validation)\.json|'
+                             r'end-validation/(?:restored|settled)\.jpg|'
+                             r'rollout/checkpoints/branch-end-(\d{6})/(?:receipt\.json|slot_branch-end-\1\.npz))')
+ORIGINAL_SLOT_DIR = 'output/collections/atlas-demo0026-a01/checkpoints/milestone-carried_to_hands-000203'
+ORIGINAL_SLOT = ORIGINAL_SLOT_DIR + '/slot_milestone-carried_to_hands-000203.npz'
+ORIGINAL_RECEIPT = ORIGINAL_SLOT_DIR + '/receipt.json'
 
 
 def git(*args):
@@ -54,7 +65,10 @@ def safe(name):
             return True
         return SOURCE.fullmatch(relative) and (Path(relative).suffix in TEXT or relative == '.gitignore')
     return (FILES.fullmatch(name) or PRACTICE.fullmatch(name) or NEXT_PRACTICE.fullmatch(name)
-            or CONTINUATION.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name))
+            or CONTINUATION.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name)
+            or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
+            or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name)
+            or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
 
 
 def private_info(revision=None):
@@ -109,11 +123,53 @@ def snapshot(previous, tmp):
 
     for relative in source_names():
         copy_small('source/' + relative, ROOT / relative)
+    branches = ROOT/'output/atlas-branches'
+    for artifact in (branches/'campaign-before-g3.json', branches/'sources/26-prefix-239.json',
+                     branches/'sources/26-slot-203.json'):
+        if not artifact.is_file():
+            continue
+        name = artifact.relative_to(ROOT).as_posix()
+        copy_small(name, artifact)
+        if artifact.name == '26-slot-203.json':
+            donor = json.loads((tmp/name).read_bytes())
+            if donor.get('slot_path') != '/' + ORIGINAL_SLOT or donor.get('source_step') != 203:
+                raise ValueError('Original Atlas 26 source path or step differs')
+            for source, field in ((ORIGINAL_SLOT, 'slot_sha256'), (ORIGINAL_RECEIPT, 'slot_receipt_sha256')):
+                copy_small(source, ROOT/source)
+                if files[source]['sha256'] != donor.get(field):
+                    raise ValueError('Original Atlas 26 source digest differs')
+    for kind in ('operator-traces', 'atlas-continuations'):
+        for index in ROOT.glob(f'output/{kind}/atlas-demo*-a*/wrist-candidates.json'):
+            name = index.relative_to(ROOT).as_posix()
+            if not CANDIDATE_INDEX.fullmatch(name):
+                continue
+            copy_small(name, index)
+            inventory = json.loads((tmp/name).read_bytes())
+            rid = index.parent.name
+            if inventory.get('schema') != 'phyrc-atlas-wrist-candidates-v1' or inventory.get('run_id') != rid:
+                raise ValueError(f'Candidate index identity differs: {rid}')
+            capture = f'output/collections/{rid}' if kind == 'operator-traces' else f'output/{kind}/{rid}/rollout'
+            for key, candidate in inventory['candidates'].items():
+                if candidate.get('status') != 'saved':
+                    continue
+                if not re.fullmatch(r'\d{6}', key) or candidate.get('step') != int(key):
+                    raise ValueError(f'Candidate step differs: {rid}')
+                folder = f'{capture}/checkpoints/candidate-wrist-{key}'
+                slot = f'{folder}/slot_candidate-wrist-{key}.npz'
+                if candidate.get('slot_path') != '/' + slot:
+                    raise ValueError(f'Candidate slot path differs: {rid} step {key}')
+                for artifact, field in ((slot, 'slot_sha256'), (f'{folder}/receipt.json', 'slot_receipt_sha256')):
+                    copy_small(artifact, ROOT/artifact)
+                    if files[artifact]['sha256'] != candidate.get(field):
+                        raise ValueError(f'Candidate checkpoint hash differs: {rid} step {key}')
     ledger = ROOT / 'output/atlas/campaign.json'
     if ledger.is_file():
         copy_small('output/atlas/campaign.json', ledger)
     elif 'output/atlas/campaign.json' in files:
         raise ValueError('Restore this campaign before backing up on an empty host')
+    request = ROOT / 'output/atlas/checkpoint-request.json'
+    if request.is_file():
+        copy_small(request.relative_to(ROOT).as_posix(), request)
     skills = ROOT / 'output/atlas/skills.json'
     if skills.is_file():
         copy_small(skills.relative_to(ROOT).as_posix(), skills)
@@ -153,6 +209,13 @@ def snapshot(previous, tmp):
     for folder in ROOT.glob('output/atlas-continuations/atlas-demo*-a*'):
         if not re.fullmatch(RUN, folder.name):
             continue
+        for pattern in ('prefix-progress.json', 'prefix-actions.npy', 'prefix-frames/*.jpg',
+                        'end-validation.json', 'end-validation/*.jpg', 'rollout/checkpoints/branch-end-*/*',
+                        'end-source.json'):
+            for artifact in folder.glob(pattern):
+                name = artifact.relative_to(ROOT).as_posix()
+                if BRANCH_EVIDENCE.fullmatch(name):
+                    copy_small(name, artifact)
         for name in ('report.json', 'state.json'):
             if (folder/name).is_file():
                 copy_small((folder/name).relative_to(ROOT).as_posix(), folder/name)

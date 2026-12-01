@@ -92,7 +92,7 @@ def completed_by_slot():
     by_slot = {}
     for path in sorted(CONTINUATIONS.glob('atlas-demo*-a*/report.json')):
         row = practice.read(path)
-        if row.get('finished_utc') and row.get('status') in ('retained', 'lost', 'uncertain', 'budget_exhausted'):
+        if row.get('finished_utc') and row.get('status') in ('retained', 'lost', 'uncertain', 'budget_exhausted','policy_no_motion'):
             by_slot.setdefault((row['source_slot_sha256'], row['target']), []).append((path, row))
     return by_slot
 
@@ -110,7 +110,7 @@ def awaiting_next_gate(path, row):
     return True
 
 
-def select_start():
+def select_start(preferred=None):
     """Freeze a verified parent and an unused change. Historical failures consume no new demo IDs."""
     history = completed_by_slot()
     reports = [path for source in ('atlas-demo*-a*', gates.PILOT2_RUN)
@@ -135,8 +135,11 @@ def select_start():
             continue
         method = select_method(target, prior)
         if method:
-            ranked.append((-gates.GATE_ORDER.index(gate), len(prior), str(path), method))
-    for _, _, name, method in sorted(ranked):
+            matches = bool(preferred and data.get('source_run') == preferred.get('source_run')
+                           and data.get('settled_step') == preferred.get('original_step')
+                           and data.get('gate') == preferred.get('gate'))
+            ranked.append((not matches, -gates.GATE_ORDER.index(gate), len(prior), str(path), method))
+    for _, _, _, name, method in sorted(ranked):
         path = Path(name)
         try:
             gates.source_report(path, terminal_source=True)
@@ -184,6 +187,11 @@ def qualified_parent(source):
                 checked.get('same_contact') == checked.get('after_motion') == 'retained' and
                 all(len(set(r.get('views', [])) & set(CAMERAS)) >= 2 for r in (orig, checked)) and
                 bool(source.get('public_frame_sha256', {}).get('restored.jpg')))
+    return wrist_proof_matches(source)
+
+
+def wrist_proof_matches(source):
+    gate = source['gate']
     proof = source.get('wrist_restore_proof') or {}
     if (proof.get('verdict') != 'retained' or proof.get('left_retained_throughout') is not True or not source.get('slot_sha256')
             or proof.get('slot_sha256') != source['slot_sha256']
@@ -193,6 +201,8 @@ def qualified_parent(source):
     required = {'source.jpg', 'restored.jpg', 'moved.jpg', 'settled.jpg'}
     if 'stabilized' in source.get('source_kind', '') or source.get('source_kind') == gates.PILOT2_KIND:
         required.add('replayed.jpg')
+    if source.get('source_kind') == gates.PILOT2_DERIVED:
+        required.add('precondition.jpg')
     if not all(proof.get('frame_sha256', {}).get(n) == hashes.get(n) and hashes.get(n) for n in required):
         return False
     try:
@@ -209,9 +219,12 @@ def review_cuffs(folder, images, gate, context, *, preserve_left=True, micro_cue
     side['properties']['correct_anatomical_sleeve'] = {'type':'boolean'}
     side['required'].append('correct_anatomical_sleeve')
     if micro_cue:
+        from participant.collection import atlas_wrist_candidates as candidates
         schema['properties'].update(micro.CUE_FIELDS)
         schema['required'].extend(micro.CUE_FIELDS)
-        context += micro.REVIEW_PROMPT
+        schema['properties'].update(candidates.FIELDS)
+        schema['required'].extend(candidates.FIELDS)
+        context += micro.REVIEW_PROMPT + candidates.GUIDE
     required = required_sides(gate)
     aim = ('Prove the LEFT wrist in the anatomically LEFT sleeve. The right may be unthreaded.'
            if len(required)==1 else 'Prove both wrists in the distinct, anatomically corresponding sleeves.')
@@ -245,6 +258,8 @@ def review_cuffs(folder, images, gate, context, *, preserve_left=True, micro_cue
 
 def slot_wrist_review(folder, runtime, report):
     names = ['source.jpg']
+    if report.get('source_kind') == gates.PILOT2_DERIVED:
+        names.append('precondition.jpg')
     if 'replayed.jpg' in report['public_frame_sha256']:
         names.append('replayed.jpg')
     names += ['restored.jpg','moved.jpg','settled.jpg']
@@ -323,6 +338,14 @@ def publish(folder, report):
                  source_transitions=[0, step], qc=bool(step and report.get('capture_qc') is True),
                  fresh_evaluation=False, evaluation_enabled=False,
                  reason=('technical_error' if outcome=='error' else outcome) if closed else None)
+    if report.get('branch_source'):
+        state.update(branch_lane=report['branch_lane'],source_kind=report['source_kind'],prefix_target=report['prefix_steps'],
+                     source_identity_sha256=report['source_identity_sha256'],verified_end_source=report.get('verified_end_source'),
+                     end_validation=report.get('end_validation'))
+        progress=folder/'prefix-progress.json'
+        state['prefix_step']=practice.read(progress)['step'] if progress.is_file() else 0
+        if state['verified_end_source']:
+            state['verified_stage']=report['end_validation']['source_gate']
     practice.write(folder / 'state.json', state)
 
 
@@ -348,7 +371,7 @@ def run(folder, parent, method):
     relative = parent.relative_to(practice.OUT).as_posix()
     meta = dict(run_id=folder.name, method=method, correction=correction, prior_trials=basis,
                 source_report=relative, source_checkpoint_step=source['checkpoint_step'])
-    if source.get('source_kind') == gates.PILOT2_KIND:
+    if source.get('source_kind') in (gates.PILOT2_KIND,gates.PILOT2_DERIVED):
         meta.update(source_kind=source['source_kind'], pilot_source=source['pilot_source'])
     waiting = dict(meta, parent_report=relative, parent_report_sha256=sha256(parent), source_run=source['source_run'],
                    source_gate=source['gate'], source_slot_sha256=source['slot_sha256'],
@@ -382,13 +405,20 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--parent', type=Path)
     parser.add_argument('--method')
+    parser.add_argument('--branch-source',type=Path)
+    parser.add_argument('--lane',choices=['left','right'])
     args = parser.parse_args()
     folder = args.output.resolve()
     if not practice.RUN.fullmatch(args.run_id) or folder != CONTINUATIONS / args.run_id:
         parser.error('output must be the canonical continuation run directory')
-    if bool(args.parent) != bool(args.method):
+    if args.branch_source:
+        if args.parent or not args.lane or not args.method:
+            parser.error('paired branch needs --lane, --branch-source and --method')
+        selection=(args.branch_source.absolute(),args.method)
+    elif args.lane or bool(args.parent) != bool(args.method):
         parser.error('--parent and --method specify one frozen trial together')
-    selection = (args.parent.absolute(), args.method) if args.parent else select_start()
+    else:
+        selection = (args.parent.absolute(), args.method) if args.parent else select_start()
     if not selection:
         print('waiting_review', flush=True)
         return
@@ -398,7 +428,11 @@ def main():
         if (folder / 'report.json').exists():
             parser.error('this continuation run already has physical or terminal evidence')
         try:
-            outcome = run(folder, *selection)
+            if args.branch_source:
+                from participant.ops import atlas_branch
+                outcome=atlas_branch.run(folder,*selection,args.lane,lambda report:publish(folder,report))
+            else:
+                outcome = run(folder, *selection)
         except Exception:
             state_file = folder / 'state.json'
             state = practice.read(state_file) if state_file.is_file() else dict(run_id=args.run_id, step=0)

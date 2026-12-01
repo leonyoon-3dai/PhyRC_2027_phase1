@@ -14,7 +14,7 @@ def technical_only(row):
                                         'policy_no_motion', 'planned_shutdown', 'stopped_by_window'))))
 
 
-def identify(row):
+def legacy_identify(row):
     """Preserve the historical lane boundaries and count fresh and checkpoint starts separately."""
     side, number = row['lane'], row['demo']
     if not isinstance(number, int) or number < 1 or side not in ('left', 'right'):
@@ -32,7 +32,7 @@ def identify(row):
 
 
 def assign_identity(row):
-    fields = identify(row)
+    fields = legacy_identify(row)
     if any(key in row and row[key] != value for key, value in fields.items()):
         raise ValueError(f"Conflicting Atlas identity for {row['run_id']}")
     row.update(fields)
@@ -40,15 +40,17 @@ def assign_identity(row):
 
 def activate(campaign, *, started_run_ids=()):
     """Activate under the single supervisor lock and never relabel an actual fresh start as C."""
+    if campaign.get('group_protocol') == PAIRED_PROTOCOL:
+        raise ValueError('The paired collection already superseded this historical migration')
     if campaign.get('group_protocol') == PROTOCOL:
         return
     rows = campaign['completed'] + campaign['lanes']
     for row in rows:
-        if identify(row)['start_mode'] == 'checkpoint' and (
+        if legacy_identify(row)['start_mode'] == 'checkpoint' and (
                 row.get('started_at') or row['run_id'] in started_run_ids or row.get('status') != 'queued'):
             raise ValueError('Cannot change the identity of a previously started run')
     for row in rows:
-        if identify(row)['start_mode'] == 'checkpoint':
+        if legacy_identify(row)['start_mode'] == 'checkpoint':
             # The legacy scheduler can reserve a paired fresh plan while the launch hold is set.
             # Release only the reservation for this queued row. Its fresh counterpart keeps its record.
             pair_id = (row.get('experiment') or {}).get('pair')
@@ -67,3 +69,30 @@ def activate(campaign, *, started_run_ids=()):
             row['bridge'] = False
         assign_identity(row)
     campaign['group_protocol'] = PROTOCOL
+
+
+PAIRED_PROTOCOL = 'g3-paired-verified-branches-v1'
+FIRST_PAIR = 33
+
+
+def identify(row):
+    """Current display identity; historical IDs remain traceable through the immutable run ID."""
+    demo, side = row['demo'], row['lane']
+    if type(demo) is not int or demo < 1 or side not in ('left', 'right'):
+        raise ValueError('Invalid Atlas lane or demonstration number')
+    if demo < FIRST_PAIR:
+        mode = row.get('start_mode') or ('checkpoint' if side == 'right' and demo in (28, 30, 32) else 'fresh')
+        return dict(group_id='G2', display_id=f'G2-{demo:03}', start_mode=mode, bridge=False)
+    branch_round, lane_index = divmod(demo - FIRST_PAIR, 2)
+    if side != ('left', 'right')[lane_index] or row.get('branch_round', branch_round + 1) != branch_round + 1:
+        raise ValueError('Conflicting paired branch identity')
+    return dict(group_id='G3', display_id=f'G3-{branch_round + 1:03}-{side[0].upper()}',
+                start_mode='checkpoint', bridge=False)
+
+
+def regroup(row):
+    fields = identify(row)
+    old = row.get('display_id')
+    if old and old != fields['display_id']:
+        row.setdefault('previous_display_id', old)
+    row.update(fields)

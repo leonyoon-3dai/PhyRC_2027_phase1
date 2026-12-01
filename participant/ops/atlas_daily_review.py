@@ -89,7 +89,7 @@ def result_label(row, report, official, steps, start):
 def identity(row):
     rid = row['run_id']
     lane = {'left':'왼쪽','right':'오른쪽'}[row['lane']]
-    display = identify({'lane':row['lane'],'demo':int(RUN_ID.fullmatch(rid)[1])})['display_id']
+    display = identify({**row,'demo':int(RUN_ID.fullmatch(rid)[1])})['display_id']
     return f'{display} · {rid} · {lane}'
 
 
@@ -133,24 +133,35 @@ def earned_parent(out, report):
         return None
     step = parent.get('acknowledged_steps')
     trial = training.parts[1]
-    display = identify({'lane':'right','demo':int(RUN_ID.fullmatch(trial)[1])})
-    if display['start_mode'] != 'checkpoint' or type(step) is not int or step <= 0:
+    if type(step) is not int or step <= 0:
         return None
-    return f"{display['display_id']} ({trial}) {step}전이"
+    return f"{trial} {step}전이"
 
 
 def continuation_row(out, row):
     folder = out/'atlas-continuations'/row['run_id']
     report = read(folder/'report.json')
-    activity = read(folder/'state.json').get('activity')
+    live = read(folder/'state.json')
+    activity = live.get('activity')
     parent = report.get('source_run') or row.get('source_run')
     gate = report.get('source_gate') or row.get('source_gate')
     checkpoint = report.get('checkpoint_step',row.get('source_checkpoint_step'))
     start = '부모 자세 확인 대기'
+    kind = row.get('source_kind')
     if (isinstance(parent,str) and (RUN_ID.fullmatch(parent) or parent == PILOT2_RUN)
-            and gate in GATES and type(checkpoint) is int):
+            and type(checkpoint) is int):
         name = 'G1 Pilot 2' if parent == PILOT2_RUN else parent
-        start = f'{name} · {GATES[gate]} · 부모 {checkpoint}전이'
+        route = {'seed_prefix':'원본 동작 재생', 'snapshot':'원본 슬롯 복원',
+                 'verified_end':'검증된 종료 자세 복원'}.get(kind, GATES.get(gate,'원본 자세'))
+        start = f'{name} · {route} · 부모 {checkpoint}전이'
+        if kind == 'seed_prefix':
+            prefix = read(folder/'prefix-progress.json').get('step',live.get('prefix_step'))
+            if type(prefix) is int and 0 <= prefix <= checkpoint:
+                start += f' · 재생 {prefix}/{checkpoint}'
+        original = row.get('original_checkpoint_step')
+        neutral = row.get('neutral_conditioning_steps')
+        if type(original) is int and type(neutral) is int:
+            start = f'{name} · {GATES[gate]} · 원본 {original}전이 → 중립 {neutral}전이 후 저장'
         start += ' · 신규 0스텝 화면 ' + ('확인' if (folder/'frames/000000.jpg').is_file() else '대기')
         contact = (report.get('source_check') or {}).get('verdict')
         if contact in VERDICTS:
@@ -160,12 +171,14 @@ def continuation_row(out, row):
             start += ' · 직전 정착 ' + immediate
     target = GATES.get(report.get('target') or row.get('target_gate'), '확인 대기')
     steps = report.get('acknowledged_steps')
-    actor = actor_label(report.get('model'),report.get('effort'),None)
+    actor = actor_label(report.get('model'),report.get('effort'),report.get('decision_count'))
     review = report.get('last_review') or {}
     verdict = VERDICTS.get(review.get('verdict'))
     checked = continuation_steps(row,report,read(folder/'rollout/validation.json'))
     retained = target if report.get('status') == 'retained' and verdict == '유지' and checked else '확인 전'
     statuses = {'lost':'접촉 이탈', 'uncertain':'정착 불확실', 'retained':'다음 단계 정착',
+                'progressed':'부분 진전 검증',
+                'unconfirmed_end':'종료 자세 재현 미확인',
                 'budget_exhausted':'연습 한도 도달','stopped_by_window':'수집 종료 요청','error':'기술 중단'}
     state = statuses.get(report.get('status'),'기타 종료' if row['status'] == 'closed' else '복원·수집 중')
     if row['status'] != 'closed' and activity == 'waiting_resources':
@@ -179,6 +192,14 @@ def continuation_row(out, row):
               'unmask_second_lip':'가려진 소매 반대쪽 가장자리 확인', 'opposite_visible_cuff':'반대 손의 보이는 소매 진입',
               'supported_progress':'지지를 유지하며 다음 단계 진행', 'oblique_recovery':'사선 시야에서 다시 접촉'}.get(
                   method_id.partition('--retry-')[0],'체크포인트 복원')
+    if row.get('branch_round'):
+        method = f"좌우 비교 {row['branch_round']}라운드"
+        levels = (report.get('end_validation') or {}).get('wrist_levels') or review.get('wrist_levels') or report.get('start_levels') or {}
+        names = {0:'미확인',1:'소매 끝 접촉',2:'손끝 진입',3:'손목 정착'}
+        sides = [label + ' ' + names[levels[key]] for key,label in (('left_wrist','왼쪽'),('right_wrist','오른쪽'))
+                 if isinstance(levels,dict) and levels.get(key) in names]
+        if sides:
+            verdict = ' · '.join(sides)
     qc = ('QC 통과' if checked is not None else ('전수 QC 미확인' if row['status']=='closed' else '종료 전'))
     cells = [identity(row),period_label(row),actor,method + ' · 목표 ' + target,start,
              str(steps) if type(steps) is int and steps>=0 else '대기',retained,verdict or '시험 대기',
@@ -282,28 +303,29 @@ def refresh(root, day):
         if rows:
             generated = [HEADER, '|' + '---|' * (HEADER.count('|') - 1)]
             groups = {}
-            restored_starts = moving_starts = 0
             for r in sorted(rows.values(), key=lambda r: r['started_at']):
                 rendered, steps, score = evidence_row(out,r)
                 generated.append(rendered)
                 demo = int(RUN_ID.fullmatch(r['run_id'])[1])
-                group = identify({'lane':r['lane'],'demo':demo})['group_id']
-                name = 'G3-C' if r.get('start_mode') == 'checkpoint' else ('G3-F' if group == 'G3' else 'G2')
-                if name == 'G3-C':
-                    frames = out/'atlas-continuations'/r['run_id']/'frames'
-                    restored_starts += int((frames/'000000.jpg').is_file())
-                    moving_starts += int((frames/'000001.jpg').is_file())
-                groups.setdefault(name, []).append((steps,score))
+                group = identify({**r,'demo':demo})['group_id']
+                name = group + (' 왼쪽' if r['lane']=='left' else ' 오른쪽') if group == 'G3' else 'G2'
+                continuation = r.get('start_mode') == 'checkpoint'
+                name = name + (' 복원' if continuation else ' 새 테이블') if group == 'G2' else name
+                groups.setdefault((name,continuation), []).append((r['run_id'],steps,score))
             generated.append('')
-            for name, records in sorted(groups.items()):
-                closed_steps = [n for n,_ in records if n is not None]
-                scores = [v for _,v in records if v is not None]
-                starts = (f'복원 첫 화면 {restored_starts}회 · 신규 전이 실행 {moving_starts}회'
-                          if name == 'G3-C' else f'시작 {len(records)}회')
+            for (name,continuation), records in sorted(groups.items()):
+                closed_steps = [n for _,n,_ in records if n is not None]
+                scores = [v for _,_,v in records if v is not None]
+                starts = f'시작 {len(records)}회'
+                if continuation:
+                    folders = [out/'atlas-continuations'/rid/'frames' for rid,_,_ in records]
+                    observed = sum((f/'000000.jpg').is_file() for f in folders)
+                    moved = sum((f/'000001.jpg').is_file() for f in folders)
+                    starts = f'신규 첫 화면 {observed}회 · 신규 전이 실행 {moved}회'
                 line = f'{name} {starts} · 전수 QC 확인 {len(closed_steps)}회 · 검증된 신규 전이 {sum(closed_steps)}'
                 if scores:
                     line += f' · 유효 평가 {len(scores)}회 평균 {sum(scores)/len(scores):.2f}/50'
-                generated.append(line + (' · 공식 채점 제외' if name == 'G3-C' else '') + '.')
+                generated.append(line + (' · 공식 채점 제외' if continuation else '') + '.')
                 generated.append('')
         else:
             generated = ['이 날짜에 시작 시각이 기록된 새 시연은 아직 없습니다.']

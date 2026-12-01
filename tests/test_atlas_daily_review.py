@@ -9,6 +9,24 @@ from participant.ops.atlas_daily_review import END, START, refresh, table_row
 
 
 class DailyReviewTests(unittest.TestCase):
+    def test_paired_replay_reports_source_progress_separately_from_new_transitions(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rid = 'atlas-demo0033-a02'
+            folder = out/'atlas-continuations'/rid
+            folder.mkdir(parents=True)
+            (folder/'prefix-progress.json').write_text(json.dumps(dict(step=24)))
+            (folder/'report.json').write_text(json.dumps(dict(acknowledged_steps=0, target='one_wrist',
+                model='gpt-6.2-astra', effort='ultra', decision_count=0)))
+            row = dict(run_id=rid, demo=33, branch_round=1, lane='left', start_mode='checkpoint',
+                       started_at='2026-12-01T04:19:25+00:00', status='running', source_kind='seed_prefix',
+                       source_run='atlas-demo0026-a01', source_gate='carried_to_hands', source_checkpoint_step=239)
+            text = table_row(out, row)
+            self.assertIn('G3-001-L', text)
+            self.assertIn('원본 동작 재생 · 부모 239전이 · 재생 24/239', text)
+            self.assertIn(' | 0 | ', text)
+            self.assertIn('공식 채점 제외', text)
+
     def test_frozen_bilateral_wrist_pair_reports_its_assigned_motion(self):
         data = {'completed': []}
         study = experiment.experiment_state(data)

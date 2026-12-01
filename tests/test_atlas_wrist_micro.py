@@ -30,6 +30,10 @@ class WristMicroTests(unittest.TestCase):
             check(motion(),previous_side='left_wrist')
         check(motion(),previous_side='left_wrist',cue=cue(safe_next_sides=['left_wrist']))
         check(motion()*0,purpose='observe',side='none',cue=cue(safe_next_sides=[],views=[]))
+        for anatomical_side in micro.SIDES:
+            check(motion()*0,purpose='observe',side=anatomical_side,cue=cue(safe_next_sides=[],views=[]))
+        with self.assertRaisesRegex(ValueError,'all 18'):
+            check(motion(),purpose='observe',side='left_wrist')
         for action in (motion()+motion(1), motion()+motion(0,5), motion(0,7), motion(amount=.13),motion(0,8,-1.)):
             with self.assertRaises(ValueError):
                 check(action)
@@ -65,7 +69,7 @@ class WristMicroTests(unittest.TestCase):
             with self.subTest(gate=gate), tempfile.TemporaryDirectory() as tmp:
                 actor = Mock()
                 actor.invoke.side_effect=[dict(decision=d) for d in (decision(motion()+motion(1)),
-                    decision(motion()),decision(motion()),decision(motion()*0,'none','observe'),
+                    decision(motion()),decision(motion()),decision(motion()*0,'left_wrist','observe'),
                     decision(motion(1),'right_wrist'))]
                 result = dict(verdict='uncertain',**cue())
                 with (patch.object(practice,'wait_for_fresh'),
@@ -83,3 +87,19 @@ class WristMicroTests(unittest.TestCase):
                 self.assertEqual([i['neutral_steps'] for i in items if 'applied_action' in i],[2,2,2])
                 self.assertEqual([c.args[-3:] for c in reviewer.call_args_list],[(0,1,3),(3,4,6),(6,7,9)])
                 self.assertTrue(all(c.kwargs['micro_cue'] for c in reviewer.call_args_list))
+
+    def test_repeated_explicit_decline_has_no_target_test_or_qc_failure(self):
+        actor=Mock()
+        actor.invoke.return_value=dict(decision=dict({'continue':False},source_contact='retained',steps=1,
+            purpose='observe',side='left_wrist',views=cue()['views'],prediction='held still',
+            proof_robot=0,action={r:{c:0 for c in named_actions.CHANNELS} for r in named_actions.ROBOTS}))
+        sim=Mock(observation_step=0)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gates,'prepare_observation',return_value=({},[])):
+            report=dict(run_id='atlas-demo0030-a01',target='one_wrist',source_check=dict(cue(),verdict='retained'),
+                        wrist_policy=micro.VERSION,max_decisions=micro.MAX_DECISIONS)
+            result=gates.run_decisions(Path(tmp),dict(gate='carried_to_hands'),actor,sim,{},report,[])
+            self.assertEqual(result,'policy_no_motion')
+            self.assertEqual(report['decision_count'],2)
+            self.assertNotIn('last_review',report)
+            self.assertIn('continue=true, purpose=observe',actor.invoke.call_args.args[0])
+            sim.dispatch.assert_not_called()

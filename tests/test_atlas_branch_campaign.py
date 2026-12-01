@@ -1,0 +1,103 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from participant.ops import atlas_branch_campaign as branch, atlas_groups, dressing_atlas as atlas
+
+
+class BranchRoundTest(unittest.TestCase):
+    def setUp(self):
+        space = TemporaryDirectory()
+        self.addCleanup(space.cleanup)
+        self.out = Path(space.name)
+        for relative, kind, step in zip(branch.INITIAL, ('seed_prefix', 'snapshot'), (239, 203)):
+            self.source(relative, kind, 'atlas-demo0026-a01', step, 'carried_to_hands')
+        self.data = dict(lanes=[atlas.fresh('left', 25, 9, 'elbows'), atlas.fresh('right', 32, 9, 'elbows')],
+                         completed=[dict(atlas.fresh('right', 28, 9, 'next_gate'), start_mode='checkpoint',
+                                         display_id='G3-C001')], collection_window={'status':'drained'})
+        branch.activate(self.data, set(), self.out, atlas.fresh, self.read, atlas.stamp)
+
+    @staticmethod
+    def read(path):
+        return json.loads(path.read_bytes())
+
+    def source(self, relative, kind, run, step, gate):
+        p = self.out / relative
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(dict(kind=kind, source_run=run, source_step=step, source_gate=gate)))
+        return relative
+
+    def finish(self, success, gate='one_wrist'):
+        for r in self.data['lanes']:
+            r.update(status='waiting_peer', qc=True, step=7)
+            if r['lane'] in success:
+                rid = r['run_id']
+                r['verified_end_source'] = self.source(f'atlas-continuations/{rid}/end-source.json',
+                                                       'verified_end', rid, 5, gate)
+
+    def advance(self):
+        return branch.advance(self.data, self.out, atlas.fresh, self.read, atlas.stamp)
+
+    def test_history_identity_and_exact_initial_assignment(self):
+        original = self.data['completed'][0]
+        self.assertEqual((original['run_id'], original['display_id'], original['start_mode'], original['previous_display_id']),
+                         ('atlas-demo0028-a01','G2-028','checkpoint','G3-C001'))
+        self.assertEqual([(r['display_id'], r['demo'], r['source_checkpoint_step'], r['target_gate']) for r in self.data['lanes']],
+                         [('G3-001-L',33,239,'one_wrist'), ('G3-001-R',34,203,'one_wrist')])
+        self.assertEqual(len(self.data['retired_assignments']), 2)
+        branch.activate(self.data, set(), self.out, atlas.fresh, self.read, atlas.stamp)
+        self.assertFalse(self.advance())
+
+    def test_one_success_shared_after_other_closes(self):
+        self.finish(['right'])
+        self.data['lanes'][0]['status'] = 'running'
+        self.assertFalse(self.advance())
+        self.data['lanes'][0]['status'] = 'waiting_peer'
+        self.assertTrue(self.advance())
+        left, right = self.data['lanes']
+        self.assertEqual(left['branch_source'], right['branch_source'])
+        self.assertEqual([r['source_run'] for r in (left,right)], ['atlas-demo0034-a01'] * 2)
+        self.assertEqual((left['display_id'], right['display_id']), ('G3-002-L','G3-002-R'))
+        self.assertFalse(self.advance())
+
+    def test_two_successes_keep_own_slot(self):
+        self.finish(['right','left'])
+        self.advance()
+        self.assertEqual([r['source_run'] for r in self.data['lanes']], ['atlas-demo0033-a01','atlas-demo0034-a01'])
+
+    def test_two_failures_preserve_sources_and_vary_motion(self):
+        methods = [r['continuation_method'] for r in self.data['lanes']]
+        self.finish([])
+        self.advance()
+        self.assertEqual(tuple(r['branch_source'] for r in self.data['lanes']), branch.INITIAL)
+        self.assertNotEqual(methods, [r['continuation_method'] for r in self.data['lanes']])
+
+    def test_no_promotion_from_zero_step_or_failed_qc(self):
+        self.finish(['right','left'])
+        self.data['lanes'][0]['qc'] = False
+        self.data['lanes'][1]['step'] = 0
+        self.advance()
+        self.assertEqual(self.data['branch_decisions'][-1]['accepted'], {})
+
+    def test_missing_child_proof_falls_back_and_preserves_peer(self):
+        self.finish(['left', 'right'])
+        (self.out / self.data['lanes'][0]['verified_end_source']).unlink()
+        self.advance()
+        decision = self.data['branch_decisions'][-1]
+        self.assertIn('left', decision['rejected'])
+        self.assertEqual(decision['outcome'], 'share_success')
+        self.assertEqual(decision['next_sources'], [decision['accepted']['right']] * 2)
+
+    def test_full_dressing_stops_at_round_boundary(self):
+        self.finish(['left'], 'full_dressing_visual')
+        self.advance()
+        self.assertTrue(all(r['status']=='goal_reached' for r in self.data['lanes']))
+
+    def test_technical_retry_preserves_immutable_source_and_round(self):
+        row = self.data['lanes'][1]
+        new = branch.retry(row, atlas.run_id, atlas.stamp, 151.)
+        self.assertEqual((new['display_id'],new['run_id']),('G3-001-R','atlas-demo0034-a02'))
+        self.assertEqual(new['branch_source'], row['branch_source'])
+        self.assertEqual(new['continuation_method'], row['continuation_method'])
+        self.assertNotIn('pid', new)
+        self.assertGreater(new['retry_after'], 151.)

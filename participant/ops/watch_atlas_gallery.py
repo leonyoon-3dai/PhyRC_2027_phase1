@@ -86,8 +86,7 @@ def merge_closeout(previous, entry, row):
     if row.get('reset_verified') and row.get('actual_seed') is not None and row.get('method') is not None:
         result['start'] = entry['start']
     if entry.get('group_id'):
-        for key in ('group_id', 'display_id', 'start_mode', 'bridge', 'source_run', 'source_continuation_run', 'source_gate',
-                    'source_checkpoint_step', 'target_gate', 'verified_stage', 'start_only_observation'):
+        for key in gallery.GROUP_FIELDS:
             if key in entry:
                 result[key] = entry[key]
         if entry.get('start_mode') == 'checkpoint':

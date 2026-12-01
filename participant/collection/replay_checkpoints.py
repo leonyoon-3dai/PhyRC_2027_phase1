@@ -12,6 +12,22 @@ import re
 STATE_FILE = 'replay-checkpoints.json'
 
 
+@contextmanager
+def held_checkpoint_boundary(sim, step, obs, key, reason):
+    """Hold and resume a single acknowledged public boundary, with no intervening physics."""
+    time_before = float(obs['simulation_time_s'])
+    def check(result, held):
+        if (result.get('held') is not held or result.get('hold_id') != key or not result.get('active')
+                or sim.observation_step != step or float(result['observation']['simulation_time_s']) != time_before):
+            raise RuntimeError('checkpoint hold or resume changed the replay boundary')
+    check(sim.dispatch('hold', {'hold_id':key,'reason':reason}), True)
+    try:
+        yield
+    finally:
+        if getattr(sim,'pending_request',None) is None:
+            check(sim.dispatch('resume', {'hold_id':key,'human_feedback':False}), False)
+
+
 class ReplayCheckpoints:
     def __init__(self, trace):
         self.path = trace / STATE_FILE
@@ -111,18 +127,8 @@ class ReplayCheckpoints:
 
     def _save_boundary(self, sim, step, obs, prefix, rejected):
         key = f'{prefix}-{step:06d}'
-        time_before = float(obs['simulation_time_s'])
-
-        def check_boundary(result, held):
-            if (result.get('held') is not held or result.get('hold_id') != key
-                    or not result.get('active') or sim.observation_step != step
-                    or float(result['observation']['simulation_time_s']) != time_before):
-                raise RuntimeError('checkpoint hold or resume changed the replay boundary')
-
-        check_boundary(sim.dispatch('hold', {'hold_id': key, 'reason': f'{prefix}_checkpoint'}), True)
-        record = self.save_held(sim, step, obs, key, str(step), rejected=rejected)
-        check_boundary(sim.dispatch('resume', {'hold_id': key, 'human_feedback': False}), False)
-        return record
+        with held_checkpoint_boundary(sim, step, obs, key, f'{prefix}_checkpoint'):
+            return self.save_held(sim, step, obs, key, str(step), rejected=rejected)
 
     def save_held(self, sim, step, obs, key, request, *, rejected):
         try:

@@ -1,6 +1,6 @@
 # 관제실
 
-12월 1일 11:25 KST에 좌우 시연을 재개했습니다. 21번과 24번은 새 테이블에서 시도 2로 출발했습니다. [12/1 실험 내용 정리](20261201-atlas-review.ko.md) · [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)
+12월 1일 12:56 KST까지의 Atlas 시연은 G2에서 볼 수 있습니다. 13:21 KST에 새 G3의 양쪽 물리 영상을 확인했습니다. 왼쪽은 26번의 동작을 239전이까지 재생하고, 오른쪽은 203전이 슬롯에서 새 동작을 실행합니다. [12/1 실험 내용 정리](20261201-atlas-review.ko.md) · [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)
 
 [![11/30 실험 내용 정리](../assets/atlas-1130-review.svg)](20261130-atlas-review.ko.md)
 
@@ -19,10 +19,10 @@
 | 그룹 | 화면 번호와 시작점 | 기록 |
 | --- | --- | --- |
 | G1 · Pilot | 이전 1–45의 원래 번호와 분기 계보. 33·34는 계획만 남아 있고 39는 163전이까지 보존됐다. | [Pilot 영상과 원본 계보](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) |
-| G2 · Atlas 초기 수집 | 왼쪽 23번까지, 오른쪽 26번까지 실제 기록된 새 테이블 시연. 같은 번호의 재시도는 원본 실행 ID의 `a01`, `a02`로 구분한다. | [G2 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G2) · [11/30 검증 기록](20261130-atlas-review.ko.md) · [12/1 회차 기록](20261201-atlas-review.ko.md#회차별-관측) |
-| G3 · 새 출발 F와 이어하기 C | 왼쪽 25번 `G3-F001`, 27번 `G3-F002`는 각각 새 테이블에서 출발한다. 오른쪽 28번 `G3-C001`, 30번 `G3-C002`는 검증된 가장 앞선 자세에서 출발한다. 손 앞 운반까지 재현되면 왼손 소매 진입을, 왼손목 정착이 재현되면 오른손 소매 진입을 연습한다. 오른손 진입이 실패하면 확인된 자세에서 방법을 바꾸고, 양 손목이 검증되면 다음 관절로 진행한다. | [G3 새 출발](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G3-F) · [G3 이어하기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G3-C) · [12/1 시작점·모델·종료 결과](20261201-atlas-review.ko.md#회차별-관측) |
+| G2 · 기존 Atlas | 새 G3 첫 라운드 이전의 모든 Atlas 기록. 25번은 새 테이블에서, 28번과 30번은 기존 손 앞 자세에서 출발했다. 원본 실행 ID와 시도 번호로 해당 영상을 찾을 수 있다. | [G2 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G2) · [11/30 결과](20261130-atlas-review.ko.md) · [12/1 회차 기록](20261201-atlas-review.ko.md#회차별-관측) |
+| G3 · 좌우 비교 | 1라운드 왼쪽 `G3-001-L`(Atlas 33)은 26번 원본 동작을 239전이까지 재생한다. 오른쪽 `G3-001-R`(Atlas 34)은 26번 203전이의 물리 슬롯을 복원한다. | [왼쪽 시연](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G3-L) · [오른쪽 시연](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G3-R) · [26번 원본](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0026-a01) |
 
-번호는 배정을 나타낸다. 실제 시작 시각과 시도별 원본 ID는 실험 기록에서 확인한다. C의 부모 회차·단계·저장 스텝은 시작 자세의 출처이며, 복원 뒤 새로 실행한 전이는 0부터 센다.
+G3 라운드가 끝나면 양쪽에서 검증된 진전은 각자 이어간다. 한쪽만 진전하면 양쪽 모두 그 종료 자세에서 출발한다. 둘 다 실패하면 각자 직전 출발점으로 돌아간다. 출발점까지 재생한 원본 전이와 새 자세에서 실행한 전이를 구분하며, 시도별 전체 실행 ID는 바뀌지 않는다.
 
 ## 휴대폰 접속 안내
 

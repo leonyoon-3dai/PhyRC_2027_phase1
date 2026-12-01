@@ -9,6 +9,36 @@ from participant.ops import atlas_clean_server as clean
 
 
 class CleanServerTests(unittest.TestCase):
+    def test_staged_pair_keeps_its_window_and_uses_only_its_two_lanes(self):
+        from participant.ops.atlas_groups import PAIRED_PROTOCOL
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            atlas = root/'output/atlas'
+            state = dict(id='paired-restore',phase='starting')
+            campaign = dict(group_protocol=PAIRED_PROTOCOL,collection_window=dict(id='original',status='armed'),
+                            lanes=[dict(lane=side,status='queued',branch_round=1) for side in ('left','right')])
+            clean.save(atlas/'campaign.json',campaign)
+            clean.save(atlas/'drain.json',{})
+            clean.save(atlas/'defer-launch',dict(reason='clean_restore_waiting_for_owner',restore_id=state['id']))
+            cmds = []
+            def invoke(command):
+                self.assertTrue((atlas/'defer-launch').exists())
+                cmds.append([str(s) for s in command])
+                if command[-1] == '--resume':
+                    (atlas/'drain.json').unlink()
+                if Path(command[-1]).name == 'start_dressing_atlas.sh':
+                    self.assertFalse((atlas/'drain.json').exists())
+                    clean.save(root/'output/atlas-live/state.json',dict(lanes=campaign['lanes']))
+            with patch.multiple(clean,ROOT=root,OUT=root/'output',ATLAS=atlas,HOLD=atlas/'defer-launch',
+                                STATE=root/'output/atlas-clean-server/state.json'), patch.object(
+                                clean,'run',side_effect=invoke), patch.object(clean.subprocess,'run',
+                                return_value=SimpleNamespace(returncode=0)):
+                clean.resume(state)
+            self.assertEqual([Path(cmd[-1]).name for cmd in cmds],
+                             ['phyrc-atlas-restore-practice.timer','--resume','start_dressing_atlas.sh','start_atlas_backup.sh'])
+            self.assertEqual(clean.read(atlas/'campaign.json')['collection_window'],campaign['collection_window'])
+            self.assertFalse((atlas/'window-request.json').exists())
+
     def test_owned_hold_survives_resume_setup_and_releases_to_continuous_window(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

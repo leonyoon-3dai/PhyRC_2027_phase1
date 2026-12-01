@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -17,6 +18,49 @@ def poses():
 
 
 class PracticeTest(unittest.TestCase):
+    def test_direct_conditioning_uses_original_203_and_saves_at_child_local_boundary(self):
+        class Sim:
+            observation_step = 0
+            def dispatch(self, tool, args):
+                if tool == 'act':
+                    self.assert_zero(args)
+                    self.observation_step += args['steps']
+                    return {'active':True,'observation':obs(self.observation_step)}
+                if tool == 'hold':
+                    assert args['hold_id'] == 'milestone-carried_to_hands-000010'
+                    return {}
+                assert tool == 'save_checkpoint'
+                return {'checkpoint':{'slot_sha256':'child','observation_step':10,'simulation_time_s':10}}
+            def assert_zero(self,args):
+                assert args['steps'] == 5 and not np.any(args['action'])
+        def obs(n):
+            return dict(poses(),simulation_time_s=n,joint_velocity=np.zeros((2,13)))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            original=folder/'collections/src/slot.npz'
+            original.parent.mkdir(parents=True)
+            (original.parent/'receipt.json').write_text('{}')
+            parent=dict(slot_path='/output/collections/src/slot.npz',slot_sha256='source',checkpoint_step=203,
+                        public_pose={'original':poses(),'restored':poses()})
+            report = {}
+            @contextmanager
+            def launch(_folder,label,run,horizon,options,guided=False):
+                self.assertEqual((label,run,guided),('replay','src',True))
+                self.assertEqual(options,('--initial-slot',parent['slot_path']))
+                yield Sim(),obs(0)
+            primary=dict(slot_sha256='source',observation_step=203)
+            with patch.object(practice,'OUT',folder), patch.object(practice,'simulation',side_effect=launch), patch.object(
+                    practice,'verify_checkpoint',return_value=primary), patch.object(practice,'panel'),patch.object(practice,'wait_for_fresh'):
+                child,_,_ = practice.condition_physical_slot(folder,'src','carried_to_hands',parent,report)
+                self.assertEqual((report['parent_checkpoint_step'],report['conditioning_start_step'],report['conditioning_steps']),(203,0,10))
+                self.assertEqual(child['observation_step'],10)
+        review = dict(same_contact='retained',after_motion='retained',evidence='both retained',views=['robot_0_head','robot_0_wrist'])
+        reset = practice.pose_change(poses(),poses())
+        movement = dict(grasp_lift_m=[.03,.03])
+        self.assertEqual(practice.classify(review,reset,movement,[True,True],min_views=3),'uncertain')
+        review['views'].append('robot_1_wrist')
+        self.assertEqual(practice.classify(review,reset,movement,[True,True],min_views=3),'validated')
+
     def test_modeled_collector_keeps_exact_unicode_prompt_out_of_native_argv(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
