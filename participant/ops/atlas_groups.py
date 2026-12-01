@@ -10,7 +10,8 @@ def technical_only(row):
             and not row.get('start_only_observation') and
             (row.get('physical_started') is False or
              (row.get('physical_started') is True and row.get('start_only_observation') is False
-              and row.get('reason') in ('technical_interruption', 'technical_failure', 'validation_failed'))))
+              and row.get('reason') in ('technical_interruption', 'technical_failure', 'validation_failed',
+                                        'policy_no_motion', 'planned_shutdown', 'stopped_by_window'))))
 
 
 def identify(row):
