@@ -41,6 +41,8 @@
 
 ## Dressing Atlas collection
 
+The December 1 log follows the two fresh-reset lanes from supported grasp and wrist entry through elbow coverage and dressing. [December 1 experiment log (한국어)](docs/active/20261201-atlas-review.ko.md)
+
 The November 30 collection closed with 23 validated fresh-start demonstrations. Twelve earned 5/50 for pickup. None earned first-sleeve passage. The review records where wrist entry failed, which grasp and transport skills remained effective on reuse, and what to test after operator review. [November 30 experiment review (한국어)](docs/active/20261130-atlas-review.ko.md)
 
 The owner-only observatory keeps the full five-camera GIFs available when the GPU host is off. Its control-room guide links the downloadable offline gallery and the clean-server recovery instructions. [Control room](docs/active/atlas-mobile.ko.md) · [Completed demonstrations](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)

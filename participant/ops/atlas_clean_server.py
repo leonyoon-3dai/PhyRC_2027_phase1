@@ -241,7 +241,7 @@ def prepare(state):
         save(STATE,state)
 
 
-def verify_backup_account():
+def verify_backup_account(*, login_requested=False):
     # The systemd backup runs under the Unix account, without the notebook's temporary HF_TOKEN.
     env = dict(os.environ)
     for name in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','HF_HOME','HF_TOKEN_PATH','HF_HUB_OFFLINE','XDG_CACHE_HOME'):
@@ -252,11 +252,11 @@ def verify_backup_account():
     def authorized():
         return subprocess.run(check,cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
     if not authorized():
-        if not sys.stdin.isatty():
+        if not login_requested and not sys.stdin.isatty():
             raise SystemExit('The backup service needs a stored HF login with dataset write permission. '
-                             'Run the resume command from an interactive terminal to log in.')
+                             'Run atlas_clean_server.py login to authenticate.')
         print('Authenticate the private dataset writer used by systemd.',flush=True)
-        run([HF,'auth','login'],env=env)
+        run([HF,'auth','login','--force'],env=env)
         if not authorized():
             raise SystemExit('The service account still lacks private dataset write access.')
 
@@ -319,13 +319,20 @@ def resume(state):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',nargs='?',default='restore',choices=('restore','verify','resume','connect','plan'))
+    parser.add_argument('command',nargs='?',default='restore',choices=('restore','verify','resume','connect','plan','login'))
     parser.add_argument('--revision',help='Immutable private dataset SHA (latest on first restore by default)')
     parser.add_argument('--data-only',action='store_true',help='Defer Docker/Isaac build and smoke test until resume')
     parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args()
     if args.revision and not re.fullmatch(r'[0-9a-f]{40}',args.revision):
         parser.error('--revision requires a full immutable 40-character Hub commit SHA')
+    if args.command=='login':
+        if not HF.is_file():
+            with lock():
+                bootstrap_python()
+        verify_backup_account(login_requested=True)
+        print(f'Stored Hugging Face login verified for dataset write access to {REPO}.')
+        return
     if args.command=='plan':
         print(f'Checkout: {ROOT}\nData: {REPO} @ {args.revision or "latest private revision"}\n'
               'restore: hash-check captures and evidence, hold both lanes; prepare runtime unless --data-only.\n'

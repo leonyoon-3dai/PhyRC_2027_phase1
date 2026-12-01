@@ -4,6 +4,8 @@ Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 �
 
 ## 새 서버에서 실행
 
+저장소 루트에서 `python3 participant/ops/atlas_clean_server.py login`을 실행하면 복원 전에 백업 서비스 계정의 Hugging Face 인증을 준비할 수 있습니다. 브라우저 인증을 선택하거나 터미널의 비공개 입력란에 토큰을 입력합니다. 완료 메시지는 서버에 저장된 인증으로 Atlas 비공개 데이터셋 쓰기 권한까지 확인했을 때 표시됩니다.
+
 ```bash
 git clone --branch main https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
 cd PhyRC_2027_phase1
