@@ -81,8 +81,7 @@ def assign(data, row, get_context, get_analyst=None):
             recipe_id = design[arm + '_recipe']
         recipe = recipes.catalog(study)[recipe_id]
         factor = design['hypothesis_id']
-        summary = ('기본 수집' if pair['role'] == 'collection' else
-                   ('기준' if arm == BASELINE else '후보') + ' · ' + recipes.HYPOTHESES[factor][1])
+        summary = recipes.assignment_label(pair['role'], arm, factor, recipe['transport_limit'])
         row.update(method=9 if arm == BASELINE else 10, recipe_summary=summary,
                    recipe_prompt=recipes.recipe_prompt(recipe, row['goal']))
         if recipe.get('presentation_recovery'):

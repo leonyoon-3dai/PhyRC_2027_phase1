@@ -4,10 +4,35 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from participant.ops.atlas_daily_review import END, START, refresh
+from participant.ops import atlas_experiment as experiment, atlas_recipes as recipes
+from participant.ops.atlas_daily_review import END, START, refresh, table_row
 
 
 class DailyReviewTests(unittest.TestCase):
+    def test_frozen_bilateral_wrist_pair_reports_its_assigned_motion(self):
+        data = {'completed': []}
+        study = experiment.experiment_state(data)
+        baseline = recipes.catalog(study)[recipes.BASE]
+        candidate = recipes.insert_recipe(study,baseline,recipes.BILATERAL_WRIST)
+        study['blocks']['0'] = dict(skill_cards=[], skill_prompt='', design=dict(
+            hypothesis_id=recipes.BILATERAL_WRIST, entry_gate='carried_to_hands', target_gate='one_wrist',
+            baseline_recipe=baseline['id'], candidate_recipe=candidate['id']))
+        with TemporaryDirectory() as tmp:
+            for lane, number, recipe, label in (
+                ('left',1,baseline,'기준 · 한 손씩 소매에 진입해 손목 정착'),
+                ('right',2,candidate,'후보 · 양 손목에 노란 밑단 정렬 후 한 손씩 소매 진입'),
+            ):
+                row = dict(lane=lane,demo=number,goal='elbows',run_id=f'atlas-demo{number:04d}-a01',
+                           started_at='2026-12-01T02:00:00+00:00',status='starting')
+                experiment.assign(data,row,None)
+                self.assertEqual(row['experiment']['recipe_id'],recipe['id'])
+                self.assertEqual(row['recipe_prompt'],recipes.recipe_prompt(recipe,'elbows'))
+                self.assertEqual(row['recipe_summary'],label)
+                row['recipe_summary'] = '기준 · 첫 소매 전 양 손목에 노란 밑단 정렬'
+                output = table_row(Path(tmp),row)
+                self.assertIn(label + ' · 목표 양 팔꿈치',output)
+                self.assertNotIn(row['recipe_summary'],output)
+
     def test_korean_launch_date_and_independent_closeout_receipts(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

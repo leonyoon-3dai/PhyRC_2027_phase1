@@ -1,6 +1,6 @@
 # 관제실
 
-[12/1 실험 내용 정리 · 회차별 관측과 손목 통과 기준](20261201-atlas-review.ko.md)
+12월 1일 11:25 KST에 좌우 시연을 재개했습니다. 21번과 24번은 새 테이블에서 시도 2로 출발했습니다. [12/1 실험 내용 정리](20261201-atlas-review.ko.md) · [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)
 
 [![11/30 실험 내용 정리](../assets/atlas-1130-review.svg)](20261130-atlas-review.ko.md)
 
