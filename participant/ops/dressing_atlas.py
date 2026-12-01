@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.ops import atlas_experiment as experiment
+from participant.collection import atlas_presentation
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -229,8 +230,14 @@ def launch(row, history, gpu):
                    PHYRC_ATLAS_METHOD_VERSION=experiment.VERSION,
                    PHYRC_ATLAS_SKILL_IDS=','.join(row['skill_cards']))
         test = row['experiment']
+        if test.get('presentation_recovery'):
+            env['PHYRC_ATLAS_PRESENTATION_RECOVERY'] = '1'
+        else:
+            env.pop('PHYRC_ATLAS_PRESENTATION_RECOVERY', None)
         if test.get('hypothesis_id') and test['role'] != 'collection':
             env['PHYRC_ATLAS_TEST_FACTOR'] = test['hypothesis_id']
+        elif test.get('presentation_recovery'):
+            env['PHYRC_ATLAS_TEST_FACTOR'] = atlas_presentation.FACTOR
     cmd = [str(PYTHON), '-m', 'participant.collection.codex_client', '--run-id', row['run_id'],
            '--mode', 'dressing', '--gpt-only', '--until-full-score-or-feedback', '--model', MODEL, '--effort', EFFORT,
            '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
@@ -329,6 +336,7 @@ def project(row):
     if row.get('experiment'):
         info.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
                     wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
+                    presentation_attempts=attempt.get('atlas_presentation_attempts', []),
                     bilateral_presentation=attempt.get('atlas_bilateral_presentation'),
                     gate_metrics=attempt.get('atlas_gate_metrics', {}))
     if row.get('method_version') in ('bounded-recovery-v3', VERSION):
@@ -395,6 +403,7 @@ def closeout(row, info):
         breakdown = official.get('result', {}).get('breakdown') if official.get('valid') else None
         row.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
                    score_awards=awards, score_breakdown=breakdown,
+                   presentation_attempts=attempt.get('atlas_presentation_attempts', []),
                    bilateral_presentation=attempt.get('atlas_bilateral_presentation'), wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
                    gate_metrics=attempt.get('atlas_gate_metrics', {}), gate_attempts=gates,
                    factor_actions=[e for e in events if e.get('type') == 'atlas_factor_action'], skill_trials=trials)

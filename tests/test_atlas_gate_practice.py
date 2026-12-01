@@ -44,6 +44,20 @@ class GatePracticeTest(unittest.TestCase):
             gates.checked_action(travel, 'carried_to_hands', 3)
         self.assertIsNone(gates.next_gate('both_shoulders'))
 
+    def test_anchored_cuff_preserves_far_support_and_uses_fresh_view_criteria(self):
+        attempt = decision()
+        with self.assertRaisesRegex(ValueError, 'stationary'):
+            gates.checked_action(attempt, 'one_wrist', method=gates.ANCHORED_RIGHT_CUFF)
+        for key in attempt['action']['robot_1']:
+            attempt['action']['robot_1'][key] = 0
+        action = gates.checked_action(attempt, 'one_wrist', method=gates.ANCHORED_RIGHT_CUFF)
+        self.assertFalse(np.any(action[1]))
+        self.assertIn('two lips', gates.actor_prompt('carried_to_hands', 'one_wrist', gates.ANCHORED_RIGHT_CUFF))
+        self.assertNotIn('two lips', gates.actor_prompt('carried_to_hands', 'one_wrist'))
+        attempt['action']['robot_0']['gripper'] = -1
+        with self.assertRaisesRegex(ValueError, 'both grips closed'):
+            gates.checked_action(attempt, 'one_wrist', method=gates.ANCHORED_RIGHT_CUFF)
+
     def test_practice_replay_checks_the_recorded_actions_against_the_closed_hdf5(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

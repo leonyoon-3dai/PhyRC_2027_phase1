@@ -107,13 +107,15 @@ def motion_qualified(gate, action, delta, robot=None):
     return False
 
 
-def annotated_schema(base, ids, factor=None):
+def annotated_schema(base, ids, factor=None, *, separate_presentation=False):
     fields = {'skill_id': {'type': 'string', 'enum': ['none', *ids]},
               'proof_robot': {'type': 'string', 'enum': ['none', 'robot_0', 'robot_1']},
               'transport_toward_hands': {'type': 'boolean'}}
     if factor:
         fields.update(tested_factor_applied={'type':'boolean'},
                       factor_robot={'type':'string','enum':['none','robot_0','robot_1','both']})
+    if separate_presentation:
+        fields['presenting_hem'] = {'type':'boolean'}
     return dict(base, required=[*base['required'], *fields], properties=dict(base['properties'], **fields))
 
 

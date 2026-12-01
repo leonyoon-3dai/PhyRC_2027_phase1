@@ -107,6 +107,12 @@ class Recipes(unittest.TestCase):
         self.assertEqual((selected['entry_gate'], selected['target_gate']), ('carried_to_hands', 'one_wrist'))
         candidate = data['skill_experiment']['recipes'][selected['candidate_recipe']]
         self.assertIn('Before the first sequential sleeve entry', rr.recipe_prompt(candidate,'elbows'))
+        self.assertTrue(candidate['presentation_recovery'])
+        self.assertIn('one repeat presentation', rr.recipe_prompt(candidate, 'elbows'))
+        old = dict(candidate)
+        del old['presentation_recovery']
+        self.assertNotIn('one repeat presentation', rr.recipe_prompt(old, 'elbows'))
+        self.assertTrue(rr.insert_recipe(data['skill_experiment'], candidate, 'seat_anchor')['presentation_recovery'])
         self.assertNotIn('separate collar', rr.recipe_prompt(candidate,'elbows'))
         self.assertIn('After both elbows are retained', rr.recipe_prompt(candidate,'full_dressing'))
         self.assertEqual(before, data['skill_experiment']['blocks']['0'])

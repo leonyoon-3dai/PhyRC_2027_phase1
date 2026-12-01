@@ -57,6 +57,8 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
     run_started = time.monotonic()
     assigned_transport = None
     tested_factor = None
+    presentation_recovery = False
+    separate_presentation = False
     first_grasp_robot = None
     bilateral_retained = False
     if getattr(args, 'atlas_goal', None):
@@ -76,7 +78,14 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             manifest.update(atlas_skill_ids=ids, atlas_method_version=VERSION,
                             atlas_first_transport_limit=assigned_transport)
             tested_factor = os.environ.get('PHYRC_ATLAS_TEST_FACTOR')
-            schema['properties']['atlas_observation'] = skills.annotated_schema(SCHEMA, ids, tested_factor)
+            presentation_recovery = os.environ.get('PHYRC_ATLAS_PRESENTATION_RECOVERY') == '1'
+            # A promoted wrist procedure can be reused while another variation is being compared.
+            separate_presentation = presentation_recovery and tested_factor != atlas_presentation.FACTOR
+            schema['properties']['atlas_observation'] = skills.annotated_schema(
+                SCHEMA, ids, tested_factor, separate_presentation=separate_presentation)
+            if separate_presentation:
+                task += (' Set presenting_hem=true only for a commanded bilateral hem presentation. '
+                         'Report use of the current comparison variation independently.')
             if tested_factor:
                 task += ('\nReport tested_factor_applied=true only when the forthcoming nonneutral command '
                          'actually executes the specific added variation in your assigned procedure. '
@@ -183,7 +192,8 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             if presentation_result:
                 prompt += ('\nSettled supported-hem presentation at the two wrist lines: '
                            + presentation_result['verdict'] + ' ' + presentation_result['evidence']
-                           + ' Test the actual cuff passage independently.')
+                           + ' ' + atlas_presentation.next_action(presentation_result, presentation_recovery,
+                                                                  manifest.get('atlas_verified_landmarks', {})))
             if manifest.get('atlas_setup_feedback'):
                 prompt += '\n' + manifest['atlas_setup_feedback']
             transport = manifest.get('atlas_first_transport')
@@ -416,9 +426,17 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             factor_applied = (bool(tested_factor) and manifest['atlas_progress'].get('tested_factor_applied') is True
                               and manifest['atlas_progress'].get('factor_robot') in ('robot_0','robot_1','both')
                               and np.any(action))
-            presentation = (factor_applied and tested_factor == atlas_presentation.FACTOR and bilateral_retained
-                            and 'carried_to_hands' in manifest.get('atlas_verified_landmarks', {})
-                            and 'atlas_bilateral_presentation' not in manifest and skills.command_eligible(tested_factor,action)
+            previous_presentation = manifest.get('atlas_bilateral_presentation')
+            verified_gates = manifest.get('atlas_verified_landmarks', {})
+            retry_presentation = (presentation_recovery and
+                                  atlas_presentation.retry_available(previous_presentation, verified_gates))
+            presentation_motion = (manifest['atlas_progress'].get('presenting_hem') is True if separate_presentation
+                                   else factor_applied and tested_factor == atlas_presentation.FACTOR)
+            presentation = (presentation_motion and bilateral_retained
+                            and 'carried_to_hands' in verified_gates
+                            and (not presentation_recovery or 'one_wrist' not in verified_gates)
+                            and (previous_presentation is None or retry_presentation)
+                            and skills.command_eligible(atlas_presentation.FACTOR, action)
                             and action_limit-step > SETTLE_STEPS)
             if v4:
                 observation = manifest['atlas_progress']
@@ -489,11 +507,11 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 event(dict(type='atlas_test_planned', decision_index=index, step=step, gate=probe,
                            prediction=manifest['atlas_progress']['next_prediction'],
                            intended_steps=duration, settled_steps_requested=SETTLE_STEPS))
-            if v4 and (probe != 'none' or first_transport or factor_applied):
+            if v4 and (probe != 'none' or first_transport or factor_applied or presentation):
                 prior_pose = {k: np.asarray(obs[k]).copy() for k in skills.POSE_KEYS if k in obs}
                 prior_grips = skills.closed_grips(obs)
             execute(action, duration, 'model', index, decision['reason'])
-            if v4 and (probe != 'none' or first_transport or factor_applied):
+            if v4 and (probe != 'none' or first_transport or factor_applied or presentation):
                 delta = skills.measured_motion(prior_pose, obs)
                 moved_grips = skills.closed_grips(obs)
             if factor_applied:
@@ -525,7 +543,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             if probe != 'none':
                 reviews.append((probe, manifest['atlas_progress']['next_prediction']))
             if presentation and not reviews:
-                reviews.append((tested_factor,atlas_presentation.CRITERION))
+                reviews.append((atlas_presentation.FACTOR, atlas_presentation.CRITERION))
             for review_index,(gate, predicted) in enumerate(reviews):
                 if not active or acknowledged_step != immediate + SETTLE_STEPS:
                     break
@@ -567,20 +585,24 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                                    reviewer_calls=manifest.get('reviewer_calls', 0),
                                    review_wall_s=diagnostic['wall_s'], wall_s=round(time.monotonic()-run_started, 3))
                     if presentation and review_index == 0:
-                        measured = (skills.motion_qualified(tested_factor,action,delta) and skills.held_during_proof(
-                            tested_factor,None,prior_grips,moved_grips,skills.closed_grips(obs)))
+                        measured = (skills.motion_qualified(atlas_presentation.FACTOR, action, delta) and
+                                    skills.held_during_proof(atlas_presentation.FACTOR, None, prior_grips,
+                                                             moved_grips, skills.closed_grips(obs)))
                         review = diagnostic.get('bilateral_presentation') or dict(verdict='uncertain',views=[],
                             evidence='지정된 파지·시험 변위가 확인되지 않아 양쪽 손목선 제시를 검증할 수 없음.',
                             presentation_proofs=[],both_folds_supported=False,same_continuous_lower_hem=False)
                         if not measured or (gate=='transport_support' and diagnostic['verdict']!='retained'):
                             review = dict(review,verdict='uncertain')
                         record = {k:v for k,v in metrics.items() if k not in ('bilateral_presentation','skill_id')}
-                        record.update(review,gate=tested_factor,factor_id=tested_factor,decision_index=index,
+                        record.update(review,gate=atlas_presentation.FACTOR,factor_id=atlas_presentation.FACTOR,decision_index=index,
                                       motion_qualified=bool(measured),prediction=atlas_presentation.CRITERION)
+                        if presentation_recovery:
+                            record['attempt'] = 2 if previous_presentation else 1
+                            manifest.setdefault('atlas_presentation_attempts', []).append(record)
                         manifest['atlas_bilateral_presentation'] = record
                         event(dict(type='atlas_bilateral_presentation',**record))
                         persist()
-                        if gate == tested_factor:
+                        if gate == atlas_presentation.FACTOR:
                             continue
                     if gate == 'transport_support':
                         manifest['atlas_first_transport'].update(metrics, actual_steps=immediate-step)
