@@ -32,6 +32,19 @@ const AtlasGroups = (() => {
 
   function lineage(row) {
     if (!row.source_continuation_run && !row.source_run) return '검증된 출발 자세 선택 중';
+    if (row.source_kind === 'recorded_terminal') {
+      const match = /^atlas-demo(\d+)-a\d+$/.exec(row.source_run || '');
+      const title = (match ? Number(match[1])+'번 ' : '') + '원본 종료 슬롯';
+      return [title,Number.isSafeInteger(row.source_checkpoint_step) ? row.source_checkpoint_step+'전이' : null,'운영자 지정'].filter(Boolean).join(' · ');
+    }
+    if (row.source_kind === 'reconstructed_terminal') {
+      const parent = /^atlas-demo(\d+)-a\d+$/.exec(row.source_run || '');
+      const title = (parent ? Number(parent[1]) + '번 ' : '') + '종료 자세 재현 슬롯';
+      const original = /^atlas-demo(\d+)-a\d+$/.exec(row.historical_source_run || '');
+      const prefix = original && Number.isSafeInteger(row.historical_prefix_steps)
+        ? Number(original[1])+'번 원본 '+row.historical_prefix_steps+'전이 재생' : null;
+      return [title,Number.isInteger(row.source_checkpoint_step) ? '원본 종료 '+row.source_checkpoint_step+'전이' : null,prefix].filter(Boolean).join(' · ');
+    }
     const route = {seed_prefix:'원본 동작 재생', snapshot:'저장 슬롯 복원', verified_end:'검증된 종료 자세 복원'}[row.source_kind];
     return [route, row.source_continuation_run || row.source_run, Number.isInteger(row.source_checkpoint_step) ? row.source_checkpoint_step + '스텝' : null,
       stages[row.source_gate] || row.source_gate].filter(Boolean).join(' · ');
@@ -49,11 +62,83 @@ const AtlasGroups = (() => {
       .map(([k,label])=>label+' '+names[levels[k]]).join(' · ');
   }
 
+  function garmentEntry(row) {
+    if (identify(row).group !== 'G3') return '';
+    const levels = row.garment_entry_levels || row.diagnostic?.garment_entry_levels || row.end_validation?.garment_entry_levels || {};
+    const states = row.garment_entry_states || row.diagnostic?.garment_entry_states || row.end_validation?.garment_entry_states || {};
+    const labels = {uncertain:'판독 불확실',outside:'옷 밖',covered_only:'겉천에 가림',fingertips_inside:'손끝이 옷 안',wrist_inside:'손목까지 옷 안'};
+    const steps = ['진입 미확인','손끝이 옷 안','손목까지 옷 안'];
+    return [['left_wrist','왼쪽'],['right_wrist','오른쪽']].map(([side,name])=>{
+      const status = Object.hasOwn(labels,states[side]) ? labels[states[side]] : Number.isInteger(levels[side]) && steps[levels[side]];
+      return status ? name+' '+status : null;
+    }).filter(Boolean).join(' · ');
+  }
+
+  function forearm(row) {
+    if (identify(row).group !== 'G3') return null;
+    const review = row.diagnostic || row;
+    const evidence = row.forearm_motion?.sides || review.forearm_evidence || row.forearm_evidence;
+    if (!evidence) return null;
+    const edgeNames={sleeve:'소매 끝',hem:'밑단',other_garment_edge:'옷 가장자리',unknown:'가장자리 미확인'};
+    const stage = value=>Number.isFinite(value) && value>=0 && value<=1 ? Math.round(value*100)+'%' : '미확인';
+    const times=row.forearm_motion?.steps || [review.start_step,review.action_end_step,review.settled_step];
+    const steps=times.length===3 && times.every((n,i)=>Number.isSafeInteger(n) && n>=0 && (!i || n>=times[i-1])) ? times : null;
+    const draw=row.forearm_motion?.draw ?? (review.action_purpose === 'draw_elbowward');
+    const working=row.forearm_motion?.side || review.action_side;
+    const sides=[];
+    for(const [side,label] of [['left_wrist','착용자 왼팔'],['right_wrist','착용자 오른팔']]){
+      const e=evidence[side];if(!e || !Object.keys(e).length)continue;
+      const positions=e.edge_traced_on_limb===false?'경계 추적 미확인' : steps ?
+        [e.before_fraction,e.immediate_fraction,e.settled_fraction].map(stage).join(' → ') : stage(e.settled_fraction);
+
+      const flags=[e.both_pads_support===false?'양쪽 파지 지지 미확인':null,e.tension_lost===true?'장력 이탈':null,e.opposite_stable===false?'반대쪽 지지 미확인':null,
+        e.retained_after_settle===true?'정착 유지':e.retained_after_settle===false?'유지 미확인':null,
+        e.neck_clear===false?'목둘레 여유 미확인':null];
+      sides.push({label,value:[edgeNames[e.edge_kind],positions,...flags].filter(Boolean).join(' · ')});
+    }
+    if(!sides.length)return null;
+    const action=draw ? (working==='left_wrist'?'왼팔 ':working==='right_wrist'?'오른팔 ':'')+'당기기 전' : '동작 전';
+    const legend=(steps?action+' → 직후 → 정착 후':'기준 자세')+' · 손목 0%, 팔꿈치 100%';
+    return {sides,steps,draw,legend};
+  }
+
+  function motionLinks(row, motion, closed) {
+    const steps=motion?.steps;
+    if(!steps)return [];
+    const run=row.run_id || row.id;
+    if(!/^atlas-demo[0-9]{4,}-a[0-9]{2,}$/.test(run))return [];
+    const names=[motion.draw?'당기기 전':'동작 전','동작 직후','정착 후'];
+    const links=steps.map((step,i)=>({href:'/live/frames/'+run+'/suffix/'+step+'.jpg',label:names[i]+' '+step+'전이'}));
+    if(steps[2]>steps[0]){
+      const video=closed?'/live/runs/'+run+'.mp4':'/live/replay/'+run+'/'+steps[2]+'.mp4';
+      links.push({href:video+'#t='+(steps[0]/20)+','+((steps[2]+1)/20),label:'해당 구간 재생'});
+    }
+    return links;
+  }
+
+  function terminal(row, ended) {
+    const step = row.last ?? row.step;
+    const entry = row.terminal_slot;
+    let slot = ended ? '저장 기록 미확인' : '시연 종료 대기';
+    if (entry && Number.isSafeInteger(entry.step) && entry.step >= 0 && entry.step === step) {
+      if (entry.saved === true && /^[0-9a-f]{64}$/.test(entry.sha256 || ''))
+        slot = entry.step + '전이 · 저장 · SHA-256 ' + entry.sha256;
+      else if (entry.saved === false) slot = entry.step + '전이 · 미저장 확인';
+    }
+    let next = null;
+    if (identify(row).group === 'G3') {
+      if (row.end_source_promoted === true) next = '재검증 통과 · 후속 출발점 등록';
+      else if (row.end_source_promoted === false) next = '미등록';
+      else next = ended ? '등록 기록 미확인' : '종료 판정 대기';
+    }
+    return {slot, next};
+  }
+
   function galleryLink(run) {
     if (run === '20261123T032900Z-astra62-autonomous') return '/pilot45/?demo=2#videos';
     const match = /^atlas-demo(\d{4,})-a(\d{2,})$/.exec(run || '');
     return match ? '/gallery/#' + run : null;
   }
 
-  return {identify, caption, hasSource, lineage, galleryLink, target, wrists, stages};
+  return {identify, caption, hasSource, lineage, galleryLink, target, wrists, garmentEntry, forearm, motionLinks, terminal, stages};
 })();

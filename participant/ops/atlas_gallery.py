@@ -18,8 +18,10 @@ import subprocess
 import tempfile
 
 if __package__:
+    from . import atlas_terminal_record as terminal
     from .atlas_groups import technical_only
 else:
+    import atlas_terminal_record as terminal
     from atlas_groups import technical_only
 
 
@@ -56,9 +58,11 @@ REASONS = {
 }
 FPS = 20
 SIZE = (768, 552)
-GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branch_round', 'branch_source', 'source_kind',
+GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branch_round', 'source_kind',
                 'source_run', 'source_continuation_run', 'source_gate', 'source_checkpoint_step', 'source_slot_sha256',
-                'target_gate', 'verified_stage', 'start_only_observation', 'wrist_levels', 'end_validation')
+                'historical_source_run', 'historical_prefix_steps',
+                'target_gate', 'verified_stage', 'start_only_observation', 'wrist_levels', 'end_validation',
+                'garment_entry_levels','garment_entry_states','forearm_motion')
 
 
 def verify_video(path, count):
@@ -124,6 +128,59 @@ def export(source, media_dir, rid, frames, assets):
         return asset(gif, media_dir, rid, assets), asset(poster, media_dir, rid, assets)
 
 
+ENTRY_LABELS = {'uncertain':'판독 불확실', 'outside':'옷 밖', 'covered_only':'겉천에 가림',
+                'fingertips_inside':'손끝이 옷 안', 'wrist_inside':'손목까지 옷 안'}
+
+
+def garment_entry(row):
+    levels, states = {}, {}
+    for data in (row, row.get('diagnostic'), row.get('end_validation')):
+        if not isinstance(data, dict):
+            continue
+        observed = data.get('garment_entry_levels') or {}
+        labels = data.get('garment_entry_states') or {}
+        for side in ('left_wrist', 'right_wrist'):
+            level = observed.get(side) if isinstance(observed, dict) else None
+            state = labels.get(side) if isinstance(labels, dict) else None
+            if type(level) is int and level in (0,1,2):
+                levels.setdefault(side, level)
+            if isinstance(state, str) and state in ENTRY_LABELS:
+                states.setdefault(side, state)
+    return levels, states
+
+
+def forearm_motion(review):
+    if not isinstance(review,dict):
+        return None
+    evidence = review.get('forearm_evidence')
+    if not isinstance(evidence,dict):
+        return None
+    sides = {}
+    for side in ('left_wrist','right_wrist'):
+        proof = evidence.get(side)
+        if not isinstance(proof,dict):
+            continue
+        compact = {k:v for k,v in proof.items() if k in ('before_fraction','immediate_fraction','settled_fraction')
+                   and type(v) in (int,float) and (-1 == v or 0 <= v <= 1)}
+        compact.update({k:v for k,v in proof.items() if k in ('tension_lost','retained_after_settle','opposite_stable','neck_clear','edge_traced_on_limb','both_pads_support','draped_at_wrist')
+                        and type(v) is bool})
+        if proof.get('edge_kind') in ('sleeve','hem','other_garment_edge','unknown'):
+            compact['edge_kind'] = proof['edge_kind']
+        if compact:
+            sides[side] = compact
+    if not sides:
+        return None
+    times = [review.get(k) for k in ('start_step','action_end_step','settled_step')]
+    result = dict(sides=sides)
+    if all(type(n) is int and n >= 0 for n in times) and times == sorted(times):
+        result['steps'] = times
+    if isinstance(review.get('action_purpose'),str):
+        result['draw'] = review['action_purpose'] == 'draw_elbowward'
+    if review.get('action_side') in ('left_wrist','right_wrist'):
+        result['side'] = review['action_side']
+    return result
+
+
 def summary(row, rid):
     last = row.get('step')
     source = row.get('source_transitions', [0, last])
@@ -137,7 +194,21 @@ def summary(row, rid):
     start = []
     checkpoint = row.get('start_mode') == 'checkpoint'
     source_methods = {'seed_prefix':'원본 동작 재생', 'snapshot':'저장 슬롯 복원', 'verified_end':'검증된 종료 자세 복원'}
-    if checkpoint and row.get('source_kind') in source_methods:
+    if checkpoint and row.get('source_kind') == 'recorded_terminal':
+        parent = RUN_ID.fullmatch(row.get('source_run') or '')
+        start.append((f'{int(parent[1])}번 ' if parent else '') + '원본 종료 슬롯 · 운영자 지정')
+        if parent and type(row.get('source_checkpoint_step')) is int:
+            start.append(f"{parent[0]} · {row['source_checkpoint_step']}전이")
+    elif checkpoint and row.get('source_kind') == 'reconstructed_terminal':
+        parent = RUN_ID.fullmatch(row.get('source_run') or '')
+        title = (f'{int(parent[1])}번 ' if parent else '') + '종료 자세 재현 슬롯'
+        start.append(title)
+        if parent and type(row.get('source_checkpoint_step')) is int:
+            start.append(f"{parent[0]} · 원본 종료 {row['source_checkpoint_step']}전이")
+        original = RUN_ID.fullmatch(row.get('historical_source_run') or '')
+        if original and type(row.get('historical_prefix_steps')) is int:
+            start.append(f"{int(original[1])}번 원본 {row['historical_prefix_steps']}전이 재생")
+    elif checkpoint and row.get('source_kind') in source_methods:
         start.append(source_methods[row['source_kind']])
         if row.get('source_run') and type(row.get('source_checkpoint_step')) is int:
             start.append(f"{row['source_run']} · {row['source_checkpoint_step']}전이")
@@ -170,7 +241,7 @@ def summary(row, rid):
                   scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
     if row.get('group_id') in ('G2', 'G3'):
         for key in GROUP_FIELDS:
-            if row.get(key) is not None:
+            if key not in ('garment_entry_levels','garment_entry_states','forearm_motion') and row.get(key) is not None:
                 record[key] = row[key]
         if isinstance(record.get('end_validation'), dict):
             result = record['end_validation']
@@ -179,6 +250,21 @@ def summary(row, rid):
             record['wrist_levels'] = row['diagnostic']['wrist_levels']
         if row.get('group_id') == 'G3' and re.fullmatch(r'G3-[FC]\d+', row.get('display_id', '')):
             record.update(group_id='G2', display_id=f'G2-{int(RUN_ID.fullmatch(rid)[1]):03d}')
+    if record.get('group_id') == 'G3' and row.get('branch_round'):
+        motion = forearm_motion(row.get('diagnostic')) or forearm_motion(row)
+        if motion:
+            record['forearm_motion'] = motion
+        levels, states = garment_entry(row)
+        if levels:
+            record['garment_entry_levels'] = levels
+        if states:
+            record['garment_entry_states'] = states
+    slot = terminal.compact(row.get('terminal_slot'), last)
+    if slot is not None:
+        record['terminal_slot'] = slot
+    next_source = terminal.promoted(row)
+    if next_source is not None:
+        record['end_source_promoted'] = next_source
     observation = row.get('observation')
     if checkpoint and not observation and isinstance(row.get('diagnostic'), dict):
         observation = row['diagnostic'].get('evidence')
@@ -256,6 +342,8 @@ def append_gallery(state_file, media_dir, output, through):
                 raise ValueError('Invalid demo number')
             if num > through or row.get('status') != 'closed':
                 continue
+            if not technical_only(row):
+                row = {**row, 'terminal_slot': terminal.archive_record(state_file.parent.parent, row)}
             entry = validated_summary(row)
             archived = records.get(rid)
             if technical_only(row):
@@ -269,6 +357,8 @@ def append_gallery(state_file, media_dir, output, through):
                 if entry.get('observation'):
                     archived['observation'] = entry['observation']
                 archived.update({k: entry[k] for k in GROUP_FIELDS if k in entry})
+                archived.pop('branch_source', None)
+                terminal.merge_fields(archived, entry)
                 continue
             if row.get('qc') is True:
                 source = media_dir / f'{rid}.mp4'

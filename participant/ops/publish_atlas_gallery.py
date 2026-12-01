@@ -21,9 +21,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 if __package__:
-    from .atlas_gallery import retractable_start
+    from .atlas_gallery import retractable_start, terminal
 else:
-    from atlas_gallery import retractable_start
+    from atlas_gallery import retractable_start, terminal
 
 ORIGIN = 'https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site'
 CATALOG = '/gallery/catalog.json'
@@ -95,6 +95,12 @@ def parse_catalog(body):
             match = RUN.fullmatch(rid) if isinstance(rid, str) else None
             if not match or int(match[1]) != number or int(match[2]) < 1 or rid in runs:
                 raise PublishError(f'Invalid or duplicate attempt in demo {number}')
+            if 'terminal_slot' in attempt:
+                slot = attempt['terminal_slot']
+                if not isinstance(slot, dict) or slot != terminal.compact(slot, attempt.get('last')):
+                    raise PublishError(f'Invalid public terminal slot in {rid}')
+            if 'end_source_promoted' in attempt and type(attempt['end_source_promoted']) is not bool:
+                raise PublishError(f'Invalid source promotion in {rid}')
             runs[rid] = attempt
             for field, ext in [('gif', 'gif'), ('poster', 'jpg')]:
                 path = attempt.get(field)
@@ -171,6 +177,9 @@ def publish_document(client, directory, body, baseline, *, verify=False, delta=F
             continue
         if rid not in runs or any(old.get(k) and not runs[rid].get(k) for k in ('gif', 'poster')):
             raise PublishError(f'Catalog would remove a published attempt or its media: {rid}')
+        if ((old.get('terminal_slot') or {}).get('saved') and old['terminal_slot'] != runs[rid].get('terminal_slot')
+                or old.get('end_source_promoted') and not runs[rid].get('end_source_promoted')):
+            raise PublishError(f'Catalog would replace a published terminal slot or source promotion: {rid}')
     for name, entry in local['assets'].items():
         # The immutable assets of the baseline were checked by the Site before its
         # CAS commit. The Site checks all references again on each new catalog PUT.

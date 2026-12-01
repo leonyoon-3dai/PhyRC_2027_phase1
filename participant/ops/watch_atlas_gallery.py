@@ -35,6 +35,12 @@ def completed(state, media):
                 source = (stat.st_size, stat.st_mtime_ns)
             except FileNotFoundError:
                 pass
+        if not gallery.technical_only(row):
+            try:
+                row = {**row, 'terminal_slot': gallery.terminal.archive_record(state.parent.parent, row)}
+            except (OSError, ValueError, KeyError) as error:
+                print(f'Gallery terminal slot {rid}: {error}', file=sys.stderr, flush=True)
+                row = {**row, 'terminal_slot': None}
         rows.append((row, source))
     return rows
 
@@ -91,6 +97,8 @@ def merge_closeout(previous, entry, row):
                 result[key] = entry[key]
         if entry.get('start_mode') == 'checkpoint':
             result.update(start=entry['start'], scoreValid=False, score=None, success=None)
+    result.pop('branch_source', None)
+    gallery.terminal.merge_fields(result, entry)
     return result
 
 

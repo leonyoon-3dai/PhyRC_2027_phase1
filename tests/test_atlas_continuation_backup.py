@@ -15,6 +15,99 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_reconstructed_donor_requires_its_own_step_zero_slot_and_keeps_prior_trial(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root/backup.RECONSTRUCTED_DIR
+            def put(path, value):
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(value if isinstance(value,bytes) else json.dumps(value).encode())
+                return backup.digest(path)
+            for attempt,status in [('attempt-01','uncertain'),('attempt-02','qualified')]:
+                trial = dest/attempt
+                put(trial/'report.json',dict(status=status))
+                for name in ('replayed.jpg','restored.jpg','settled.jpg','prefix-frames/000248.jpg'):
+                    put(trial/name,b'physical camera')
+                put(trial/'prefix-actions.npy',b'replay')
+                put(trial/'recipe.json',dict(source_step=9))
+                put(trial/'cold/validation.json',dict(quality_passed=True))
+                put(trial/'cold/policy.hdf5',b'cold policy')
+                put(trial/'reviewer/private.json',dict(private=True))
+            path = trial/'replay/checkpoints/reconstructed-35-end-000009/slot_reconstructed-35-end-000009.npz'
+            slot_sha = put(path,b'reconstructed new physical slot')
+            slot = '/'+path.relative_to(root).as_posix()
+            receipt_sha = put(path.parent/'receipt.json',dict(slot_path=slot,slot_sha256=slot_sha,observation_step=0))
+            donor = dict(kind='reconstructed_terminal',source_run='atlas-demo0035-a01',source_step=9,
+                         historical_prefix_steps=239,suffix_steps=9,slot_observation_step=0,
+                         slot_path=slot,slot_sha256=slot_sha,slot_receipt_sha256=receipt_sha)
+            put(dest/'source.json',donor)
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]):
+                files,_ = backup.snapshot({},root/'copy')
+                self.assertEqual(files[slot[1:]]['sha256'],slot_sha)
+                self.assertIn(backup.RECONSTRUCTED_DIR+'/attempt-01/settled.jpg',files)
+                self.assertIn(backup.RECONSTRUCTED_DIR+'/attempt-02/cold/policy.hdf5',files)
+                self.assertFalse(any('reviewer/' in name for name in files))
+                donor['slot_observation_step'] = 9
+                put(dest/'source.json',donor)
+                with self.assertRaisesRegex(ValueError,'donor lacks its verified physical slot'):
+                    backup.snapshot({},root/'bad')
+
+    def test_terminal_slots_restore_without_promotion_or_positive_qc(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, restored, staging, remote = (base/k for k in ('original','restored','staging','remote'))
+            def put(path, value):
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(value if isinstance(value,bytes) else json.dumps(value).encode())
+                return backup.digest(path)
+
+            put(root/'output/atlas/campaign.json',dict(lanes=[],completed=[]))
+            for run, step in [('atlas-demo0037-a01',0),('atlas-demo0038-a01',6)]:
+                folder = root/'output/atlas-continuations'/run
+                key = f'terminal-{step:06d}'
+                checkpoint = folder/'rollout/checkpoints'/key
+                slot = checkpoint/f'slot_{key}.npz'
+                tick = 3.5 + 0.05 * step
+                slot_sha = put(slot,b'physical held slot')
+                source = 'atlas-demo0026-a01'
+                receipt = dict(schema='phyrc-held-checkpoint-v1',run_id=run,source_group=source,key=key,
+                               slot_path='/'+slot.relative_to(root).as_posix(),slot_sha256=slot_sha,
+                               observation_step=step,episode_tick=step*12,slot_bytes=slot.stat().st_size,
+                               simulation_time_s=tick,world_time_s=tick)
+                receipt_sha = put(checkpoint/'receipt.json',receipt)
+                frame_sha = put(folder/'frames'/f'{step:06d}.jpg',b'camera')
+                terminal = dict(schema='phyrc-atlas-terminal-slot-v1',run_id=run,source_group=source,
+                                saved=True,step=step,sha256=slot_sha,slot_path=slot.relative_to(root/'output').as_posix(),
+                                receipt_sha256=receipt_sha,frame_sha256=frame_sha,simulation_time_s=tick,
+                                physically_verified_end=False)
+                put(folder/'terminal-slot.json',terminal)
+                put(folder/'report.json',dict(status='uncertain',capture_qc=False,finished_utc='end',
+                    acknowledged_steps=step,terminal_slot=dict(saved=True,step=step,sha256=slot_sha)))
+            with patch.object(backup,'ROOT',root), patch.object(backup,'source_names',return_value=[]):
+                files,ops = backup.snapshot({},staging)
+            for op in ops:
+                put(remote/op.path_in_repo,Path(op.path_or_fileobj).read_bytes())
+            manifest = remote/'snapshot.json'
+            manifest_sha = put(manifest,dict(schema='phyrc-atlas-snapshot-v1',base_commit=backup.BASE,files=files))
+            work = restored/'output/atlas-backup'
+            work.mkdir(parents=True)
+            state = dict(revision='test',manifest_sha256=manifest_sha)
+            with patch.multiple(backup,ROOT=restored,WORK=work), patch.object(backup,'private_info',
+                    return_value=SimpleNamespace(sha='test')), patch.object(backup,'download',side_effect=lambda n,r:remote/n):
+                backup.restore('test',keep_checkout_source=True)
+            with patch.multiple(clean,ROOT=restored,OUT=restored/'output',ATLAS=restored/'output/atlas',
+                                MANIFEST=manifest,CAPTURE_HASHES=base/'hashes.json'),patch.object(clean,'git_head',return_value='test'):
+                clean.record_capture_hashes(backup,state)
+                self.assertEqual(clean.verify(state,full=True)['terminal_slots'],2)
+                put(restored/slot.relative_to(root),b'corrupt')
+                with self.assertRaisesRegex(ValueError,'Terminal slot evidence differs'):
+                    clean.verify(state)
+            terminal['run_id'] = 'atlas-demo0099-a01'
+            put(folder/'terminal-slot.json',terminal)
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]):
+                with self.assertRaisesRegex(ValueError,'Invalid terminal slot record'):
+                    backup.snapshot({},base/'invalid')
+
     def test_restored_prefix_clock_and_digest_are_independent_of_new_qc(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -81,9 +174,25 @@ class ContinuationEvidence(unittest.TestCase):
                      'end-source.json','end-validation.json','end-validation/restored.jpg',
                      'end-validation/settled.jpg','rollout/checkpoints/branch-end-000008/receipt.json',
                      'rollout/checkpoints/branch-end-000008/slot_branch-end-000008.npz']
-            for item in paths + ['end-validation/reviewer.json','prefix-frames/actor.jpg',
+            paths.extend(f'end-validation/hold-{step:02d}.jpg' for step in range(1,10))
+            paths.extend(['milestone-reviews/000003/end-validation.json',
+                          'milestone-reviews/000003/end-validation/restored.jpg',
+                          'milestone-reviews/000003/end-validation/settled.jpg',
+                          'milestone-reviews/000003/end-validation/hold-03.jpg',
+                          'rollout/checkpoints/branch-end-000003/receipt.json',
+                          'rollout/checkpoints/branch-end-000003/slot_branch-end-000003.npz'])
+            for item in paths + ['end-validation/reviewer.json','end-validation/hold-00.jpg',
+                                 'end-validation/hold-10.jpg','prefix-frames/actor.jpg',
+                                 'milestone-reviews/000003/end-validation/probe/policy.hdf5',
+                                 'milestone-reviews/000003/end-validation/hold-10.jpg',
                                  'rollout/checkpoints/branch-end-000008/slot_branch-end-000009.npz']:
                 put(branch+item,{} if item.endswith('.json') else b'evidence')
+            end_slot = branch+'rollout/checkpoints/branch-end-000008/slot_branch-end-000008.npz'
+            put(branch+'rollout/checkpoints/branch-end-000008/receipt.json',
+                dict(slot_path='/'+end_slot, slot_sha256=backup.digest(root/end_slot)))
+            earlier_slot = branch+'rollout/checkpoints/branch-end-000003/slot_branch-end-000003.npz'
+            put(branch+'rollout/checkpoints/branch-end-000003/receipt.json',
+                dict(slot_path='/'+earlier_slot, slot_sha256=backup.digest(root/earlier_slot)))
             with patch.object(backup, 'ROOT',root), patch.object(backup,'source_names',return_value=[]):
                 files, _ = backup.snapshot({},root/'copy')
                 self.assertEqual(set(files), {backup.ORIGINAL_SLOT,backup.ORIGINAL_RECEIPT,*descriptors,

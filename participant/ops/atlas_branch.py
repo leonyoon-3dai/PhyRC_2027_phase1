@@ -1,11 +1,15 @@
 """Two independent unscored dressing branches with a common, physically checked handoff format."""
 import os
 from pathlib import Path
+import re
+import subprocess
 import threading
 import time
 
 import numpy as np
 
+from participant.collection import atlas_garment_entry as garment
+from participant.collection import atlas_forearm_draw as forearm
 from participant.collection import atlas_wrist_micro as micro, atlas_wrist_candidates as candidates, named_actions
 from participant.collection.atlas import CAMERAS,GATES
 from participant.collection.checkpoint import sha256,verify_checkpoint
@@ -33,10 +37,17 @@ def observed_actions(items):
         action=np.asarray(item['applied_action'])
         movement=[dict(robot=int(i),axis=named_actions.CHANNELS[j],amount=round(float(action[i,j]),3))
                   for i,j in zip(*np.nonzero(action))]
-        seen.append(dict(start=item['start_step'],settled=item['settled_step'],steps=item['action_end_step']-item['start_step'],
+        trial=dict(start=item['start_step'],settled=item['settled_step'],steps=item['action_end_step']-item['start_step'],
                          purpose=item['decision'].get('purpose'),side=item['decision'].get('side'),movement=movement,
                          views=review['views'],levels=review.get('wrist_levels'),issue=review.get('contact_issue'),
-                         gain=review.get('physical_gain'),evidence=review['evidence'][:500]))
+                         gain=review.get('physical_gain'),evidence=review['evidence'][:500])
+        if trial['purpose']==forearm.PURPOSE:
+            edge=(review.get('forearm_evidence') or {}).get(trial['side']) or {}
+            trial['forearm']=dict(edge=edge.get('edge_kind'),before=edge.get('before_fraction'),
+                immediate=edge.get('immediate_fraction'),settled=edge.get('settled_fraction'),
+                advanced=review.get('forearm_advance'),opposite_stable=edge.get('opposite_stable'),
+                working_travel_m=forearm.working_travel(action,item.get('measured_motion') or {}))
+        seen.append(trial)
     return seen
 
 
@@ -97,11 +108,13 @@ def preserves(before,after):
     return all(after[s]>=v for s,v in before.items())
 
 
-def check_views(folder,images,stage,target,context):
+def check_views(folder,images,stage,target,context,*,comparison=True):
     views={'type':'array','items':{'type':'string','enum':list(CAMERAS)}}
     flag={'type':'boolean'}
     proof={'level':{'type':'integer','minimum':0,'maximum':3},'correct_sleeve':flag,'two_lips':flag,
            'fingertip_contacts_rim':flag,'retained_after_settle':flag,
+           'garment_entry':garment.SCHEMA,'forearm_evidence':forearm.SCHEMA,
+           'hand_exits_same_cuff':flag,'forearm_enclosed_proximally':flag,
            'tip_between_lips':flag,'encircles_wrist':flag,'trace':{'type':'string'},'views':views,
            'opening':{'type':'string','enum':['A','B','unknown']}}
     side={'type':'object','additionalProperties':False,'properties':proof,'required':list(proof)}
@@ -120,27 +133,61 @@ def check_views(folder,images,stage,target,context):
           'from before to settled is visible, not a change of camera or cloth projected on the body. source_support '
           'requires the retained starting support or a directly verified replacement through the corresponding '
           'body contact, target_attained requires the complete target in at least two views. Explain in Korean. '+
-          micro.REVIEW_PROMPT+candidates.GUIDE)
-    actor=practice.make_actor(folder)
+          micro.REVIEW_PROMPT+candidates.GUIDE+garment.REVIEW+forearm.REVIEW)
     try:
+        actor=practice.make_actor(folder)
+        reviewer_start_retries=0
+    except subprocess.TimeoutExpired as exc:
+        command=exc.cmd
+        if not (isinstance(command,(tuple,list)) and len(command)==3 and list(command[:2])==['docker','start']
+                and re.fullmatch(r'phyrc-actor-[0-9a-f]{16}-egress',command[2])):
+            raise
+        # Actor initialization cleans its owned proxy and private network before propagating this timeout.
+        # Retry only provisioning; neither the review nor the associated physical action has been resubmitted.
+        actor=practice.make_actor(folder.with_name(folder.name+'-retry-01'))
+        reviewer_start_retries=1
+    example_ids = []
+    try:
+        from participant.ops import atlas_visual_skills
+        # Only the current panels establish proof. Selected teaching images follow as labeled material.
+        run_folder = next((p for p in folder.parents if p.parent == practice.OUT/'atlas-continuations'), None)
+        if run_folder is not None:
+            own = practice.read(run_folder/'report.json')
+            notes, examples, example_ids = atlas_visual_skills.context(
+                practice.OUT,run_folder.name,own.get('source_run'),target,reviewer=True,limit=min(1,16-len(images)),image_offset=len(images))
+            if notes:
+                task += f'\nAdjudicate the first {len(images)} current panels. The following examples supply cues only.\n' + notes
+                images = [*images,*examples]
         r=actor.invoke(task,images,{'type':'object','additionalProperties':False,'properties':fields,'required':list(fields)})['decision']
     finally:
         actor.close()
+    if example_ids:
+        r['human_visual_skill_ids'] = example_ids
+    if reviewer_start_retries:
+        r['reviewer_start_retries']=reviewer_start_retries
     named=set(r['views'])
     if not named <= set(CAMERAS) or not r['evidence'].strip():
         raise ValueError('Invalid independent branch review')
     levels={}
+    entry_levels={}
+    entry_states={}
     for name in micro.SIDES:
         p=r[name]; v=set(p['views'])
-        visible=(len(v)>=2 and v<=named and p['correct_sleeve'] and p['two_lips'] and p['retained_after_settle']
+        entry_states[name], entry_levels[name] = garment.assess(p.get('garment_entry'), named)
+        cuff_exit = (p.get('hand_exits_same_cuff') and p.get('forearm_enclosed_proximally') and p['encircles_wrist'])
+        visible=(len(v)>=2 and v<=named and p['correct_sleeve'] and (p['two_lips'] or cuff_exit) and p['retained_after_settle']
                  and p['trace'].strip() and p['opening'] in ('A','B'))
-        max_level=3 if p['encircles_wrist'] and p['tip_between_lips'] else 2 if p['tip_between_lips'] else int(p['fingertip_contacts_rim'])
+        max_level=3 if cuff_exit or (p['encircles_wrist'] and p['tip_between_lips']) else 2 if p['tip_between_lips'] else int(p['fingertip_contacts_rim'])
         levels[name]=min(p['level'],max_level) if visible else 0
     if all(levels.values()) and r['left_wrist']['opening']==r['right_wrist']['opening']:
         levels=dict.fromkeys(micro.SIDES,0)
-    r.update(wrist_levels=levels,seated_wrists=[s for s,v in levels.items() if v==3],
+    r.update(garment_entry_levels=entry_levels,garment_entry_states=entry_states,wrist_levels=levels,seated_wrists=[s for s,v in levels.items() if v==3],
              safe_next_sides=[s for s in r['safe_next_sides'] if levels.get(s,3)<3] if len(named)>=2 else [])
     r['verified_support']=bool(len(named)>=2 and r['source_support'] and r['contact_issue'] not in ('slipped_wrist','unsafe'))
+    r['forearm_evidence']={s:r[s].get('forearm_evidence',{}) for s in micro.SIDES}
+    positions,draw=forearm.assess(r['forearm_evidence'],named,comparison=comparison)
+    r.update(forearm_positions=positions,forearm_levels={s:int(v*4) for s,v in positions.items()},
+             draw_sides=draw if r['verified_support'] and r['contact_issue']!='loose_support' else [])
     return r
 
 
@@ -148,18 +195,58 @@ def interval(folder,source,report,decision,start,immediate,settled,action,displa
     frames=folder/'frames'
     target=report['target']
     steps=[start,immediate,settled] if target!=gates.DRESSED else [start,*range(immediate,settled+1)]
-    r=check_views(folder/f'branch-review-{settled:06d}',[frames/f'{n:06d}.jpg' for n in steps],report['source_gate'],target,
+    tracks=report.setdefault('forearm_tracks',{})
+    side=decision.get('side')
+    prior=tracks.get(side) if decision.get('purpose')==forearm.PURPOSE else None
+    anchor_note='No earlier cumulative anchor is supplied; use matches_prior_anchor_edge=false.'
+    if prior:
+        steps.insert(0,prior['anchor_step'])
+        anchor_note=(f'Panel ONE is the prior {side} draw anchor from step {prior["anchor_step"]}. Use the LAST '
+            'THREE current panels as before, immediate and settled. Set matches_prior_anchor_edge only if the same '
+            'actual cloth edge and same fixed forearm stripe landmarks are traceable in the prior and current '
+            'panels, and the opposite supported hand remains in place. A similar-colored fold alone is insufficient.')
+    r=check_views(folder/f'branch-review-{settled:06d}',[frames/f'{n:06d}.jpg' for n in steps],report.get('active_gate',report['source_gate']),target,
                   'Action trial: before the physical command, immediately after, and after neutral settling. '
-                  'Prospective prediction (verify independently): '+decision['prediction'])
-    levels=r['wrist_levels']; baseline=report['start_levels']
-    intact=preserves(baseline,levels) and r['verified_support']
+                  'Prospective prediction (verify independently): '+decision['prediction']+' '+anchor_note,comparison=False)
+    levels=r['wrist_levels']; baseline=report.get('best_wrist_levels',report['start_levels'])
+    entry = r.get('garment_entry_levels', garment.EMPTY)
+    entry_start = report.get('best_garment_entry_levels') or report.get('start_garment_entry_levels', garment.EMPTY)
+    positions=r.get('forearm_positions',forearm.EMPTY)
+    original_positions=report.get('best_forearm_positions') or report.get('start_forearm_positions',forearm.EMPTY)
+    intact=(preserves(baseline,levels) and preserves(entry_start,entry)
+            and preserves(original_positions,positions) and r['verified_support'])
     moved=bool(np.any(action[:,:8]) and any(np.max(np.abs(value))>=.0002 for value in displacement.values()))
     progress=intact and moved and r['physical_gain'] and (any(levels[s]>baseline[s] for s in micro.SIDES)
-        or (target not in micro.TARGETS and r['target_attained']))
-    stage=effective_gate(report['source_gate'],levels)
+        or any(entry[s] > entry_start[s] for s in micro.SIDES) or (target not in micro.TARGETS and r['target_attained']))
+    mode,track=forearm.progress(r,decision,action,displacement,original_positions,start,settled,prior)
+    r['forearm_advance']=bool(mode)
+    if mode:
+        r['forearm_advance_mode']=mode
+    for tracked,old in tuple(tracks.items()):
+        if not intact or positions.get(tracked,0)<old['last_fraction']-1e-6:
+            del tracks[tracked]
+    if side in micro.SIDES and decision.get('purpose')==forearm.PURPOSE:
+        if track and intact:
+            r['forearm_tracking']=track
+        if track and intact and not mode:
+            tracks[side]=track
+        else:
+            tracks.pop(side,None)
+    r['earned_forearm_positions']=dict(original_positions)
+    if decision.get('purpose')==forearm.PURPOSE:
+        r['draw_side']=decision['side']
+        if r['forearm_advance'] and intact:
+            r['earned_forearm_positions'][decision['side']]=positions[decision['side']]
+    progress=progress or (intact and r['forearm_advance'])
+    if target==gates.DRESSED:
+        final=gates.dressed_review(folder,start,immediate,settled,(settled-immediate)*.05)
+        r['full_dressing_components']=final
+        progress=intact and r['target_attained'] and final['verdict']=='retained'
+    stage=effective_gate(report.get('active_gate',report['source_gate']),levels)
     if target not in micro.TARGETS and r['target_attained'] and intact:
         stage=target
     r.update(gate=target,verdict='retained' if progress and STAGES.index(stage)>=STAGES.index(target) else 'uncertain',
+             action_purpose=decision.get('purpose'),action_side=decision.get('side'),
              earned_gate=stage,branch_advance=bool(progress),source_anchor_lost=not preserves(baseline,levels)
              and r['contact_issue']=='slipped_wrist',start_step=start,action_end_step=immediate,settled_step=settled,
              wrist_side_status={s:'seated' if v==3 else 'unconfirmed' for s,v in levels.items()})
@@ -175,37 +262,120 @@ def verify_end(folder,report,source,descriptor,lane):
     dest.mkdir(exist_ok=True)
     stage=report['last_review']['earned_gate']
     levels=report['last_review']['wrist_levels']
+    entry = report['last_review'].get('garment_entry_levels', garment.EMPTY)
+    positions=report['last_review'].get('earned_forearm_positions',forearm.EMPTY)
     frames=[folder/'frames'/f'{end["observation_step"]:06d}.jpg']
     practice.check_window()
-    with practice.simulation(dest,'probe',source['source_group'],5,('--initial-slot',end['slot_path'])) as (sim,obs):
+    full_hold=stage==gates.DRESSED
+    holds=gates.DRESSED_STEPS if full_hold else 2
+    with practice.simulation(dest,'probe',source['source_group'],holds+3,('--initial-slot',end['slot_path'])) as (sim,obs):
         practice.panel(dest,'restored.jpg',obs,0)
+        frames.append(dest/'restored.jpg')
         drift=practice.pose_change(report['acquired_public_pose'],obs)
-        result=sim.dispatch('act',dict(action=np.zeros((2,9)).tolist(),steps=2))
-        if sim.observation_step!=2 or not result.get('active'):
-            raise RuntimeError('New end validation settle was not acknowledged')
-        practice.panel(dest,'settled.jpg',result['observation'],2)
-    frames += [dest/'restored.jpg',dest/'settled.jpg']
+        before=float(obs['simulation_time_s'])
+        for boundary in (range(1,holds+1) if full_hold else [holds]):
+            n=boundary-sim.observation_step
+            result=sim.dispatch('act',dict(action=np.zeros((2,9)).tolist(),steps=n))
+            if sim.observation_step!=boundary or not result.get('active'):
+                raise RuntimeError('New end validation settle was not acknowledged')
+            obs=result['observation']
+            filename='settled.jpg' if boundary==holds else f'hold-{boundary:02d}.jpg'
+            practice.panel(dest,filename,obs,boundary)
+            frames.append(dest/filename)
+        if abs(float(obs['simulation_time_s'])-before-holds*.05)>1e-5:
+            raise RuntimeError('End validation physical clock did not match its neutral hold')
     proof=check_views(dest/'reviewer',frames,stage,stage,
-        'Verification comparison: captured physical endpoint, new independent cold reset, and its two-step neutral settle. '
+        'Verification comparison: captured physical endpoint, new independent cold reset and subsequent neutral hold. '
         'The SAME contacts must persist in ALL three panels.')
     qualified=(practice.within_pose_limit(drift) and proof['verified_support'] and proof['target_attained']
-               and preserves(levels,proof['wrist_levels']))
-    check=dict(qualified=bool(qualified),source_gate=stage,wrist_levels=levels,local_step=end['observation_step'],
+               and preserves(levels,proof['wrist_levels']) and preserves(entry,proof.get('garment_entry_levels', garment.EMPTY))
+               and preserves(positions,proof.get('forearm_positions',forearm.EMPTY)))
+    check=dict(qualified=bool(qualified),source_gate=stage,wrist_levels=levels,garment_entry_levels=entry,
+               forearm_positions=positions,last_draw_side=report['last_review'].get('draw_side') or source.get('last_draw_side'),local_step=end['observation_step'],
                slot_sha256=end['slot_sha256'],reset_drift=drift,review=proof,
-               frames_sha256=[sha256(f) for f in frames],suffix_qc_sha256=sha256(folder/'rollout/validation.json'))
+               frames_sha256=[sha256(f) for f in frames],neutral_steps=holds,suffix_qc_sha256=sha256(folder/'rollout/validation.json'))
     practice.write(folder/'end-validation.json',check)
     report['end_validation']=check
     if not qualified:
         report.update(status='unconfirmed_end',reason='cold reset did not independently preserve the acquired end')
         return
     data=dict(schema=sources.SCHEMA,kind='verified_end',source_run=folder.name,source_group=source['source_group'],
-        source_step=end['observation_step'],source_gate=stage,wrist_levels=levels,reference_pose=report['acquired_public_pose'],
+        source_step=end['observation_step'],source_gate=stage,wrist_levels=levels,garment_entry_levels=entry,
+        forearm_positions=positions,last_draw_side=check['last_draw_side'],reference_pose=report['acquired_public_pose'],
         source_frame=frames[0].relative_to(practice.OUT).as_posix(),source_frame_sha256=sha256(frames[0]),
         slot_path=end['slot_path'],slot_sha256=end['slot_sha256'],slot_receipt_sha256=sha256(slot.parent/'receipt.json'),
         parent_source=descriptor.relative_to(practice.OUT).as_posix(),parent_source_sha256=sha256(descriptor),
         end_validation_sha256=sha256(folder/'end-validation.json'),original_fresh_evaluation=False)
     path=sources.put_new(folder/'end-source.json',data)
     report.update(verified_end_source=path.relative_to(practice.OUT).as_posix(),verified_end_source_sha256=sha256(path))
+
+
+def verify_saved_gains(folder,report,source,descriptor,lane):
+    """Try the latest real gain first; preserve final diagnostics even if an earlier pose wins."""
+    milestones=report.get('saved_gains') or []
+    if not milestones:
+        verify_end(folder,report,source,descriptor,lane)
+        return
+    attempts=report.setdefault('gain_restore_attempts',[])
+    for milestone in reversed(milestones):
+        step=milestone['checkpoint']['observation_step']
+        candidate=dict(report,acquired_checkpoint=milestone['checkpoint'],acquired_public_pose=milestone['pose'],
+                       acquired_reference_sha256=milestone['frame_sha256'],last_review=milestone['review'])
+        attempt=dict(step=step,qualified=False)
+        try:
+            verify_end(folder,candidate,source,descriptor,lane)
+        except practice.WindowClosed:
+            raise
+        except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as exc:
+            attempt['reason']=f'{type(exc).__name__}: {exc}'
+        qualified=bool(candidate.get('verified_end_source'))
+        attempt['qualified']=qualified
+        attempts.append(attempt)
+        if qualified:
+            for key in ('acquired_checkpoint','acquired_public_pose','acquired_reference_sha256','end_validation',
+                        'verified_end_source','verified_end_source_sha256'):
+                report[key]=candidate[key]
+            report['verified_gain_step']=step
+            return
+        if milestone is not milestones[0]:
+            archive=folder/'milestone-reviews'/f'{step:06d}'
+            archive.mkdir(parents=True,exist_ok=False)
+            for name in ('end-validation.json','end-validation'):
+                evidence=folder/name
+                if evidence.exists():
+                    evidence.rename(archive/name)
+        else:
+            report['end_validation']=candidate.get('end_validation')
+    report['handoff_reason']='No saved intermediate survived independent cold verification'
+
+
+def record_terminal(folder,report):
+    """Register only the physical terminal slot matching this controller's last acknowledged boundary."""
+    step=report['acknowledged_steps']
+    key=f'terminal-{step:06d}'
+    slot=folder/'rollout/checkpoints'/key/('slot_'+key+'.npz')
+    frame=folder/'frames'/f'{step:06d}.jpg'
+    clock=report.get('acknowledged_simulation_time_s')
+    record=dict(schema='phyrc-atlas-terminal-slot-v1',run_id=folder.name,source_group=report['source_group'],
+                step=step,simulation_time_s=clock,saved=False,physically_verified_end=False)
+    if not report.get('physical_started') or clock is None:
+        record['reason']='no_acknowledged_physical_start'
+    elif not (slot.parent/'receipt.json').is_file():
+        record['reason']='terminal_physical_receipt_missing'
+    else:
+        try:
+            receipt=verify_checkpoint(slot,source_group=report['source_group'])
+            if (receipt['run_id']!=folder.name or receipt['key']!=key or receipt['observation_step']!=step
+                    or receipt['episode_tick']!=step*12 or receipt['simulation_time_s']!=clock
+                    or receipt['world_time_s']!=clock or receipt['slot_path']!=practice.out_path(slot)
+                    or frame.resolve()!=frame):
+                raise ValueError('Terminal slot does not match acknowledged boundary')
+            record.update(sha256=receipt['slot_sha256'],slot_path=slot.relative_to(practice.OUT).as_posix(),
+                          receipt_sha256=sha256(slot.parent/'receipt.json'),frame_sha256=sha256(frame),saved=True)
+        except (ValueError,OSError,TypeError,KeyError):
+            record['reason']='terminal_boundary_verification_failed'
+    practice.write(folder/'terminal-slot.json',record)
+    return {k:record[k] for k in ('saved','step','sha256' if record['saved'] else 'reason')}
 
 
 def run(folder,descriptor,method,lane,publish):
@@ -234,7 +404,10 @@ def run(folder,descriptor,method,lane,publish):
             'on this same source. Compare both sides against the CURRENT images and choose a changed, supported '
             'physical test; the earlier view does not prove present clearance. If a tiny lift under a hidden lip '
             'failed, trace how one pad could unload an edge laterally or retract a small distance to expose both '
-            'lips without moving the anchor or opening a secure gripper. ' + json.dumps(visible,ensure_ascii=False))
+            'lips without moving the anchor or opening a secure gripper. For a prior forearm draw compare its '
+            'actual pad travel with the before/immediate/settled edge on the stripes. If the pad moved but '
+            'coverage stayed flat, inspect the slack and select a better supported line of pull from the '
+            'current views. Preserve the opposite support. ' + json.dumps(visible,ensure_ascii=False))
     if sep:
         report['correction'] += f' Retry {retry}: use a different traced edge, active side or sightline based on the current evidence.'
     actions=[]
@@ -259,7 +432,11 @@ def run(folder,descriptor,method,lane,publish):
                 break
             time.sleep(15)
         practice.prepare(room['uuid'],lane_name='atlas-'+lane)
-        opts=['--segment-frame-dir',practice.out_path(frames)]
+        # The operational limit is a rolling window of stalled decisions. Allow enough physical ticks/requests
+        # for every representable arm station (1% of each forearm), garment/cuff level and later dressing gate.
+        representable_gains=2*(100+3+2)+len(STAGES)+1
+        suffix_capacity=representable_gains*forearm.MAX_DECISIONS*(gates.MAX_ACTION_STEPS+gates.DRESSED_STEPS)
+        opts=['--segment-frame-dir',practice.out_path(frames),'--max-requests',str(6*suffix_capacity)]
         if prefix:
             replay=load_replay_prefix(practice.ROOT,source['source_run'],prefix)
             file=folder/'prefix-actions.npy'
@@ -273,9 +450,10 @@ def run(folder,descriptor,method,lane,publish):
             opts.extend(['--initial-slot',source['slot_path']])
         report['activity']='replaying_prefix' if prefix else 'loading_source'
         gates.write_report(folder,report,publish)
-        with practice.simulation(folder,'rollout',source['source_group'],prefix+90,opts,model=practice.DEFAULT_MODEL,
-                prompt=METHODS[base]+' '+micro.GUIDE,prefix=bool(prefix)) as (sim,obs):
-            report.update(physical_started=True,activity='source_review')
+        with practice.simulation(folder,'rollout',source['source_group'],prefix+suffix_capacity,opts,model=practice.DEFAULT_MODEL,
+                prompt=METHODS[base]+' '+micro.GUIDE,prefix=bool(prefix),terminal=True) as (sim,obs):
+            report.update(physical_started=True,activity='source_review',
+                          acknowledged_simulation_time_s=float(obs['simulation_time_s']))
             gates.write_report(folder,report,publish)
             reference=practice.OUT/source['source_frame']
             proof=check_views(folder/'source-reviewer',[reference,frames/'000000.jpg'],stage,goal,
@@ -283,24 +461,29 @@ def run(folder,descriptor,method,lane,publish):
                 'consistent level across BOTH. The current state may differ from the historical pose. '
                 'A hand near a body hem alone proves no anatomical cuff contact.')
             drift=practice.pose_change(source['reference_pose'],obs)
-            accepted=proof['verified_support'] and preserves(source['wrist_levels'],proof['wrist_levels'])
+            accepted=(proof['verified_support'] and preserves(source['wrist_levels'],proof['wrist_levels'])
+                      and preserves(source.get('garment_entry_levels',garment.EMPTY),proof['garment_entry_levels'])
+                      and preserves(source.get('forearm_positions',forearm.EMPTY),proof['forearm_positions']))
             if source['kind']=='verified_end':
                 accepted=accepted and practice.within_pose_limit(drift)
             report.update(source_check=dict(proof,verdict='retained' if accepted else 'uncertain'),reset_drift=drift,
                           within_original_pose_limit=bool(practice.within_pose_limit(drift)),
-                          source_reference_frame=source['source_frame'],start_levels=proof['wrist_levels'])
+                          source_reference_frame=source['source_frame'],start_levels=proof['wrist_levels'],
+                          start_garment_entry_levels=proof['garment_entry_levels'],start_forearm_positions=proof['forearm_positions'])
             if not accepted:
                 report.update(status='uncertain',reason='current start failed independent support or verified-end check')
             else:
                 confirmed=effective_gate(stage,proof['wrist_levels'])
                 report['target']=goal=STAGES[min(STAGES.index(confirmed)+1,len(STAGES)-1)]
-                report['start_gate']=confirmed
+                report['start_gate']=report['active_gate']=confirmed
                 report['correction']+=('\nCurrent reference-to-branch comparison: '+proof['evidence']+
                     '. New physical target: '+GATES.get(goal,gates.DRESSED_CRITERION)+'. Preserve current confirmed '
                     'contacts and evaluate the actual target from the live cameras before acting.')
-                report.update(max_decisions=micro.MAX_DECISIONS if goal in micro.TARGETS else gates.MAX_DECISIONS)
-                if goal in micro.TARGETS:
-                    report.update(wrist_policy=micro.VERSION,correction=report['correction']+' '+micro.GUIDE)
+                drawing=goal in (*micro.TARGETS,'one_elbow','both_elbows')
+                report.update(max_decisions=forearm.MAX_DECISIONS if drawing else gates.MAX_DECISIONS)
+                if drawing:
+                    report.update(wrist_policy=micro.VERSION,forearm_draw_enabled=True,
+                                  correction=report['correction']+' '+micro.GUIDE+garment.GUIDE+forearm.GUIDE)
                 report['activity']='model_request'
                 gates.write_report(folder,report,publish)
                 actor=practice.make_actor(folder/'actor')
@@ -320,7 +503,7 @@ def run(folder,descriptor,method,lane,publish):
             if report.get('acquired_checkpoint'):
                 report['activity']='validating_end'
                 gates.write_report(folder,report,publish)
-                verify_end(folder,report,source,descriptor,lane)
+                verify_saved_gains(folder,report,source,descriptor,lane)
             try:
                 gif=gates.practice_gif(folder)
                 report['preview']=dict(file=gif.name,sha256=sha256(gif),fps=20)
@@ -335,11 +518,23 @@ def run(folder,descriptor,method,lane,publish):
             report.update(status='error',error=f'{type(exc).__name__}: {exc}')
     finally:
         stop_watch.set()
+        try:
+            report['terminal_slot']=record_terminal(folder,report)
+        except OSError:
+            report['terminal_slot']=dict(saved=False,step=report['acknowledged_steps'],reason='terminal_manifest_write_failed')
         if report['acknowledged_steps'] and not report['capture_qc'] and (folder/'rollout/capture.json').is_file():
             qc=validate_capture(folder/'rollout')
             practice.write(folder/'rollout/validation.json',qc)
             report['capture_qc']=bool(qc['quality_passed'] and qc['validated_transitions']==report['acknowledged_steps'])
+        if (report.get('capture_qc') and report.get('saved_gains') and 'gain_restore_attempts' not in report
+                and not (practice.OUT/'atlas/drain.json').exists() and not report.get('verified_end_source')):
+            try:
+                verify_saved_gains(folder,report,source,descriptor,lane)
+            except Exception as exc:
+                report['handoff_reason']=f'{type(exc).__name__}: {exc}'
         report.update(finished_utc=practice.now(),activity='closed',actions_sha256=sha256(folder/'actions.json'),
                       camera_frames=len(list(frames.glob('*.jpg'))))
         gates.write_report(folder,report,publish)
+        from participant.ops import atlas_visual_skills
+        atlas_visual_skills.refresh(practice.OUT)
     return report['status']

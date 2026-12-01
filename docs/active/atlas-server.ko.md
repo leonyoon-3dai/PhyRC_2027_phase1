@@ -27,6 +27,10 @@ python3 participant/ops/atlas_clean_server.py verify
 
 G2의 과거 슬롯 연습과 G3의 좌우 분기는 `output/atlas-continuations/<run_id>/`에 자체 원장·행동·신규 프레임과 검증된 롤아웃을 보관합니다. 클린 서버 복원 시 각 분기의 정책·감사 HDF5와 신규 전이 수를 별도로 확인합니다. G3 첫 좌측의 원본 239전이 재생은 신규 전이에서 제외합니다. 다음 라운드로 승계한 물리 슬롯은 독립 복원 후 정착 판독과 함께 검증합니다. 부모 검증 보고서의 해시, 실제 참조한 슬롯과 수령증 해시, 복원 후 0스텝과 종료 프레임을 대조합니다. 검증 결과의 `qc_captures`는 새 테이블 시연 수이고 `qc_continuations`는 이어하기 수입니다.
 
+G3의 37·38번부터 실제 실행이 끝나면 마지막으로 확인한 로컬 전이에서 물리를 정지하고 종료 슬롯을 저장합니다. 비공개 `output/atlas-continuations/<run_id>/terminal-slot.json`의 `saved`, `step`, `sha256`으로 저장 여부와 파일을 확인합니다. 전이 번호가 0일 때도 실제 출발 장면이 열린 경우 저장할 수 있습니다. 슬롯의 NPZ와 수령증, 마지막 카메라 프레임은 함께 백업합니다. 저장 실패나 물리 엔진 비정상 종료는 원장의 저장 결과를 확인합니다.
+
+다음 라운드로 물려준 자세에는 별도로 `end-source.json`과 `end-validation.json`이 있습니다. 마지막 동작에서 두 손목이 가려져 판독하기 어렵더라도 종료 슬롯은 분석용으로 보존합니다. 소매 진전을 승계하려면 원본과 복원 후 정착 장면에서 같은 접촉을 확인해야 합니다.
+
 ## GPU·도구·스킬 준비
 
 전체 복원은 기존 `participant/ops/bootstrap.sh --install`로 NVIDIA/Docker 상태, 고정 Python 패키지, Codex CLI 0.166.0과 격리 actor 이미지, 공식 Isaac 빌드·자산 준비·스모크 테스트를 진행합니다. 스모크 테스트는 환경 점검용 물리 실행입니다. 새 dressing 시연은 `resume` 후부터 등록됩니다. Brev 이미지는 Ubuntu, NVIDIA 드라이버와 Container Toolkit, 동작하는 Docker, git, curl, xauth, flock, npm, ffmpeg/libx264를 갖춰야 합니다. 일반 Python 3와 venv를 사용할 수 있으면 uv가 없는 경우 로컬 도구 환경에 설치합니다. 필수 드라이버나 Docker 접근권한이 필요한 경우 아래 환경 가이드에서 해당 호스트 단계를 먼저 완료합니다. [공식 호스트 설치](../competition/SETUP.md) · [검증한 사양](atlas-environment.json)

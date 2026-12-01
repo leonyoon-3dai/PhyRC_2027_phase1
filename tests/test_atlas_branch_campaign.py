@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import unittest
 from participant.ops import atlas_branch_campaign as branch, atlas_groups, dressing_atlas as atlas
 
@@ -87,6 +88,45 @@ class BranchRoundTest(unittest.TestCase):
         self.assertIn('left', decision['rejected'])
         self.assertEqual(decision['outcome'], 'share_success')
         self.assertEqual(decision['next_sources'], [decision['accepted']['right']] * 2)
+
+    def test_terminal_slot_is_archived_independently_of_promotion(self):
+        digest = '1' * 64
+        self.assertEqual(atlas.terminal.compact(dict(saved=True, step=0, sha256=digest, private_path='/data'), 0),
+                         dict(saved=True, step=0, sha256=digest))
+        self.assertIsNone(atlas.terminal.compact(dict(saved=True, step=6, sha256='bad'), 6))
+        self.assertEqual(atlas.terminal.compact(dict(saved=False, step=6, reason='private'), 6),
+                         dict(saved=False, step=6))
+        self.finish([])
+        self.data['lanes'][1]['terminal_slot'] = dict(saved=True, step=7, sha256=digest)
+        self.advance()
+        self.assertEqual(self.data['branch_decisions'][-1]['accepted'], {})
+
+    def test_older_branch_had_no_final_slot_only_if_physically_closed(self):
+        left, right = self.data['lanes']
+        for row in (left, right):
+            row.update(status='closed', qc=True, physical_started=True, step=6)
+        self.data['completed'] = [left, right]
+        folder = self.out/'atlas-continuations'/left['run_id']
+        (folder/'frames').mkdir(parents=True)
+        (folder/'frames/000006.jpg').write_bytes(b'frame')
+        (folder/'report.json').write_text(json.dumps(dict(finished_utc='2026-12-01', acknowledged_steps=6)))
+        with patch.object(atlas, 'OUT', self.out):
+            atlas.audit_pre_terminal_branches(self.data)
+        self.assertEqual(left['terminal_slot'], dict(saved=False, step=6))
+        self.assertNotIn('terminal_slot', right)
+
+    def test_explicit_sources_freeze_numbers_and_wait_only_for_pending_lane(self):
+        left, right = self.data['lanes']
+        current = [r['run_id'] for r in (left,right)]
+        selected = self.source('atlas-branches/selected/37-terminal-000009.json','recorded_terminal',
+                               'atlas-demo0037-a01',9,'carried_to_hands')
+        branch.set_pair_sources(self.data,[selected,branch.RECONSTRUCTED_35],set(),self.out,atlas.fresh,self.read,atlas.stamp)
+        a,b=self.data['lanes']
+        self.assertEqual([a['run_id'],b['run_id']],current)
+        self.assertEqual((a['status'],a['source_run']),('queued','atlas-demo0037-a01'))
+        self.assertEqual((b['status'],b['source_run'],b['source_checkpoint_step']),('waiting_source','atlas-demo0035-a01',9))
+        self.assertNotIn('source_slot_sha256',b)
+        self.assertEqual(self.data['operator_branch_sources'][0]['prior_sources'],list(branch.INITIAL))
 
     def test_full_dressing_stops_at_round_boundary(self):
         self.finish(['left'], 'full_dressing_visual')

@@ -22,7 +22,7 @@ if ! test -x "$bin_dir/cloudflared"; then
 fi
 sudo tee /etc/systemd/system/phyrc-atlas-origin.service >/dev/null <<UNIT
 [Unit]
-Description=PhyRC read-only display origin
+Description=PhyRC observatory origin
 After=network-online.target
 [Service]
 User=$account
@@ -37,7 +37,7 @@ WantedBy=multi-user.target
 UNIT
 sudo tee /etc/systemd/system/phyrc-atlas-tunnel.service >/dev/null <<UNIT
 [Unit]
-Description=PhyRC HTTPS transport for the read-only display
+Description=PhyRC HTTPS transport for the observatory
 After=network-online.target phyrc-atlas-origin.service
 Wants=network-online.target phyrc-atlas-origin.service
 [Service]

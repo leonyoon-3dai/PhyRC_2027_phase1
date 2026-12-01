@@ -1,7 +1,7 @@
 import {copyFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 
 const files = [
-  'index.html', 'mobile.html', 'style.css', 'groups.js', 'app.js',
+  'index.html', 'mobile.html', 'style.css', 'groups.js', 'visual-feedback.js', 'visual-feedback.css', 'app.js',
   'pilot45/index.html', 'pilot45/catalog.json', 'pilot45/viewer.js', 'pilot45/viewer.css',
   'gallery/index.html', 'gallery/gallery.css', 'gallery/gallery.js',
 ];

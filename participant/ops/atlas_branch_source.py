@@ -7,6 +7,8 @@ import tempfile
 import h5py
 import numpy as np
 
+from participant.collection.atlas_garment_entry import EMPTY as NO_ENTRY
+from participant.collection.atlas_forearm_draw import EMPTY as NO_FOREARM
 from participant.collection.checkpoint import verify_checkpoint, sha256
 from participant.collection.continuation import load_replay_prefix
 from participant.ops import atlas_restore_practice as practice
@@ -81,6 +83,19 @@ def read_source(path):
     if path.parent==originals:
         if path!=original_sources()[data['kind']]:
             raise ValueError('Unrecognized original branch source')
+    elif data['kind']=='recorded_terminal':
+        from participant.ops import atlas_recorded_terminal
+        if path!=out/'atlas-branches/selected/37-terminal-000009.json':
+            raise ValueError('Unrecognized recorded terminal selection')
+        atlas_recorded_terminal.validate(path,data)
+    elif data['kind']=='reconstructed_terminal':
+        from participant.ops import atlas_reconstruct_terminal as reconstruction
+        evidence=out/data['derivation_report']
+        if (path!=out/reconstruction.DIRECTORY/'source.json' or evidence.resolve()!=evidence
+                or evidence.name!='report.json' or evidence.parent.parent!=path.parent
+                or evidence.parent.name not in ('attempt-01','attempt-02')
+                or reconstruction.descriptor(evidence.parent)!=data):
+            raise ValueError('Unrecognized reconstructed manual starting pose')
     elif path.parent.parent==out/'atlas-continuations' and practice.RUN.fullmatch(path.parent.name) and path.name=='end-source.json':
         receipt=practice.read(path.parent/'end-validation.json')
         if (data['kind']!='verified_end' or data['source_run']!=path.parent.name or receipt.get('qualified') is not True
@@ -94,19 +109,34 @@ def read_source(path):
             raise ValueError('Changed branch parent source')
         qc_path=path.parent/'rollout/validation.json'
         qc=practice.read(qc_path)
+        total=qc['validated_transitions']
         if (sha256(qc_path)!=receipt['suffix_qc_sha256'] or not qc.get('quality_passed')
-                or qc['validated_transitions']!=data['source_step']
+                or not 0<data['source_step']<=total or qc.get('total_transitions',total)!=total
                 or any(sha256(path.parent/'rollout'/name)!=qc['sha256'][name] for name in ('policy.hdf5','audit.hdf5'))):
             raise ValueError('Branch end capture QC differs')
         key=f"branch-end-{data['source_step']:06d}"
         expected=path.parent/'rollout/checkpoints'/key/('slot_'+key+'.npz')
         pictures=[path.parent/'frames'/f"{data['source_step']:06d}.jpg",
-                  path.parent/'end-validation/restored.jpg',path.parent/'end-validation/settled.jpg']
+                  path.parent/'end-validation/restored.jpg']
+        if data['source_gate']=='full_dressing_visual':
+            if receipt['neutral_steps']!=10:
+                raise ValueError('Full dressing handoff requires its complete 0.5 second hold')
+            pictures.extend(path.parent/'end-validation'/f'hold-{n:02d}.jpg' for n in range(1,10))
+        pictures.append(path.parent/'end-validation/settled.jpg')
         proof=receipt['review']
+        garment=data.get('garment_entry_levels',NO_ENTRY)
+        cold_garment=proof.get('garment_entry_levels',NO_ENTRY)
+        positions=data.get('forearm_positions',NO_FOREARM)
+        cold_positions=proof.get('forearm_positions',NO_FOREARM)
         if (data['slot_path']!=practice.out_path(expected) or data['source_frame']!=pictures[0].relative_to(out).as_posix()
                 or any(f.is_symlink() for f in pictures) or [sha256(f) for f in pictures]!=receipt['frames_sha256']
                 or not practice.within_pose_limit(receipt['reset_drift']) or not proof['verified_support']
-                or not proof['target_attained'] or any(proof['wrist_levels'][s]<v for s,v in data['wrist_levels'].items())):
+                or not proof['target_attained'] or any(proof['wrist_levels'][s]<v for s,v in data['wrist_levels'].items())
+                or garment!=receipt.get('garment_entry_levels',NO_ENTRY) or set(garment)!=set(NO_ENTRY)
+                or any(type(v) is not int or not 0<=v<=2 or cold_garment.get(s,-1)<v for s,v in garment.items())
+                or positions!=receipt.get('forearm_positions',NO_FOREARM) or set(positions)!=set(NO_FOREARM)
+                or data.get('last_draw_side')!=receipt.get('last_draw_side') or data.get('last_draw_side') not in (None,*NO_FOREARM)
+                or any(type(v) not in (float,int) or not 0<=v<=1 or cold_positions.get(s,-1)<v for s,v in positions.items())):
             raise ValueError('Verified end no longer matches its independent physical review')
     else:
         raise ValueError('Unsupported source path')
@@ -116,9 +146,13 @@ def read_source(path):
     if data['kind']!='seed_prefix':
         slot=out/Path(data['slot_path']).relative_to('/output')
         receipt=verify_checkpoint(slot,source_group=data['source_group'])
-        if (receipt['slot_sha256']!=data['slot_sha256'] or receipt['observation_step']!=data['source_step']
+        expected_step=0 if data['kind']=='reconstructed_terminal' else data['source_step']
+        if (receipt['slot_sha256']!=data['slot_sha256'] or receipt['observation_step']!=expected_step
                 or sha256(slot.parent/'receipt.json')!=data['slot_receipt_sha256']):
             raise ValueError('Branch source physical checkpoint differs')
+        if data['kind']=='verified_end' and (receipt['key']!=key or receipt['slot_path']!=practice.out_path(expected)
+                or receipt.get('run_id','rollout')!='rollout'):
+            raise ValueError('Verified physical checkpoint belongs to a different branch')
     return data
 
 

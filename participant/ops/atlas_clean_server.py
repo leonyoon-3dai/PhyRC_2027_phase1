@@ -181,8 +181,11 @@ def verify_continuation(row,files):
 
         def verify_end_cameras(path, source):
             proof = read(checked_file(path.parent/'end-validation.json',source['end_validation_sha256']))
-            frames = (OUT/source['source_frame'],path.parent/'end-validation/restored.jpg',
-                      path.parent/'end-validation/settled.jpg')
+            folder = path.parent/'end-validation'
+            frames = [OUT/source['source_frame'], folder/'restored.jpg']
+            if source['source_gate'] == 'full_dressing_visual':
+                frames.extend(folder/f'hold-{step:02d}.jpg' for step in range(1,10))
+            frames.append(folder/'settled.jpg')
             for frame, digest in zip(frames,proof['frames_sha256'],strict=True):
                 checked_file(frame,digest)
 
@@ -229,6 +232,7 @@ def verify_continuation(row,files):
 
 def verify(state, *, full=False):
     import h5py
+    from scripts.atlas_backup import RECONSTRUCTED_DIR, terminal_members, verify_visual_feedback
     if not MANIFEST.is_file() or checksum(MANIFEST) != state.get('manifest_sha256'):
         raise ValueError('The pinned snapshot manifest differs or is missing')
     revision = state['revision']
@@ -242,7 +246,44 @@ def verify(state, *, full=False):
             if checksum(ROOT / name) != expected:
                 raise ValueError(f'Captured HDF5 checksum differs: {name}')
     files = read(MANIFEST)['files']
+    verify_visual_feedback(ROOT,files)
     ledger = read(ATLAS/'campaign.json')
+    donor_name = RECONSTRUCTED_DIR + '/source.json'
+    if donor_name in files:
+        from participant.ops.atlas_branch_source import read_source
+        donor = ROOT/donor_name
+        if donor.resolve() != donor or checksum(donor) != files[donor_name]['sha256']:
+            raise ValueError('Reconstructed Atlas 35 source record differs')
+        read_source(donor)
+    selected_name = 'output/atlas-branches/selected/37-terminal-000009.json'
+    if selected_name in files:
+        from participant.ops.atlas_branch_source import read_source
+        selected = ROOT/selected_name
+        if selected.resolve() != selected or checksum(selected) != files[selected_name]['sha256']:
+            raise ValueError('Selected Atlas 37 original terminal descriptor differs')
+        read_source(selected)
+    terminal_count = 0
+    for name, entry in files.items():
+        match = re.fullmatch(r'output/atlas-continuations/(atlas-demo\d{4,}-a\d{2,})/(report|terminal-slot)\.json',name)
+        if not match:
+            continue
+        path = ROOT/name
+        if match[2] == 'report':
+            claim = read(path).get('terminal_slot') or {}
+            if claim.get('saved') is True:
+                terminal = path.with_name('terminal-slot.json')
+                if terminal.relative_to(ROOT).as_posix() not in files:
+                    raise ValueError(f'Terminal slot record is missing: {match[1]}')
+                record = read(terminal)
+                if any(record.get(key) != claim.get(key) for key in ('saved','step','sha256')):
+                    raise ValueError(f'Terminal slot claim differs: {match[1]}')
+            continue
+        if path.resolve() != path or checksum(path) != entry['sha256']:
+            raise ValueError(f'Terminal slot record differs: {match[1]}')
+        items = terminal_members(ROOT,match[1],read(path))
+        if any(files.get(member,{}).get('sha256') != expected for member,expected in items.items()):
+            raise ValueError(f'Terminal receipt, frame, or slot missing from snapshot: {match[1]}')
+        terminal_count += bool(items)
     # The restore routine hashes every transfer and checks the internal capture manifests.
     # Check mutable supervisor receipts and camera/HDF5 boundaries locally before activation.
     for name in ('output/atlas/campaign.json','output/atlas/skills.json','output/atlas/analyst.json',
@@ -282,7 +323,8 @@ def verify(state, *, full=False):
                 raise ValueError(f'Missing review frame at {rid}:{step}')
         checked += 1
     cards = read(ATLAS/'skills.json').get('cards',{}) if (ATLAS/'skills.json').exists() else {}
-    return dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,qc_continuations=continuations,skill_cards=len(cards),
+    return dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,qc_continuations=continuations,
+                terminal_slots=terminal_count,skill_cards=len(cards),
                 hdf5_sha256_rechecked=len(captures) if full else 0,
                 queued_or_existing_lanes=[r['run_id'] for r in ledger['lanes']],
                 window=ledger.get('collection_window',{}).get('status'))

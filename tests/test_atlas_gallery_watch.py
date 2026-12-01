@@ -101,6 +101,138 @@ class GalleryWatchTest(unittest.TestCase):
             self.assertEqual(len(self.site.media), 6)
             self.assertEqual(list((self.stage / 'media').iterdir()), [])
 
+    def test_archiving_a_terminal_slot_does_not_promote_its_run(self):
+        row = self.row(39, group_id='G3', branch_round=4, display_id='G3-004-L', start_mode='checkpoint',
+                       end_validation={'qualified': True},
+                       terminal_slot={'saved': True, 'step': 2, 'sha256': 'b'*64, 'slot_path': '/private'})
+        self.assertTrue(self.sync([row]))
+        card = self.site.doc['demos'][0]['attempts'][0]
+        self.assertEqual(card['terminal_slot'], {'saved': True, 'step': 2, 'sha256': 'b'*64})
+        self.assertFalse(card['end_source_promoted'])
+        self.assertNotIn('slot_path', json.dumps(card))
+        row['verified_end_source'] = f"atlas-continuations/{row['run_id']}/end-source.json"
+        self.assertTrue(self.sync([row]))
+        card = self.site.doc['demos'][0]['attempts'][0]
+        self.assertTrue(card['end_source_promoted'])
+        self.assertNotIn('end-source.json', json.dumps(card))
+        del row['terminal_slot']
+        self.assertTrue(self.sync([row]))
+        self.assertEqual(card['terminal_slot'], self.site.doc['demos'][0]['attempts'][0]['terminal_slot'])
+        row['terminal_slot'] = {'saved': True, 'step': 2, 'sha256': 'c'*64}
+        self.assertFalse(self.sync([row]))
+        self.assertEqual(card, self.site.doc['demos'][0]['attempts'][0])
+
+    def test_manually_reconstructed_source_has_a_distinct_start(self):
+        row = self.row(39, group_id='G3', branch_round=4, display_id='G3-004-L', start_mode='checkpoint',
+                       source_kind='reconstructed_terminal', source_run='atlas-demo0035-a01',
+                       source_checkpoint_step=9, historical_source_run='atlas-demo0026-a01', historical_prefix_steps=239)
+        self.assertTrue(self.sync([row]))
+        saved = self.site.doc['demos'][0]['attempts'][0]
+        self.assertIn('35번 종료 자세 재현 슬롯', saved['start'])
+        self.assertIn('원본 종료 9전이', saved['start'])
+        self.assertIn('26번 원본 239전이 재생', saved['start'])
+        self.assertNotIn('terminal_slot', saved)
+        self.assertFalse(saved['end_source_promoted'])
+
+    def test_recorded_terminal_and_independent_garment_entry_evidence(self):
+        row = self.row(39, group_id='G3', branch_round=4, display_id='G3-004-L', start_mode='checkpoint',
+                       source_kind='recorded_terminal', source_run='atlas-demo0037-a01', source_checkpoint_step=9,
+                       wrist_levels={'left_wrist':0, 'right_wrist':0}, diagnostic={
+                           'garment_entry_levels':{'left_wrist':1,'right_wrist':0},
+                           'garment_entry_states':{'left_wrist':'fingertips_inside','right_wrist':'covered_only','extra':'private'}})
+        old = self.row(35, group_id='G3', branch_round=2, display_id='G3-002-L', start_mode='checkpoint')
+        self.assertTrue(self.sync([row,old]))
+        cards = {d['number']:d['attempts'][0] for d in self.site.doc['demos']}
+        self.assertIn('37번 원본 종료 슬롯 · 운영자 지정',cards[39]['start'])
+        self.assertEqual(cards[39]['garment_entry_levels'], {'left_wrist':1,'right_wrist':0})
+        self.assertEqual(cards[39]['garment_entry_states'], {'left_wrist':'fingertips_inside','right_wrist':'covered_only'})
+        self.assertEqual(cards[39]['wrist_levels'], {'left_wrist':0,'right_wrist':0})
+        self.assertFalse(cards[39]['end_source_promoted'])
+        self.assertFalse(cards[39]['scoreValid'])
+        self.assertNotIn('garment_entry_levels',cards[35])
+        self.assertNotIn('garment_entry_states',cards[35])
+
+    def test_physical_forearm_review_preserves_three_actual_boundaries(self):
+        row = self.row(45, group_id='G3', branch_round=7, display_id='G3-007-L', start_mode='checkpoint',
+                       diagnostic=dict(start_step=0, action_end_step=1, settled_step=2, forearm_evidence={
+                           'left_wrist':dict(before_fraction=.1, immediate_fraction=.4, settled_fraction=.3,
+                                             edge_kind='hem', tension_lost=True, retained_after_settle=False,
+                                             extra_private_path='/private'),
+                           'right_wrist':dict(before_fraction=-1, immediate_fraction=.99, settled_fraction=2)}))
+        self.assertTrue(self.sync([row]))
+        saved=self.site.doc['demos'][0]['attempts'][0]['forearm_motion']
+        self.assertEqual(saved['steps'],[0,1,2])
+        self.assertTrue(saved['sides']['left_wrist']['tension_lost'])
+        self.assertNotIn('extra_private_path',saved['sides']['left_wrist'])
+        self.assertNotIn('settled_fraction',saved['sides']['right_wrist'])
+        self.assertEqual(saved['sides']['right_wrist']['before_fraction'],-1)
+
+    def test_terminal_absent_unknown_and_wrong_step_are_distinct(self):
+        missing = self.row(40, terminal_slot={'saved':False, 'step':2, 'reason':'private'})
+        old = self.row(41)
+        wrong = self.row(42, terminal_slot={'saved':True, 'step':1, 'sha256':'c'*64})
+        self.assertTrue(self.sync([missing, old, wrong]))
+        cards = {d['number']:d['attempts'][0] for d in self.site.doc['demos']}
+        self.assertEqual(cards[40]['terminal_slot'], {'saved':False, 'step':2})
+        for number in (41,42):
+            self.assertNotIn('terminal_slot', cards[number])
+
+    def test_matching_historical_finish_requires_the_actual_npz_bytes(self):
+        row = self.row(26)
+        run, key = row['run_id'], 'finish-000002'
+        folder = self.root/'collections'/run
+        checkpoint = folder/'checkpoints'/key
+        checkpoint.mkdir(parents=True)
+        slot = checkpoint/f'slot_{key}.npz'
+        slot.write_bytes(b'saved pose')
+        checksum = hashlib.sha256(slot.read_bytes()).hexdigest()
+        (checkpoint/'receipt.json').write_text(json.dumps(dict(schema='phyrc-held-checkpoint-v1',
+            run_id=run, source_group=run, key=key, observation_step=2, slot_bytes=10,
+            slot_path='/output/' + slot.relative_to(self.root).as_posix(), slot_sha256=checksum)))
+        (folder/'validation.json').write_text(json.dumps(dict(quality_passed=True, total_transitions=2,
+                                                             validated_transitions=2)))
+        (folder/'run_metadata.json').write_text(json.dumps(dict(source_group=run)))
+        record = watch.gallery.terminal.archive_record(self.root, row)
+        self.assertEqual(record, dict(saved=True, step=2, sha256=checksum))
+        other = self.row(35, start_mode='checkpoint', branch_round=2)
+        ledger = dict(completed=[row,other])
+        self.assertEqual(watch.gallery.terminal.audit_historical_finishes(self.root,ledger),1)
+        self.assertEqual(row['terminal_slot'], record)
+        self.assertNotIn('terminal_slot', other)
+        self.assertEqual(watch.gallery.terminal.audit_historical_finishes(self.root,ledger),0)
+        slot.write_bytes(b'wrong pose')
+        with self.assertRaises(ValueError):
+            watch.gallery.terminal.archive_record(self.root, row)
+
+    def test_paired_terminal_binds_run_receipt_and_final_frame_at_local_zero(self):
+        row = dict(self.row(37, start_mode='checkpoint', branch_round=3), step=0)
+        rid, group = row['run_id'], 'atlas-demo0026-a01'
+        folder = self.root/'atlas-continuations'/rid
+        key = 'terminal-000000'
+        checkpoint = folder/'rollout/checkpoints'/key
+        checkpoint.mkdir(parents=True)
+        (folder/'frames').mkdir()
+        frame = folder/'frames/000000.jpg'
+        frame.write_bytes(b'physical R0')
+        slot = checkpoint/f'slot_{key}.npz'
+        slot.write_bytes(b'end slot bytes')
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        raw = dict(run_id=rid, key=key, source_group=group, observation_step=0, schema='phyrc-held-checkpoint-v1',
+                   slot_path='/output/'+slot.relative_to(self.root).as_posix(), slot_bytes=slot.stat().st_size,
+                   slot_sha256=digest(slot), simulation_time_s=3.0)
+        receipt = checkpoint/'receipt.json'
+        receipt.write_text(json.dumps(raw))
+        manifest = dict(schema='phyrc-atlas-terminal-slot-v1', run_id=rid, source_group=group, saved=True,
+                        physically_verified_end=False, step=0, sha256=digest(slot),
+                        slot_path=slot.relative_to(self.root).as_posix(), receipt_sha256=digest(receipt),
+                        frame_sha256=digest(frame), simulation_time_s=3.0)
+        (folder/'terminal-slot.json').write_text(json.dumps(manifest))
+        record = watch.gallery.terminal.archive_record(self.root, row)
+        self.assertEqual(record, dict(saved=True, step=0, sha256=digest(slot)))
+        frame.write_bytes(b'different R0')
+        with self.assertRaises(ValueError):
+            watch.gallery.terminal.archive_record(self.root, row)
+
     def test_checkpoint_lineage_survives_reconciliation_without_a_fresh_score(self):
         row = self.row(30, group_id='G3', display_id='G3-C002', start_mode='checkpoint',
                        source_run='atlas-demo0024-a02', source_continuation_run='atlas-demo0028-a01',

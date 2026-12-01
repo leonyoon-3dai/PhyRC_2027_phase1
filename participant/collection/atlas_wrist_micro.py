@@ -2,6 +2,7 @@
 import numpy as np
 
 from participant.collection.atlas import CAMERAS
+from participant.collection import atlas_forearm_draw as forearm
 
 VERSION = 'alternating-wrist-micro-v1'
 SIDES = ('left_wrist', 'right_wrist')
@@ -46,12 +47,13 @@ def measured_insertion(action, purpose, displacement):
                for key in ('base_pose_world','grasp_pose_base') if key in displacement)
 
 
-def validate(action, steps, *, purpose, side, cue, previous_side=None, closed_grips=None):
+def validate(action, steps, *, purpose, side, cue, previous_side=None, closed_grips=None, draw_enabled=False,extended_draw=False):
     """Reject invalid commands before dispatch. Side refers to the wearer, not the robot."""
     a = np.asarray(action, dtype=float)
-    if (type(steps) is not int or not 1 <= steps <= MAX_STEPS or a.shape != (2, 9)
+    limit=forearm.EXTENDED_STEPS if draw_enabled and extended_draw and purpose==forearm.PURPOSE else MAX_STEPS
+    if (type(steps) is not int or not 1 <= steps <= limit or a.shape != (2, 9)
             or not np.isfinite(a).all() or np.max(np.abs(a)) > 1):
-        raise ValueError('Wrist action needs one or two bounded policy transitions')
+        raise ValueError(f'This motion needs between one and {limit} bounded policy transitions')
     if cue.get('contact_issue') in ('slipped_wrist', 'unsafe'):
         raise ValueError('The settled review reports an actual withdrawal or unsafe tension')
     if purpose == 'observe':
@@ -63,7 +65,11 @@ def validate(action, steps, *, purpose, side, cue, previous_side=None, closed_gr
         raise ValueError('Motion requires a localized anatomical side and two current views')
     moving, channels = np.nonzero(a)
     if len(moving) != 1:
+        if purpose==forearm.PURPOSE and np.any(a[:,8]):
+            raise ValueError('The jaws are already closed. Set BOTH numeric gripper channels to 0, keep the other robot fully zero, and send only the one reviewed signed translation.')
         raise ValueError('Change just one axis on one working robot; keep the opposite support stationary')
+    if draw_enabled and purpose==forearm.PURPOSE:
+        return forearm.validate(a,steps,side,cue,previous_side,closed_grips,extended_draw)
     robot, channel = moving[0], channels[0]
     if purpose == 'recover':
         issue = cue.get('contact_issue')

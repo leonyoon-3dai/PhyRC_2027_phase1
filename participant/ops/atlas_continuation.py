@@ -342,6 +342,8 @@ def publish(folder, report):
         state.update(branch_lane=report['branch_lane'],source_kind=report['source_kind'],prefix_target=report['prefix_steps'],
                      source_identity_sha256=report['source_identity_sha256'],verified_end_source=report.get('verified_end_source'),
                      end_validation=report.get('end_validation'))
+        if 'terminal_slot' in report:
+            state['terminal_slot']=report['terminal_slot']
         progress=folder/'prefix-progress.json'
         state['prefix_step']=practice.read(progress)['step'] if progress.is_file() else 0
         if state['verified_end_source']:

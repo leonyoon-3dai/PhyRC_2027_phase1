@@ -8,26 +8,40 @@ INITIAL = ('atlas-branches/sources/26-prefix-239.json', 'atlas-branches/sources/
 METHODS = ('trace_cuff_edge', 'slacken_then_insert', 'protect_seated_side')
 
 
+RECONSTRUCTED_35 = 'atlas-branches/reconstructed/35-terminal-000009/source.json'
+
+
+def assignment(number, side, relative, out, fresh, load_source, *, allow_pending=False):
+    index = SIDES.index(side)
+    demo = groups.FIRST_PAIR + 2 * (number - 1) + index
+    row = fresh(side, demo, 9, 'next_gate')
+    groups.regroup(row)
+    row.update(branch_round=number, branch_source=relative,
+               continuation_method=METHODS[(number - 1 + index) % len(METHODS)], seed=None, fresh_evaluation=False)
+    path = out / relative
+    if allow_pending and relative == RECONSTRUCTED_35 and not path.exists():
+        row.update(status='waiting_source', source_run='atlas-demo0035-a01', source_kind='reconstructed_terminal',
+                   source_checkpoint_step=9, source_gate='carried_to_hands', target_gate='one_wrist',
+                   historical_source_run='atlas-demo0026-a01', historical_prefix_steps=239, suffix_steps=9,
+                   reason='35번 종료 장면을 재현한 물리 슬롯의 복원 판독 대기')
+        return row
+    source = load_source(path)
+    if source['source_gate'] == 'full_dressing_visual':
+        raise ValueError('Finished dressing has no successor action')
+    stages = (*MILESTONES, 'full_dressing_visual')
+    row.update(source_run=source['source_run'], source_kind=source['kind'], source_checkpoint_step=source['source_step'],
+               source_gate=source['source_gate'], target_gate=stages[stages.index(source['source_gate']) + 1],
+               source_slot_sha256=source.get('slot_sha256'), source_identity_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    if source['kind'] in ('recorded_terminal', 'reconstructed_terminal'):
+        for field in ('historical_source_run','historical_prefix_steps','suffix_steps','slot_observation_step'):
+            if field in source:
+                row[field] = source[field]
+    return row
+
+
 def pair(number, parents, out, fresh, load_source):
-    result = []
-    for index, (side, relative) in enumerate(zip(SIDES, parents, strict=True)):
-        path = out / relative
-        source = load_source(path)
-        if source['source_gate'] == 'full_dressing_visual':
-            raise ValueError('Finished dressing has no successor action')
-        stages = (*MILESTONES, 'full_dressing_visual')
-        target_gate = stages[stages.index(source['source_gate']) + 1]
-        demo = groups.FIRST_PAIR + 2 * (number - 1) + index
-        row = fresh(side, demo, 9, 'next_gate')
-        groups.regroup(row)
-        row.update(branch_round=number, branch_source=relative, source_run=source['source_run'],
-                   source_kind=source['kind'], source_checkpoint_step=source['source_step'],
-                   source_gate=source['source_gate'], target_gate=target_gate, source_slot_sha256=source.get('slot_sha256'),
-                   source_identity_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-                   continuation_method=METHODS[(number - 1 + index) % len(METHODS)],
-                   seed=None, fresh_evaluation=False)
-        result.append(row)
-    return result
+    return [assignment(number, side, relative, out, fresh, load_source)
+            for side, relative in zip(SIDES, parents, strict=True)]
 
 
 def activate(data, started, out, fresh, load_source, stamp):
@@ -47,6 +61,28 @@ def activate(data, started, out, fresh, load_source, stamp):
     data.setdefault('past_collection_windows', []).append(data['collection_window'])
     data['collection_window'] = dict(id='paired-branches-' + stamp(), requested_at=stamp(), mode='until_feedback',
                                      duration_minutes=None, deadline_at=None, status='armed')
+
+
+def set_pair_sources(data, parents, started, out, fresh, load_source, stamp):
+    """Record the operator's selected donor while both next assignments remain untouched."""
+    if data.get('group_protocol') != groups.PAIRED_PROTOCOL:
+        raise ValueError('Paired collection required')
+    current = sorted(data['lanes'], key=lambda r: SIDES.index(r['lane']))
+    if (len(current) != 2 or [r['lane'] for r in current] != list(SIDES)
+            or any(r['status'] != 'queued' or r.get('started_at') or r['run_id'] in started for r in current)
+            or current[0]['branch_round'] != current[1]['branch_round']):
+        raise ValueError('Both next-round assignments must be unstarted')
+    if list(parents) == [r['branch_source'] for r in current]:
+        return
+    number = current[0]['branch_round']
+    new = [assignment(number, side, path, out, fresh, load_source, allow_pending=True)
+           for side, path in zip(SIDES, parents, strict=True)]
+    if [r['run_id'] for r in new] != [r['run_id'] for r in current]:
+        raise ValueError('Source selection cannot change reserved demonstration IDs')
+    data.setdefault('operator_branch_sources', []).append(dict(
+        branch_round=number, at=stamp(), runs=[r['run_id'] for r in new], prior_sources=[r['branch_source'] for r in current],
+        sources=list(parents), source_identities=[r.get('source_identity_sha256') for r in new]))
+    data['lanes'] = new
 
 
 def advance(data, out, fresh, load_source, stamp):
@@ -81,9 +117,13 @@ def advance(data, out, fresh, load_source, stamp):
                ('both_advance', 'share_success', 'retry_last_sources')[2-len(accepted)])
     decision = dict(branch_round=number, at=stamp(), outcome=outcome, accepted=accepted, rejected=rejected,
                     runs=[r['run_id'] for r in rows], next_sources=[] if finished else parents)
+    promoted = {r['run_id']: r['lane'] in accepted for r in rows}
+    for r in data['completed']:
+        if r.get('run_id') in promoted:
+            r['end_source_promoted'] = promoted[r['run_id']]
     if finished:
         for r in rows:
-            r.update(status='goal_reached')
+            r.update(end_source_promoted=promoted[r['run_id']], status='goal_reached')
     else:
         data['lanes'] = pair(number + 1, parents, out, fresh, load_source)
     data['branch_decisions'].append(decision)
@@ -95,7 +135,8 @@ def retry(row, run_id, stamp, now):
     keep = ('lane', 'demo', 'method', 'goal', 'seed', 'model', 'effort', 'method_version',
             'group_id', 'display_id', 'start_mode', 'bridge', 'branch_round', 'branch_source',
             'source_run', 'source_kind', 'source_checkpoint_step', 'source_gate', 'source_slot_sha256',
-            'source_identity_sha256', 'target_gate', 'fresh_evaluation', 'continuation_method')
+            'source_identity_sha256', 'target_gate', 'historical_source_run', 'historical_prefix_steps',
+            'suffix_steps', 'slot_observation_step', 'fresh_evaluation', 'continuation_method')
     assignment = {k: row[k] for k in keep if k in row}
     attempt = row['attempt'] + 1
     method = row['continuation_method']

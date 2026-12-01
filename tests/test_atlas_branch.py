@@ -1,8 +1,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from contextlib import contextmanager
+import hashlib
+import subprocess
 import unittest
 from unittest.mock import Mock,patch
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -24,6 +27,94 @@ def reviewed(left=0,right=0):
 
 
 class BranchTests(unittest.TestCase):
+    def test_terminal_slot_is_held_before_finish_at_zero_partial_and_review_error_boundaries(self):
+        from participant.collection import checkpoint
+        from participant.collection.boundary import Operator
+        for step,reason in ((0,'operator_finished'),(1,'collector_error'),(6,'operator_finished'),(6,'signal_sigterm')):
+            with self.subTest(step=step,reason=reason),TemporaryDirectory() as tmp,patch.object(practice,'OUT',Path(tmp)):
+                folder=Path(tmp)/'atlas-continuations/atlas-demo0037-a01'
+                (folder/'frames').mkdir(parents=True)
+                (folder/'frames'/f'{step:06d}.jpg').write_bytes(b'final five-view panel')
+                clock=1.5+step*.05
+                group='atlas-demo0026-a01'
+                world=SimpleNamespace(current_time=clock)
+                measured=SimpleNamespace(env=SimpleNamespace(world=world))
+                writer=Mock()
+                def save(env,op,root,key,*,run_id,source_group):
+                    self.assertTrue(op._active and op._hold_id)
+                    self.assertEqual((op._tick,env.world.current_time),(step*12,clock))
+                    writer.finish_episode.assert_not_called()
+                    slot=root/key/('slot_'+key+'.npz')
+                    slot.parent.mkdir(parents=True)
+                    slot.write_bytes(b'physical simulator state')
+                    receipt=dict(schema='phyrc-held-checkpoint-v1',key=key,run_id=run_id,source_group=source_group,
+                        slot_path=practice.out_path(slot),slot_bytes=slot.stat().st_size,slot_sha256=checkpoint.sha256(slot),
+                        observation_step=step,episode_tick=step*12,world_time_s=clock,simulation_time_s=clock,
+                        source_files_sha256={n:checkpoint.sha256(checkpoint.ROOT/n) for n in checkpoint.SOURCE_FILES})
+                    practice.write(slot.parent/'receipt.json',receipt)
+                with patch.object(checkpoint,'save_checkpoint',side_effect=save) as saver:
+                    op=capture.terminal_operator(Operator,folder)(measured,writer,source='gpt',source_group=group,
+                        model_id='model',prompt='task')
+                    op._active=True; op._tick=step*12; op._obs={'simulation_time_s':clock}
+                    if reason=='signal_sigterm':
+                        op.stop()
+                    if step==6 and reason=='operator_finished':
+                        op.hold('branch-end-000006','previously acquired')
+                    result=op.finish_episode(reason)
+                    self.assertEqual(result,dict(complete=step>0,steps=step))
+                    writer.finish_episode.assert_called_once_with(reason,valid=step>0)
+                    op.finish_episode(reason)
+                    saver.assert_called_once()
+                report=dict(acknowledged_steps=step,acknowledged_simulation_time_s=clock,physical_started=True,
+                            source_group=group,status='uncertain')
+                summary=branch.record_terminal(folder,report)
+                self.assertEqual(summary,dict(saved=True,step=step,sha256=hashlib.sha256(b'physical simulator state').hexdigest()))
+                manifest=practice.read(folder/'terminal-slot.json')
+                self.assertFalse(manifest['physically_verified_end'])
+                self.assertEqual(manifest['frame_sha256'],checkpoint.sha256(folder/'frames'/f'{step:06d}.jpg'))
+                self.assertFalse((folder/'end-source.json').exists())
+                self.assertEqual(report['status'],'uncertain')
+                self.assertFalse(branch.record_terminal(folder,dict(report,acknowledged_simulation_time_s=clock+.05))['saved'])
+                self.assertFalse(branch.record_terminal(folder,dict(report,physical_started=False))['saved'])
+                (practice.OUT/manifest['slot_path']).write_bytes(b'corrupt')
+                self.assertFalse(branch.record_terminal(folder,report)['saved'])
+
+    def test_terminal_save_failure_still_closes_without_motion_and_no_receipt_cannot_be_registered(self):
+        from participant.collection import checkpoint
+        from participant.collection.boundary import Operator
+        with TemporaryDirectory() as tmp,patch.object(practice,'OUT',Path(tmp)):
+            folder=Path(tmp)/'atlas-continuations/atlas-demo0038-a01'
+            folder.mkdir(parents=True)
+            writer=Mock()
+            measured=Mock()
+            measured.env.world.current_time=2.5
+            with patch.object(checkpoint,'save_checkpoint',side_effect=OSError('storage unavailable')),patch('traceback.print_exc'):
+                op=capture.terminal_operator(Operator,folder)(measured,writer,source='gpt',source_group='original',
+                    model_id='model',prompt='task')
+                op._active=True; op._tick=24; op._obs={'simulation_time_s':2.5}
+                op.finish_episode('operator_finished')
+            writer.finish_episode.assert_called_once_with('operator_finished',valid=True)
+            measured.step.assert_not_called()
+            result=branch.record_terminal(folder,dict(physical_started=True,acknowledged_steps=2,
+                          acknowledged_simulation_time_s=2.5,source_group='original'))
+            self.assertEqual(result,dict(saved=False,step=2,reason='terminal_physical_receipt_missing'))
+
+    def test_both_branch_launch_paths_enable_terminal_and_allow_a_clean_zero_step_close(self):
+        for prefix in (False,True):
+            with self.subTest(prefix=prefix),TemporaryDirectory() as tmp,patch.object(practice,'OUT',Path(tmp)):
+                folder=Path(tmp)/'atlas-continuations/atlas-demo0037-a01'
+                (folder/'rollout').mkdir(parents=True)
+                practice.write(folder/'rollout/capture.json',dict(steps=0,termination_reason='operator_finished'))
+                with patch.object(practice,'Simulator') as launch:
+                    sim=launch.return_value
+                    sim.receive.return_value=dict(ready=True,observation={'simulation_time_s':1.5})
+                    sim.observation_step=0;sim.pending_request=None;sim.process.poll.return_value=None;sim.close.return_value=1
+                    with practice.simulation(folder,'rollout','original',120,prefix=prefix,terminal=True,model='model'):
+                        cmd=launch.call_args.args[0]
+                        self.assertIn('/scripts/collect_atlas_branch.py',cmd)
+                        self.assertEqual(cmd[cmd.index('--branch-terminal-folder')+1],practice.out_path(folder))
+                    sim.dispatch.assert_called_once_with('finish_episode')
+
     def test_prefix_runs_239_exact_actions_in_same_env_before_new_local_zero(self):
         class Env:
             def __init__(self):
@@ -56,6 +147,36 @@ class BranchTests(unittest.TestCase):
             r=branch.check_views(Path('/tmp'),[],'one_wrist','both_wrists','')
             self.assertEqual(r['wrist_levels'],dict(left_wrist=0,right_wrist=0))
 
+    def test_review_retries_only_its_owned_proxy_start_once_in_a_new_directory(self):
+        folder=Path('/tmp/independent-000006')
+        images=[folder.parent/'before.jpg',folder.parent/'settled.jpg']
+        timeout=subprocess.TimeoutExpired(['docker','start','phyrc-actor-0123456789abcdef-egress'],30)
+        actor=Mock()
+        actor.invoke.return_value={'decision':reviewed()}
+        with patch.object(practice,'make_actor',side_effect=[timeout,actor]) as start:
+            proof=branch.check_views(folder,images,'carried_to_hands','one_wrist','')
+            self.assertEqual([c.args[0] for c in start.call_args_list],[folder,folder.with_name(folder.name+'-retry-01')])
+            self.assertEqual(proof['reviewer_start_retries'],1)
+            actor.invoke.assert_called_once()
+            self.assertEqual(actor.invoke.call_args.args[1],images)
+            actor.close.assert_called_once()
+        with patch.object(practice,'make_actor',side_effect=timeout) as start:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                branch.check_views(folder,images,'carried_to_hands','one_wrist','')
+            self.assertEqual(start.call_count,2)
+        unrelated=subprocess.TimeoutExpired(['docker','start','another-owned-resource'],30)
+        with patch.object(practice,'make_actor',side_effect=unrelated) as start:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                branch.check_views(folder,images,'carried_to_hands','one_wrist','')
+            start.assert_called_once()
+        actor=Mock()
+        actor.invoke.side_effect=timeout
+        with patch.object(practice,'make_actor',return_value=actor) as start:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                branch.check_views(folder,images,'carried_to_hands','one_wrist','')
+            start.assert_called_once()
+            actor.close.assert_called_once()
+
     def test_partial_improves_monotonically_only_with_visible_physical_gain(self):
         report=dict(target='one_wrist',source_gate='carried_to_hands',start_levels=dict(left_wrist=1,right_wrist=0))
         action=np.zeros((2,9)); action[0,4]=.10
@@ -72,6 +193,20 @@ class BranchTests(unittest.TestCase):
         self.assertTrue(gain['branch_advance'])
         self.assertEqual((gain['earned_gate'],gain['verdict']),('carried_to_hands','uncertain'))
         self.assertEqual(check(dict(left_wrist=1,right_wrist=3))['earned_gate'],'one_wrist')
+
+    def test_final_requires_complete_sustained_component_review_without_unneeded_motion(self):
+        from participant.ops import atlas_gate_practice as gates
+        levels=dict.fromkeys(micro.SIDES,3)
+        rep=dict(target=gates.DRESSED,source_gate='both_shoulders',start_levels=levels)
+        for verdict in ('uncertain','retained'):
+            check=dict(reviewed(3,3),verified_support=True,wrist_levels=levels,physical_gain=False)
+            with patch.object(branch,'check_views',return_value=check) as reviewed_frames,patch.object(
+                    gates,'dressed_review',return_value=dict(verdict=verdict)) as final_check:
+                out=branch.interval(Path('/tmp/branch-final'),{},rep,dict(prediction='hold both cuffs and neckline'),
+                                    1,3,13,np.zeros((2,9)),{})
+                self.assertEqual(out['branch_advance'],verdict=='retained')
+                self.assertEqual([int(f.stem) for f in reviewed_frames.call_args.args[1]], [1,*range(3,14)])
+                self.assertEqual(final_check.call_args.args[1:],(1,3,13,.5))
 
     def test_source_identity_cannot_be_overwritten_by_second_lane(self):
         with TemporaryDirectory() as tmp:
@@ -118,19 +253,19 @@ class BranchTests(unittest.TestCase):
             branch.forbid_repeated_reveal(action,d,cue,e)
 
     def test_handoff_requires_independent_cold_pose_and_sustained_same_contact(self):
+        pose=dict(base_pose_world=[[0,0,0,1,0,0,0]]*2,grasp_pose_base=[[0,0,0,1,0,0,0]]*2,
+                  gripper_close_command=[True,True],simulation_time_s=0.)
         class Cold:
             observation_step=0
             def dispatch(self,tool,args):
-                assert tool=='act' and args['steps']==2 and not np.any(args['action'])
-                self.observation_step=2
-                return dict(active=True,observation=pose)
-        pose=dict(base_pose_world=[[0,0,0,1,0,0,0]]*2,grasp_pose_base=[[0,0,0,1,0,0,0]]*2,
-                  gripper_close_command=[True,True])
+                assert tool=='act' and not np.any(args['action'])
+                self.observation_step+=args['steps']
+                return dict(active=True,observation=dict(pose,simulation_time_s=self.observation_step*.05))
         @contextmanager
         def reset(*args,**kwargs):
             yield Cold(),pose
-        for allowed in (False,True):
-            with self.subTest(allowed=allowed), TemporaryDirectory() as tmp:
+        for allowed,stage in ((False,'carried_to_hands'),(True,'carried_to_hands'),(True,'full_dressing_visual')):
+            with self.subTest(allowed=allowed,stage=stage), TemporaryDirectory() as tmp:
                 out=Path(tmp)
                 folder=out/'atlas-continuations/atlas-demo0033-a01'
                 source_file=out/'atlas-branches/sources/26-prefix-239.json'
@@ -148,9 +283,9 @@ class BranchTests(unittest.TestCase):
                     (folder/'rollout'/name).write_bytes(name.encode())
                 practice.write(folder/'rollout/validation.json',dict(quality_passed=True,validated_transitions=3,
                     sha256={n:sources.sha256(folder/'rollout'/n) for n in ('policy.hdf5','audit.hdf5')}))
-                levels={'left_wrist':0,'right_wrist':1}
+                levels=dict.fromkeys(micro.SIDES,3) if stage=='full_dressing_visual' else {'left_wrist':0,'right_wrist':1}
                 r=dict(acquired_checkpoint=receipt,acquired_public_pose=pose,last_review=dict(
-                       earned_gate='carried_to_hands',wrist_levels=levels))
+                       earned_gate=stage,wrist_levels=levels))
                 p=dict(verified_support=True,target_attained=True,wrist_levels=levels if allowed else dict.fromkeys(micro.SIDES,0))
                 with (patch.object(practice,'OUT',out),patch.object(practice,'simulation',side_effect=reset),
                       patch.object(practice,'check_window'),patch.object(practice,'panel',side_effect=
@@ -160,7 +295,16 @@ class BranchTests(unittest.TestCase):
                     self.assertEqual(bool(r.get('verified_end_source')),allowed)
                     if allowed:
                         f=out/r['verified_end_source']
-                        self.assertEqual(sources.read_source(f)['wrist_levels'],levels)
+                        data=sources.read_source(f)
+                        self.assertEqual(data['wrist_levels'],levels)
+                        practice.write(f,dict(data,garment_entry_levels={'left_wrist':2,'right_wrist':0}))
+                        with self.assertRaisesRegex(ValueError,'independent'):
+                            sources.read_source(f)
+                        practice.write(f,data)
+                        if stage=='full_dressing_visual':
+                            self.assertEqual(r['end_validation']['neutral_steps'],10)
+                            self.assertEqual(len(r['end_validation']['frames_sha256']),12)
+                            self.assertEqual(len(list((folder/'end-validation').glob('hold-??.jpg'))),9)
                         (folder/'end-validation/settled.jpg').write_bytes(b'different')
                         with self.assertRaisesRegex(ValueError,'independent'):
                             sources.read_source(f)

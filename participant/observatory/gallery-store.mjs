@@ -45,6 +45,16 @@ function indexGallery(catalog) {
       if (!match || Number(match[1]) !== demo.number || Number(match[2]) < 1 || attempts.has(attempt.id)) {
         throw Error('Invalid or duplicate attempt ID');
       }
+      if ('terminal_slot' in attempt) {
+        const slot = attempt.terminal_slot;
+        if (!galleryObject(slot) || typeof slot.saved !== 'boolean' || !Number.isSafeInteger(slot.step) ||
+            slot.step < 0 || slot.step !== attempt.last ||
+            (slot.saved && (typeof slot.sha256 !== 'string' || !galleryHash.test(slot.sha256))) ||
+            Object.keys(slot).some(key => !['saved', 'step', ...(slot.saved ? ['sha256'] : [])].includes(key)))
+          throw Error('Invalid public terminal slot');
+      }
+      if ('end_source_promoted' in attempt && typeof attempt.end_source_promoted !== 'boolean')
+        throw Error('Invalid source promotion');
       attempts.set(attempt.id, attempt);
       for (const [field, suffix] of [['gif', 'gif'], ['poster', 'jpg']]) {
         const path = attempt[field];
@@ -117,6 +127,10 @@ async function putGalleryCatalog(request, bucket) {
       if (!updated || (old.gif && !updated.gif) || (old.poster && !updated.poster)) {
         return galleryResponse(409, 'Catalog would remove an archived attempt or media');
       }
+      if ((old.terminal_slot?.saved && (updated.terminal_slot?.sha256 !== old.terminal_slot.sha256 ||
+           updated.terminal_slot?.step !== old.terminal_slot.step)) ||
+          (old.end_source_promoted && !updated.end_source_promoted))
+        return galleryResponse(409, 'Catalog would replace a terminal slot or source promotion');
     }
   }
   if (!await galleryObjectsPresent(bucket, catalog.assets)) return galleryResponse(409, 'Missing or mismatched gallery asset');

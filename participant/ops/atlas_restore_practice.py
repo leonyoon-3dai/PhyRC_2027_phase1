@@ -250,7 +250,7 @@ def panel(folder, name, obs, step):
 
 
 @contextmanager
-def simulation(folder, label, group, horizon, options=(), *, guided=False, model=None, prompt=None, prefix=False):
+def simulation(folder, label, group, horizon, options=(), *, guided=False, model=None, prompt=None, prefix=False, terminal=False):
     # The simulator's container uses a different UID, with this process's group.
     dest = folder / label
     folder.chmod(0o770)
@@ -265,11 +265,13 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
         prompt_option = ['--prompt-file', out_path(prompt_file)]
     else:
         prompt_option = ['--prompt', prompt]
-    entry = '/scripts/collect_atlas_branch.py' if prefix else '/scripts/collect_operator.py'
+    entry = '/scripts/collect_atlas_branch.py' if prefix or terminal else '/scripts/collect_operator.py'
     command = ['./run.sh', 'python', '-X', 'faulthandler', entry,
                '--output', out_path(dest), '--source', 'gpt' if model else 'integration_test', '--source-group', group,
                '--model-id', model or 'trusted-bounded-practice-probe', *prompt_option,
                '--input-timeout', '420', '--max-steps', str(horizon), *options]
+    if terminal:
+        command += ['--branch-terminal-folder', out_path(folder)]
     if model:
         command += ['--gpt-only', '--close-on-disconnect']
     elif guided:
@@ -296,7 +298,11 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
             if guided and (not initialized or not finished) and sim.process.poll() is None:
                 sim.process.terminate()
             code = sim.close()
-        if code != 0:
+        # The recorder deliberately marks a closed zero-transition episode incomplete. A real READY and
+        # clean zero-step finish still carry their own physical boundary and the original review outcome.
+        no_transitions=((terminal or (prefix and guided)) and code==1 and finished and sim.observation_step==0
+                        and (dest/'capture.json').is_file() and read(dest/'capture.json').get('termination_reason')=='operator_finished')
+        if code != 0 and not no_transitions:
             raise RuntimeError(f'isolated collector exited {code}')
 
 

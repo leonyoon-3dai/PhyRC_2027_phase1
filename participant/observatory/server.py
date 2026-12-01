@@ -1,4 +1,4 @@
-"""Read-only, authenticated relay of the display surface. Run from the repository."""
+"""Authenticated display relay and immutable owner visual observations."""
 import asyncio
 from collections import deque
 import hmac
@@ -15,14 +15,13 @@ from aiohttp import web
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.ops.atlas_media import replay
+from participant.ops import atlas_visual_feedback as visual_feedback
 from participant.observatory.host_metrics import snapshot as host_snapshot
 
 OUT = ROOT / "output"
 UI = Path(__file__).resolve().parent
 ARCHIVE = ROOT / "docs/gallery/pilot45"
-KEY = (Path.home() / ".config/phyrc/origin-key").read_text().strip()
-if len(KEY) < 32:
-    raise ValueError("Create a random origin key first")
+KEY = None
 DATA = {"sampled_at": None, "gpu": None, "host": None, "lanes": {}}
 WINDOW = {}
 RUNS = {}
@@ -117,7 +116,7 @@ async def replay_file(run, step):
 
 
 async def get(request):
-    if not hmac.compare_digest(request.headers.get("X-PhyRC-Origin-Key", ""), KEY):
+    if not KEY or not hmac.compare_digest(request.headers.get("X-PhyRC-Origin-Key", ""), KEY):
         raise web.HTTPNotFound()
     route = request.path
     hdr = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
@@ -125,10 +124,15 @@ async def get(request):
         raise web.HTTPFound("https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/")
     if route == "/live/performance.json":
         return web.json_response(DATA, headers=hdr)
-    if route in ("/", "/index.html", "/mobile.html", "/app.js", "/groups.js", "/style.css"):
+    if route in ("/", "/index.html", "/mobile.html", "/app.js", "/groups.js", "/style.css", "/visual-feedback.js", "/visual-feedback.css"):
         path = UI / (route[1:] or "index.html")
     elif re.fullmatch(r"/live/(state\.json|(left|right)\.(jpg|mp4))", route):
         path = OUT / "atlas-live" / Path(route).name
+    elif match := re.fullmatch(r"/live/frames/(atlas-demo[0-9]{4,}-a[0-9]{2,})/(original|prefix|suffix)/(0|[1-9][0-9]{0,5})\.jpg", route):
+        try:
+            path = visual_feedback.frame_path(OUT, match[1], int(match[3]), match[2])
+        except (ValueError, FileNotFoundError):
+            raise web.HTTPNotFound() from None
     elif re.fullmatch(r"/live/runs/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(mp4|gif)", route):
         path = OUT / "atlas-live/runs" / Path(route).name
     elif match := re.fullmatch(r"/live/replay/(atlas-demo[0-9]{4,}-a[0-9]{2,})/(0|[1-9][0-9]{0,5})\.mp4", route):
@@ -146,8 +150,45 @@ async def get(request):
     return web.FileResponse(path, headers=hdr)
 
 
-app = web.Application()
+async def save_observation(request):
+    if not KEY or not hmac.compare_digest(request.headers.get("X-PhyRC-Origin-Key", ""), KEY):
+        raise web.HTTPNotFound()
+    if request.headers.get("X-PhyRC-Request-Kind") != "visual-feedback":
+        raise web.HTTPForbidden()
+    if request.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType()
+    try:
+        value = await request.json()
+    except (UnicodeError, ValueError):
+        raise web.HTTPBadRequest() from None
+    fields = {"run_id", "step", "phase", "side", "observation", "expected_frame_sha256"}
+    if (not isinstance(value, dict) or set(value) != fields or type(value["step"]) is not int
+            or not 0 <= value["step"] <= 999999 or value["phase"] not in ("original", "prefix", "suffix")
+            or value["side"] not in ("left_wrist", "right_wrist", "both", "unspecified")
+            or not isinstance(value["run_id"], str) or not isinstance(value["observation"], str)
+            or not isinstance(value["expected_frame_sha256"], str)
+            or not re.fullmatch("[0-9a-f]{64}", value["expected_frame_sha256"])):
+        raise web.HTTPBadRequest()
+    if not value["observation"].strip() or len(value["observation"]) > 2000:
+        raise web.HTTPBadRequest()
+    try:
+        result = await asyncio.to_thread(visual_feedback.record, OUT, **value)
+    except visual_feedback.FrameMismatch:
+        raise web.HTTPConflict() from None
+    except FileNotFoundError:
+        raise web.HTTPNotFound() from None
+    except (ValueError, TypeError):
+        raise web.HTTPBadRequest() from None
+    keys = ("id", "run_id", "step", "phase", "frame_sha256")
+    return web.json_response({k:result[k] for k in keys}, status=201, headers={"Cache-Control":"private, no-store"})
+
+
+app = web.Application(client_max_size=16384)
 app.cleanup_ctx.append(lifecycle)
+app.router.add_post("/api/visual-feedback", save_observation)
 app.router.add_get("/{path:.*}", get)
 if __name__ == "__main__":
+    KEY = (Path.home() / ".config/phyrc/origin-key").read_text().strip()
+    if len(KEY) < 32:
+        raise ValueError("Create a random origin key first")
     web.run_app(app, host="127.0.0.1", port=8775, access_log=None)

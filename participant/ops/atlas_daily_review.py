@@ -10,7 +10,8 @@ import re
 from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
-from participant.ops.atlas_gallery import METHODS, REASONS, RUN_ID
+from participant.ops.atlas_gallery import ENTRY_LABELS, METHODS, REASONS, RUN_ID, forearm_motion, garment_entry
+from participant.ops import atlas_terminal_record as terminal
 from participant.ops.atlas_groups import PILOT2_RUN, identify, technical_only
 from participant.ops.atlas_recipes import HYPOTHESES, assignment_label
 
@@ -32,7 +33,7 @@ SCORES = {
     'neck': ('목',10), 'front_orientation': ('정면',10),
 }
 HEADER = ('| 그룹 · 원본 ID · 레인 | 시작 / 종료 KST | 동작 모델 · 추론 강도 | 방법 · 종료 목표 | 출발 자세 | 신규 전이 | 최고 정착 단계 | '
-          '최근 시험 · 복구 | 종료 사유 | 전수 QC · 공식 평가 |')
+          '최근 시험 · 복구 | 종료 사유 | 전수 QC · 공식 평가 | 종료 물리 슬롯 · 후속 출발점 |')
 
 
 def read(path):
@@ -138,6 +139,23 @@ def earned_parent(out, report):
     return f"{trial} {step}전이"
 
 
+def terminal_label(out, row):
+    if row.get('status') != 'closed':
+        return '시연 종료 대기'
+    try:
+        slot = terminal.archive_record(out, row)
+    except (OSError, ValueError, TypeError, KeyError):
+        slot = None
+    summary = '저장 기록 미확인'
+    if slot:
+        summary = (f"{slot['step']}전이 저장 · SHA-256 `{slot['sha256']}`" if slot['saved']
+                   else f"{slot['step']}전이 미저장 확인")
+    registered = terminal.promoted(row)
+    if registered is not None:
+        summary += ' · 후속 출발점 ' + ('등록' if registered else '미등록')
+    return summary
+
+
 def continuation_row(out, row):
     folder = out/'atlas-continuations'/row['run_id']
     report = read(folder/'report.json')
@@ -153,7 +171,15 @@ def continuation_row(out, row):
         name = 'G1 Pilot 2' if parent == PILOT2_RUN else parent
         route = {'seed_prefix':'원본 동작 재생', 'snapshot':'원본 슬롯 복원',
                  'verified_end':'검증된 종료 자세 복원'}.get(kind, GATES.get(gate,'원본 자세'))
+        if kind == 'recorded_terminal' and RUN_ID.fullmatch(parent):
+            route = f'{int(RUN_ID.fullmatch(parent)[1])}번 원본 종료 슬롯 · 운영자 지정'
+        if kind == 'reconstructed_terminal' and RUN_ID.fullmatch(parent):
+            route = f'{int(RUN_ID.fullmatch(parent)[1])}번 종료 자세 재현 슬롯'
         start = f'{name} · {route} · 부모 {checkpoint}전이'
+        if kind == 'reconstructed_terminal':
+            origin = RUN_ID.fullmatch(row.get('historical_source_run') or '')
+            if origin and type(row.get('historical_prefix_steps')) is int:
+                start += f" · {int(origin[1])}번 원본 {row['historical_prefix_steps']}전이 재생"
         if kind == 'seed_prefix':
             prefix = read(folder/'prefix-progress.json').get('step',live.get('prefix_step'))
             if type(prefix) is int and 0 <= prefix <= checkpoint:
@@ -200,10 +226,31 @@ def continuation_row(out, row):
                  if isinstance(levels,dict) and levels.get(key) in names]
         if sides:
             verdict = ' · '.join(sides)
+        entry, states = garment_entry({**row, 'diagnostic': review or row.get('diagnostic'),
+                                       'end_validation': report.get('end_validation') or row.get('end_validation')})
+        labels = {0:'진입 미확인',1:'손끝이 옷 안',2:'손목까지 옷 안'}
+        observed = [name + ' ' + ENTRY_LABELS.get(states.get(side), labels.get(entry.get(side),'판독 불확실'))
+                    for side,name in (('left_wrist','왼쪽'),('right_wrist','오른쪽')) if side in entry or side in states]
+        if observed:
+            verdict = ' / '.join(v for v in ('소매 · '+verdict if verdict else '', '옷 진입 · '+' · '.join(observed)) if v)
+        motion = forearm_motion(review) or forearm_motion(row.get('diagnostic'))
+        if motion:
+            arms=[]
+            for side,label in (('left_wrist','착용자 왼팔'),('right_wrist','착용자 오른팔')):
+                detail=motion['sides'].get(side)
+                if detail:
+                    values=[detail.get(k,-1) for k in ('before_fraction','immediate_fraction','settled_fraction')]
+                    if 'steps' not in motion:
+                        values=values[-1:]
+                    positions=('경계 추적 미확인' if detail.get('edge_traced_on_limb') is False else
+                               '→'.join(f'{v:.0%}' if v>=0 else '미확인' for v in values))
+                    arms.append(f'{label} {positions}'+(' · 장력 이탈' if detail.get('tension_lost') else ''))
+            phase='당김 전→직후→정착' if motion.get('draw') else '동작 전→직후→정착' if 'steps' in motion else '기준 자세'
+            verdict=' / '.join(v for v in (verdict,phase+' · '+' · '.join(arms)) if v)
     qc = ('QC 통과' if checked is not None else ('전수 QC 미확인' if row['status']=='closed' else '종료 전'))
     cells = [identity(row),period_label(row),actor,method + ' · 목표 ' + target,start,
              str(steps) if type(steps) is int and steps>=0 else '대기',retained,verdict or '시험 대기',
-             state,qc + ' · 공식 채점 제외']
+             state,qc + ' · 공식 채점 제외',terminal_label(out, row)]
     return '| ' + ' | '.join(cells) + ' |', checked, None
 
 
@@ -279,7 +326,7 @@ def evidence_row(out, row):
         plan += f' · 목표 {goal}'
     cells = [identity(row), period_label(row), actor, plan, start, str(steps) if steps is not None else '대기',
              retained[-1] if retained else '확인 전', ' · '.join(evidence) or '시험 대기',
-             reason, result]
+             reason, result, terminal_label(out, row)]
     return '| ' + ' | '.join(cells) + ' |', checked, score
 
 

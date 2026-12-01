@@ -1,0 +1,12 @@
+#visual-note{box-sizing:border-box;color:#20332b;background:#fcfdf9;border:1px solid #a9b6ab;border-radius:8px;width:min(600px,95vw);max-height:92dvh;overflow:auto;padding:16px 20px;font:14px/1.45 system-ui,sans-serif}
+#visual-note::backdrop{background:#10251bc9}
+#visual-note .note-head{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+#visual-note h2{margin:0;font-size:20px}#visual-note .note-head button{border:0;background:none;color:#28533c;cursor:pointer}
+#visual-note .note-ref{font:600 12px/1.5 monospace;margin:6px 0}
+#visual-note img{display:block;width:100%;height:min(41dvh,370px);object-fit:contain;background:#142923;border-radius:4px}
+#visual-note img[hidden],#visual-note button[hidden]{display:none}
+#visual-note label{display:grid;gap:4px;font-size:13px;font-weight:600;margin-top:9px}
+#visual-note select,#visual-note textarea,.note-step{font:inherit;color:inherit;border:1px solid #aab9ae;border-radius:4px;padding:6px;background:#fff}
+#visual-note textarea{resize:vertical}#visual-note .note-status{font-size:12px;overflow-wrap:anywhere}
+#visual-note button[type=submit]{color:#fff;background:#285a3e;border:0;border-radius:4px;padding:8px 13px;cursor:pointer}
+#visual-note button:disabled{opacity:.45;cursor:default}.note-pick{display:flex;align-items:center;gap:5px;font-size:12px}.note-step{width:5em}.note-pick button{font:inherit;padding:4px 6px;cursor:pointer}

@@ -77,9 +77,18 @@ function attemptDetails(record, heading, gif, mp4) {
     if (record.target_gate) field(details, '검증 목표', AtlasGroups.target(record));
     if (record.verified_stage) field(details, '확인한 단계', AtlasGroups.stages[record.verified_stage] || record.verified_stage);
     const wrists = AtlasGroups.wrists(record);
-    if (wrists) field(details, '손목별 판독', wrists);
-    if (record.end_validation?.qualified === true) field(details, '다음 출발점', '종료 자세 재검증 통과');
+    if (wrists) field(details, '소매 통과', wrists);
+    const entry = AtlasGroups.garmentEntry(record);
+    if (entry) field(details, '옷 안쪽 진입', entry);
+    const motion = AtlasGroups.forearm(record);
+    if(motion){
+      field(details,'팔 위의 천 위치',motion.legend);
+      for(const side of motion.sides)field(details,side.label,side.value);
+    }
   }
+  const terminal = AtlasGroups.terminal(record, true);
+  field(details, '종료 물리 슬롯', terminal.slot);
+  if (terminal.next) field(details, '후속 출발점', terminal.next);
   field(details, '시작 조건', record.start || '기록 없음');
   field(details, '종료 조건', record.end || '기록 없음');
   if (record.observation) field(details, '종료 관측', record.observation);
@@ -101,11 +110,25 @@ function attemptDetails(record, heading, gif, mp4) {
     const parent = AtlasGroups.galleryLink(record.source_continuation_run);
     const capture = AtlasGroups.galleryLink(record.source_run);
     if (parent) links.append(link(parent, '직전 복원 시연 · ' + record.source_continuation_run + ' ↗'));
-    if (capture) links.append(link(capture, '최초 수집 시연 · ' + record.source_run + ' ↗'));
+    const sourceTitle = ({reconstructed_terminal:'재현한 종료 시연',recorded_terminal:'종료 슬롯 원본 시연'})[record.source_kind] || '최초 수집 시연';
+    if (capture) links.append(link(capture, sourceTitle + ' · ' + record.source_run + ' ↗'));
+    const original = AtlasGroups.galleryLink(record.historical_source_run);
+    if (original) links.append(link(original, '재생한 원본 시연 · ' + record.historical_source_run + ' ↗'));
   }
+  const motion = AtlasGroups.forearm(record);
+  if(motion)for(const step of AtlasGroups.motionLinks(record,motion,true))links.append(link(step.href,step.label+' ↗'));
   if (gif) links.append(link(gif, 'GIF 원본 ↗'));
   if (mp4) links.append(link(mp4, 'MP4 보기 ↗'));
   if (links.childElementCount) content.append(links);
+  if (range) {
+    const picker=element('div','note-pick');
+    const label=element('label','','관측할 전이 ');
+    const step=document.createElement('input');step.type='number';step.className='note-step';step.min=record.first;step.max=record.last;step.value=record.last;step.required=true;
+    label.append(step);
+    const note=element('button','','프레임 열기 · 관측');note.type='button';
+    note.onclick=()=>{if(step.reportValidity())AtlasVisualFeedback.open({run_id:record.id,phase:AtlasGroups.hasSource(record)?'suffix':'original',step:step.valueAsNumber})};
+    picker.append(label,note);content.append(picker);
+  }
   return content;
 }
 

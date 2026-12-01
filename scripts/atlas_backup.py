@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -37,14 +38,26 @@ WINDOW_SAMPLES = re.compile(r'output/atlas-ops/window-\d{8}/samples\.jsonl')
 CANDIDATE_INDEX = re.compile(rf'output/(?:operator-traces|atlas-continuations)/{RUN}/wrist-candidates\.json')
 CANDIDATE_SLOT = re.compile(rf'output/(?:collections/{RUN}|atlas-continuations/{RUN}/rollout)/checkpoints/'
                             r'candidate-wrist-(\d{6})/(?:receipt\.json|slot_candidate-wrist-\1\.npz)')
-BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203))\.json')
+BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203)|selected/37-terminal-000009)\.json')
+TERMINAL = re.compile(rf'output/atlas-continuations/{RUN}/(?:terminal-slot\.json|'
+                      r'rollout/checkpoints/terminal-(\d{6})/(?:receipt\.json|slot_terminal-\1\.npz))')
+VISUAL_FEEDBACK = re.compile(r'output/atlas/visual-feedback/[0-9a-f]{64}/(?:record\.json|(?:before|reference|after)\.jpg)')
+VISUAL_SKILL = re.compile(r'output/atlas/visual-skills/[0-9a-f]{64}\.json')
 BRANCH_EVIDENCE = re.compile(rf'output/atlas-continuations/{RUN}/(?:prefix-progress\.json|prefix-actions\.npy|'
                              r'prefix-frames/\d{6,}\.jpg|end-(?:source|validation)\.json|'
-                             r'end-validation/(?:restored|settled)\.jpg|'
+                             r'end-validation/(?:restored|settled|hold-0[1-9])\.jpg|'
+                             r'milestone-reviews/\d{6}/end-validation(?:\.json|/(?:restored|settled|hold-0[1-9])\.jpg)|'
                              r'rollout/checkpoints/branch-end-(\d{6})/(?:receipt\.json|slot_branch-end-\1\.npz))')
 ORIGINAL_SLOT_DIR = 'output/collections/atlas-demo0026-a01/checkpoints/milestone-carried_to_hands-000203'
 ORIGINAL_SLOT = ORIGINAL_SLOT_DIR + '/slot_milestone-carried_to_hands-000203.npz'
 ORIGINAL_RECEIPT = ORIGINAL_SLOT_DIR + '/receipt.json'
+RECONSTRUCTED_DIR = 'output/atlas-branches/reconstructed/35-terminal-000009'
+RECONSTRUCTED = re.compile(re.escape(RECONSTRUCTED_DIR) + r'/(?:source\.json|attempt-0[12]/(?:'
+                           r'(?:recipe|report|prefix-progress)\.json|prefix-actions\.npy|'
+                           r'(?:replayed|restored|settled)\.jpg|prefix-frames/\d{6}\.jpg|'
+                           r'cold/(?:(?:policy|audit)\.hdf5|(?:run_metadata|capture|validation)\.json)|'
+                           r'replay/checkpoints/reconstructed-35-end-000009/(?:receipt\.json|'
+                           r'slot_reconstructed-35-end-000009\.npz)))')
 
 
 def git(*args):
@@ -67,8 +80,46 @@ def safe(name):
     return (FILES.fullmatch(name) or PRACTICE.fullmatch(name) or NEXT_PRACTICE.fullmatch(name)
             or CONTINUATION.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name)
             or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
-            or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name)
+            or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
+            or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
             or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
+
+
+def terminal_members(root, run_id, record):
+    """Return independently hashed local restart evidence, including genuine step-zero exits."""
+    if (not re.fullmatch(RUN,run_id) or record.get('schema') != 'phyrc-atlas-terminal-slot-v1'
+            or record.get('run_id') != run_id or type(record.get('saved')) is not bool):
+        raise ValueError(f'Invalid terminal slot record: {run_id}')
+    if not record['saved']:
+        return {}
+    step = record.get('step')
+    if type(step) is not int or not 0 <= step <= 999999 or record.get('physically_verified_end') is not False:
+        raise ValueError(f'Invalid terminal slot boundary: {run_id}')
+    folder = Path('output/atlas-continuations')/run_id
+    key = f'terminal-{step:06d}'
+    directory = folder/'rollout/checkpoints'/key
+    slot = directory/f'slot_{key}.npz'
+    receipt = directory/'receipt.json'
+    frame = folder/'frames'/f'{step:06d}.jpg'
+    if record.get('slot_path') != slot.relative_to('output').as_posix():
+        raise ValueError(f'Terminal slot path differs: {run_id}')
+    members = {slot.as_posix():record.get('sha256'), receipt.as_posix():record.get('receipt_sha256'),
+               frame.as_posix():record.get('frame_sha256')}
+    for name, expected in members.items():
+        path = root/name
+        if path.resolve() != path or not path.is_file() or digest(path) != expected:
+            raise ValueError(f'Terminal slot evidence differs: {name}')
+    held = json.loads((root/receipt).read_bytes())
+    if (held.get('schema') != 'phyrc-held-checkpoint-v1' or held.get('key') != key
+            or held.get('run_id') != run_id or not record.get('source_group')
+            or held.get('source_group') != record['source_group'] or held.get('observation_step') != step
+            or held.get('episode_tick') != step * 12
+            or held.get('slot_path') != '/' + slot.as_posix() or held.get('slot_sha256') != members[slot.as_posix()]
+            or held.get('slot_bytes') != (root/slot).stat().st_size or not math.isfinite(record['simulation_time_s'])
+            or held.get('world_time_s') != held.get('simulation_time_s')
+            or held.get('simulation_time_s') != record['simulation_time_s']):
+        raise ValueError(f'Terminal checkpoint receipt differs: {run_id}')
+    return members
 
 
 def private_info(revision=None):
@@ -76,6 +127,39 @@ def private_info(revision=None):
     if info.private is not True:
         raise ValueError('Private dataset required for Atlas snapshots')
     return info
+
+
+def verify_visual_feedback(root,files):
+    from participant.ops.atlas_visual_feedback import validate_record
+    for name, entry in files.items():
+        if name.endswith('/record.json') and VISUAL_FEEDBACK.fullmatch(name):
+            path = root/name
+            if digest(path) != entry['sha256']:
+                raise ValueError('Archived visual feedback record digest differs')
+            record = validate_record(path.parent)
+            for image in record['images'].values():
+                photo = (path.parent/image['file']).relative_to(root).as_posix()
+                if files.get(photo,{}).get('sha256') != image['sha256']:
+                    raise ValueError('Visual feedback photo missing from snapshot')
+            if record.get('supersedes'):
+                prior = path.parent.parent/record['supersedes']/'record.json'
+                if prior.relative_to(root).as_posix() not in files:
+                    raise ValueError('Superseded visual feedback missing from snapshot')
+        elif VISUAL_SKILL.fullmatch(name):
+            if digest(root/name) != entry['sha256']:
+                raise ValueError('Archived visual skill card digest differs')
+            from participant.ops.atlas_visual_skills import validated_card
+            card = validated_card(root/'output',root/name)
+            if files.get('output/'+card['frame'],{}).get('sha256') != card['frame_sha256']:
+                raise ValueError('Visual skill example frame missing from snapshot')
+            if card['kind'] == 'human_observation':
+                source = f"output/atlas/visual-feedback/{card['evidence_id']}/record.json"
+                if source not in files:
+                    raise ValueError('Visual skill operator observation missing from snapshot')
+            else:
+                source = f"output/atlas-continuations/{card['run_id']}/actions.json"
+                if files.get(source,{}).get('sha256') != card['evidence_id']:
+                    raise ValueError('Visual skill action evidence differs')
 
 
 def download(name, revision):
@@ -123,6 +207,56 @@ def snapshot(previous, tmp):
 
     for relative in source_names():
         copy_small('source/' + relative, ROOT / relative)
+    for card in sorted(ROOT.glob('output/atlas/visual-skills/*.json')):
+        name = card.relative_to(ROOT).as_posix()
+        if VISUAL_SKILL.fullmatch(name):
+            from participant.ops.atlas_visual_skills import validated_card
+            validated_card(ROOT/'output',card)
+            copy_small(name,card)
+    from participant.ops.atlas_visual_feedback import validate_record
+    for manifest in sorted(ROOT.glob('output/atlas/visual-feedback/*/record.json')):
+        name = manifest.relative_to(ROOT).as_posix()
+        if VISUAL_FEEDBACK.fullmatch(name):
+            record = validate_record(manifest.parent)
+            copy_small(name,manifest)
+            for photo in record['images'].values():
+                frame = manifest.parent/photo['file']
+                add(frame.relative_to(ROOT).as_posix(),frame,photo['sha256'])
+    reconstruction = ROOT/RECONSTRUCTED_DIR
+    for attempt in sorted(reconstruction.glob('attempt-0[12]')):
+        if not (attempt/'report.json').is_file():
+            continue
+        validation = attempt/'cold/validation.json'
+        qc = validation.is_file() and json.loads(validation.read_bytes()).get('quality_passed') is True
+        for artifact in sorted(attempt.rglob('*')):
+            name = artifact.relative_to(ROOT).as_posix()
+            if not RECONSTRUCTED.fullmatch(name) or not artifact.is_file():
+                continue
+            if artifact.suffix == '.hdf5':
+                if qc:
+                    add(name,artifact)
+            elif artifact.suffix == '.npz':
+                receipt = artifact.parent/'receipt.json'
+                if receipt.is_file():
+                    held = json.loads(receipt.read_bytes())
+                    if held.get('slot_path') != '/' + name or digest(artifact) != held.get('slot_sha256'):
+                        raise ValueError('Reconstructed Atlas 35 physical slot differs')
+                    add(name,artifact,held['slot_sha256'])
+            else:
+                copy_small(name,artifact)
+    winner = reconstruction/'source.json'
+    if winner.is_file():
+        name = winner.relative_to(ROOT).as_posix()
+        copy_small(name,winner)
+        source = json.loads((tmp/name).read_bytes())
+        slot = str(source.get('slot_path','')).removeprefix('/')
+        if (source.get('kind') != 'reconstructed_terminal' or source.get('source_run') != 'atlas-demo0035-a01'
+                or source.get('source_step') != 9 or source.get('slot_observation_step') != 0
+                or not RECONSTRUCTED.fullmatch(slot) or not slot.endswith('.npz')
+                or slot not in files or str(Path(slot).parent/'receipt.json') not in files
+                or files.get(slot,{}).get('sha256') != source.get('slot_sha256')
+                or files.get(str(Path(slot).parent/'receipt.json'),{}).get('sha256') != source.get('slot_receipt_sha256')):
+            raise ValueError('Reconstructed Atlas 35 donor lacks its verified physical slot')
     branches = ROOT/'output/atlas-branches'
     for artifact in (branches/'campaign-before-g3.json', branches/'sources/26-prefix-239.json',
                      branches/'sources/26-slot-203.json'):
@@ -210,19 +344,46 @@ def snapshot(previous, tmp):
         if not re.fullmatch(RUN, folder.name):
             continue
         for pattern in ('prefix-progress.json', 'prefix-actions.npy', 'prefix-frames/*.jpg',
-                        'end-validation.json', 'end-validation/*.jpg', 'rollout/checkpoints/branch-end-*/*',
-                        'end-source.json'):
+                        'end-validation.json', 'end-validation/*.jpg', 'milestone-reviews/*/end-validation.json',
+                        'milestone-reviews/*/end-validation/*.jpg','end-source.json'):
             for artifact in folder.glob(pattern):
                 name = artifact.relative_to(ROOT).as_posix()
-                if BRANCH_EVIDENCE.fullmatch(name):
+                if BRANCH_EVIDENCE.fullmatch(name) and (artifact.name != 'prefix-actions.npy' or
+                                                       (folder/'prefix-progress.json').is_file()):
                     copy_small(name, artifact)
+        for receipt in folder.glob('rollout/checkpoints/branch-end-*/receipt.json'):
+            name = receipt.relative_to(ROOT).as_posix()
+            if not BRANCH_EVIDENCE.fullmatch(name):
+                continue
+            copy_small(name,receipt)
+            end = json.loads((tmp/name).read_bytes())
+            slot = receipt.parent/f'slot_{receipt.parent.name}.npz'
+            slot_name = slot.relative_to(ROOT).as_posix()
+            copy_small(slot_name,slot)
+            if end.get('slot_path') != '/' + slot_name or end.get('slot_sha256') != files[slot_name]['sha256']:
+                raise ValueError('Branch end checkpoint digest or path differs')
         for name in ('report.json', 'state.json'):
             if (folder/name).is_file():
                 copy_small((folder/name).relative_to(ROOT).as_posix(), folder/name)
+        terminal = folder/'terminal-slot.json'
+        if terminal.is_file():
+            name = terminal.relative_to(ROOT).as_posix()
+            copy_small(name,terminal)
+            record = json.loads((tmp/name).read_bytes())
+            for member, expected in terminal_members(ROOT,folder.name,record).items():
+                add(member,ROOT/member,expected)
         report_path = tmp/folder.relative_to(ROOT)/'report.json'
         if not report_path.is_file():
             continue
         report = json.loads(report_path.read_bytes())
+        claim = report.get('terminal_slot') or {}
+        if claim.get('saved') is True:
+            frozen = tmp/terminal.relative_to(ROOT)
+            if not frozen.is_file():
+                raise ValueError(f'Terminal slot record is missing: {folder.name}')
+            record = json.loads(frozen.read_bytes())
+            if any(record.get(k) != claim.get(k) for k in ('saved','step','sha256')):
+                raise ValueError(f'Terminal slot claim differs: {folder.name}')
         if (folder/'actions.json').is_file():
             copy_small((folder/'actions.json').relative_to(ROOT).as_posix(),folder/'actions.json')
         for frame in sorted((folder/'frames').glob('*.jpg')):
@@ -243,6 +404,21 @@ def snapshot(previous, tmp):
                 if artifact.suffix in ('.hdf5', '.npz') and not qc.get('quality_passed'):
                     continue
                 add(name, artifact)
+    recorded = branches/'selected/37-terminal-000009.json'
+    if recorded.is_file():
+        from participant.ops import atlas_recorded_terminal
+        name = recorded.relative_to(ROOT).as_posix()
+        copy_small(name,recorded)
+        selected = json.loads((tmp/name).read_bytes())
+        atlas_recorded_terminal.validate(recorded,selected)
+        evidence = {
+            selected['slot_path'].removeprefix('/'):selected['slot_sha256'],
+            'output/'+selected['source_frame']:selected['source_frame_sha256'],
+            'output/'+selected['terminal_record']:selected['terminal_record_sha256'],
+            'output/'+selected['parent_source']:selected['parent_source_sha256'],
+        }
+        if any(files.get(key,{}).get('sha256') != sha for key,sha in evidence.items()):
+            raise ValueError('Selected Atlas 37 source evidence is missing from snapshot')
     if (ROOT / marker).is_file():
         copy_small(marker, ROOT / marker)
     elif marker in files:
@@ -308,6 +484,7 @@ def snapshot(previous, tmp):
                     archive.write(frame, frame.name)
             add(name, target)
             files[name]['count'] = len(frames)
+    verify_visual_feedback(ROOT,files)
     return files, ops
 
 
@@ -428,6 +605,7 @@ def restore(revision, *, keep_checkout_source=False):
                         place(Path(tmp.name), dest_dir / member, hashlib.sha256(data).hexdigest(), 0o640)
         else:
             place(src, ROOT / name.removeprefix('source/'), row['sha256'], row['mode'])
+    verify_visual_feedback(ROOT,manifest['files'])
     (WORK / 'revision').write_text(revision + '\n')
     print(f'Restored {revision}', flush=True)
 
