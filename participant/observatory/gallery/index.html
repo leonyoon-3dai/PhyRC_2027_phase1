@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>종료 시연 갤러리 · PhyRC 관제실</title>
   <link rel="stylesheet" href="./gallery.css">
+  <script src="/groups.js" defer></script>
   <script type="module" src="./gallery.js"></script>
 </head>
 <body>
@@ -18,6 +19,17 @@
       <div><p class="atlas">DRESSING ATLAS</p><h1>종료 시연 갤러리</h1></div>
       <span id="count"></span>
     </div>
+    <nav class="archives" aria-label="시연 아카이브">
+      <a href="/pilot45/#videos">G1 · Pilot 1–45</a>
+      <a href="?group=G2" data-group="G2">G2 · 기존 Atlas</a>
+      <a href="?group=G3" data-group="G3">G3 · 새 시연</a>
+      <a href="./" data-group="all">Atlas 전체</a>
+    </nav>
+    <nav class="archives modes" aria-label="G3 시작 조건" hidden>
+      <a href="?group=G3" data-mode="G3">전체</a>
+      <a href="?group=G3-F" data-mode="G3-F">F · 새 리셋</a>
+      <a href="?group=G3-C" data-mode="G3-C">C · 체크포인트 이어가기</a>
+    </nav>
     <div class="offline-download">
       <a href="https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/resolve/gallery-2026-11-30/exports/2026-11-30/atlas-offline-gallery.zip?download=true">11/30 오프라인 갤러리 ZIP 다운로드 ↓</a>
       <span>비공개 Hugging Face 계정으로 내려받아 압축을 풀고 index.html을 여세요.</span>

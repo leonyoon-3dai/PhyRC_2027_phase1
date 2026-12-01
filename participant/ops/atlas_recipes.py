@@ -76,6 +76,8 @@ def insert_recipe(study, baseline, factor):
         return catalog(study)[SHORT]
     factors = sorted(baseline['factors'] if factor == 'transport_short' else [*baseline['factors'], factor])
     identity = dict(transport_limit=5 if factor == 'transport_short' else baseline['transport_limit'], factors=factors)
+    if factor == BILATERAL_WRIST or baseline.get('presentation_recovery'):
+        identity['presentation_recovery'] = True
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
     rid = 'recipe-' + digest
     return catalog(study).setdefault(rid, dict(identity, id=rid, parent=baseline['id'], added_factor=factor))
@@ -183,6 +185,10 @@ def pick_block(data, block, goal, analyst=None):
 
 def recipe_prompt(recipe, goal):
     instructions = [HYPOTHESES[h][2] for h in recipe['factors']]
+    if recipe.get('presentation_recovery'):
+        instructions.append('If the supported hem misses or one wrist is occluded, preserve the stronger '
+                            'fold. Change one contact or sightline and allow one repeat presentation before '
+                            'the first cuff seats. Use the same transition and recovery budget.')
     if goal == 'full_dressing' and BILATERAL_WRIST in recipe['factors']:
         instructions.append('After both elbows are retained, reuse that established bilateral support while '
                             'presenting the separate collar to the neck and shoulders under the common full-dressing plan.')

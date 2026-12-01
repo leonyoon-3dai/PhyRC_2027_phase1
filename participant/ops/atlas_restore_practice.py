@@ -175,7 +175,8 @@ def fresh_physics_busy():
         run = row.get('run_id', '')
         if not RUN.fullmatch(run):
             continue
-        capture = OUT / 'collections' / run
+        capture = (OUT / 'atlas-continuations' / run / 'rollout' if row.get('start_mode') == 'checkpoint'
+                   else OUT / 'collections' / run)
         log = capture / 'operator.jsonl'
         if not log.is_file() or time.time() - log.stat().st_mtime > 100:
             continue
@@ -204,19 +205,19 @@ def wait_for_fresh(report):
     check_window()
 
 
-def prepare(gpu):
-    os.environ['PHYRC_STUDY_LANE'] = LANE
+def prepare(gpu, lane_name=LANE):
+    os.environ['PHYRC_STUDY_LANE'] = lane_name
     os.environ['PHYRC_STUDY_GPU_UUID'] = gpu
     for name in tuple(os.environ):
         if name.startswith(('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_')) or name == 'GARMENT_X_OFFSETS':
             del os.environ[name]
-    lane = ROOT / '.runtime/study-lanes' / LANE
+    lane = ROOT / '.runtime/study-lanes' / lane_name
     with (ROOT / 'cache/runtime.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         if not lane.is_dir():
             lane.parent.mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(dir=lane.parent) as staging:
-                target = Path(staging) / LANE
+                target = Path(staging) / lane_name
                 target.mkdir()
                 for name in ('PhyRC_Sim', 'RCareWorld-2.0'):
                     subprocess.run(['cp', '-a', '--reflink=auto', str(ROOT / '.runtime' / name) + '/.',
@@ -495,6 +496,9 @@ def intact_frames(folder, prior, record, evidence, *, stabilize=False):
 
 def verify(run, gate, *, historical=False, stabilize=False, training=None):
     if training:
+        if training.parent.parent == OUT / 'atlas-continuations':
+            from participant.ops.atlas_gate_practice import verified_actions
+            verified_actions(training)
         result = read(training)
         evidence, receipt = result['last_review'], result['acquired_checkpoint']
         step = result['acknowledged_steps']
@@ -640,6 +644,18 @@ def main():
         except BlockingIOError:
             print('practice_busy')
             return
+        if args.next:
+            from participant.ops.atlas_gate_practice import earned_candidate
+            # A foreground continuation can advance only after its actual earned slot passes this test.
+            for conditioned in (False, True):
+                completed = earned_candidate(conditioned=conditioned, continuation_only=True)
+                if completed:
+                    run, gate, training = completed
+                    status = verify(run, gate, training=training, stabilize=conditioned)
+                    print(status, run, gate, flush=True)
+                    if status == 'error':
+                        raise SystemExit(1)
+                    return
         candidate = (args.run, args.gate) if args.run else next_candidate()
         stabilize = args.stabilize
         if args.next and candidate is None:

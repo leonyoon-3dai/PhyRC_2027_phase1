@@ -124,7 +124,10 @@ def summary(row, rid):
     else:
         first, last = source
     start = []
-    if row.get('reset_verified') is True:
+    checkpoint = row.get('group_id') == 'G3' and row.get('start_mode') == 'checkpoint'
+    if checkpoint:
+        start.append('승인된 체크포인트 복원' if row.get('source_run') else '복원 원본 대기')
+    elif row.get('reset_verified') is True:
         # Atlas fresh_start.verify_reset accepts a reset only after checking the
         # nearest-table placement and both authored 0.35 coefficients.
         start.append('최근접 테이블 리셋 검증 · 옷–마네킹 마찰 0.35')
@@ -145,10 +148,15 @@ def summary(row, rid):
             raise ValueError(f'{rid}: closeout predates start')
         elapsed = round(delta)
     score = row.get('score')
-    score_valid = row.get('evaluation_valid') is True and type(score) in (int, float) and math.isfinite(score)
+    score_valid = not checkpoint and row.get('evaluation_valid') is True and type(score) in (int, float) and math.isfinite(score)
     record = dict(id=rid, start=' · '.join(start), end=REASONS.get(reason, reason or '종료 사유 미기록'),
                   elapsedSeconds=elapsed, first=first, last=last, score=score if score_valid else None,
                   scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
+    if row.get('group_id') in ('G2', 'G3'):
+        for key in ('group_id', 'display_id', 'start_mode', 'bridge', 'source_run', 'source_continuation_run', 'source_gate',
+                    'source_checkpoint_step', 'target_gate', 'verified_stage'):
+            if row.get(key) is not None:
+                record[key] = row[key]
     observation = row.get('observation')
     if isinstance(observation, str) and observation.strip():
         record['observation'] = ' '.join(observation.split())

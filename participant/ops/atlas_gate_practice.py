@@ -1,6 +1,7 @@
 """Practice one next dressing milestone from a separately validated, unscored slot."""
 import argparse
 from copy import deepcopy
+from contextlib import contextmanager
 import fcntl
 import json
 from pathlib import Path
@@ -25,6 +26,23 @@ SETTLE = 2
 HORIZON = (MAX_DECISIONS - 1) * (MAX_TRANSPORT_STEPS + SETTLE) + MAX_ACTION_STEPS + SETTLE + 1
 GATE_ORDER = tuple(g for g in MILESTONES if g in GATES)
 VELOCITY_LIMIT = .30
+ANCHORED_RIGHT_CUFF = 'anchored_right_cuff'
+DRESSED = 'full_dressing_visual'
+DRESSED_STEPS = 10
+DRESSED_CRITERION = ('Maintain both hands and wrists outside separate sleeves, both upper arms covered, head '
+                     'and neck out of the true collar, and the V-neck facing forward, simultaneously for 0.5 s. '
+                     'If already arranged correctly, keep all commands neutral and observe the sustained state.')
+DRESSED_ITEMS = ('hands_out_distinct_sleeves', 'left_upper_arm', 'right_upper_arm', 'head_neck_out', 'v_neck_forward')
+RIGHT_CUFF_GUIDE = (
+    'Keep the far supported fold stationary with robot_1: set all nine robot_1 commands to zero throughout. '
+    'Keep both grips closed. Use the head and wrist images to trace the two lips of the true right sleeve '
+    'and the right fingertips. The yellow lower hem can remain below the fist while the fingertips are outside. '
+    'If the lips are occluded, choose a supported oblique sightline with robot_0 before attempting entry. '
+    'Bring only the near lip in front of the fingertips with slack and open it laterally. Guide the visible '
+    'fingertips between the lips before advancing the same cuff past the wrist. Verify that the cuff '
+    'encircles the right wrist after settling from two views. If the anchor slips or the true opening '
+    'cannot be approached with a changed action, return continue=false.'
+)
 PROPERTIES = {
     'continue': {'type': 'boolean'},
     'source_contact': {'type': 'string', 'enum': ['retained', 'lost', 'uncertain']},
@@ -51,7 +69,10 @@ def candidates():
     reports = (*practice.PRACTICE.glob('atlas-demo*-a*/*/report.json'),
                *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/report.json'))
     eligible = []
-    used = set()
+    ledger = practice.OUT / 'atlas/campaign.json'
+    # The foreground right lane owns this parent/target for the duration of its allocation.
+    lanes = practice.read(ledger).get('lanes', []) if ledger.is_file() else []
+    used = {(r.get('source_slot_sha256'), r.get('target_gate')) for r in lanes if r.get('start_mode') == 'checkpoint'}
     for previous in (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
                      *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json')):
         attempt = practice.read(previous)
@@ -70,13 +91,16 @@ def candidates():
     return None
 
 
-def earned_candidate(*, conditioned=False):
-    paths = (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
-             *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json'))
+def earned_candidate(*, conditioned=False, continuation_only=False):
+    paths = list((practice.OUT / 'atlas-continuations').glob('atlas-demo*-a*/report.json'))
+    if not continuation_only:
+        paths.extend(practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'))
+        paths.extend(practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json'))
     earned = []
     for path in paths:
         row = practice.read(path)
-        if row.get('status') != 'retained' or row.get('capture_qc') is not True or row['target'] not in GATE_ORDER:
+        if (row.get('status') != 'retained' or row.get('capture_qc') is not True or not row.get('finished_utc')
+                or row['target'] not in GATE_ORDER):
             continue
         gate, run = row['target'], row['source_run']
         sha = row['acquired_checkpoint']['slot_sha256']
@@ -95,7 +119,7 @@ def earned_candidate(*, conditioned=False):
     return None
 
 
-def source_report(path):
+def source_report(path, *, terminal_source=False):
     # Accept only canonical Atlas practice reports under this private output tree.
     path = path.absolute()
     relative = path.relative_to(practice.PRACTICE)
@@ -108,7 +132,8 @@ def source_report(path):
     if source.get('source_kind') in ('earned_practice_slot', 'stabilized_earned_slot'):
         identity = source['parent_slot_sha256'] if source['source_kind'] == 'stabilized_earned_slot' else source['slot_sha256']
         directory = f'earned-{gate}-{identity[:16]}'
-    if (source['status'] != 'validated' or not next_gate(gate) or source['fresh_evaluation'] is not False
+    usable = next_gate(gate) or (terminal_source and gate == 'both_shoulders')
+    if (source['status'] != 'validated' or not usable or source['fresh_evaluation'] is not False
             or source['source_run'] != relative.parts[0] or relative.parts[1] != directory):
         raise ValueError('source is not a validated reusable practice start')
     slot = practice.OUT / Path(source['slot_path']).relative_to('/output')
@@ -123,26 +148,33 @@ def action_limit(gate, index):
     return MAX_TRANSPORT_STEPS if gate == 'carried_to_hands' and index < MAX_DECISIONS - 1 else MAX_ACTION_STEPS
 
 
-def checked_action(decision, gate, index=0):
+def checked_action(decision, gate, index=0, method=None):
     if decision['source_contact'] != 'retained' or not decision['continue']:
         return None
     if len(set(decision['views']) & set(CAMERAS)) < 2 or not decision['prediction'].strip():
         return None
     action = validate_action(named_actions.pack(decision['action']), decision['steps'])
     if (not 2 <= decision['steps'] <= action_limit(gate, index) or np.max(np.abs(action[:, :8])) > VELOCITY_LIMIT + 1e-6
-            or not np.any(action[:, :8])):
+            or (not np.any(action[:, :8]) and not (gate == DRESSED and not np.any(action)))):
         raise ValueError('practice motion exceeds the bounded action schema or has zero displacement command')
+    if method == ANCHORED_RIGHT_CUFF and (np.any(action[1]) or action[0, 8] < 0):
+        raise ValueError('right cuff practice must keep robot_1 stationary and both grips closed')
     if gate in ('opening_lifted', 'carried_to_hands', atlas_presentation.FACTOR) and np.any(action[:, 8] < -.5):
         raise ValueError('practice action would release a verified support during an opening/transport test')
     return action
 
 
-def actor_prompt(gate, target):
-    goal = atlas_presentation.CRITERION if target == atlas_presentation.FACTOR else GATES[target]
+def actor_prompt(gate, target, method=None):
+    if target == DRESSED:
+        goal = DRESSED_CRITERION
+    else:
+        goal = atlas_presentation.CRITERION if target == atlas_presentation.FACTOR else GATES[target]
     if target == atlas_presentation.FACTOR:
         goal += (' Use the validated hand waypoint to present the supported lower hem across BOTH anatomical '
                  'wrist lines before threading either arm. Preserve both supports and the continuous lower hem. '
                  'Do not attempt threading, the collar, neck, or shoulders in this pilot.')
+    if method == ANCHORED_RIGHT_CUFF:
+        goal += ' ' + RIGHT_CUFF_GUIDE
     travel = (' For carried_to_hands only, use a supported 6–12 step setup displacement for visible long transit '
               'when needed. End with a 2–5 step motion test of both supports and the hand relationship.' if target == 'carried_to_hands' else '')
     return (f'You control two physical simulated dressing robots using only the designated public cameras, '
@@ -163,25 +195,73 @@ def actor_prompt(gate, target):
             'Use continue=false when a bounded safe new test is no longer possible.' + travel)
 
 
-def run_decisions(folder, source, actor, sim, obs, report, actions):
+def dressed_review(folder, start, immediate, settled, duration):
+    """Review every observation across the final hold; never award official component points."""
+    if settled - immediate != DRESSED_STEPS or duration < 0.5 - 1e-5:
+        raise ValueError('final hold needs ten acknowledged 20 Hz transitions')
+    views = {'type':'array', 'items':{'type':'string', 'enum':list(CAMERAS)}}
+    proof = {'type':'object', 'additionalProperties':False, 'required':['verdict','views','evidence'],
+             'properties':{'verdict':{'type':'string','enum':list(practice.VERDICTS)}, 'views':views,
+                           'evidence':{'type':'string'}}}
+    schema = {'type':'object', 'additionalProperties':False, 'required':list(DRESSED_ITEMS),
+              'properties':{k:proof for k in DRESSED_ITEMS}}
+    frames = [folder / 'frames' / f'{n:06d}.jpg' for n in range(immediate, settled+1)]
+    prompt = (DRESSED_CRITERION + ' Each panel is one consecutive 20 Hz five-view observation of the hold, '
+              'in order from onset to end. Retained requires the component throughout this same interval in '
+              'at least two named views. Trace both hands through distinct cuffs and the collar around the '
+              'neck. Record lost for visible failure and uncertain for insufficient evidence. Explain in Korean.')
+    actor = practice.make_actor(folder / f'final-review-{settled:06d}')
+    try:
+        result = actor.invoke(prompt, frames, schema)['decision']
+    finally:
+        actor.close()
+    for key in DRESSED_ITEMS:
+        component = result[key]
+        names = set(component['views'])
+        if not names <= set(CAMERAS) or not component['evidence'].strip() or component['verdict'] not in practice.VERDICTS:
+            raise ValueError('invalid final visual component')
+        if component['verdict'] == 'retained' and len(names) < 2:
+            component['verdict'] = 'uncertain'
+    verdicts = {item['verdict'] for item in result.values()}
+    verdict = 'lost' if 'lost' in verdicts else ('retained' if verdicts == {'retained'} else 'uncertain')
+    return dict(gate=DRESSED, verdict=verdict, start_step=start, action_end_step=immediate, settled_step=settled,
+                views=sorted({view for item in result.values() for view in item['views']}), components=result,
+                hold_seconds=duration, evidence=' '.join(item['evidence'] for item in result.values()))
+
+
+def write_report(folder, report, on_update=None):
+    practice.write(folder / 'report.json', report)
+    if on_update is not None:
+        on_update(report)
+
+
+def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update=None):
     frames, gate, target = folder / 'frames', source['gate'], report['target']
-    guidance = actor_prompt(gate, target)
+    method = report.get('method')
+    settle_steps = DRESSED_STEPS if target == DRESSED else SETTLE
+    guidance = actor_prompt(gate, target, method) + '\n' + report.get('correction', '')
     last_evidence = None
     for index in range(MAX_DECISIONS):
         practice.check_window()
         start = sim.observation_step
         report['activity'] = 'model_request'
-        practice.write(folder / 'report.json', report)
+        write_report(folder, report, on_update)
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             payload, images = prepare_observation(obs, Path(tmp) / 'current')
             if index == 0:
-                images.append(folder.parent / 'restored.jpg')
+                reference_dir = (practice.OUT / report['parent_report']).parent if report.get('parent_report') else folder.parent
+                images.append(reference_dir / 'restored.jpg')
             prompt = guidance + '\nCURRENT public observation: ' + json.dumps(payload, ensure_ascii=False)
             if last_evidence:
                 prompt += '\nPrevious motion test in this episode: ' + json.dumps(last_evidence, ensure_ascii=False)
             begun = time.monotonic()
             schema = deepcopy(SCHEMA)
             schema['properties']['steps']['maximum'] = action_limit(target, index)
+            if method == ANCHORED_RIGHT_CUFF:
+                robots = schema['properties']['action']['properties']
+                for field in robots['robot_1']['properties'].values():
+                    field.update(minimum=0, maximum=0)
+                robots['robot_0']['properties']['gripper']['minimum'] = 0
             decision = actor.invoke(prompt, images, schema)['decision']
             actor_s = round(time.monotonic() - begun, 3)
         item = dict(index=index, start_step=start, model=practice.DEFAULT_MODEL, effort='ultra',
@@ -189,12 +269,12 @@ def run_decisions(folder, source, actor, sim, obs, report, actions):
         actions.append(item)
         practice.write(folder / 'actions.json', actions)
         report['decision_count'] = len(actions)
-        action = checked_action(decision, target, index)
+        action = checked_action(decision, target, index, method)
         if action is None:
             return 'lost' if decision['source_contact'] == 'lost' else 'uncertain'
         before = obs
         report['activity'] = 'executing_action'
-        practice.write(folder / 'report.json', report)
+        write_report(folder, report, on_update)
         immediate = start
         while immediate < start + decision['steps']:
             count = min(MAX_ACTION_STEPS, start + decision['steps'] - immediate)
@@ -206,33 +286,48 @@ def run_decisions(folder, source, actor, sim, obs, report, actions):
             item.update(applied_action=action.tolist(), action_end_step=immediate)
             report['acknowledged_steps'] = immediate
             practice.write(folder / 'actions.json', actions)
-            practice.write(folder / 'report.json', report)
+            write_report(folder, report, on_update)
         moved = result['observation']
-        practice.wait_for_fresh(report)
-        result = sim.dispatch('act', {'action': np.zeros((2, 9)).tolist(), 'steps': SETTLE})
-        settled = sim.observation_step
-        if not result.get('active') or settled != immediate + SETTLE:
-            raise RuntimeError('practice settling boundary differs from acknowledgement')
+        settled = immediate
+        while settled < immediate + settle_steps:
+            practice.wait_for_fresh(report)
+            count = min(MAX_ACTION_STEPS, immediate + settle_steps - settled)
+            result = sim.dispatch('act', {'action': np.zeros((2, 9)).tolist(), 'steps': count})
+            if not result.get('active') or sim.observation_step != settled + count:
+                raise RuntimeError('practice settling boundary differs from acknowledgement')
+            settled = sim.observation_step
+            item.update(settled_step=settled, neutral_steps=settled - immediate)
+            report['acknowledged_steps'] = settled
+            practice.write(folder / 'actions.json', actions)
+            write_report(folder, report, on_update)
         obs = result['observation']
         physical = atlas_skills.measured_motion(before, moved)
         robot = decision['proof_robot']
         qualified = (atlas_skills.motion_qualified(target, action, physical, robot) and
                      atlas_skills.held_during_proof(target, robot, *(atlas_skills.closed_grips(v) for v in (before, moved, obs))))
-        item.update(settled_step=settled, neutral_steps=SETTLE, measured_motion=physical,
+        if method == ANCHORED_RIGHT_CUFF:
+            qualified = qualified and all(atlas_skills.closed_grips(v) == [True, True] for v in (before, moved, obs))
+        item.update(settled_step=settled, neutral_steps=settle_steps, measured_motion=physical,
                     phase='transport_setup' if decision['steps'] > MAX_ACTION_STEPS else 'gate_test',
                     motion_qualified=bool(qualified))
         report['acknowledged_steps'] = settled
         practice.write(folder / 'actions.json', actions)
-        practice.write(folder / 'report.json', report)
+        write_report(folder, report, on_update)
         if decision['steps'] > MAX_ACTION_STEPS:
             review = dict(verdict='uncertain', views=[], evidence='긴 준비 이송 완료. 현재 시야로 2–5스텝 확인 동작을 선택하십시오.')
+        elif target == DRESSED:
+            report['activity'] = 'independent_review'
+            write_report(folder, report, on_update)
+            review = dressed_review(folder, start, immediate, settled, obs['simulation_time_s'] - moved['simulation_time_s'])
         elif qualified:
             report['activity'] = 'independent_review'
-            practice.write(folder / 'report.json', report)
+            write_report(folder, report, on_update)
             review = blinded_probe(lambda name: practice.make_actor(folder / ('reviewer-' + name)), frames,
                                    target, decision['prediction'], start, immediate, settled,
                                    wrist_proof=target in ('one_wrist', 'both_wrists'),
                                    presentation=target == atlas_presentation.FACTOR)
+            if method == ANCHORED_RIGHT_CUFF and review['verdict'] == 'retained' and 'right_wrist' not in review['seated_wrists']:
+                review.update(generic_verdict='retained', verdict='uncertain')
             if target == atlas_presentation.FACTOR:
                 grounded = review['bilateral_presentation']
                 review.update(generic_verdict=review['verdict'], verdict=grounded['verdict'],
@@ -243,7 +338,7 @@ def run_decisions(folder, source, actor, sim, obs, report, actions):
         report['last_review'] = review
         practice.write(folder / 'actions.json', actions)
         if review['verdict'] == 'retained':
-            if target == atlas_presentation.FACTOR:
+            if target in (atlas_presentation.FACTOR, DRESSED):
                 return 'retained'
             key = f'practice-{target}-{settled:06d}'
             sim.dispatch('hold', {'hold_id': key, 'reason': 'independently retained next practice gate'})
@@ -279,18 +374,49 @@ def practice_gif(folder):
     return destination
 
 
-def train(path, *, presentation=False):
+@contextmanager
+def source_lock(source, target):
+    """One live attempt per validated slot and goal, across background and foreground collectors."""
+    directory = practice.PRACTICE / '.slot-locks'
+    directory.mkdir(exist_ok=True)
+    with (directory / (source['slot_sha256'] + '-' + target + '.lock')).open('a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def train(path, *, presentation=False, anchored_right_cuff=False):
     source = source_report(path)
-    if presentation and source['gate'] != 'carried_to_hands':
+    if (presentation or anchored_right_cuff) and source['gate'] != 'carried_to_hands':
         raise ValueError('presentation pilot requires a validated hand waypoint')
     target = atlas_presentation.FACTOR if presentation else next_gate(source['gate'])
-    folder = path.parent / ('next-' + target)
+    folder = path.parent / ('next-' + target + ('_' + ANCHORED_RIGHT_CUFF if anchored_right_cuff else ''))
     report_path = folder / 'report.json'
     if report_path.exists():
         return 'already_attempted'
     room = practice.resources()
     if not practice.has_headroom(room):
         return 'deferred_headroom'
+    metadata = {}
+    if presentation:
+        metadata.update(method='registered_presentation_pilot', protocol='bilateral hem before threading',
+                      anatomical_cuff_credit=False)
+    if anchored_right_cuff:
+        prior = [path.parent / ('next-' + gate) / 'report.json' for gate in ('one_wrist', atlas_presentation.FACTOR)]
+        metadata.update(method=ANCHORED_RIGHT_CUFF, protocol=RIGHT_CUFF_GUIDE,
+                      prior_trials=[dict(report=p.relative_to(practice.OUT).as_posix(), sha256=sha256(p),
+                                         last_review=practice.read(p).get('last_review')) for p in prior if p.is_file()])
+    with source_lock(source, target) as available:
+        if not available:
+            return 'source_busy'
+        return execute_trial(path, source, target, folder, room, metadata=metadata)
+
+
+def execute_trial(path, source, target, folder, room, *, metadata=None, on_update=None, on_reset=None, lane=practice.LANE):
+    """Capture one unscored physical segment, beginning at the validated checkpoint."""
     folder.mkdir(exist_ok=True)
     folder.chmod(0o770)
     frames = folder / 'frames'
@@ -301,32 +427,38 @@ def train(path, *, presentation=False):
                   checkpoint_step=source['checkpoint_step'], source_slot_sha256=source['slot_sha256'],
                   parent_report_sha256=sha256(path), parent_report=path.relative_to(practice.OUT).as_posix(),
                   target=target, model=practice.DEFAULT_MODEL, effort='ultra', max_decisions=MAX_DECISIONS,
-                  max_transitions=sum(action_limit(target, i) + SETTLE for i in range(MAX_DECISIONS)),
+                  max_transitions=sum(action_limit(target, i) + (DRESSED_STEPS if target == DRESSED else SETTLE) for i in range(MAX_DECISIONS)),
                   decision_count=0, acknowledged_steps=0,
                   fresh_evaluation=False, evaluation_enabled=False, training_approval='unreviewed',
                   resources_before=room)
-    if presentation:
-        report.update(method='registered_presentation_pilot', protocol='bilateral hem before threading',
-                      anatomical_cuff_credit=False)
+    report.update(metadata or {})
     actions = []
-    practice.write(report_path, report)
+    write_report(folder, report, on_update)
     practice.write(folder / 'actions.json', actions)
     started = time.monotonic()
     try:
-        practice.prepare(room['uuid'])
+        practice.prepare(room['uuid'], lane_name=lane)
         practice.wait_for_fresh(report)
         opts = ('--initial-slot', source['slot_path'], '--segment-frame-dir', practice.out_path(frames))
-        with practice.simulation(folder, 'rollout', source['source_run'], HORIZON, opts, model=practice.DEFAULT_MODEL,
-                                 prompt=actor_prompt(source['gate'], target)) as (sim, obs):
+        with practice.simulation(folder, 'rollout', source['source_run'], max(HORIZON,report['max_transitions']+1), opts, model=practice.DEFAULT_MODEL,
+                                 prompt=actor_prompt(source['gate'], target, report.get('method')) + '\n' + report.get('correction', '')) as (sim, obs):
             reset = practice.pose_change(source['public_pose']['reference'], obs)
             report['reset_drift'] = reset
+            report['physical_started'] = True
             if not practice.within_pose_limit(reset):
                 report['status'] = 'uncertain'
                 report['reason'] = 'new practice restore exceeded the validated start pose limit'
             else:
+                if on_reset is not None:
+                    report['activity'] = 'source_review'
+                    write_report(folder, report, on_update)
+                    report['source_check'] = on_reset(path, folder, source)
+            if report.get('source_check', {}).get('verdict', 'retained') != 'retained':
+                report.update(status=report['source_check']['verdict'], reason='restored_contact_unconfirmed')
+            if report['status'] == 'running':
                 actor = practice.make_actor(folder / 'actor')
                 try:
-                    report['status'] = run_decisions(folder, source, actor, sim, obs, report, actions)
+                    report['status'] = run_decisions(folder, source, actor, sim, obs, report, actions, on_update=on_update)
                 finally:
                     actor.close()
     except practice.WindowClosed as exc:
@@ -354,21 +486,27 @@ def train(path, *, presentation=False):
                 report['preview_error'] = str(exc)
         report.update(finished_utc=practice.now(), wall_s=round(time.monotonic() - started, 2), activity='closed',
                       camera_frames=len(list(frames.glob('*.jpg'))), actions_sha256=sha256(folder / 'actions.json'))
-        practice.write(report_path, report)
+        write_report(folder, report, on_update)
     return report['status']
 
 
 def verified_actions(path):
     """Verify the closed HDF5 trajectory against every recorded command and neutral transition."""
     path = path.absolute()
-    source_path = path.parent.parent / 'report.json'
-    source = source_report(source_path)
     origin = practice.read(path)
+    continuation = (path.parent.parent == practice.OUT / 'atlas-continuations' and
+                    practice.RUN.fullmatch(path.parent.name) and origin.get('run_id') == path.parent.name)
+    source_path = practice.OUT / origin['parent_report'] if continuation else path.parent.parent / 'report.json'
+    source = source_report(source_path, terminal_source=True) if continuation else source_report(source_path)
     actions_path = path.parent / 'actions.json'
     target = origin.get('target')
     pilot = (target == atlas_presentation.FACTOR and source['gate'] == 'carried_to_hands'
              and origin.get('method') == 'registered_presentation_pilot')
-    if (not (pilot or target == next_gate(source['gate'])) or path.name != 'report.json' or path.parent.name != 'next-' + target
+    expected = 'next-' + target if isinstance(target, str) else None
+    if origin.get('method') == ANCHORED_RIGHT_CUFF and target == 'one_wrist' and source['gate'] == 'carried_to_hands':
+        expected += '_' + ANCHORED_RIGHT_CUFF
+    final = continuation and target == DRESSED and source['gate'] == 'both_shoulders'
+    if (not (pilot or final or target == next_gate(source['gate'])) or path.name != 'report.json' or (not continuation and path.parent.name != expected)
             or path.resolve() != path or origin.get('capture_qc') is not True
             or origin.get('parent_report_sha256') != sha256(source_path)
             or origin.get('source_slot_sha256') != source['slot_sha256']
@@ -389,7 +527,7 @@ def verified_actions(path):
         neutral = item.get('settled_step', item['action_end_step']) - item['action_end_step']
         preempted = origin['status'] == 'stopped_by_window' and index == len(records) - 1
         if (len(expected) != item['start_step'] or not (1 if preempted else 2) <= steps <= action_limit(origin['target'], index)
-                or not (neutral == SETTLE or (preempted and neutral == 0))):
+                or not (neutral == (DRESSED_STEPS if target==DRESSED else SETTLE) or (preempted and neutral in (0, 5) and neutral < (DRESSED_STEPS if target==DRESSED else SETTLE)))):
             raise ValueError('source action boundaries are inconsistent')
         expected.extend([validate_action(item['applied_action'], steps)] * steps)
         expected.extend([np.zeros((2, 9), dtype=np.float32)] * neutral)
@@ -445,10 +583,13 @@ def main():
     mode.add_argument('--parent', type=Path, help='Validated practice start; otherwise choose the furthest available gate')
     mode.add_argument('--replay', type=Path, help='Re-execute the actions from a completed next-gate practice report in isolation')
     mode.add_argument('--backfill-gifs', action='store_true', help='Export GIFs of completed, QC-passing practice rollouts')
-    parser.add_argument('--presentation', action='store_true', help='Run the registered bilateral hem presentation pilot on a validated hand waypoint')
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument('--anchored-right-cuff', action='store_true',
+                          help='Test a stationary far grip and lateral right sleeve entry from a validated hand waypoint')
+    variants.add_argument('--presentation', action='store_true', help='Run the registered bilateral hem presentation pilot on a validated hand waypoint')
     args = parser.parse_args()
-    if args.presentation and not args.parent:
-        parser.error('--presentation requires an explicit --parent hand-waypoint report')
+    if (args.presentation or args.anchored_right_cuff) and not args.parent:
+        parser.error('wrist variants require an explicit --parent hand-waypoint report')
     if args.backfill_gifs:
         for path in (*practice.PRACTICE.glob('atlas-demo*-a*/*/next-*/report.json'),
                      *practice.PRACTICE.glob('atlas-demo*-a*/*/stabilized/next-*/report.json')):
@@ -467,7 +608,7 @@ def main():
             status = replay_actions(args.replay)
         else:
             path = args.parent.absolute() if args.parent else candidates()
-            status = train(path, presentation=args.presentation) if path else 'no_validated_start'
+            status = train(path, presentation=args.presentation, anchored_right_cuff=args.anchored_right_cuff) if path else 'no_validated_start'
         print(status, flush=True)
         if status == 'error':
             raise SystemExit(1)

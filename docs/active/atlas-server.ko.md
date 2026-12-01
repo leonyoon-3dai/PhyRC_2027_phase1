@@ -25,6 +25,8 @@ python3 participant/ops/atlas_clean_server.py verify
 
 11/30 마감 revision의 데이터 아카이브는 약 9.7 GiB입니다. 다운로드 캐시와 압축 해제 후 데이터, 작업용 임시 공간을 확보합니다. GPU 서버에는 Isaac 이미지·자산 여유 공간도 필요합니다. `restore`는 파일 크기·SHA-256 및 캡처 내부 매니페스트를 검증합니다. `verify`는 로컬에서 원장·스킬·분석·관제 SQLite, QC 전이 수, 최초·마지막 영상 프레임, 각 `policy.hdf5`와 `audit.hdf5`의 SHA-256을 확인합니다. 마지막 JSON에 Git SHA, HF SHA, 검증한 시연 수, 스킬 구간 수, 대기 중인 실제 run ID가 인쇄됩니다. 11/30 마감 시 운영 디렉터리와 분리한 새 checkout에서 실제로 복원했습니다. QC 완료 시연 23개, HDF5 46개의 해시, 검증된 스킬 구간 22개와 수집 중지 상태를 확인했습니다. 새 GPU 호스트의 드라이버·인증·터널 연결은 해당 호스트에서 점검합니다. [11/30 비공개 체크포인트](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/981a4dbbba554c744e412575a9678d2bbf627a08)
 
+체크포인트 이어하기(G3-C)는 `output/atlas-continuations/<run_id>/`에 자체 원장·행동·신규 프레임과 검증된 롤아웃을 보관합니다. 클린 서버 복원 시 C의 정책·감사 HDF5와 신규 전이 수를 별도로 확인합니다. 부모 검증 보고서의 해시, 실제 참조한 슬롯과 수령증 해시, 복원 후 0스텝과 종료 프레임을 대조합니다. 검증 결과의 `qc_captures`는 새 테이블 시연 수이고 `qc_continuations`는 이어하기 수입니다.
+
 ## GPU·도구·스킬 준비
 
 전체 복원은 기존 `participant/ops/bootstrap.sh --install`로 NVIDIA/Docker 상태, 고정 Python 패키지, Codex CLI 0.166.0과 격리 actor 이미지, 공식 Isaac 빌드·자산 준비·스모크 테스트를 진행합니다. 스모크 테스트는 환경 점검용 물리 실행입니다. 새 dressing 시연은 `resume` 후부터 등록됩니다. Brev 이미지는 Ubuntu, NVIDIA 드라이버와 Container Toolkit, 동작하는 Docker, git, curl, xauth, flock, npm, ffmpeg/libx264를 갖춰야 합니다. 일반 Python 3와 venv를 사용할 수 있으면 uv가 없는 경우 로컬 도구 환경에 설치합니다. 필수 드라이버나 Docker 접근권한이 필요한 경우 아래 환경 가이드에서 해당 호스트 단계를 먼저 완료합니다. [공식 호스트 설치](../competition/SETUP.md) · [검증한 사양](atlas-environment.json)

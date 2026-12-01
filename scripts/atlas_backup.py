@@ -30,6 +30,7 @@ FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|analyst|analyst/b
 PRACTICE_GATE = r'(?:[a-z_]+-[0-9]{6}|earned-[a-z_]+-[a-f0-9]{16})'
 PRACTICE = re.compile(rf'output/atlas-practice/{RUN}/{PRACTICE_GATE}/(?:stabilized/)?(?:report\.json|(?:source|restored|replayed|precondition|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
 NEXT_PRACTICE = re.compile(rf'output/atlas-practice/{RUN}/{PRACTICE_GATE}/(?:stabilized/)?next-[a-z_]+/(?:(?:report|actions|(?:stabilized-)?restore-result)\.json|practice\.gif|frames/\d{{6}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
+CONTINUATION = re.compile(rf'output/atlas-continuations/{RUN}/(?:(?:report|state|actions|restore-result)\.json|practice\.gif|frames/\d{{6,}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 WINDOW_SAMPLES = re.compile(r'output/atlas-ops/window-\d{8}/samples\.jsonl')
 
 
@@ -50,7 +51,8 @@ def safe(name):
         if relative == 'docs/active/atlas-official-route-1130.jpg':
             return True
         return SOURCE.fullmatch(relative) and (Path(relative).suffix in TEXT or relative == '.gitignore')
-    return FILES.fullmatch(name) or PRACTICE.fullmatch(name) or NEXT_PRACTICE.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name)
+    return (FILES.fullmatch(name) or PRACTICE.fullmatch(name) or NEXT_PRACTICE.fullmatch(name)
+            or CONTINUATION.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name))
 
 
 def private_info(revision=None):
@@ -141,6 +143,38 @@ def snapshot(previous, tmp):
                 else:
                     copy_small(name, artifact)
     marker = 'output/atlas/drain.json'
+    # Continuations own a separate rollout and start at their own step zero.
+    # Archive only the canonical evidence. Actor and reviewer work dirs stay local.
+    for folder in ROOT.glob('output/atlas-continuations/atlas-demo*-a*'):
+        if not re.fullmatch(RUN, folder.name):
+            continue
+        for name in ('report.json', 'state.json'):
+            if (folder/name).is_file():
+                copy_small((folder/name).relative_to(ROOT).as_posix(), folder/name)
+        report_path = tmp/folder.relative_to(ROOT)/'report.json'
+        if not report_path.is_file():
+            continue
+        report = json.loads(report_path.read_bytes())
+        if (folder/'actions.json').is_file():
+            copy_small((folder/'actions.json').relative_to(ROOT).as_posix(),folder/'actions.json')
+        for frame in sorted((folder/'frames').glob('*.jpg')):
+            name = frame.relative_to(ROOT).as_posix()
+            if CONTINUATION.fullmatch(name) and int(frame.stem) <= report.get('acknowledged_steps',0):
+                add(name,frame)
+        if not report.get('finished_utc'):
+            continue
+        validation = folder/'rollout/validation.json'
+        qc = json.loads(validation.read_bytes()) if validation.is_file() else {}
+        patterns = ('restore-result.json', 'practice.gif',
+                    'rollout/*.json', 'rollout/*.hdf5', 'rollout/checkpoints/practice-*/*')
+        for pattern in patterns:
+            for artifact in folder.glob(pattern):
+                name = artifact.relative_to(ROOT).as_posix()
+                if not CONTINUATION.fullmatch(name):
+                    continue
+                if artifact.suffix in ('.hdf5', '.npz') and not qc.get('quality_passed'):
+                    continue
+                add(name, artifact)
     if (ROOT / marker).is_file():
         copy_small(marker, ROOT / marker)
     elif marker in files:
@@ -180,6 +214,8 @@ def snapshot(previous, tmp):
     for trace in sorted(ROOT.glob('output/operator-traces/atlas-demo*-a*')):
         run = trace.name
         if not re.fullmatch(RUN, run):
+            continue
+        if (ROOT/'output/atlas-continuations'/run).is_dir():
             continue
         metadata = ROOT / 'output/collections' / run / 'run_metadata.json'
         if metadata.exists():
@@ -308,7 +344,11 @@ def restore(revision, *, keep_checkout_source=False):
                         place(path, ROOT / path.relative_to(stage), digest(path), 0o640)
         elif name.endswith('.zip'):
             run = name.split('/')[1]
-            dest_dir = ROOT / 'output/operator-traces' / run / 'segment-frames'
+            continuation = f'output/atlas-continuations/{run}'
+            if f'{continuation}/report.json' in manifest['files'] or f'{continuation}/state.json' in manifest['files']:
+                dest_dir = ROOT/continuation/'frames'
+            else:
+                dest_dir = ROOT / 'output/operator-traces' / run / 'segment-frames'
             with zipfile.ZipFile(src) as archive:
                 for member in archive.namelist():
                     if not re.fullmatch(r'\d{6,}\.jpg', member):

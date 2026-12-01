@@ -84,6 +84,8 @@ def assign(data, row, get_context, get_analyst=None):
         summary = recipes.assignment_label(pair['role'], arm, factor, recipe['transport_limit'])
         row.update(method=9 if arm == BASELINE else 10, recipe_summary=summary,
                    recipe_prompt=recipes.recipe_prompt(recipe, row['goal']))
+        if recipe.get('presentation_recovery'):
+            row['experiment']['presentation_recovery'] = True
         row['experiment'].update(hypothesis_id=factor, target_gate=design['target_gate'],
                                  entry_gate=design['entry_gate'], recipe_id=recipe_id,
                                  first_transport_max_steps=recipe['transport_limit'])

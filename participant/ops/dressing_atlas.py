@@ -18,6 +18,9 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.ops import atlas_experiment as experiment
+from participant.ops import atlas_groups as groups
+from participant.ops import atlas_recipes as recipes
+from participant.collection import atlas_presentation
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -169,7 +172,8 @@ def alive(row):
         words = Path(f"/proc/{row['pid']}/cmdline").read_bytes().split(b'\x00')
     except (FileNotFoundError, ProcessLookupError):
         return False
-    return row['run_id'].encode() in words and b'participant.collection.codex_client' in words
+    module = b'participant.ops.atlas_continuation' if row.get('start_mode') == 'checkpoint' else b'participant.collection.codex_client'
+    return row['run_id'].encode() in words and module in words
 
 
 def trial_prompt(row, history):
@@ -218,6 +222,19 @@ def trial_prompt(row, history):
 def launch(row, history, gpu):
     spec = ATLAS / 'runs' / row['run_id']
     spec.mkdir(parents=True, exist_ok=False)
+    if row.get('start_mode') == 'checkpoint':
+        folder = OUT / 'atlas-continuations' / row['run_id']
+        parent = OUT / row['source_report']
+        cmd = [str(PYTHON), '-m', 'participant.ops.atlas_continuation', '--run-id', row['run_id'],
+               '--output', str(folder), '--parent', str(parent), '--method', row['continuation_method']]
+        (spec / 'task.txt').write_text(f"Restore {row['source_run']} at {row['source_checkpoint_step']}. "
+                                      f"Practice {row['target_gate']} with {row['continuation_method']}.\n")
+        env = dict(os.environ, PYTHONPATH='.:src/PhyRC_Sim')
+        with (spec / 'client.log').open('xb') as log:
+            child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                     stderr=subprocess.STDOUT, start_new_session=True)
+        row.update(pid=child.pid, started_at=stamp(), status='starting', updated_at=stamp())
+        return child
     task = trial_prompt(row, history)
     (spec / 'task.txt').write_text(task)
     env = {k: v for k, v in os.environ.items() if not k.startswith(
@@ -229,8 +246,14 @@ def launch(row, history, gpu):
                    PHYRC_ATLAS_METHOD_VERSION=experiment.VERSION,
                    PHYRC_ATLAS_SKILL_IDS=','.join(row['skill_cards']))
         test = row['experiment']
+        if test.get('presentation_recovery'):
+            env['PHYRC_ATLAS_PRESENTATION_RECOVERY'] = '1'
+        else:
+            env.pop('PHYRC_ATLAS_PRESENTATION_RECOVERY', None)
         if test.get('hypothesis_id') and test['role'] != 'collection':
             env['PHYRC_ATLAS_TEST_FACTOR'] = test['hypothesis_id']
+        elif test.get('presentation_recovery'):
+            env['PHYRC_ATLAS_TEST_FACTOR'] = atlas_presentation.FACTOR
     cmd = [str(PYTHON), '-m', 'participant.collection.codex_client', '--run-id', row['run_id'],
            '--mode', 'dressing', '--gpt-only', '--until-full-score-or-feedback', '--model', MODEL, '--effort', EFFORT,
            '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
@@ -280,7 +303,26 @@ def media(source, dest, version):
     return dest.name, version
 
 
+def project_continuation(row):
+    folder = OUT / 'atlas-continuations' / row['run_id']
+    state = read(folder / 'state.json')
+    step = state.get('step', 0)
+    panel = folder / 'frames' / f'{step:06d}.jpg'
+    frame, version = media(panel, LIVE / 'right.jpg', f"{row['run_id']}-{step}")
+    info = dict(row, step=step, frame=frame, frame_version=version, clip=None, clip_version=None,
+                score=None, activity=state.get('activity'), stage=state.get('verified_stage') or row.get('source_gate'),
+                verified_stage=state.get('verified_stage'), updated_at=state.get('updated_at') or row['updated_at'],
+                diagnostic=state.get('diagnostic'), actor_calls=state.get('actor_calls', state.get('decision_count', 0)),
+                plan='검증된 자세 복원 · 다음 착의 단계 연습', stop_conditions='다음 단계 정착 · 지지 이탈 · 판독 불확실 · 연습 예산 소진')
+    if row['status'] in ('starting', 'running') and state:
+        info['status'] = 'running' if frame else 'starting'
+        info['activity'] = state.get('activity') or state.get('status')
+    return info
+
+
 def project(row):
+    if row.get('start_mode') == 'checkpoint':
+        return project_continuation(row)
     trace = OUT / 'operator-traces' / row['run_id']
     attempt = read(trace / 'attempt.json')
     progress = attempt.get('atlas_progress', {})
@@ -329,6 +371,7 @@ def project(row):
     if row.get('experiment'):
         info.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
                     wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
+                    presentation_attempts=attempt.get('atlas_presentation_attempts', []),
                     bilateral_presentation=attempt.get('atlas_bilateral_presentation'),
                     gate_metrics=attempt.get('atlas_gate_metrics', {}))
     if row.get('method_version') in ('bounded-recovery-v3', VERSION):
@@ -338,6 +381,29 @@ def project(row):
 
 
 def closeout(row, info):
+    if row.get('start_mode') == 'checkpoint':
+        folder = OUT / 'atlas-continuations' / row['run_id']
+        report = read(folder / 'report.json')
+        state = read(folder / 'state.json')
+        qc = read(folder / 'rollout/validation.json')
+        steps = state.get('step', 0)
+        complete = (steps > 0 and report.get('capture_qc') is True and qc.get('quality_passed') is True
+                    and steps == qc.get('total_transitions') == qc.get('validated_transitions'))
+        reason = state.get('reason') if state.get('status') == 'closed' else 'technical_interruption'
+        observed_start_only = (steps == 0 and state.get('physical_started') is True
+                               and reason in ('uncertain', 'lost') and (folder / 'frames/000000.jpg').is_file()
+                               and report.get('finished_utc') and state.get('run_id') == row['run_id'])
+        if reason == 'stopped_by_window' or row.get('drain_requested'):
+            reason = 'planned_shutdown'
+        elif not complete and not observed_start_only and reason != 'technical_interruption':
+            reason = 'validation_failed'
+        row.update(status='closed', reason=reason or 'technical_interruption', step=steps,
+                   updated_at=report.get('finished_utc') or stamp(), qc=complete, start_only_observation=bool(observed_start_only),
+                   physical_started=bool(state.get('physical_started')),
+                   evaluation_valid=False, fresh_evaluation=False, score=None,
+                   diagnostic=state.get('diagnostic'), verified_stage=state.get('verified_stage'),
+                   verified_landmarks={}, source_transitions=[0, steps])
+        return
     capture = OUT / 'collections' / row['run_id']
     report = read(capture / 'validation.json')
     if not report and (capture / 'capture.json').is_file():
@@ -395,12 +461,29 @@ def closeout(row, info):
         breakdown = official.get('result', {}).get('breakdown') if official.get('valid') else None
         row.update(first_transport=attempt.get('atlas_first_transport'), transport_endpoint=attempt.get('atlas_transport_endpoint'),
                    score_awards=awards, score_breakdown=breakdown,
+                   presentation_attempts=attempt.get('atlas_presentation_attempts', []),
                    bilateral_presentation=attempt.get('atlas_bilateral_presentation'), wrist_diagnostic=attempt.get('atlas_wrist_diagnostic'), seated_wrists=attempt.get('atlas_seated_wrists', []),
                    gate_metrics=attempt.get('atlas_gate_metrics', {}), gate_attempts=gates,
                    factor_actions=[e for e in events if e.get('type') == 'atlas_factor_action'], skill_trials=trials)
 
 
 def successor(row, history):
+    if row.get('start_mode') == 'checkpoint':
+        physical_stop = ((row.get('qc') or row.get('start_only_observation'))
+                         and row['reason'] in ('retained', 'lost', 'uncertain', 'budget_exhausted'))
+        new = fresh('right', row['demo'] + 2 if physical_stop else row['demo'], 9, 'next_gate',
+                    1 if physical_stop else row['attempt'] + 1)
+        groups.assign_identity(new)
+        new.update(parent_run_id=row['run_id'], parent_step_range=[0, row.get('step', 0)])
+        if not physical_stop:
+            for field in ('source_report', 'source_run', 'source_gate', 'source_checkpoint_step',
+                          'source_slot_sha256', 'target_gate', 'continuation_method', 'source_continuation_run'):
+                if field in row:
+                    new[field] = row[field]
+            errors = [r for r in history if r['demo'] == row['demo'] and r['reason'] not in ('planned_shutdown',)]
+            if row['reason'] != 'planned_shutdown' and len(errors) >= 2:
+                new.update(status='technical_hold', reason=row['reason'])
+        return new
     technical = row['reason'] not in PROGRESS_ENDS
     planned = row['reason'] == 'planned_shutdown'
     method = row['method'] if technical or row.get('experiment') else decision(history, row)
@@ -458,6 +541,10 @@ def sync_media(history, workers):
 
 
 def drain_run(row):
+    if row.get('start_mode') == 'checkpoint':
+        # The continuation worker checks the shared drain/window before each physics request.
+        row['drain_requested'] = True
+        return
     journal = OUT / 'segment-review'
     if not (journal / 'journal.sqlite3').is_file():
         return
@@ -571,7 +658,7 @@ def deliver_guidance(row, data):
 def refresh_skills(data):
     from participant.collection.atlas_skills import refresh_registry
     rows = [r for r in data['completed'] + data['lanes']
-            if (r.get('experiment') or {}).get('role') != 'heldout']
+            if r.get('start_mode') != 'checkpoint' and (r.get('experiment') or {}).get('role') != 'heldout']
     # During closeout the lane still refers to the same run. Prefer the completed record.
     unique = {}
     for row in rows:
@@ -587,11 +674,55 @@ def skill_context(data):
 
 
 def prepare_queued(data, row):
+    if data.get('group_protocol') == groups.PROTOCOL:
+        groups.assign_identity(row)
+        if row['start_mode'] == 'checkpoint':
+            row.update(goal='next_gate', seed=None, fresh_evaluation=False)
+            return
+        if row['lane'] == 'left' and row['demo'] >= 29 and not row.get('experiment') and row['status'] == 'queued':
+            # The right lane now studies restored states. Collect fresh runs without inventing a matched arm.
+            study = experiment.experiment_state(data)
+            recipe_id = study.get('default_recipe', recipes.BASE)
+            recipe = recipes.catalog(study)[recipe_id]
+            ids, prompt = skill_context(data)
+            row.update(method=9, skill_cards=ids, skill_prompt=prompt, wrist_prompt=study['common_protocol']['prompt'],
+                       recipe_summary='새 테이블 · 채택한 운반 및 소매 진입 방법',
+                       recipe_prompt=recipes.recipe_prompt(recipe, row['goal']),
+                       seed=10000 + ((row['demo'] - 1) // 2) * 4096,
+                       experiment=dict(protocol=experiment.VERSION, role='collection', arm='baseline',
+                                       first_transport_max_steps=recipe['transport_limit'], recipe_id=recipe_id,
+                                       wrist_policy=study['common_protocol']['id']))
+            if recipe.get('presentation_recovery'):
+                row['experiment']['presentation_recovery'] = True
+            return
     # Reserve a plan before publishing a queued successor. An existing run specification
     # may belong to an uncommitted live process and must be adopted under its original plan.
     if (row['status'] == 'queued' and not row.get('experiment') and
             not (ATLAS / 'runs' / row['run_id']).is_dir() and not DRAIN.exists()):
         experiment.assign(data, row, lambda: skill_context(data), get_analyst=lambda: read_analyst(data))
+
+
+def continuation_ready(row):
+    if row.get('start_mode') != 'checkpoint' or row.get('source_report'):
+        return True
+    if row.get('next_selection_at', 0) > time.time():
+        return False
+    from participant.ops import atlas_continuation as continuation
+    selected = continuation.select_start()
+    if not selected:
+        row.update(reason='검증된 출발 자세 또는 새 복구 방법 대기', next_selection_at=time.time() + 30)
+        return False
+    path, method = selected
+    parent = read(path)
+    row.update(source_report=path.relative_to(OUT).as_posix(), continuation_method=method, reason=None,
+               source_slot_sha256=parent['slot_sha256'], source_run=parent['source_run'],
+               source_checkpoint_step=parent['checkpoint_step'], source_gate=parent['gate'],
+               target_gate=continuation.target_for(parent['gate']))
+    training = Path(parent.get('parent_training_report', ''))
+    if training.parts[:1] == ('atlas-continuations',) and len(training.parts) == 3:
+        row['source_continuation_run'] = training.parts[1]
+    row.pop('next_selection_at', None)
+    return True
 
 
 def read_analyst(data):
@@ -786,10 +917,18 @@ def main():
     migration.add_argument('--collect-for-minutes', type=int, metavar='N',
                            help='Arm a timed session beginning at the first new fresh v4 launch')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
+    migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     args = parser.parse_args()
     os.umask(0o027)
     ATLAS.mkdir(parents=True, exist_ok=True)
     LIVE.mkdir(parents=True, exist_ok=True)
+    if args.activate_groups:
+        with (ATLAS / 'scheduler.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            data = read(LEDGER)
+            groups.activate(data)
+            write(LEDGER, data)
+        return
     if args.activate_recovery:
         with (ATLAS / 'scheduler.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -884,7 +1023,8 @@ def main():
             draining = DRAIN.exists()
             rid = row['run_id']
             if not draining:
-                deliver_guidance(row, data)
+                if row.get('start_mode') != 'checkpoint':
+                    deliver_guidance(row, data)
                 prepare_queued(data, row)
             # Adoption remains necessary during drain or a deployment pause. An
             # orphaned worker still needs its final boundary and validation.
@@ -892,7 +1032,8 @@ def main():
                 pid = next((int(p.name) for p in Path('/proc').glob('[0-9]*')
                             if alive(dict(row, pid=int(p.name)))), None)
                 row.update(status='starting', pid=pid)
-            if row['status'] == 'queued' and not draining and not (ATLAS / 'defer-launch').exists():
+            if (row['status'] == 'queued' and not draining and not (ATLAS / 'defer-launch').exists()
+                    and continuation_ready(row)):
                 if shutil.disk_usage(OUT).free < 15 * 1024**3:
                     row.update(status='technical_hold', reason='저장 공간 15 GiB 미만')
                 else:

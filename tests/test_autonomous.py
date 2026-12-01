@@ -1,5 +1,6 @@
 """Exercise the autonomous controller and the same intervention journal used by the browser."""
 import json
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -245,24 +246,58 @@ class AutonomousTests(unittest.TestCase):
         def review(factory,frames,gate,pred,start,immediate,settled,**kwargs):
             d=dict(gate=gate,prediction=pred,start_step=start,action_end_step=immediate,settled_step=settled,
                    verdict='retained',views=['overview','robot_0_head'],evidence='folds held',wall_s=.1)
-            if gate=='one_wrist':
-                self.assertTrue(kwargs['presentation'])
-                d.update(verdict='lost',wrist_relation='fingertip_outside',seated_wrists=[],
-                         bilateral_presentation=dict(verdict='retained',views=d['views'],evidence='hem at two wrists',
-                            presentation_proofs=[],both_folds_supported=True,same_continuous_lower_hem=True))
+            if gate == 'one_wrist':
+                d.update(verdict='lost', wrist_relation='fingertip_outside', seated_wrists=[])
+            if kwargs.get('presentation'):
+                d['bilateral_presentation'] = dict(verdict=next(verdicts), views=d['views'],
+                    evidence='hem position at both wrists', presentation_proofs=[],
+                    both_folds_supported=True, same_continuous_lower_hem=True)
             return d
-        with patch.dict('os.environ',{'PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4','PHYRC_ATLAS_TRANSPORT_STEPS':'5',
-                    'PHYRC_ATLAS_SKILL_IDS':'','PHYRC_ATLAS_TEST_FACTOR':factor}), patch.object(Simulator,'dispatch',move), patch(
-                    'participant.collection.atlas.blinded_probe',side_effect=review) as reviewer:
-            events=[]
-            _, _, m, _=self.execute(responses,atlas_goal='elbows',max_steps=28,events=events)
-        self.assertEqual(reviewer.call_count,5)
-        result=m['atlas_bilateral_presentation']
-        self.assertEqual((result['verdict'],result['start_step'],result['action_end_step'],result['settled_step']),
-                         ('retained',21,26,28))
-        self.assertNotIn('one_wrist',m['atlas_verified_landmarks'])
-        self.assertNotIn(factor,m['atlas_verified_landmarks'])
-        self.assertEqual(len([e for e in events if e['type']=='atlas_bilateral_presentation']),1)
+
+        env = {'PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4', 'PHYRC_ATLAS_TRANSPORT_STEPS':'5',
+               'PHYRC_ATLAS_SKILL_IDS':'', 'PHYRC_ATLAS_TEST_FACTOR':factor}
+        for recovery, outcomes, comparison in [(False, ['retained'], factor), (True, ['retained'], factor),
+                                               (True, ['uncertain', 'retained'], factor),
+                                               (True, ['lost', 'uncertain'], factor),
+                                               (True, ['uncertain', 'retained'], 'elbow_alternate')]:
+            with self.subTest(recovery=recovery, outcomes=outcomes, comparison=comparison), patch.dict(
+                    'os.environ', dict(env, PHYRC_ATLAS_TEST_FACTOR=comparison,
+                                       PHYRC_ATLAS_PRESENTATION_RECOVERY=str(int(recovery)))), patch.object(
+                    Simulator, 'dispatch', move), patch('participant.collection.atlas.blinded_probe', side_effect=review):
+                events = []
+                verdicts = iter(outcomes)
+                steps = deepcopy(responses)
+                if recovery:
+                    # Offer the variation twice more as setup. Only the first failure can trigger a retry.
+                    setup = deepcopy(steps[-1])
+                    setup['decision']['atlas_observation']['probe_gate'] = 'none'
+                    steps.extend(deepcopy(setup) for _ in range(2))
+                if comparison != factor:
+                    for proposal_step in steps:
+                        obs = proposal_step['decision']['atlas_observation']
+                        obs['presenting_hem'] = obs['tested_factor_applied']
+                        obs.update(tested_factor_applied=False, factor_robot='none')
+                horizon = 5 * len(steps) + 2 * (3 + len(outcomes))  # add settle steps after each review boundary
+                actor, _, m, _ = self.execute(steps, atlas_goal='elbows', max_steps=horizon, events=events)
+                checks = [e for e in events if e['type'] == 'atlas_bilateral_presentation']
+                self.assertEqual([e['verdict'] for e in checks], outcomes)
+                self.assertTrue(all(e['factor_id'] == factor for e in checks))
+                if comparison != factor:
+                    self.assertFalse(any(e['type'] == 'atlas_factor_action' for e in events))
+                self.assertEqual([(e['start_step'],e['action_end_step'],e['settled_step']) for e in checks],
+                                 [(21,26,28),(28,33,35)][:len(outcomes)])
+                self.assertEqual(m['atlas_bilateral_presentation']['verdict'], outcomes[-1])
+                if recovery:
+                    self.assertEqual([r['attempt'] for r in m['atlas_presentation_attempts']],
+                                     list(range(1, len(outcomes) + 1)))
+                    following_prompt = actor.invoke.call_args_list[4].args[0]
+                    if outcomes[0] == 'lost':
+                        self.assertIn('unload the missed edge', following_prompt)
+                        self.assertIn('Return to the sequential sleeve approach', actor.invoke.call_args.args[0])
+                    elif outcomes[0] == 'uncertain':
+                        self.assertIn('reveal the obscured wrist', following_prompt)
+                self.assertNotIn('one_wrist', m['atlas_verified_landmarks'])
+                self.assertNotIn(factor, m['atlas_verified_landmarks'])
 
     def test_later_factor_requires_reported_nonzero_applied_action(self):
         responses = []

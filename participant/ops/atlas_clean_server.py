@@ -125,7 +125,10 @@ def pin_revision(backup, requested):
 
 def record_capture_hashes(backup, state):
     expected = {}
-    for name in read(MANIFEST)['files']:
+    for name, entry in read(MANIFEST)['files'].items():
+        if re.fullmatch(r'output/atlas-continuations/atlas-demo\d{4,}-a\d{2,}/rollout/(?:policy|audit)\.hdf5', name):
+            expected[name] = entry['sha256']
+            continue
         if not name.endswith('/capture.tar.gz'):
             continue
         run_id = name.split('/')[1]
@@ -142,6 +145,45 @@ def record_capture_hashes(backup, state):
             expected[key] = members[key]['sha256']
     save(CAPTURE_HASHES,expected)
     state['capture_index_sha256'] = checksum(CAPTURE_HASHES)
+
+
+def verify_continuation(row,files):
+    """Check the local training rollout and the exact parent pose restored for it."""
+    import h5py
+    folder = OUT/'atlas-continuations'/row['run_id']
+    report = read(folder/'report.json')
+    validation = read(folder/'rollout/validation.json')
+    n = report.get('acknowledged_steps')
+    if (report.get('fresh_evaluation') is not False or report.get('capture_qc') is not True
+            or not report.get('finished_utc') or validation.get('quality_passed') is not True
+            or type(n) is not int or n < 1 or n != row.get('step')
+            or n != validation.get('validated_transitions') or n != validation.get('total_transitions')):
+        raise ValueError(f"Continuation QC count differs: {row['run_id']}")
+
+    def checked_file(path, expected=None):
+        entry = files.get(path.relative_to(ROOT).as_posix())
+        if (not entry or path.resolve() != path or not path.is_file() or
+                (expected is not None and (entry['sha256'] != expected or checksum(path) != expected))):
+            raise ValueError(f'Continuation evidence differs: {path.name}')
+        return path
+
+    checked_file(folder/'rollout/audit.hdf5')
+    with h5py.File(checked_file(folder/'rollout/policy.hdf5'),'r') as policy:
+        if len(policy['data/demo_0/actions']) != n:
+            raise ValueError(f"Continuation HDF5 count differs: {row['run_id']}")
+    for i in (0,n):
+        checked_file(folder/'frames'/f'{i:06d}.jpg')
+    parent = read(checked_file(OUT/report['parent_report'],report['parent_report_sha256']))
+    if (parent.get('status') != 'validated' or parent.get('gate') != report.get('source_gate')
+            or parent.get('source_run') != report.get('source_run')
+            or parent.get('checkpoint_step') != report.get('checkpoint_step')
+            or parent.get('slot_sha256') != report.get('source_slot_sha256')):
+        raise ValueError(f"Continuation parent pose differs: {row['run_id']}")
+    slot = OUT/Path(parent['slot_path']).relative_to('/output')
+    checked_file(slot,parent['slot_sha256'])
+    checked_file(slot.parent/'receipt.json',parent['slot_receipt_sha256'])
+    if parent.get('parent_training_report'):
+        checked_file(OUT/parent['parent_training_report'], parent['parent_training_sha256'])
 
 
 def verify(state, *, full=False):
@@ -172,12 +214,17 @@ def verify(state, *, full=False):
                 if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
                     raise ValueError(f'Invalid SQLite evidence: {name}')
     checked = 0
+    continuations = 0
     for row in ledger['completed']:
         if row.get('qc') is not True:
             continue
         rid = row['run_id']
         if not re.fullmatch(r'atlas-demo\d{4,}-a\d{2,}', rid):
             raise ValueError('Invalid campaign run ID')
+        if row.get('start_mode') == 'checkpoint':
+            verify_continuation(row,files)
+            continuations += 1
+            continue
         package = files.get(f'runs/{rid}/capture.tar.gz', {})
         n = package.get('transitions')
         capture = OUT/'collections'/rid
@@ -194,7 +241,7 @@ def verify(state, *, full=False):
                 raise ValueError(f'Missing review frame at {rid}:{step}')
         checked += 1
     cards = read(ATLAS/'skills.json').get('cards',{}) if (ATLAS/'skills.json').exists() else {}
-    return dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,skill_cards=len(cards),
+    return dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,qc_continuations=continuations,skill_cards=len(cards),
                 hdf5_sha256_rechecked=len(captures) if full else 0,
                 queued_or_existing_lanes=[r['run_id'] for r in ledger['lanes']],
                 window=ledger.get('collection_window',{}).get('status'))

@@ -101,6 +101,21 @@ class GalleryWatchTest(unittest.TestCase):
             self.assertEqual(len(self.site.media), 6)
             self.assertEqual(list((self.stage / 'media').iterdir()), [])
 
+    def test_checkpoint_lineage_survives_reconciliation_without_a_fresh_score(self):
+        row = self.row(30, group_id='G3', display_id='G3-C001', start_mode='checkpoint',
+                       source_run='atlas-demo0024-a02', source_continuation_run='atlas-demo0028-a01',
+                       source_gate='first_supported_grasp', source_checkpoint_step=79,
+                       target_gate='two_supported_grasps', evaluation_valid=True, score=5.0)
+        self.assertTrue(self.sync([row]))
+        saved = self.site.doc['demos'][0]['attempts'][0]
+        self.assertEqual(saved['source_checkpoint_step'], 79)
+        self.assertEqual(saved['source_continuation_run'], 'atlas-demo0028-a01')
+        self.assertIsNone(saved['score'])
+        self.assertFalse(saved['scoreValid'])
+        self.assertIn('체크포인트', saved['start'])
+        self.assertTrue(self.sync([row]))
+        self.assertEqual(saved, self.site.doc['demos'][0]['attempts'][0])
+
     def test_restart_after_cas_race_reuses_staged_encode_and_preserves_remote_only_attempt(self):
         row = self.row(9)
         (self.root / (row['run_id'] + '.mp4')).write_bytes(b'ready')

@@ -125,7 +125,7 @@ async def get(request):
         raise web.HTTPFound("https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/")
     if route == "/live/performance.json":
         return web.json_response(DATA, headers=hdr)
-    if route in ("/", "/index.html", "/mobile.html", "/app.js", "/style.css"):
+    if route in ("/", "/index.html", "/mobile.html", "/app.js", "/groups.js", "/style.css"):
         path = UI / (route[1:] or "index.html")
     elif re.fullmatch(r"/live/(state\.json|(left|right)\.(jpg|mp4))", route):
         path = OUT / "atlas-live" / Path(route).name

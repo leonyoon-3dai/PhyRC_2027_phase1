@@ -7,6 +7,24 @@ CRITERION = ('Trace the same continuous yellow lower hem between the two support
              'Actual passage into either cuff is judged independently.')
 
 
+def retry_available(previous, verified_gates):
+    return (previous is not None and previous.get('attempt') == 1 and
+            previous['verdict'] in ('lost', 'uncertain') and 'one_wrist' not in verified_gates)
+
+
+def next_action(previous, recovery, verified_gates):
+    if recovery and retry_available(previous, verified_gates):
+        correction = ('Preserve the supporting fold and change the sightline to reveal the obscured wrist.'
+                      if previous['verdict'] == 'uncertain' else
+                      'Keep the stronger support, unload the missed edge and realign it at wrist height.')
+        return (correction + ' Confirm both folds before a single bounded repeat presentation. '
+                'Mark the actual repeat motion in the presentation annotation.')
+    if recovery and previous['verdict'] != 'retained' and 'one_wrist' not in verified_gates:
+        return ('Return to the sequential sleeve approach. Verify the remaining grips, recover a slipped fold, '
+                'and trace the intended cuff and fingertips before testing entry.')
+    return 'Test the actual cuff passage independently.'
+
+
 def attach_schema(schema, cameras):
     views = {'type':'array','items':{'type':'string','enum':list(cameras)}}
     side = {'side':{'type':'string','enum':['left_wrist','right_wrist']}, 'views':views,

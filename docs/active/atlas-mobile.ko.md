@@ -14,6 +14,16 @@
 | 클린 서버에서 이어가기 | [클린 서버 복원과 재개](atlas-server.ko.md) · 새 Brev 서버의 Codex에 저장소 주소를 전달하면 최신 코드와 비공개 HF 마감 원장을 준비합니다. 새 수집은 리뷰 뒤 재개 요청 시 시작합니다. |
 | 수집 중 좌우 영상과 성능 보기 | [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [휴대폰 접속 안내](#휴대폰-접속-안내) · [한국어 수집 계획](atlas-rapid-review.ko.md) |
 
+## 세 그룹의 시연 찾기
+
+| 그룹 | 화면 번호와 시작점 | 기록 |
+| --- | --- | --- |
+| G1 · Pilot | 이전 1–45의 원래 번호와 분기 계보. 33·34는 계획만 남아 있고 39는 163전이까지 보존됐다. | [Pilot 영상과 원본 계보](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) |
+| G2 · Atlas 초기 수집 | 왼쪽 23번까지, 오른쪽 26번까지 실제 기록된 새 테이블 시연. 같은 번호의 재시도는 원본 실행 ID의 `a01`, `a02`로 구분한다. | [G2 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G2) · [11/30 검증 기록](20261130-atlas-review.ko.md) · [12/1 회차 기록](20261201-atlas-review.ko.md#회차별-관측) |
+| G3 · 새 출발 F와 이어하기 C | 첫 배정은 왼쪽 25번 `G3-F001`, 오른쪽 28번 `G3-F002`로 둘 다 새 테이블이다. 이후 왼쪽 27번은 `G3-F003`, 오른쪽 30번은 체크포인트에서 시작하는 `G3-C001`이다. | [G3 새 출발](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G3-F) · [G3 이어하기](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G3-C) · [12/1 시작점·모델·종료 결과](20261201-atlas-review.ko.md#회차별-관측) |
+
+번호는 배정을 나타낸다. 실제 시작 시각과 시도별 원본 ID는 실험 기록에서 확인한다. C의 부모 회차·단계·저장 스텝은 시작 자세의 출처이며, 복원 뒤 새로 실행한 전이는 0부터 센다.
+
 ## 휴대폰 접속 안내
 
 휴대폰 브라우저에서 실시간 관제실을 열고 소유자의 ChatGPT 계정으로 로그인합니다. 관제실은 본인만 열람할 수 있습니다. Brev 인스턴스를 **Running**으로 두면 노트북을 덮거나 Jupyter 탭을 닫아도 양쪽 시연과 HF 백업이 계속됩니다.

@@ -51,7 +51,8 @@ def replay(output, run, step):
         raise KeyError(run)
     if step > (row.get('step') or 0):
         raise FileNotFoundError('Waiting for a committed step')
-    frames = output / 'operator-traces' / run / 'segment-frames'
+    frames = (output / 'atlas-continuations' / run / 'frames' if row.get('start_mode') == 'checkpoint'
+              else output / 'operator-traces' / run / 'segment-frames')
     cutoff = time.time() - 3600
     for old in cache.glob('atlas-demo*-a*'):
         if old != directory and old.stat().st_mtime < cutoff:
@@ -98,6 +99,9 @@ def export(run):
     trace = ROOT / 'output/operator-traces' / run
     capture = ROOT / 'output/collections' / run
     frames = trace / 'segment-frames'
+    branch = ROOT / 'output/atlas-continuations' / run
+    if (branch / 'report.json').is_file():
+        frames, capture = branch / 'frames', branch / 'rollout'
     validation = json.loads((capture / 'validation.json').read_bytes())
     last = validation['validated_transitions']
     if not validation['quality_passed'] or not last:

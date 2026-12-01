@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const labels = {technical_hold:'장비 점검', feedback_requested:'피드백 대기', closed:'종료', pending:'시작 대기', initializing:'초기화 중', starting:'시작 중', running:'수집 중', warming:'준비 중', preparing:'준비 중', queued:'대기 중', finished:'종료', completed:'종료', stalled:'진전 정체', waiting:'대기 중', paused:'일시 중지', error:'실행 오류', blocked:'실행 대기', feedback:'피드백 대기', failed:'실행 오류', interrupted:'중단', reviewing:'관측 검토 중'};
-const stages = {approach:'접근',at_table:'테이블 도달',jaw_at_rim:'집게·가장자리 정렬',first_supported_grasp:'첫 파지',two_supported_grasps:'양측 파지',opening_lifted:'입구 들기',carried_to_hands:'손 앞 이동',one_wrist:'한 손목',both_wrists:'양 손목',one_elbow:'한 팔꿈치',both_elbows:'양 팔꿈치',collar_at_crown:'목둘레·정수리 정렬',neck_through:'목 통과',one_shoulder:'한 어깨',both_shoulders:'양 어깨'};
+const stages = AtlasGroups.stages;
 const failures = {grasp:'파지 실패',opening:'입구 정렬 정체',wrist_unconfirmed:'손목 통과 미확인',left_wrist:'왼손목 정체',right_wrist:'오른손목 정체'};
 const verdicts = {retained:'유지', lost:'이탈', uncertain:'미확인'};
 const wristRelations = {overhead_pass:'밑단이 손목 위로 지나감',loose_drape:'천이 손목에 걸쳐짐',fingertip_outside:'손끝이 입구 밖에 남음',first_wrist_lost:'먼저 착의한 손목이 빠짐',sightline_uncertain:'손목선 가림',cuff_seated:'소매 끝이 손목을 둘러쌈'};
@@ -23,7 +23,7 @@ const rows = [['plan','현재 계획'],['observation','최근 관측'],['diagnos
 let state={}, perf={}, networkOk=false;
 let detailLane=null, detailVersion='';
 function laneVersion(l){
- return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.wrist_diagnostic,l.reason]);
+ return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.wrist_diagnostic,l.reason,l.display_id,l.source_run,l.source_continuation_run,l.source_checkpoint_step,l.target_gate]);
 }
 function displayedLanes(){
  return (state.lanes||[]).map(l=>{
@@ -35,8 +35,8 @@ function displayedLanes(){
 const panels=new Map();
 for(const side of ['left','right']){
  const el=document.createElement('article');el.className='panel';
- el.innerHTML='<div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status">연결 중</b></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
- el.querySelector('.lane').textContent=side.toUpperCase();el.querySelector('h2').textContent='시연 확인 중';
+ el.innerHTML='<div class="panelHead"><div><span class="lane"></span><h2></h2><small class="lineage" hidden></small></div><b class="status">연결 중</b></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
+ el.querySelector('.lane').textContent=side==='left'?'왼쪽':'오른쪽';el.querySelector('h2').textContent='시연 확인 중';
  for(const [key,title] of [['elapsed','경과 시간'],['step','전이'],['rate','전이/분'],['latency','모델 응답 (초)']]){
   const box=document.createElement('div');box.className='stat';box.innerHTML='<small></small><b>—</b>';box.querySelector('small').textContent=title;box.querySelector('b').dataset.key=key;el.querySelector('.stats').append(box);
  }
@@ -165,15 +165,23 @@ function refresh(){
  const continuous=window?.mode==='until_feedback' && window.status==='running';
  text($('#phaseSub'),state.drained?' 수집 마감 · 종료 시연 갤러리에서 다시 보기':closing?' 관측 마감 '+kst(window.deadline_at)+' KST':continuous?' 자동 수집 중 · 마감은 사용자 피드백 시 결정':phase?' 별도 소매 통과 · 목 통과 · 앞면 방향 확인':' 초기 상태에서 시연 25의 양팔 덮임 재현');
  const stale=!networkOk||!state.updated_at||Date.now()-Date.parse(state.updated_at)>90000;
+ const lanes=state.lanes||[];
+ const bridge=lanes.some(l=>AtlasGroups.identify(l).bridge);
+ text($('#lanePlan'),bridge?'전환 회차는 양쪽 모두 새 리셋입니다. 이후 왼쪽은 G3-F, 오른쪽은 G3-C로 이어갑니다.':'G3 운영 · 왼쪽 F는 새 리셋, 오른쪽 C는 검증된 체크포인트에서 시작합니다.');
  const transport=!networkOk?'수집기 연결 확인 중':stale?'수집 상태 갱신 대기':state.drained?'수집 마감 · 다음 실행 대기':state.draining?'현재 회차 마감 중':'수집기 연결됨';
  text($('#connection'),transport);$('#connection').classList.toggle('warn',stale);
  for(const l of displayedLanes()){
   const p=panels.get(l.lane);if(!p)continue;
   if(p.rid!==l.run_id){clearMedia(p);p.rid=l.run_id}
   const get=k=>p.el.querySelector('[data-key="'+k+'"]');
-  text(p.el.querySelector('h2'),'시연 '+l.demo);
+  const group=AtlasGroups.identify(l);
+  text(p.el.querySelector('.lane'),(l.lane==='left'?'왼쪽':'오른쪽')+' · Atlas '+l.demo+' · 시도 '+attemptNumber(l));
+  text(p.el.querySelector('h2'),AtlasGroups.caption(group));
+  const lineage=p.el.querySelector('.lineage');
+  lineage.hidden=group.mode!=='checkpoint';
+  if(!lineage.hidden)text(lineage,AtlasGroups.lineage(l)+(l.target_gate?' → '+(stages[l.target_gate]||l.target_gate):''));
   const statusLabel=l.recovery?.active && l.status==='running'?'자동 복구 중':(labels[l.status]??l.status);
-  text(p.el.querySelector('.status'),[statusLabel,Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
+  text(p.el.querySelector('.status'),[statusLabel,group.mode!=='checkpoint'&&Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
   const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
   text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
   const ended=l.ended_at||l.finished_at||(['stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
@@ -219,9 +227,19 @@ function show(side){
  detailLane=l?.lane||side;
  detailVersion=l?laneVersion(l):side==='history'?JSON.stringify(state.completed):perf.sampled_at;
  const line=(name,value)=>{const h=document.createElement('h3'),p=document.createElement('p');text(h,name);text(p,value);body.append(h,p)};
- text($('#dialog h2'),l?'시연 '+l.demo+' · '+side.toUpperCase():'수집 이력');
+ text($('#dialog h2'),l?AtlasGroups.caption(AtlasGroups.identify(l))+' · Atlas '+l.demo:'수집 이력');
  if(l){
-  if(l.experiment){
+  const group=AtlasGroups.identify(l);
+  if(group.mode==='checkpoint'){
+   line('복원 출발점',AtlasGroups.lineage(l));
+   for(const [run,title] of [[l.source_continuation_run,'직전 복원 시연'],[l.source_run,'최초 수집 시연']]){
+    const href=AtlasGroups.galleryLink(run);
+    if(href){const a=document.createElement('a');a.href=href;a.textContent=title+' · '+run+' ↗';body.append(a)}
+   }
+   if(l.target_gate)line('검증 목표',stages[l.target_gate]||l.target_gate);
+   line('평가 범위','복원 이후 신규 전이와 단계 검증');
+  }
+  if(l.experiment && group.mode!=='checkpoint'){
    const e=l.experiment, roles={development:'개발 시드',heldout:'선정에 쓰지 않은 시드',collection:'현재 채택 방법 수집'};
    line('비교 조건',(roles[e.role]||e.role)+' · '+(e.arm==='candidate'?'후보':'기준')+' · 첫 운반 최대 '+e.first_transport_max_steps+'스텝');
    if(l.recipe_summary)line('비교할 동작',l.recipe_summary);
@@ -251,7 +269,7 @@ function show(side){
   if(l.repeated_failures)line('반복 실패 검증',[failures[l.failure_mode]||l.failure_mode||'동일 검증',l.repeated_failures+'회']);
   if(l.reviewer_calls!=null)line('독립 검토 누계',l.reviewer_calls+'회'+(l.reviewer_wall_s==null?'':' · '+Number(l.reviewer_wall_s).toFixed(1)+'초'));
   line('모델 · 추론 강도',[l.model||'gpt-6.2-astra',l.effort||'ultra']);line('모델 호출 횟수',l.actor_calls);
-  line('최근 시뮬레이터 명령 처리 (초)',l.last_dispatch_wall_s);line('로컬 평가',l.score);
+  line('최근 시뮬레이터 명령 처리 (초)',l.last_dispatch_wall_s);if(group.mode!=='checkpoint')line('로컬 평가',l.score);
   for(const h of (l.history||[]).slice(-12).reverse())line(h.step+' 전이',h.text);
  }else if(side==='performance'){
   text($('#dialog h2'),'실행 성능');
@@ -287,7 +305,7 @@ function show(side){
   if(attempts.length)line('종료 기록',new Set(attempts.map(h=>h.demo)).size+'개 시연 · '+attempts.length+'개 시도 · 시연 번호 내림차순');
   for(const h of attempts){
    const attempt=attemptNumber(h);
-   line('시연 '+h.demo+(attempt?' · 시도 '+attempt:'')+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
+   line(AtlasGroups.caption(AtlasGroups.identify(h))+' · Atlas '+h.demo+(attempt?' · 시도 '+attempt:'')+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
    recoveryDetails(line,h.recovery);
    if(h.observation)line('종료 관측',h.observation);
    if(h.evaluation_valid===true)line('최종 평가',h.score+'/50 · 착의 성공 '+(h.dressing_success?'확인':'미달'));
