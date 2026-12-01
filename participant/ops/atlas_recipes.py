@@ -49,6 +49,21 @@ BASE = 'transport-20'
 SHORT = 'transport-5'
 
 
+def assignment_label(role, arm, factor, transport_limit):
+    """Describe the maneuver assigned to this arm in operator-facing records."""
+    if role == 'collection':
+        return '기본 수집'
+    if factor == BILATERAL_WRIST:
+        if arm == 'baseline':
+            return '기준 · 한 손씩 소매에 진입해 손목 정착'
+        return '후보 · 양 손목에 노란 밑단 정렬 후 한 손씩 소매 진입'
+    if arm == 'baseline':
+        if factor == 'transport_short' and type(transport_limit) is int:
+            return f'기준 · 첫 운반 최대 {transport_limit}전이'
+        return '기준 · 현재 채택한 동작'
+    return '후보 · ' + HYPOTHESES[factor][1]
+
+
 def catalog(study):
     return study.setdefault('recipes', {
         BASE: dict(id=BASE, transport_limit=20, factors=[]),

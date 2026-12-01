@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
 from participant.ops.atlas_gallery import METHODS, REASONS, RUN_ID
-from participant.ops.atlas_recipes import HYPOTHESES
+from participant.ops.atlas_recipes import HYPOTHESES, assignment_label
 
 ROOT = Path(__file__).resolve().parents[2]
 KST = ZoneInfo('Asia/Seoul')
@@ -136,11 +136,10 @@ def table_row(out, row):
     plan = METHODS[method] if type(method) is int and 0 <= method < len(METHODS) else '미기록'
     plan = plan.removeprefix('같은 시드 ')
     experiment = row.get('experiment') or {}
-    hypothesis = HYPOTHESES.get(experiment.get('hypothesis_id'))
-    if method in (9,10) and hypothesis and experiment.get('role') != 'collection':
-        plan = ('기준 · ' if method == 9 else '후보 · ') + hypothesis[1]
-    elif method in (9,10) and experiment.get('role') == 'collection':
-        plan = '기본 수집'
+    factor = experiment.get('hypothesis_id')
+    if method in (9,10) and (factor in HYPOTHESES or experiment.get('role') == 'collection'):
+        arm = experiment.get('arm') or ('baseline' if method == 9 else 'candidate')
+        plan = assignment_label(experiment.get('role'), arm, factor, experiment.get('first_transport_max_steps'))
     goal = {'elbows':'양 팔꿈치 정착', 'full_dressing':'최종 착의'}.get(row.get('goal'))
     if goal:
         plan += f' · 목표 {goal}'
