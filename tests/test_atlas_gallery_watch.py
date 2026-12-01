@@ -128,6 +128,13 @@ class GalleryWatchTest(unittest.TestCase):
         self.assertTrue(self.sync([aborted]))
         self.assertEqual([r['id'] for r in self.site.doc['demos'][0]['attempts']], [observed['run_id']])
 
+    def test_operator_stop_with_only_the_inherited_stage_is_not_target_progress(self):
+        entry = dict(first=0, last=0, start_mode='checkpoint', source_gate='carried_to_hands',
+                     verified_stage='carried_to_hands', target_gate='one_wrist')
+        self.assertTrue(watch.gallery.retractable_start(entry))
+        self.assertFalse(watch.gallery.retractable_start({**entry, 'verified_stage': 'one_wrist'}))
+        self.assertFalse(watch.gallery.retractable_start({**entry, 'start_only_observation': True}))
+
     def test_restart_after_cas_race_reuses_staged_encode_and_preserves_remote_only_attempt(self):
         row = self.row(9)
         (self.root / (row['run_id'] + '.mp4')).write_bytes(b'ready')

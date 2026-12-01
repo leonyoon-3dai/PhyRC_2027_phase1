@@ -1,7 +1,7 @@
 """Append closed Atlas attempts to an owner-private, static gallery.
 
-Run against a copy of atlas-live/state.json and its runs/ directory. Keep
-catalog.json when appending: a previous entry can outlive its source GPU host.
+Use the private atlas/campaign.json ledger and atlas-live/runs/ media directory.
+Keep catalog.json when appending because archived runs can outlive their GPU host.
 """
 import argparse
 from collections import defaultdict
@@ -162,7 +162,7 @@ def summary(row, rid):
                   scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
     if row.get('group_id') in ('G2', 'G3'):
         for key in ('group_id', 'display_id', 'start_mode', 'bridge', 'source_run', 'source_continuation_run', 'source_gate',
-                    'source_checkpoint_step', 'target_gate', 'verified_stage'):
+                    'source_checkpoint_step', 'target_gate', 'verified_stage', 'start_only_observation'):
             if row.get(key) is not None:
                 record[key] = row[key]
     observation = row.get('observation')
@@ -184,8 +184,11 @@ def validated_summary(row):
 
 def retractable_start(entry):
     """Only a media-free zero-transition placeholder can be corrected from the private ledger."""
+    stage = entry.get('verified_stage')
+    source_only = entry.get('start_mode') == 'checkpoint' and stage == entry.get('source_gate') and stage != entry.get('target_gate')
     return (entry.get('first') == entry.get('last') == 0 and not entry.get('scoreValid') and
-            not any(entry.get(k) for k in ('gif', 'poster', 'mp4', 'frames', 'verified_stage', 'start_only_observation')))
+            (not stage or source_only) and
+            not any(entry.get(k) for k in ('gif', 'poster', 'mp4', 'frames', 'start_only_observation')))
 
 
 def video_fields(entry, source, dest, assets):

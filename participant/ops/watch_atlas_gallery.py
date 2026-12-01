@@ -87,7 +87,7 @@ def merge_closeout(previous, entry, row):
         result['start'] = entry['start']
     if entry.get('group_id'):
         for key in ('group_id', 'display_id', 'start_mode', 'bridge', 'source_run', 'source_continuation_run', 'source_gate',
-                    'source_checkpoint_step', 'target_gate', 'verified_stage'):
+                    'source_checkpoint_step', 'target_gate', 'verified_stage', 'start_only_observation'):
             if key in entry:
                 result[key] = entry[key]
         if entry.get('start_mode') == 'checkpoint':
