@@ -223,6 +223,27 @@ class Experiment(unittest.TestCase):
                 atlas.update_window(data)
                 self.assertFalse(atlas.DRAIN.exists())
 
+    def test_explicit_resume_opens_a_new_continuous_window_for_prepared_retries(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = dict(ATLAS=root, LIVE=root/'live', LEDGER=root/'campaign.json', DRAIN=root/'drain.json')
+            with patch.multiple(atlas, **paths), patch('sys.argv', ['scheduler', '--resume']):
+                atlas.write(atlas.DRAIN, {'reason':'operator_requested'})
+                data = dict(group_protocol=atlas.groups.PAIRED_PROTOCOL,
+                            lanes=[dict(fresh(side), branch_round=8) for side in ('left','right')],
+                            collection_window=dict(id='old',status='drained',mode='until_feedback'))
+                atlas.write(atlas.LEDGER,data)
+                atlas.update_window(data)
+                self.assertEqual(data['collection_window']['status'],'drained')
+                atlas.main()
+                self.assertFalse(atlas.DRAIN.exists())
+                atlas.update_window(data)
+                self.assertEqual(data['collection_window']['status'],'armed')
+                atlas.start_window(data,'test-run')
+                self.assertEqual(data['collection_window']['status'],'running')
+                self.assertIsNone(data['collection_window']['deadline_at'])
+                self.assertEqual(data['past_collection_windows'][0]['id'],'old')
+
     def test_queued_migration_skips_inflight_and_existing_run_spec(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -26,6 +26,158 @@ def cue(left=None,right=None,comparison=False):
 
 
 class ForearmDrawTests(unittest.TestCase):
+    def test_same_white_stripe_narrows_across_actions_then_yellow_hem_covers_after_settle(self):
+        with TemporaryDirectory() as tmp,patch.object(practice,'OUT',Path(tmp)):
+            folder=practice.OUT/'atlas-continuations/atlas-demo0047-a01'
+            (folder/'frames').mkdir(parents=True)
+            for step in range(13):
+                (folder/'frames'/f'{step:06d}.jpg').write_bytes(f'five cameras at {step}'.encode())
+            action=np.zeros((2,9));action[0,4]=-.1
+            decision=dict(purpose=forearm.PURPOSE,side='left_wrist',prediction='follow same white stripe')
+            w=dict(ordinal=2,before='visible',immediate='visible',settled='visible',
+                gap_after_motion='narrower',gap_after_settle='narrower',same_yellow_hem_and_stripe=True,
+                body_registered=True,other_occlusion_excluded=True,same_anchor_gap_retained=False,
+                reference_ordinal=0,reference_covered_in_all_panels=False,views=observation()['views'])
+            def proof(**changes):
+                return cue(dict(observation(-1,-1,-1),white_stripe=dict(w,**changes)))
+            report=dict(target='one_wrist',source_gate='carried_to_hands',start_levels=dict.fromkeys(forearm.SIDES,0))
+            def run(start,review,delta=.001):
+                with patch.object(branch,'check_views',return_value=review) as judge:
+                    result=branch.interval(folder,{},report,decision,start,start+2,start+4,action,{'grasp_pose_base':[[delta,0,0],[0,0,0]]})
+                return result,[p.name for p in judge.call_args.args[1]]
+            first,_=run(0,proof())
+            self.assertEqual(first['white_stripe_progress']['left_wrist']['state'],'narrowing')
+            self.assertFalse(first['branch_advance'])
+            self.assertFalse(first['white_stripe_progress']['left_wrist']['cumulative'])
+            second,frames=run(4,proof(gap_after_motion='unchanged',gap_after_settle='unchanged',same_anchor_gap_retained=True))
+            self.assertEqual(frames,['000004.jpg','000006.jpg','000008.jpg','000000.jpg'])
+            self.assertTrue(second['white_stripe_progress']['left_wrist']['cumulative'])
+            self.assertFalse(second['branch_advance'])
+            self.assertFalse(second['white_stripe_progress']['left_wrist']['new_narrowing'])
+            # Beyond the 70-transition floor, an additional registered advance can extend the same episode.
+            budget=dict(applied=20,draw_limit=20,decision_limit=21,draw_window_transitions=80)
+            def extend(review):
+                forearm.renew_narrowing(budget,dict(review,applied_draw={'measured':True}),'left_wrist',21)
+            extend(second)
+            self.assertNotIn('narrowing_extensions',budget)
+            fresh,_=run(4,proof(same_anchor_gap_retained=True))
+            self.assertFalse(fresh['branch_advance'])
+            self.assertEqual(fresh['white_stripe_frame_sha256']['4'],branch.sources.sha256(folder/'frames/000004.jpg'))
+            extend(fresh)
+            extend(fresh)
+            self.assertEqual((budget['draw_limit'],budget['decision_limit'],budget['narrowing_extensions']),(28,33,1))
+            crossed,_=run(8,proof(immediate='partly_covered',settled='yellow_hem_covers',same_anchor_gap_retained=True))
+            finding=crossed['white_stripe_progress']['left_wrist']
+            self.assertEqual((finding['state'],finding['ordinal']),('covered',2))
+            self.assertTrue(crossed['white_stripe_advance'] and crossed['branch_advance'])
+            self.assertFalse(crossed['forearm_advance'])
+            self.assertEqual(crossed['earned_forearm_positions'],forearm.EMPTY)
+            self.assertEqual((crossed['earned_gate'],crossed['verdict']),('carried_to_hands','uncertain'))
+            earned=crossed['covered_white_stripes']
+            self.assertEqual(branch.sources.stripe_frames(practice.OUT,earned)['left_wrist'],folder/'frames/000008.jpg')
+            for changes in (dict(ordinal=0),dict(before='unobservable'),dict(immediate='unobservable'),
+                    dict(views=['robot_0_head']),dict(same_yellow_hem_and_stripe=False),
+                    dict(body_registered=False),dict(other_occlusion_excluded=False)):
+                invalid,_=run(0,proof(settled='yellow_hem_covers',**changes))
+                self.assertFalse(invalid['branch_advance'],changes)
+            motionless,_=run(0,proof(settled='yellow_hem_covers'),delta=0)
+            self.assertFalse(motionless['branch_advance'])
+            run(0,proof())
+            switched,_=run(4,proof(ordinal=3,same_anchor_gap_retained=True,gap_after_motion='unchanged',gap_after_settle='unchanged'))
+            self.assertEqual(switched['white_stripe_progress']['left_wrist']['state'],'unchanged')
+            self.assertFalse(switched['white_stripe_progress']['left_wrist']['cumulative'])
+            report['best_covered_white_stripes']=earned
+            missed,_=run(8,proof(ordinal=3,settled='yellow_hem_covers',reference_ordinal=1,reference_covered_in_all_panels=True))
+            self.assertFalse(missed['branch_advance'])
+            (folder/'frames/000008.jpg').write_bytes(b'substituted')
+            with self.assertRaisesRegex(ValueError,'native boundary'):
+                run(8,proof())
+
+    def test_physical_draw_window_excludes_other_ticks_and_continues_on_retained_gain(self):
+        def pose(step):
+            xyz=[[step*.001,0,1,1,0,0,0]]*2
+            return dict(simulation_time_s=step*.05,base_pose_world=xyz,grasp_pose_base=xyz,gripper_close_command=[True,True])
+        for gain_at_floor in (False,True):
+            with self.subTest(gain_at_floor=gain_at_floor),TemporaryDirectory() as tmp:
+                folder=Path(tmp)
+                frames=folder/'frames'
+                frames.mkdir()
+                class Sim:
+                    observation_step=0
+                    def dispatch(self,tool,args):
+                        if tool=='act':
+                            self.observation_step+=args['steps']
+                            (frames/f'{self.observation_step:06d}.jpg').write_bytes(b'boundary')
+                            return dict(active=True,observation=pose(self.observation_step))
+                        if tool=='save_checkpoint':
+                            return dict(checkpoint=dict(observation_step=self.observation_step,simulation_time_s=self.observation_step*.05))
+                        return {}
+                blocked=cue(dict(observation(),path_clear=False),dict(observation(),path_clear=False))
+                report=dict(branch_source=True,run_id='trial',target='one_wrist',source_check=blocked,
+                            wrist_policy=micro.VERSION,source_reference_frame='old.jpg',max_decisions=12)
+                def decide(prompt,images,schema):
+                    summary=report['draw_summary']
+                    number=report.get('decision_count',0)
+                    completed=summary['applied']
+                    side=forearm.SIDES[completed%2]
+                    a=np.zeros((2,9))
+                    purpose='observe' if number==0 else 'recover' if number==1 else forearm.PURPOSE
+                    steps=1
+                    if purpose=='recover':
+                        a[0,4]=-.05
+                    if purpose==forearm.PURPOSE:
+                        steps=4 if completed%2 else 2
+                        if number!=2:  # Reject a draw labeled as motion with all-zero commands.
+                            a[completed%2,4]=-.10
+                    return dict(decision=dict(steps=steps,side=side,purpose=purpose,proof_robot=completed%2,
+                        prediction='follow the supported edge to the next stripe',reason='visible clearance',
+                        source_contact='retained',views=observation()['views'],**{'continue':True},
+                        action={r:dict(zip(named_actions.CHANNELS,row.tolist())) for r,row in zip(named_actions.ROBOTS,a)}))
+                def review(folder,source,report,decision,start,immediate,settled,action,physical):
+                    summary=report['draw_summary']
+                    newly_retained=gain_at_floor and summary['draw_window_transitions']==70
+                    return dict(blocked if decision['purpose']=='observe' else cue(),verdict='uncertain',
+                        forearm_advance=newly_retained,branch_advance=newly_retained,earned_gate='carried_to_hands',
+                        earned_forearm_positions=dict(left_wrist=.21,right_wrist=.23))
+                sim=Sim()
+                items=[]
+                actor=Mock()
+                actor.invoke.side_effect=decide
+                with patch.object(practice,'wait_for_fresh'),patch.object(gates,'prepare_observation',return_value=({},[])),patch(
+                        'participant.ops.atlas_visual_skills.context',return_value=('',[],[])),patch.object(branch,'interval',side_effect=review):
+                    outcome=gates.run_decisions(folder,dict(gate='carried_to_hands'),actor,sim,pose(0),report,items)
+                self.assertEqual(outcome,'budget_exhausted')
+                self.assertEqual(report['closure_reason'],'draw_window_without_further_progress')
+                summary=report['draw_summary']
+                applied=[i for i in items if i['decision']['purpose']==forearm.PURPOSE and 'applied_action' in i]
+                self.assertEqual(summary['minimum_draw_transitions'],70)
+                self.assertEqual(summary['applied'],22 if gain_at_floor else 14)
+                self.assertEqual(summary['active_draw_transitions'],sum(i['action_end_step']-i['start_step'] for i in applied))
+                self.assertEqual(summary['draw_settle_transitions'],2*len(applied))
+                self.assertEqual(summary['draw_window_transitions'],110 if gain_at_floor else 70)
+                self.assertEqual(sim.observation_step,summary['draw_window_transitions']+6)
+                self.assertIn('held_without_motion',items[2])
+                self.assertTrue(all(i['independent_review'] for i in applied))
+                self.assertEqual(summary['extensions'],int(gain_at_floor))
+
+    def test_partial_draw_and_settle_receipts_count_only_new_acknowledged_ticks(self):
+        summary=dict(attempts=[],applied=0,settled=0,active_draw_transitions=0,draw_settle_transitions=0)
+        with self.assertRaises(ValueError):
+            forearm.record_draw_ack(summary,'left_wrist',48,48)
+        forearm.record_draw_ack(summary,'left_wrist',48,49)
+        self.assertEqual((summary['draw_window_transitions'],summary['settled']),(1,0))
+        forearm.record_draw_ack(summary,'left_wrist',48,50)
+        forearm.record_draw_ack(summary,'left_wrist',48,50,51)
+        forearm.record_draw_ack(summary,'left_wrist',48,50,51)
+        self.assertNotIn('settled_step',summary['attempts'][0])
+        self.assertEqual((summary['draw_window_transitions'],summary['settled']),(3,0))
+        forearm.record_draw_ack(summary,'left_wrist',48,50,52,complete=True)
+        forearm.record_draw_ack(summary,'left_wrist',48,50,52,complete=True)
+        # Even a longer neutral hold at that same draw boundary cannot raise the credit past two.
+        forearm.record_draw_ack(summary,'left_wrist',48,50,60,complete=True)
+        self.assertEqual((summary['active_draw_transitions'],summary['draw_settle_transitions']),(2,2))
+        self.assertEqual((summary['applied'],summary['settled'],summary['draw_window_transitions']),(1,1,4))
+
     def test_retained_new_stations_renew_both_windows_without_limit_on_continuing_progress(self):
         summary=dict(progress_positions=forearm.EMPTY.copy(),extensions=0,draw_limit=8,decision_limit=12,applied=0)
         for i in range(1,16):
@@ -133,6 +285,20 @@ class ForearmDrawTests(unittest.TestCase):
                 (a,dict(cue=cue(dict(observation(),draped_at_wrist=False))))):
             with self.assertRaises(ValueError):
                 micro.validate(vector,2,**dict(args,**kwargs))
+
+    def test_unmeasured_draw_needs_a_changed_feasible_test(self):
+        action=np.zeros((2,9));action[0,4]=-.06
+        reviewed=cue(right=dict(observation(),path_clear=False))
+        reviewed.update(action_side='left_wrist',applied_draw=dict(robot=0,axis='arm_extension',
+                        amount=-.06,steps=1,measured=False))
+        args=dict(purpose=forearm.PURPOSE,side='left_wrist',cue=reviewed,previous_side='left_wrist',
+                  closed_grips=[True,True],draw_enabled=True)
+        with self.assertRaisesRegex(ValueError,'increase the magnitude'):
+            micro.validate(action,1,**args)
+        micro.validate(action,2,**args)
+        micro.validate(action*2,1,**args)
+        reviewed['applied_draw']['measured']=True
+        micro.validate(action,1,**args)
 
     def test_position_is_measured_against_stripes_and_cold_requires_all_panels(self):
         self.assertEqual(cue(comparison=True)['forearm_positions']['left_wrist'],.2)

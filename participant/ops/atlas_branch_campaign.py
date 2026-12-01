@@ -11,10 +11,10 @@ METHODS = ('trace_cuff_edge', 'slacken_then_insert', 'protect_seated_side')
 RECONSTRUCTED_35 = 'atlas-branches/reconstructed/35-terminal-000009/source.json'
 
 
-def assignment(number, side, relative, out, fresh, load_source, *, allow_pending=False):
+def assignment(number, side, relative, out, fresh, load_source, *, allow_pending=False, attempt=1):
     index = SIDES.index(side)
     demo = groups.FIRST_PAIR + 2 * (number - 1) + index
-    row = fresh(side, demo, 9, 'next_gate')
+    row = fresh(side, demo, 9, 'next_gate', attempt)
     groups.regroup(row)
     row.update(branch_round=number, branch_source=relative,
                continuation_method=METHODS[(number - 1 + index) % len(METHODS)], seed=None, fresh_evaluation=False)
@@ -64,24 +64,40 @@ def activate(data, started, out, fresh, load_source, stamp):
 
 
 def set_pair_sources(data, parents, started, out, fresh, load_source, stamp):
-    """Record the operator's selected donor while both next assignments remain untouched."""
+    """Stage the selected donors, keeping reset-only stopped attempts in the historical ledger."""
     if data.get('group_protocol') != groups.PAIRED_PROTOCOL:
         raise ValueError('Paired collection required')
     current = sorted(data['lanes'], key=lambda r: SIDES.index(r['lane']))
     if (len(current) != 2 or [r['lane'] for r in current] != list(SIDES)
-            or any(r['status'] != 'queued' or r.get('started_at') or r['run_id'] in started for r in current)
             or current[0]['branch_round'] != current[1]['branch_round']):
-        raise ValueError('Both next-round assignments must be unstarted')
-    if list(parents) == [r['branch_source'] for r in current]:
+        raise ValueError('Both lanes must belong to the same paired round')
+    history = {r['run_id']:r for r in data['completed']}
+    def stopped_before_motion(row):
+        archived = history.get(row['run_id'],{})
+        return (row['status']=='waiting_peer' and archived.get('status')=='closed'
+                and archived.get('step')==0 and archived.get('reason')=='planned_shutdown'
+                and groups.technical_only(archived))
+    reset_only = (data.get('collection_window',{}).get('status')=='drained'
+                  and all(stopped_before_motion(row) for row in current))
+    if not reset_only and any(r['status']!='queued' or r.get('started_at') or r['run_id'] in started for r in current):
+        raise ValueError('Both next-round assignments must be unstarted or drained before motion')
+    if not reset_only and list(parents) == [r['branch_source'] for r in current]:
         return
     number = current[0]['branch_round']
-    new = [assignment(number, side, path, out, fresh, load_source, allow_pending=True)
-           for side, path in zip(SIDES, parents, strict=True)]
-    if [r['run_id'] for r in new] != [r['run_id'] for r in current]:
-        raise ValueError('Source selection cannot change reserved demonstration IDs')
+    new = [assignment(number, r['lane'], path, out, fresh, load_source, allow_pending=True,
+                      attempt=r['attempt']+int(reset_only)) for r,path in zip(current,parents,strict=True)]
+    for old,row in zip(current,new,strict=True):
+        if row['demo']!=old['demo'] or row['display_id']!=old['display_id']:
+            raise ValueError('Source selection cannot change reserved demonstration IDs')
+        if reset_only:
+            rid=row['run_id']
+            if rid in history or rid in started or any((out/root/rid).exists() for root in ('atlas/runs','collections','atlas-continuations')):
+                raise ValueError('Selected retry already has historical artifacts')
+            row['parent_run_id']=old['run_id']
     data.setdefault('operator_branch_sources', []).append(dict(
         branch_round=number, at=stamp(), runs=[r['run_id'] for r in new], prior_sources=[r['branch_source'] for r in current],
-        sources=list(parents), source_identities=[r.get('source_identity_sha256') for r in new]))
+        sources=list(parents), source_identities=[r.get('source_identity_sha256') for r in new],
+        prior_runs=[r['run_id'] for r in current]))
     data['lanes'] = new
 
 

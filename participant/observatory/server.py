@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from participant.ops.atlas_media import replay
 from participant.ops import atlas_visual_feedback as visual_feedback
+from participant.ops import atlas_draw_counts as draw_counts
 from participant.observatory.host_metrics import snapshot as host_snapshot
 
 OUT = ROOT / "output"
@@ -122,11 +123,17 @@ async def get(request):
     hdr = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
     if route in ("/gallery", "/gallery/"):
         raise web.HTTPFound("https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/")
+    if route == "/live/state.json":
+        try:
+            state = await asyncio.to_thread(draw_counts.live_state, OUT)
+        except FileNotFoundError:
+            raise web.HTTPNotFound() from None
+        return web.json_response(state, headers=hdr)
     if route == "/live/performance.json":
         return web.json_response(DATA, headers=hdr)
     if route in ("/", "/index.html", "/mobile.html", "/app.js", "/groups.js", "/style.css", "/visual-feedback.js", "/visual-feedback.css"):
         path = UI / (route[1:] or "index.html")
-    elif re.fullmatch(r"/live/(state\.json|(left|right)\.(jpg|mp4))", route):
+    elif re.fullmatch(r"/live/(left|right)\.(jpg|mp4)", route):
         path = OUT / "atlas-live" / Path(route).name
     elif match := re.fullmatch(r"/live/frames/(atlas-demo[0-9]{4,}-a[0-9]{2,})/(original|prefix|suffix)/(0|[1-9][0-9]{0,5})\.jpg", route):
         try:

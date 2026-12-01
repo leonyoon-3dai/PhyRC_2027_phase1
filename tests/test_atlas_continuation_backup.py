@@ -15,6 +15,66 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_selected_recorded_terminal_is_bound_to_the_requested_number_and_real_step(self):
+        folder = 'output/atlas-branches/selected/'
+        for name in ('37-terminal-000009','45-terminal-000043','46-terminal-000042'):
+            self.assertTrue(backup.safe(folder+name+'.json'))
+        for name in ('45-terminal-000042','46-terminal-000043','47-terminal-000000','actor.log'):
+            self.assertFalse(backup.safe(folder+name+'.json'))
+
+    def test_full_span_audit_and_cross_run_stripe_use_only_hash_bound_native_frames(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory, names = next(iter(backup.SPAN_AUDITS.items()))
+            audit = root/directory
+            audit.mkdir(parents=True)
+            run = audit.parent.name
+            steps = backup.SPAN_CASES[run]
+            original = root/'output/atlas-continuations'/run
+            (original/'frames').mkdir(parents=True)
+            command = [[0.0]*9,[0.0]*9]
+            command[0][0]=0.12
+            decision = dict(purpose='draw_elbowward',side='right_wrist')
+            action = dict(zip(('start_step','action_end_step','settled_step'),steps[1:]))
+            action.update(decision=decision,applied_action=command)
+            (original/'actions.json').write_text(json.dumps([action]))
+            (original/'report.json').write_text(json.dumps(dict(acknowledged_steps=steps[-1])))
+            frames=[]
+            for step in steps:
+                native = original/'frames'/f'{step:06d}.jpg'
+                native.write_bytes(str(step).encode())
+                name=f'frame-{step:06d}.jpg'
+                (audit/name).write_bytes(native.read_bytes())
+                frames.append(dict(file=name,step=step,original_file=native.relative_to(root/'output').as_posix(),
+                                   sha256=backup.digest(native)))
+            inputs=dict(schema='phyrc-independent-full-span-wrist-audit-v1',run_id=run,registered_step=0,
+                        command_boundaries=list(steps[1:]),side='right_wrist',frames=frames,official_evaluation=False,
+                        simulation_started=False,user_observations_supplied=False,
+                        immutable_action_sha256=hashlib.sha256((json.dumps(command,separators=(',',':'))+'\n').encode()).hexdigest())
+            (audit/'inputs.json').write_text(json.dumps(inputs))
+            (audit/'review.json').write_text(json.dumps(dict(inputs,status='reviewed',verdict={})))
+            check=dict(run=45,steps=steps,camera='robot_1_head',input_sha256=backup.digest(audit/'inputs.json'),
+                       sides={side:[dict(step=step) for step in steps] for side in ('image_left','image_right')})
+            (audit/'white-stripe-check.json').write_text(json.dumps(check))
+            (audit/'reviewer.log').write_text('private runtime material')
+            descriptor=root/'output/atlas-continuations/atlas-demo0047-a01/end-source.json'
+            descriptor.parent.mkdir()
+            descriptor.write_text(json.dumps(dict(covered_white_stripes=dict(right_wrist=dict(
+                ordinal=1,run_id=run,step=steps[-1],sha256=frames[-1]['sha256'])))))
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]):
+                files,_=backup.snapshot({},root/'staged')
+            self.assertEqual({n for n in files if n.startswith(directory)}, {f'{directory}/{name}' for name in names})
+            self.assertFalse(backup.safe(f'{directory}/reviewer.log'))
+            self.assertEqual(len(backup.span_evidence(root,files)),7)
+            backup.verify_stripe_members(root,files)
+            missing=dict(files)
+            del missing['output/'+frames[-1]['original_file']]
+            with self.assertRaisesRegex(ValueError,'pinned snapshot'):
+                backup.verify_stripe_members(root,missing)
+            (audit/'white-stripe-check.json').write_text(json.dumps(dict(check,input_sha256='0'*64)))
+            with self.assertRaisesRegex(ValueError,'Full-span audit provenance'):
+                backup.span_evidence(root,files)
+
     def test_separate_timeout_review_only_archives_original_frames_and_public_verdict(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -8,6 +8,7 @@ from unittest.mock import Mock,patch
 from types import SimpleNamespace
 
 import numpy as np
+import h5py
 
 from participant.ops import atlas_branch as branch, atlas_branch_source as sources
 from participant.ops import atlas_restore_practice as practice
@@ -27,6 +28,34 @@ def reviewed(left=0,right=0):
 
 
 class BranchTests(unittest.TestCase):
+    def test_draw_floor_audits_only_dispatched_draws_and_their_own_settling(self):
+        command = np.zeros((2, 9), dtype='float32')
+        command[1, 4] = -.12
+        draw = dict(decision={'purpose':'draw_elbowward'}, applied_action=command.tolist())
+        actions = [dict(decision={'purpose':'draw_elbowward'}, held_without_motion='replan'),
+                   dict(decision={'purpose':'observe'}, start_step=0, action_end_step=1, settled_step=3),
+                   dict(draw, start_step=3, action_end_step=5, settled_step=7),
+                   dict(draw, start_step=7, action_end_step=8, settle_ack_step=9)]
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)/'rollout'
+            folder.mkdir()
+            with h5py.File(folder/'policy.hdf5','w') as capture:
+                recorded = capture.create_dataset('data/demo_0/actions', (9,18), dtype='float32')
+                recorded[3:5] = command.reshape(18)
+                recorded[7] = command.reshape(18)
+            expected = dict(active_draw_transitions=3, draw_settle_transitions=3, draw_window_transitions=6)
+            report = dict(draw_summary=dict(expected, minimum_draw_transitions=70))
+            def qc():
+                with patch.object(branch,'validate_capture',return_value=dict(quality_passed=True, errors=[])):
+                    return branch.validate_suffix(folder.parent,report,actions)
+            self.assertEqual(qc()['draw_window'],expected)
+            report['draw_summary']['draw_window_transitions']=8
+            self.assertFalse(qc()['quality_passed'])
+            with h5py.File(folder/'policy.hdf5','r+') as capture:
+                capture['data/demo_0/actions'][5] = command.reshape(18)
+            report['draw_summary'].update(expected)
+            self.assertFalse(qc()['quality_passed'])
+
     def test_terminal_slot_is_held_before_finish_at_zero_partial_and_review_error_boundaries(self):
         from participant.collection import checkpoint
         from participant.collection.boundary import Operator
@@ -309,8 +338,9 @@ class BranchTests(unittest.TestCase):
         @contextmanager
         def reset(*args,**kwargs):
             yield Cold(),pose
-        for allowed,stage in ((False,'carried_to_hands'),(True,'carried_to_hands'),(True,'full_dressing_visual')):
-            with self.subTest(allowed=allowed,stage=stage), TemporaryDirectory() as tmp:
+        for allowed,stage,stripe_ok in ((False,'carried_to_hands',None),(True,'carried_to_hands',None),
+                (True,'full_dressing_visual',None),(False,'carried_to_hands',False),(True,'carried_to_hands',True)):
+            with self.subTest(allowed=allowed,stage=stage,stripe_ok=stripe_ok), TemporaryDirectory() as tmp:
                 out=Path(tmp)
                 folder=out/'atlas-continuations/atlas-demo0033-a01'
                 source_file=out/'atlas-branches/sources/26-prefix-239.json'
@@ -332,6 +362,17 @@ class BranchTests(unittest.TestCase):
                 r=dict(acquired_checkpoint=receipt,acquired_public_pose=pose,last_review=dict(
                        earned_gate=stage,wrist_levels=levels))
                 p=dict(verified_support=True,target_attained=True,wrist_levels=levels if allowed else dict.fromkeys(micro.SIDES,0))
+                if stripe_ok is not None:
+                    shown=folder/'frames/000001.jpg'
+                    shown.write_bytes(b'white stripe formerly visible before draw')
+                    landmarks={'left_wrist':dict(ordinal=2,run_id=folder.name,step=1,sha256=sources.sha256(shown))}
+                    r['last_review']['covered_white_stripes']=landmarks
+                    cams=['robot_0_head','robot_0_wrist']
+                    p.update(views=cams,wrist_levels=levels,forearm_evidence={'left_wrist':dict(views=cams,
+                        evidence='same anatomical second stripe covered through both views at every readback',
+                        edge_kind='hem',edge_traced_on_limb=True,retained_after_settle=True,white_stripe=dict(
+                        views=cams,same_yellow_hem_and_stripe=True,body_registered=True,other_occlusion_excluded=True,
+                        reference_ordinal=2 if stripe_ok else 1,reference_covered_in_all_panels=True))})
                 with (patch.object(practice,'OUT',out),patch.object(practice,'simulation',side_effect=reset),
                       patch.object(practice,'check_window'),patch.object(practice,'panel',side_effect=
                       lambda d,n,*_: (d/n).write_bytes(n.encode())),patch.object(branch,'check_views',return_value=p),
@@ -342,6 +383,13 @@ class BranchTests(unittest.TestCase):
                         f=out/r['verified_end_source']
                         data=sources.read_source(f)
                         self.assertEqual(data['wrist_levels'],levels)
+                        if stripe_ok:
+                            self.assertEqual(data['covered_white_stripes'],landmarks)
+                            changed=shown.read_bytes()
+                            shown.write_bytes(b'unrelated nearby white stripe')
+                            with self.assertRaisesRegex(ValueError,'native boundary'):
+                                sources.read_source(f)
+                            shown.write_bytes(changed)
                         practice.write(f,dict(data,garment_entry_levels={'left_wrist':2,'right_wrist':0}))
                         with self.assertRaisesRegex(ValueError,'independent'):
                             sources.read_source(f)

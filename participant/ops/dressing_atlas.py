@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 from participant.ops import atlas_experiment as experiment
 from participant.ops import atlas_groups as groups
 from participant.ops import atlas_terminal_record as terminal
+from participant.ops import atlas_draw_counts as draw_counts
 from participant.ops import atlas_branch_campaign as branches
 from participant.ops import atlas_recipes as recipes
 from participant.collection import atlas_presentation
@@ -337,6 +338,9 @@ def audit_pre_terminal_branches(data):
 
 def branch_review_fields(state):
     fields = {}
+    draw = draw_counts.compact(state.get('draw_summary'), state.get('step'))
+    if draw is not None:
+        fields['draw_summary'] = draw
     slot = terminal.compact(state.get('terminal_slot'), state.get('step'))
     if slot is not None:
         fields['terminal_slot'] = slot
@@ -989,6 +993,8 @@ def update_window(data, now=None):
     requested = read(request)
     window = data.get('collection_window', {})
     if requested:
+        if requested.get('resume_from') and DRAIN.exists():
+            return
         if window.get('id') != requested['id'] and window.get('status') not in ('armed', 'running', 'draining'):
             if window:
                 data.setdefault('past_collection_windows', []).append(window)
@@ -1034,7 +1040,7 @@ def main():
     migration.add_argument('--collect-for-minutes', type=int, metavar='N',
                            help='Arm a timed session beginning at the first new fresh v4 launch')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
-    migration.add_argument('--set-pair-sources', type=Path, nargs=2, metavar=('LEFT','RIGHT'), help='Assign a source to each unstarted lane')
+    migration.add_argument('--set-pair-sources', type=Path, nargs=2, metavar=('LEFT','RIGHT'), help='Stage a donor for each unstarted or zero-motion drained lane')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1054,8 +1060,8 @@ def main():
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
-        if not (ATLAS / 'defer-launch').is_file():
-            parser.error('Hold new launches before setting a common donor')
+        if not (DRAIN.is_file() or (ATLAS / 'defer-launch').is_file()):
+            parser.error('Hold new launches before selecting the paired donors')
         with (ATLAS / 'scheduler.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             sources = args.set_pair_sources
@@ -1066,6 +1072,10 @@ def main():
             started = {r['run_id'] for r in data['lanes'] if any((root/r['run_id']).exists() for root in roots)}
             branches.set_pair_sources(data, [p.as_posix() for p in sources], started, OUT, fresh, read_source, stamp)
             write(LEDGER, data)
+            state = read(LIVE/'state.json')
+            if DRAIN.is_file() and state.get('drained'):
+                state.update(lanes=[project(row) for row in data['lanes']], updated_at=stamp())
+                write(LIVE/'state.json',state)
         return
     if args.activate_branches:
         from participant.ops.atlas_branch_source import read_source, put_new
@@ -1148,6 +1158,13 @@ def main():
         restored_drain = idle and (window.get('status') == 'drained' or paired_first_launch)
         if DRAIN.exists() and not restored_drain and not read(LIVE / 'state.json').get('drained'):
             parser.error('allow in-flight work to finish draining before resuming')
+        request = ATLAS/'window-request.json'
+        if (DRAIN.exists() and window.get('status')=='drained' and window.get('mode')=='until_feedback'
+                and data.get('group_protocol')==groups.PAIRED_PROTOCOL
+                and all(r.get('branch_round') and r['status']=='queued' for r in data['lanes'])
+                and not request.exists()):
+            write(request,dict(id=uuid.uuid4().hex,requested_at=stamp(),mode='until_feedback',
+                               duration_minutes=None,deadline_at=None,resume_from=window['id']))
         DRAIN.unlink(missing_ok=True)
         return
     if args.feedback:

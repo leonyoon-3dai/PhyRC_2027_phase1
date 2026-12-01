@@ -163,7 +163,10 @@ def context(out,run_id,source_run,target,*,reviewer=False,limit=2,image_offset=0
         return '',[],[]
     lines=['Appended examples are historical or operator-marked reference images. '
            'Judge the present run exclusively on its current frames. Human observations are hypotheses. '
-           'Compare the same garment edge before movement and after settling. For a bulge in blue fabric, '
+           'Compare the same garment edge before movement and after settling. Along the same forearm, track '
+           'the gap from the yellow hem to one identifiable white stripe. Record retained narrowing or '
+           'a previously visible stripe now covered by the hem, checking against the starting view and '
+           'a second camera for gripper occlusion or arm rotation. For a bulge in blue fabric, '
            'test whether its apex stays with the anatomical wrist or the gripper and tensioned seam. '
            'Give garment entry and correct cuff passage separate judgments.']
     for idx,r in enumerate(chosen,1):

@@ -74,11 +74,23 @@ const AtlasGroups = (() => {
     }).filter(Boolean).join(' · ');
   }
 
+  function stripeLabel(item) {
+    if(!item || !Number.isSafeInteger(item.ordinal) || item.ordinal<0 || !Array.isArray(item.views))return '';
+    const names={unconfirmed:'판독 미확인',unchanged:'밑단 간격 유지',narrowing:'밑단 간격 좁아짐',covered:'노란 밑단이 덮음'};
+    if(!Object.hasOwn(names,item.state))return '';
+    const cameras=new Set(item.views.filter(v=>/^(overview|robot_[01]_(head|wrist))$/.test(v)));
+    if(item.state!=='unconfirmed' && (!item.ordinal || cameras.size<2))return '';
+    const mark=item.ordinal?'손목부터 '+item.ordinal+'번째 흰 줄':'흰 줄';
+    if(item.state==='narrowing' && item.cumulative===true && item.new_narrowing===false)return mark+' · 앞선 프레임보다 좁은 간격 유지';
+    return mark+' · '+names[item.state]+(item.state==='narrowing' && item.cumulative===true?' (앞선 프레임 대비 누적)':'');
+  }
+
   function forearm(row) {
     if (identify(row).group !== 'G3') return null;
     const review = row.diagnostic || row;
     const evidence = row.forearm_motion?.sides || review.forearm_evidence || row.forearm_evidence;
-    if (!evidence) return null;
+    const stripes=review.white_stripe_progress || row.white_stripe_progress || {};
+    if (!evidence && !Object.keys(stripes).length) return null;
     const edgeNames={sleeve:'소매 끝',hem:'밑단',other_garment_edge:'옷 가장자리',unknown:'가장자리 미확인'};
     const stage = value=>Number.isFinite(value) && value>=0 && value<=1 ? Math.round(value*100)+'%' : '미확인';
     const times=row.forearm_motion?.steps || [review.start_step,review.action_end_step,review.settled_step];
@@ -87,14 +99,19 @@ const AtlasGroups = (() => {
     const working=row.forearm_motion?.side || review.action_side;
     const sides=[];
     for(const [side,label] of [['left_wrist','착용자 왼팔'],['right_wrist','착용자 오른팔']]){
-      const e=evidence[side];if(!e || !Object.keys(e).length)continue;
+      const stripe=stripeLabel(stripes[side]);
+      const e=evidence?.[side];
+      if(!e || !Object.keys(e).length){
+        if(stripe)sides.push({label,value:stripe});
+        continue;
+      }
       const positions=e.edge_traced_on_limb===false?'경계 추적 미확인' : steps ?
         [e.before_fraction,e.immediate_fraction,e.settled_fraction].map(stage).join(' → ') : stage(e.settled_fraction);
 
       const flags=[e.both_pads_support===false?'양쪽 파지 지지 미확인':null,e.tension_lost===true?'장력 이탈':null,e.opposite_stable===false?'반대쪽 지지 미확인':null,
         e.retained_after_settle===true?'정착 유지':e.retained_after_settle===false?'유지 미확인':null,
         e.neck_clear===false?'목둘레 여유 미확인':null];
-      sides.push({label,value:[edgeNames[e.edge_kind],positions,...flags].filter(Boolean).join(' · ')});
+      sides.push({label,value:[edgeNames[e.edge_kind],positions,...flags,stripe].filter(Boolean).join(' · ')});
     }
     if(!sides.length)return null;
     const action=draw ? (working==='left_wrist'?'왼팔 ':working==='right_wrist'?'오른팔 ':'')+'당기기 전' : '동작 전';
@@ -114,6 +131,15 @@ const AtlasGroups = (() => {
       links.push({href:video+'#t='+(steps[0]/20)+','+((steps[2]+1)/20),label:'해당 구간 재생'});
     }
     return links;
+  }
+
+  function drawCount(row) {
+    const summary=row.draw_summary;
+    if (!summary || identify(row).group !== 'G3') return '';
+    const {active_draw_transitions:active,draw_settle_transitions:settle,draw_window_transitions:window,minimum_draw_transitions:minimum}=summary;
+    if (![active,settle,window].every(n=>Number.isSafeInteger(n) && n>=0) || window!==active+settle || window>row.step) return '';
+    const threshold=Number.isSafeInteger(minimum) && minimum>0 ? ' / 최소 '+minimum : '';
+    return window+threshold+'전이 · 동작 '+active+' + 중립 정착 '+settle;
   }
 
   function terminal(row, ended) {
@@ -140,5 +166,5 @@ const AtlasGroups = (() => {
     return match ? '/gallery/#' + run : null;
   }
 
-  return {identify, caption, hasSource, lineage, galleryLink, target, wrists, garmentEntry, forearm, motionLinks, terminal, stages};
+  return {identify, caption, hasSource, lineage, galleryLink, target, wrists, garmentEntry, forearm, motionLinks, drawCount, terminal, stages};
 })();

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 import h5py
@@ -9,12 +10,30 @@ import numpy as np
 
 from participant.collection.atlas_garment_entry import EMPTY as NO_ENTRY
 from participant.collection.atlas_forearm_draw import EMPTY as NO_FOREARM
+from participant.collection import atlas_white_stripe as stripe
 from participant.collection.checkpoint import verify_checkpoint, sha256
 from participant.collection.continuation import load_replay_prefix
 from participant.ops import atlas_restore_practice as practice
 
 ORIGIN = 'atlas-demo0026-a01'
 SCHEMA = 'phyrc-atlas-branch-source-v1'
+
+
+def stripe_frames(out,landmarks):
+    if not isinstance(landmarks,dict) or not set(landmarks)<=set(stripe.SIDES):
+        raise ValueError('Unknown anatomical white stripe references')
+    frames={}
+    for side,ref in landmarks.items():
+        if (not isinstance(ref,dict) or set(ref)!={'ordinal','run_id','step','sha256'}
+                or type(ref['ordinal']) is not int or ref['ordinal']<1 or type(ref['step']) is not int or ref['step']<0
+                or not isinstance(ref['run_id'],str) or not practice.RUN.fullmatch(ref['run_id'])
+                or not isinstance(ref['sha256'],str) or not re.fullmatch('[0-9a-f]{64}',ref['sha256'])):
+            raise ValueError('Malformed white stripe reference')
+        p=out/'atlas-continuations'/ref['run_id']/'frames'/f'{ref["step"]:06d}.jpg'
+        if p.resolve()!=p or not p.is_file() or sha256(p)!=ref['sha256']:
+            raise ValueError('White stripe reference differs from its native boundary')
+        frames[side]=p
+    return frames
 
 
 def put_new(path, value):
@@ -85,8 +104,6 @@ def read_source(path):
             raise ValueError('Unrecognized original branch source')
     elif data['kind']=='recorded_terminal':
         from participant.ops import atlas_recorded_terminal
-        if path!=out/'atlas-branches/selected/37-terminal-000009.json':
-            raise ValueError('Unrecognized recorded terminal selection')
         atlas_recorded_terminal.validate(path,data)
     elif data['kind']=='reconstructed_terminal':
         from participant.ops import atlas_reconstruct_terminal as reconstruction
@@ -128,6 +145,14 @@ def read_source(path):
         cold_garment=proof.get('garment_entry_levels',NO_ENTRY)
         positions=data.get('forearm_positions',NO_FOREARM)
         cold_positions=proof.get('forearm_positions',NO_FOREARM)
+        landmarks=data.get('covered_white_stripes',{})
+        stripe_frames(out,landmarks)
+        inherited=practice.read(parent).get('covered_white_stripes',{})
+        if (landmarks!=receipt.get('covered_white_stripes',{}) or not stripe.retained(landmarks,proof)
+                or any(s not in landmarks or landmarks[s]['ordinal']<ref['ordinal'] for s,ref in inherited.items())
+                or any(ref!=inherited.get(s) and (ref['run_id']!=data['source_run'] or ref['step']>=data['source_step']
+                       or ref['ordinal']<=inherited.get(s,{}).get('ordinal',0)) for s,ref in landmarks.items())):
+            raise ValueError('Covered white stripe differs from its independent cold review or source lineage')
         if (data['slot_path']!=practice.out_path(expected) or data['source_frame']!=pictures[0].relative_to(out).as_posix()
                 or any(f.is_symlink() for f in pictures) or [sha256(f) for f in pictures]!=receipt['frames_sha256']
                 or not practice.within_pose_limit(receipt['reset_drift']) or not proof['verified_support']

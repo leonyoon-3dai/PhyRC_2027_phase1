@@ -152,6 +152,26 @@ class GalleryWatchTest(unittest.TestCase):
         self.assertNotIn('garment_entry_levels',cards[35])
         self.assertNotIn('garment_entry_states',cards[35])
 
+    def test_named_white_stripe_is_published_only_from_new_independent_fields(self):
+        row = self.row(47, group_id='G3', branch_round=8, display_id='G3-008-L', start_mode='checkpoint')
+        old = self.row(45, group_id='G3', branch_round=7, display_id='G3-007-L', start_mode='checkpoint')
+        cameras = ['robot_1_head','robot_1_wrist']
+        row['diagnostic'] = {'white_stripe_progress':{
+            'left_wrist':{'state':'narrowing','ordinal':2,'views':cameras,'cumulative':True,'other':'private'},
+            'right_wrist':{'state':'covered','ordinal':1,'views':['robot_0_head'],'cumulative':False}}}
+        self.assertTrue(self.sync([row,old]))
+        records = {d['number']:d['attempts'][0] for d in self.site.doc['demos']}
+        self.assertNotIn('white_stripe_progress',records[45])
+        self.assertEqual(records[47]['white_stripe_progress'],{'left_wrist':dict(state='narrowing',ordinal=2,views=cameras,cumulative=True)})
+        self.assertFalse(records[47]['end_source_promoted'])
+        row['diagnostic']['white_stripe_progress']['right_wrist']['views'].append('robot_0_wrist')
+        self.assertTrue(self.sync([row,old]))
+        right=self.site.doc['demos'][0]['attempts'][0]['white_stripe_progress']['right_wrist']
+        self.assertEqual(right['state'],'covered')
+        self.assertEqual(watch.gallery.stripe_label(right),'손목부터 1번째 흰 줄 · 노란 밑단이 덮음')
+        retained=dict(records[47]['white_stripe_progress']['left_wrist'],new_narrowing=False)
+        self.assertIn('앞선 프레임보다 좁은 간격 유지',watch.gallery.stripe_label(retained))
+
     def test_physical_forearm_review_preserves_three_actual_boundaries(self):
         row = self.row(45, group_id='G3', branch_round=7, display_id='G3-007-L', start_mode='checkpoint',
                        diagnostic=dict(start_step=0, action_end_step=1, settled_step=2, forearm_evidence={

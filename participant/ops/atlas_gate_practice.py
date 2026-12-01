@@ -354,6 +354,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     last_decline_draw_count=-1
     if draw_enabled:
         report['draw_summary']=draw=dict(proposed=0,applied=0,settled=0,decline_replans=0,
+            minimum_draw_transitions=forearm.MIN_DRAW_WINDOW_TRANSITIONS,active_draw_transitions=0,
+            draw_settle_transitions=0,draw_window_transitions=0,
             attempts=[],retained_sides=[],extensions=0,draw_limit=forearm.MAX_DRAWS,
             decision_limit=report.get('max_decisions',forearm.MAX_DECISIONS),
             progress_positions=dict(report.get('start_forearm_positions',forearm.EMPTY)))
@@ -364,7 +366,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         if index>=(draw['decision_limit'] if draw_enabled else report.get('max_decisions',MAX_DECISIONS)):
             break
         practice.check_window()
-        if draw_enabled and draw['applied']>=draw['draw_limit']:
+        if (draw_enabled and draw['draw_window_transitions']>=draw['minimum_draw_transitions']
+                and draw['applied']>=draw['draw_limit']):
             report['closure_reason']='draw_window_without_further_progress'
             return 'budget_exhausted'
         start = sim.observation_step
@@ -396,6 +399,13 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                         'enum':[*micro.ACTION_FIELDS['purpose']['enum'],forearm.PURPOSE]}
                     prompt+='\n'+forearm.GUIDE+' Previous elbowward draw side: '+str(previous_draw)
                     prompt+=f'. Current maximum draw steps: {forearm.EXTENDED_STEPS if extended_draw else 2}.'
+                    prompt+=(f' This lane has completed {draw["draw_window_transitions"]} of the requested minimum '
+                             f'{draw["minimum_draw_transitions"]} eligible physical transitions '
+                             f'({draw["active_draw_transitions"]} draw + {draw["draw_settle_transitions"]} immediate settle). '
+                             'Use the current supported direction to draw until this window is met, and keep going '
+                             'while the edge advances. If a tested direction only tightened slack, predict a concrete '
+                             'different supported test from the present cameras. Stop on loss, unsafe geometry, '
+                             'completion, or when no feasible changed test remains.')
                 schema['required'].extend(micro.ACTION_FIELDS)
                 schema['properties']['steps'].update(minimum=1, maximum=micro.MAX_STEPS)
                 if draw_enabled and extended_draw:
@@ -511,16 +521,17 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             if report.get('branch_source'):
                 report.update(acknowledged_steps=sim.observation_step,
                               acknowledged_simulation_time_s=float(result['observation']['simulation_time_s']))
-            if not result.get('active') or sim.observation_step != immediate + count:
+            ack=sim.observation_step
+            if immediate<ack<=immediate+count:
+                if draw_enabled and decision['purpose']==forearm.PURPOSE:
+                    forearm.record_draw_ack(draw,decision['side'],start,ack)
+                item.update(applied_action=action.tolist(), action_end_step=ack)
+                report['acknowledged_steps'] = ack
+                practice.write(folder / 'actions.json', actions)
+                write_report(folder, report, on_update)
+            if not result.get('active') or ack != immediate + count:
                 raise RuntimeError('practice action boundary differs from acknowledgement')
-            immediate = sim.observation_step
-            if draw_enabled and decision['purpose']==forearm.PURPOSE:
-                draw['applied']+=1
-                draw['attempts'].append(dict(side=decision['side'],start_step=start,action_end_step=immediate))
-            item.update(applied_action=action.tolist(), action_end_step=immediate)
-            report['acknowledged_steps'] = immediate
-            practice.write(folder / 'actions.json', actions)
-            write_report(folder, report, on_update)
+            immediate = ack
         moved = result['observation']
         settled = immediate
         while settled < immediate + settle_steps:
@@ -530,16 +541,22 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             if report.get('branch_source'):
                 report.update(acknowledged_steps=sim.observation_step,
                               acknowledged_simulation_time_s=float(result['observation']['simulation_time_s']))
-            if not result.get('active') or sim.observation_step != settled + count:
+            ack=sim.observation_step
+            if settled<ack<=settled+count:
+                complete=ack==immediate+settle_steps
+                if draw_enabled and decision['purpose']==forearm.PURPOSE:
+                    forearm.record_draw_ack(draw,decision['side'],start,immediate,ack,complete=complete)
+                item.update(neutral_steps=ack-immediate)
+                if complete:
+                    item['settled_step']=ack
+                else:
+                    item['settle_ack_step']=ack
+                report['acknowledged_steps'] = ack
+                practice.write(folder / 'actions.json', actions)
+                write_report(folder, report, on_update)
+            if not result.get('active') or ack != settled + count:
                 raise RuntimeError('practice settling boundary differs from acknowledgement')
-            settled = sim.observation_step
-            if draw_enabled and decision['purpose']==forearm.PURPOSE and settled==immediate+settle_steps:
-                draw['settled']+=1
-                draw['attempts'][-1]['settled_step']=settled
-            item.update(settled_step=settled, neutral_steps=settled - immediate)
-            report['acknowledged_steps'] = settled
-            practice.write(folder / 'actions.json', actions)
-            write_report(folder, report, on_update)
+            settled = ack
         obs = result['observation']
         physical = atlas_skills.measured_motion(before, moved)
         robot = decision['proof_robot']
@@ -618,8 +635,14 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                     'current clearance and increase the magnitude on its reviewed axis within 0.12, or use both '
                     'allowed steps, before judging this direction ineffective. Keep both numeric grippers at 0.')
             practice.write(folder/'actions.json',actions)
+            if (draw['draw_window_transitions']<draw['minimum_draw_transitions'] and review.get('draw_sides')
+                    and not review.get('source_anchor_lost') and review.get('contact_issue') not in ('unsafe','slipped_wrist')):
+                # A real settled draw earned another planning window. Rejected or idle requests cannot renew it.
+                draw['decision_limit']=max(draw['decision_limit'],index+1+forearm.MAX_DECISIONS)
+                draw_prompted=False
             if extended_draw:
                 forearm.renew(draw,review,decision['side'],index+1,settled)
+                forearm.renew_narrowing(draw,review,decision['side'],index+1)
         if wrist_micro and review.get('candidate_sides'):
             from participant.collection import atlas_wrist_candidates as candidates
             from participant.collection.codex_client import SimulatorRequestRejected
@@ -670,6 +693,10 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             report['best_wrist_levels']=review['wrist_levels']
             report['best_garment_entry_levels']=review.get('garment_entry_levels',{})
             report['best_forearm_positions']=review.get('earned_forearm_positions',{})
+            report['best_covered_white_stripes']=review.get('covered_white_stripes',source.get('covered_white_stripes',{}))
+            if review.get('white_stripe_advance'):
+                draw['decision_limit']=max(draw['decision_limit'],index+1+forearm.MAX_DECISIONS)
+                draw['draw_limit']=max(draw['draw_limit'],draw['applied']+forearm.MAX_DRAWS)
             sim.dispatch('resume',{'hold_id':key,'human_feedback':False})
             continue
         if review['verdict'] == 'retained':

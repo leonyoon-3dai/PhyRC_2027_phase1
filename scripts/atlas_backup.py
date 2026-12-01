@@ -37,10 +37,18 @@ CONTINUATION = re.compile(rf'output/atlas-continuations/{RUN}/(?:(?:report|state
 WINDOW_SAMPLES = re.compile(r'output/atlas-ops/window-\d{8}/samples\.jsonl')
 POSTHOC_DRAW_DIR = 'output/atlas-ops/independent-review/atlas-demo0043-a01/draw-000010-000014-000016'
 POSTHOC_DRAW = re.compile(re.escape(POSTHOC_DRAW_DIR) + r'/(?:(?:inputs|review)\.json|frame-(?:000010|000014|000016)\.jpg)')
+SPAN_CASES = {'atlas-demo0045-a01': (0,21,25,27), 'atlas-demo0046-a01': (0,19,23,25)}
+SPAN_AUDITS = {}
+for run_id, steps in SPAN_CASES.items():
+    directory = 'output/atlas-ops/independent-review/' + run_id + '/span-' + '-'.join(f'{n:06d}' for n in steps)
+    SPAN_AUDITS[directory] = ('inputs.json','review.json','white-stripe-check.json',*(f'frame-{n:06d}.jpg' for n in steps))
+SPAN_MEMBERS = {f'{directory}/{name}' for directory,names in SPAN_AUDITS.items() for name in names}
 CANDIDATE_INDEX = re.compile(rf'output/(?:operator-traces|atlas-continuations)/{RUN}/wrist-candidates\.json')
 CANDIDATE_SLOT = re.compile(rf'output/(?:collections/{RUN}|atlas-continuations/{RUN}/rollout)/checkpoints/'
                             r'candidate-wrist-(\d{6})/(?:receipt\.json|slot_candidate-wrist-\1\.npz)')
-BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203)|selected/37-terminal-000009)\.json')
+BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203))\.json')
+RECORDED_TERMINALS = tuple('output/atlas-branches/selected/'+name+'.json'
+                           for name in ('37-terminal-000009','45-terminal-000043','46-terminal-000042'))
 TERMINAL = re.compile(rf'output/atlas-continuations/{RUN}/(?:terminal-slot\.json|'
                       r'rollout/checkpoints/terminal-(\d{6})/(?:receipt\.json|slot_terminal-\1\.npz))')
 VISUAL_FEEDBACK = re.compile(r'output/atlas/visual-feedback/[0-9a-f]{64}/(?:record\.json|(?:before|reference|after)\.jpg)')
@@ -84,7 +92,7 @@ def safe(name):
             or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
             or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
-            or POSTHOC_DRAW.fullmatch(name)
+            or POSTHOC_DRAW.fullmatch(name) or name in SPAN_MEMBERS or name in RECORDED_TERMINALS
             or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
 
 
@@ -185,6 +193,72 @@ def verify_posthoc_draw(root):
         if (image != dict(step=step,file=name,sha256=digest(path),original_file=path.relative_to(root/'output').as_posix())
                 or digest(folder/name) != image['sha256']):
             raise ValueError('Independent review camera differs from original Atlas 43 evidence')
+
+
+def span_evidence(root, files=None):
+    """Return completed image-only audits linked to the physical action and the four native frames."""
+    members = []
+    for directory, names in SPAN_AUDITS.items():
+        folder = root/directory
+        if files is not None:
+            present = [f'{directory}/{name}' in files for name in names]
+            if not any(present):
+                continue
+            if not all(present):
+                raise ValueError('Incomplete snapshot of full-span audit')
+        elif not (folder/'review.json').is_file() or not (folder/'white-stripe-check.json').is_file():
+            continue
+        run_id = folder.parent.name
+        steps = SPAN_CASES[run_id]
+        original = root/'output/atlas-continuations'/run_id
+        inputs_path = folder/'inputs.json'
+        inputs = json.loads(inputs_path.read_bytes())
+        review = json.loads((folder/'review.json').read_bytes())
+        stripe = json.loads((folder/'white-stripe-check.json').read_bytes())
+        actions = json.loads((original/'actions.json').read_bytes())
+        selected = [a for a in actions if [a.get(k) for k in ('start_step','action_end_step','settled_step')] == list(steps[1:])]
+        if (len(selected) != 1 or selected[0].get('decision',{}).get('purpose') != 'draw_elbowward'
+                or inputs.get('schema') != 'phyrc-independent-full-span-wrist-audit-v1'
+                or inputs.get('run_id') != run_id or inputs.get('registered_step') != steps[0]
+                or inputs.get('command_boundaries') != list(steps[1:]) or inputs.get('side') != selected[0]['decision'].get('side')
+                or any(inputs.get(k) is not False for k in ('simulation_started','official_evaluation','user_observations_supplied'))
+                or any(review.get(k) != v for k,v in inputs.items()) or review.get('status') != 'reviewed'
+                or not isinstance(review.get('verdict'),dict) or stripe.get('steps') != list(steps)
+                or stripe.get('run') != int(run_id.split('-')[1][4:]) or stripe.get('camera') != 'robot_1_head'
+                or set(stripe.get('sides',{})) != {'image_left','image_right'}
+                or any([row.get('step') for row in side] != list(steps) for side in stripe['sides'].values())
+                or stripe.get('input_sha256') != digest(inputs_path)
+                or len(inputs.get('frames',[])) != len(steps)):
+            raise ValueError(f'Full-span audit provenance differs: {run_id}')
+        command = (json.dumps(selected[0]['applied_action'],sort_keys=True,separators=(',',':'))+'\n').encode()
+        if hashlib.sha256(command).hexdigest() != inputs.get('immutable_action_sha256'):
+            raise ValueError(f'Full-span audited command differs: {run_id}')
+        for step,image in zip(steps,inputs['frames'],strict=True):
+            path = original/'frames'/f'{step:06d}.jpg'
+            name = f'frame-{step:06d}.jpg'
+            if (image != dict(step=step,file=name,sha256=digest(path),original_file=path.relative_to(root/'output').as_posix())
+                    or digest(folder/name) != image['sha256']
+                    or (files is not None and files.get(path.relative_to(root).as_posix(),{}).get('sha256') != image['sha256'])):
+                raise ValueError(f'Full-span camera differs: {run_id} {step}')
+        for name in names:
+            path = folder/name
+            if files is not None and digest(path) != files[f'{directory}/{name}']['sha256']:
+                raise ValueError(f'Full-span snapshot digest differs: {name}')
+            members.append(path)
+    return members
+
+
+def verify_stripe_members(root, files):
+    for name in files:
+        if not name.endswith('/end-source.json') or not BRANCH_EVIDENCE.fullmatch(name):
+            continue
+        source = json.loads((root/name).read_bytes())
+        landmarks = source.get('covered_white_stripes',{})
+        if landmarks:
+            from participant.ops.atlas_branch_source import stripe_frames
+            for side,frame in stripe_frames(root/'output',landmarks).items():
+                if files.get(frame.relative_to(root).as_posix(),{}).get('sha256') != landmarks[side]['sha256']:
+                    raise ValueError('White stripe reference is missing from the pinned snapshot')
 
 
 def download(name, revision):
@@ -340,6 +414,8 @@ def snapshot(previous, tmp):
         name = samples.relative_to(ROOT).as_posix()
         if WINDOW_SAMPLES.fullmatch(name):
             copy_small(name, samples)
+    for artifact in span_evidence(ROOT):
+        copy_small(artifact.relative_to(ROOT).as_posix(),artifact)
     review_dir = ROOT/POSTHOC_DRAW_DIR
     if (review_dir/'review.json').is_file():
         verify_posthoc_draw(ROOT)
@@ -438,21 +514,31 @@ def snapshot(previous, tmp):
                 if artifact.suffix in ('.hdf5', '.npz') and not qc.get('quality_passed'):
                     continue
                 add(name, artifact)
-    recorded = branches/'selected/37-terminal-000009.json'
-    if recorded.is_file():
+    for name in RECORDED_TERMINALS:
+        recorded = ROOT/name
+        if not recorded.is_file():
+            continue
         from participant.ops import atlas_recorded_terminal
-        name = recorded.relative_to(ROOT).as_posix()
         copy_small(name,recorded)
         selected = json.loads((tmp/name).read_bytes())
         atlas_recorded_terminal.validate(recorded,selected)
+        slot = Path(selected['slot_path'].removeprefix('/'))
+        folder = f"output/atlas-continuations/{selected['source_run']}"
         evidence = {
-            selected['slot_path'].removeprefix('/'):selected['slot_sha256'],
+            slot.as_posix():selected['slot_sha256'],
+            (slot.parent/'receipt.json').as_posix():selected['slot_receipt_sha256'],
             'output/'+selected['source_frame']:selected['source_frame_sha256'],
             'output/'+selected['terminal_record']:selected['terminal_record_sha256'],
             'output/'+selected['parent_source']:selected['parent_source_sha256'],
+            f'{folder}/report.json':selected['source_report_sha256'],
+            f'{folder}/rollout/validation.json':selected['source_validation_sha256'],
+            f'{folder}/rollout/policy.hdf5':selected['source_policy_sha256'],
+            f'{folder}/rollout/audit.hdf5':selected['source_audit_sha256'],
         }
+        if 'source_actions_sha256' in selected:
+            evidence[f'{folder}/actions.json'] = selected['source_actions_sha256']
         if any(files.get(key,{}).get('sha256') != sha for key,sha in evidence.items()):
-            raise ValueError('Selected Atlas 37 source evidence is missing from snapshot')
+            raise ValueError(f'Selected terminal source evidence is missing from snapshot: {recorded.name}')
     if (ROOT / marker).is_file():
         copy_small(marker, ROOT / marker)
     elif marker in files:
@@ -519,6 +605,8 @@ def snapshot(previous, tmp):
             add(name, target)
             files[name]['count'] = len(frames)
     verify_visual_feedback(ROOT,files)
+    verify_stripe_members(ROOT,files)
+    span_evidence(ROOT,files)
     return files, ops
 
 
@@ -641,6 +729,8 @@ def restore(revision, *, keep_checkout_source=False):
             place(src, ROOT / name.removeprefix('source/'), row['sha256'], row['mode'])
     verify_visual_feedback(ROOT,manifest['files'])
     verify_posthoc_draw(ROOT)
+    span_evidence(ROOT,manifest['files'])
+    verify_stripe_members(ROOT,manifest['files'])
     (WORK / 'revision').write_text(revision + '\n')
     print(f'Restored {revision}', flush=True)
 

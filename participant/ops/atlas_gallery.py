@@ -62,7 +62,7 @@ GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branc
                 'source_run', 'source_continuation_run', 'source_gate', 'source_checkpoint_step', 'source_slot_sha256',
                 'historical_source_run', 'historical_prefix_steps',
                 'target_gate', 'verified_stage', 'start_only_observation', 'wrist_levels', 'end_validation',
-                'garment_entry_levels','garment_entry_states','forearm_motion')
+                'garment_entry_levels','garment_entry_states','forearm_motion','white_stripe_progress')
 
 
 def verify_video(path, count):
@@ -147,6 +147,43 @@ def garment_entry(row):
             if isinstance(state, str) and state in ENTRY_LABELS:
                 states.setdefault(side, state)
     return levels, states
+
+
+STRIPE_LABELS = {'unconfirmed':'판독 미확인','unchanged':'밑단 간격 유지','narrowing':'밑단 간격 좁아짐','covered':'노란 밑단이 덮음'}
+
+
+def white_stripes(review):
+    data = review.get('white_stripe_progress') if isinstance(review,dict) else None
+    if not isinstance(data,dict):
+        return {}
+    result = {}
+    for side in ('left_wrist', 'right_wrist'):
+        item = data.get(side)
+        if not isinstance(item,dict):
+            continue
+        state, ordinal, views = item.get('state'), item.get('ordinal'), item.get('views')
+        if (not isinstance(state,str) or state not in STRIPE_LABELS or type(ordinal) is not int or
+                ordinal < 0 or not isinstance(views,list)):
+            continue
+        cameras = list(dict.fromkeys(v for v in views if isinstance(v,str) and
+                                     re.fullmatch(r'overview|robot_[01]_(head|wrist)',v)))
+        if state != 'unconfirmed' and (ordinal == 0 or len(cameras) < 2):
+            continue
+        result[side] = dict(state=state, ordinal=ordinal, views=cameras, cumulative=item.get('cumulative') is True)
+        if state == 'narrowing' and type(item.get('new_narrowing')) is bool:
+            result[side]['new_narrowing'] = item['new_narrowing']
+    return result
+
+
+def stripe_label(item):
+    ordinal = item['ordinal']
+    name = f'손목부터 {ordinal}번째 흰 줄' if ordinal else '흰 줄'
+    suffix = ' (앞선 프레임 대비 누적)' if item['state']=='narrowing' and item['cumulative'] else ''
+    label = STRIPE_LABELS[item['state']]
+    if item['state']=='narrowing' and item['cumulative'] and item.get('new_narrowing') is False:
+        label = '앞선 프레임보다 좁은 간격 유지'
+        suffix = ''
+    return f"{name} · {label}{suffix}"
 
 
 def forearm_motion(review):
@@ -241,7 +278,7 @@ def summary(row, rid):
                   scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
     if row.get('group_id') in ('G2', 'G3'):
         for key in GROUP_FIELDS:
-            if key not in ('garment_entry_levels','garment_entry_states','forearm_motion') and row.get(key) is not None:
+            if key not in ('garment_entry_levels','garment_entry_states','forearm_motion','white_stripe_progress') and row.get(key) is not None:
                 record[key] = row[key]
         if isinstance(record.get('end_validation'), dict):
             result = record['end_validation']
@@ -251,6 +288,9 @@ def summary(row, rid):
         if row.get('group_id') == 'G3' and re.fullmatch(r'G3-[FC]\d+', row.get('display_id', '')):
             record.update(group_id='G2', display_id=f'G2-{int(RUN_ID.fullmatch(rid)[1]):03d}')
     if record.get('group_id') == 'G3' and row.get('branch_round'):
+        stripes = white_stripes(row.get('diagnostic')) or white_stripes(row)
+        if stripes:
+            record['white_stripe_progress'] = stripes
         motion = forearm_motion(row.get('diagnostic')) or forearm_motion(row)
         if motion:
             record['forearm_motion'] = motion

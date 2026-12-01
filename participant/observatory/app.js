@@ -24,7 +24,7 @@ let state={}, perf={}, networkOk=false;
 let detailLane=null, detailVersion='';
 let archivedSlots=new Map();
 function laneVersion(l){
- return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.wrist_diagnostic,l.reason,l.display_id,l.source_run,l.source_continuation_run,l.source_checkpoint_step,l.source_kind,l.historical_source_run,l.historical_prefix_steps,l.target_gate,l.garment_entry_states,l.garment_entry_levels,l.terminal_slot,l.end_source_promoted]);
+ return JSON.stringify([l.run_id,l.status,l.step,l.actor_calls,l.reviewer_calls,l.recovery,l.diagnostic,l.wrist_diagnostic,l.reason,l.display_id,l.source_run,l.source_continuation_run,l.source_checkpoint_step,l.source_kind,l.historical_source_run,l.historical_prefix_steps,l.target_gate,l.garment_entry_states,l.garment_entry_levels,l.draw_summary,l.terminal_slot,l.end_source_promoted]);
 }
 function displayedLanes(){
  return (state.lanes||[]).map(l=>{
@@ -44,13 +44,15 @@ for(const side of ['left','right']){
  for(const [key,title] of rows){
   const box=document.createElement('div');box.className='item';box.innerHTML='<label></label><span>—</span>';box.querySelector('label').textContent=title;box.querySelector('span').dataset.key=key;el.querySelector('.rows').append(box);
  }
+ const draw=document.createElement('div');draw.className='item';draw.hidden=true;
+ draw.innerHTML='<label>당김 구간</label><span></span>';el.querySelector('.rows').prepend(draw);
  const view=el.querySelector('.viewport');
  el.querySelector('.expand').onclick=()=>document.fullscreenElement ? document.exitFullscreen() : view.requestFullscreen?.();
  el.querySelector('.statusline button').onclick=()=>show(side);$('#lanes').append(el);
  const toggle=document.createElement('button');toggle.className='media-switch';toggle.hidden=true;
  const note=document.createElement('button');note.textContent='이 장면 관측';note.type='button';note.hidden=true;
  el.querySelector('.statusline').insertBefore(note,el.querySelector('.statusline button'));
- const panel={el,view,toggle,note,label:view.querySelector('.feedlabel'),frameOnly:false};
+ const panel={el,view,toggle,note,draw,label:view.querySelector('.feedlabel'),frameOnly:false};
  note.onclick=()=>{
   const item=panel.visible;
   if(!item)return;
@@ -224,6 +226,8 @@ function refresh(){
   text(get('step'),l.step?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
   const ended=l.ended_at||l.finished_at||(['waiting_peer','goal_reached','stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
   text(get('elapsed'),age(l.started_at,ended?Date.parse(ended):stale?Date.parse(state.updated_at):Date.now()));
+  const drawn=AtlasGroups.drawCount(l);p.draw.hidden=!drawn;
+  if(drawn){text(p.draw.lastChild,drawn);p.draw.lastChild.title=drawn}
   for(const [k] of rows){const val=clean(row(l,k));text(get(k),val);get(k).title=val}
   const status=p.el.querySelector('.statusline');
   const stage=l.verified_stage?('최고 확인 '+(stages[l.verified_stage]||l.verified_stage)):(stages[l.stage]||'초기 상태');
@@ -289,6 +293,7 @@ function show(side){
    }
    line('평가 범위','복원 이후 신규 전이와 단계 검증');
   }
+  const drawn=AtlasGroups.drawCount(l);if(drawn)line('당김 구간',drawn);
   const terminal=AtlasGroups.terminal(l, ['closed','waiting_peer','goal_reached'].includes(l.status));
   line('종료 물리 슬롯',terminal.slot);
   if(terminal.next)line('후속 출발점',terminal.next);
@@ -360,6 +365,7 @@ function show(side){
    const attempt=attemptNumber(h);
    line(AtlasGroups.caption(AtlasGroups.identify(h))+' · Atlas '+h.demo+(attempt?' · 시도 '+attempt:'')+' · '+h.step+' 전이',reasons[h.reason]||h.reason||h.status);
    const entry=AtlasGroups.garmentEntry(h);if(entry)line('옷 안쪽 진입',entry);
+   const drawn=AtlasGroups.drawCount(h);if(drawn)line('당김 구간',drawn);
    const terminal=AtlasGroups.terminal(h.terminal_slot ? h : {...h,terminal_slot:archivedSlots.get(h.run_id)},true);
    line('종료 물리 슬롯',terminal.slot);
    if(terminal.next)line('후속 출발점',terminal.next);

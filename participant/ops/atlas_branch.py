@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 
+import h5py
 import numpy as np
 
 from participant.collection import atlas_garment_entry as garment
@@ -48,6 +49,9 @@ def observed_actions(items):
                 immediate=edge.get('immediate_fraction'),settled=edge.get('settled_fraction'),
                 advanced=review.get('forearm_advance'),opposite_stable=edge.get('opposite_stable'),
                 working_travel_m=forearm.working_travel(action,item.get('measured_motion') or {}))
+            finding=(review.get('white_stripe_progress') or {}).get(trial['side'])
+            if finding:
+                trial['forearm']['white_stripe']=finding
         seen.append(trial)
     return seen
 
@@ -215,6 +219,21 @@ def check_views(folder,images,stage,target,context,*,comparison=True):
     return r
 
 
+def stripe_context(images,landmarks,approach=None):
+    """Append at most two earned identity images and one previous working-stripe anchor."""
+    panels=list(images)
+    notes=[]
+    for role,refs in (('previously earned coverage',landmarks),('earlier narrowing anchor',approach or {})):
+        for side,path in sources.stripe_frames(practice.OUT,refs).items():
+            if path not in panels:
+                panels.append(path)
+            notes.append(f'{role}: {side}, white stripe ordinal {refs[side]["ordinal"]} from the wrist, '
+                         f'identity photo {panels.index(path)+1}.')
+    note=(f' Evaluate the original {len(images)} panels as indicated above. Photos appended afterward '
+          'identify previous stripe landmarks only. '+' '.join(notes)) if notes else ''
+    return panels,note
+
+
 def interval(folder,source,report,decision,start,immediate,settled,action,displacement):
     frames=folder/'frames'
     target=report['target']
@@ -229,16 +248,20 @@ def interval(folder,source,report,decision,start,immediate,settled,action,displa
             'THREE current panels as before, immediate and settled. Set matches_prior_anchor_edge only if the same '
             'actual cloth edge and same fixed forearm stripe landmarks are traceable in the prior and current '
             'panels, and the opposite supported hand remains in place. A similar-colored fold alone is insufficient.')
-    r=check_views(folder/f'branch-review-{settled:06d}',[frames/f'{n:06d}.jpg' for n in steps],report.get('active_gate',report['source_gate']),target,
+    landmarks=report.get('best_covered_white_stripes',source.get('covered_white_stripes',{}))
+    approaches=report.setdefault('white_stripe_tracks',{})
+    previous=approaches.get(side) if decision.get('purpose')==forearm.PURPOSE else None
+    panels,note=stripe_context([frames/f'{n:06d}.jpg' for n in steps],landmarks,{side:previous} if previous else None)
+    r=check_views(folder/f'branch-review-{settled:06d}',panels,report.get('active_gate',report['source_gate']),target,
                   'Action trial: before the physical command, immediately after, and after neutral settling. '
-                  'Prospective prediction (verify independently): '+decision['prediction']+' '+anchor_note,comparison=False)
+                  'Prospective prediction (verify independently): '+decision['prediction']+' '+anchor_note+note,comparison=False)
     levels=r['wrist_levels']; baseline=report.get('best_wrist_levels',report['start_levels'])
     entry = r.get('garment_entry_levels', garment.EMPTY)
     entry_start = report.get('best_garment_entry_levels') or report.get('start_garment_entry_levels', garment.EMPTY)
     positions=r.get('forearm_positions',forearm.EMPTY)
     original_positions=report.get('best_forearm_positions') or report.get('start_forearm_positions',forearm.EMPTY)
     intact=(preserves(baseline,levels) and preserves(entry_start,entry)
-            and preserves(original_positions,positions) and r['verified_support'])
+            and preserves(original_positions,positions) and forearm.stripe.retained(landmarks,r) and r['verified_support'])
     moved=bool(np.any(action[:,:8]) and any(np.max(np.abs(value))>=.0002 for value in displacement.values()))
     progress=intact and moved and r['physical_gain'] and (any(levels[s]>baseline[s] for s in micro.SIDES)
         or any(entry[s] > entry_start[s] for s in micro.SIDES) or (target not in micro.TARGETS and r['target_attained']))
@@ -262,6 +285,25 @@ def interval(folder,source,report,decision,start,immediate,settled,action,displa
         if r['forearm_advance'] and intact:
             r['earned_forearm_positions'][decision['side']]=positions[decision['side']]
     progress=progress or (intact and r['forearm_advance'])
+    r['covered_white_stripes']=dict(landmarks)
+    if decision.get('purpose')==forearm.PURPOSE and side in micro.SIDES:
+        edge=(r.get('forearm_evidence') or {}).get(side,{})
+        if intact and forearm.supported(edge,set(r['views'])) and forearm.measured(action,displacement):
+            finding=forearm.stripe.assess(edge,r['views'],previous)
+            r['white_stripe_progress']={side:finding}
+            if finding['state'] in ('narrowing','covered'):
+                r['white_stripe_frame_sha256']={str(step):sha256(frames/f'{step:06d}.jpg') for step in (start,immediate,settled)}
+                current=dict(ordinal=finding['ordinal'],run_id=folder.name,step=start,sha256=r['white_stripe_frame_sha256'][str(start)])
+                if finding['state']=='narrowing':
+                    approaches[side]=previous if finding['cumulative'] else current
+                elif finding['ordinal']>landmarks.get(side,{}).get('ordinal',0):
+                    r['covered_white_stripes'][side]=current
+                    r['white_stripe_advance']=True
+                    progress=True
+            if finding['state']!='narrowing':
+                approaches.pop(side,None)
+        else:
+            approaches.pop(side,None)
     if target==gates.DRESSED:
         final=gates.dressed_review(folder,start,immediate,settled,(settled-immediate)*.05)
         r['full_dressing_components']=final
@@ -288,6 +330,7 @@ def verify_end(folder,report,source,descriptor,lane):
     levels=report['last_review']['wrist_levels']
     entry = report['last_review'].get('garment_entry_levels', garment.EMPTY)
     positions=report['last_review'].get('earned_forearm_positions',forearm.EMPTY)
+    landmarks=report['last_review'].get('covered_white_stripes',source.get('covered_white_stripes',{}))
     frames=[folder/'frames'/f'{end["observation_step"]:06d}.jpg']
     practice.check_window()
     full_hold=stage==gates.DRESSED
@@ -308,13 +351,15 @@ def verify_end(folder,report,source,descriptor,lane):
             frames.append(dest/filename)
         if abs(float(obs['simulation_time_s'])-before-holds*.05)>1e-5:
             raise RuntimeError('End validation physical clock did not match its neutral hold')
-    proof=check_views(dest/'reviewer',frames,stage,stage,
+    panels,note=stripe_context(frames,landmarks)
+    proof=check_views(dest/'reviewer',panels,stage,stage,
         'Verification comparison: captured physical endpoint, new independent cold reset and subsequent neutral hold. '
-        'The SAME contacts must persist in ALL three panels.')
+        'The SAME contacts and any named covered stripes must persist in ALL evaluation panels.'+note)
     qualified=(practice.within_pose_limit(drift) and proof['verified_support'] and proof['target_attained']
                and preserves(levels,proof['wrist_levels']) and preserves(entry,proof.get('garment_entry_levels', garment.EMPTY))
-               and preserves(positions,proof.get('forearm_positions',forearm.EMPTY)))
+               and preserves(positions,proof.get('forearm_positions',forearm.EMPTY)) and forearm.stripe.retained(landmarks,proof))
     check=dict(qualified=bool(qualified),source_gate=stage,wrist_levels=levels,garment_entry_levels=entry,
+               covered_white_stripes=landmarks,
                forearm_positions=positions,last_draw_side=report['last_review'].get('draw_side') or source.get('last_draw_side'),local_step=end['observation_step'],
                slot_sha256=end['slot_sha256'],reset_drift=drift,review=proof,
                frames_sha256=[sha256(f) for f in frames],neutral_steps=holds,suffix_qc_sha256=sha256(folder/'rollout/validation.json'))
@@ -324,6 +369,7 @@ def verify_end(folder,report,source,descriptor,lane):
         report.update(status='unconfirmed_end',reason='cold reset did not independently preserve the acquired end')
         return
     data=dict(schema=sources.SCHEMA,kind='verified_end',source_run=folder.name,source_group=source['source_group'],
+        covered_white_stripes=landmarks,
         source_step=end['observation_step'],source_gate=stage,wrist_levels=levels,garment_entry_levels=entry,
         forearm_positions=positions,last_draw_side=check['last_draw_side'],reference_pose=report['acquired_public_pose'],
         source_frame=frames[0].relative_to(practice.OUT).as_posix(),source_frame_sha256=sha256(frames[0]),
@@ -402,6 +448,48 @@ def record_terminal(folder,report):
     return {k:record[k] for k in ('saved','step','sha256' if record['saved'] else 'reason')}
 
 
+def recorded_draw_window(policy, actions):
+    """Recount this lane's actual draws and their neutral settle rows from the native suffix."""
+    active = settled = previous_end = 0
+    draw_axes = {named_actions.CHANNELS.index(axis) for axis in forearm.AXES}
+    with h5py.File(policy, 'r') as capture:
+        rows = capture['data/demo_0/actions']
+        for item in actions:
+            if item['decision'].get('purpose') != forearm.PURPOSE or 'applied_action' not in item:
+                continue
+            start, end = item['start_step'], item['action_end_step']
+            stop = item.get('settled_step', item.get('settle_ack_step', end))
+            command = np.asarray(item['applied_action'], dtype=rows.dtype)
+            if (type(start) is not int or type(end) is not int or type(stop) is not int
+                    or not previous_end <= start < end <= stop <= len(rows) or stop - end > gates.SETTLE
+                    or command.shape != (2, 9) or not np.isfinite(command).all()
+                    or np.count_nonzero(command) != 1 or np.nonzero(command)[1][0] not in draw_axes
+                    or not np.all(rows[start:end] == command.reshape(18)) or np.any(rows[end:stop])):
+                raise ValueError('Draw or associated neutral rows disagree with the physical recording')
+            active += end - start
+            settled += stop - end
+            previous_end = stop
+    return dict(active_draw_transitions=active, draw_settle_transitions=settled,
+                draw_window_transitions=active+settled)
+
+
+def validate_suffix(folder, report, actions):
+    rollout = folder/'rollout'
+    qc = validate_capture(rollout)
+    summary = report.get('draw_summary') or {}
+    if qc['quality_passed'] and 'minimum_draw_transitions' in summary:
+        try:
+            counts = recorded_draw_window(rollout/'policy.hdf5', actions)
+            qc['draw_window'] = counts
+            if any(summary.get(key) != value for key, value in counts.items()):
+                raise ValueError('Live draw/settle counts differ from the physical recording')
+        except (KeyError, OSError, TypeError, ValueError) as exc:
+            qc['errors'].append(str(exc))
+            qc['quality_passed'] = False
+    practice.write(rollout/'validation.json', qc)
+    return qc
+
+
 def run(folder,descriptor,method,lane,publish):
     source=sources.read_source(descriptor)
     base,sep,retry=method.partition('--retry-')
@@ -459,7 +547,8 @@ def run(folder,descriptor,method,lane,publish):
         # The operational limit is a rolling window of stalled decisions. Allow enough physical ticks/requests
         # for every representable arm station (1% of each forearm), garment/cuff level and later dressing gate.
         representable_gains=2*(100+3+2)+len(STAGES)+1
-        suffix_capacity=representable_gains*forearm.MAX_DECISIONS*(gates.MAX_ACTION_STEPS+gates.DRESSED_STEPS)
+        suffix_capacity=(forearm.MIN_DRAW_WINDOW_TRANSITIONS+
+                         representable_gains*forearm.MAX_DECISIONS*(gates.MAX_ACTION_STEPS+gates.DRESSED_STEPS))
         opts=['--segment-frame-dir',practice.out_path(frames),'--max-requests',str(6*suffix_capacity)]
         if prefix:
             replay=load_replay_prefix(practice.ROOT,source['source_run'],prefix)
@@ -480,16 +569,22 @@ def run(folder,descriptor,method,lane,publish):
                           acknowledged_simulation_time_s=float(obs['simulation_time_s']))
             gates.write_report(folder,report,publish)
             reference=practice.OUT/source['source_frame']
-            proof=check_views(folder/'source-reviewer',[reference,frames/'000000.jpg'],stage,goal,
+            landmarks=source.get('covered_white_stripes',{})
+            panels,note=stripe_context([reference,frames/'000000.jpg'],landmarks)
+            proof=check_views(folder/'source-reviewer',panels,stage,goal,
                 'Verification comparison of the reference and the current active boundary. Require the minimum '
                 'consistent level across BOTH. The current state may differ from the historical pose. '
-                'A hand near a body hem alone proves no anatomical cuff contact.')
+                'A hand near a body hem alone proves no anatomical cuff contact.'+note)
             drift=practice.pose_change(source['reference_pose'],obs)
             accepted=(proof['verified_support'] and preserves(source['wrist_levels'],proof['wrist_levels'])
                       and preserves(source.get('garment_entry_levels',garment.EMPTY),proof['garment_entry_levels'])
-                      and preserves(source.get('forearm_positions',forearm.EMPTY),proof['forearm_positions']))
+                      and preserves(source.get('forearm_positions',forearm.EMPTY),proof['forearm_positions'])
+                      and forearm.stripe.retained(landmarks,proof))
             if source['kind']=='verified_end':
                 accepted=accepted and practice.within_pose_limit(drift)
+            if source.get('recheck_terminal_support'):
+                from participant.ops.atlas_recorded_terminal import supported_boundary
+                accepted=accepted and supported_boundary(proof,obs.get('gripper_close_command'))
             report.update(source_check=dict(proof,verdict='retained' if accepted else 'uncertain'),reset_drift=drift,
                           within_original_pose_limit=bool(practice.within_pose_limit(drift)),
                           source_reference_frame=source['source_frame'],start_levels=proof['wrist_levels'],
@@ -507,6 +602,7 @@ def run(folder,descriptor,method,lane,publish):
                 report.update(max_decisions=forearm.MAX_DECISIONS if drawing else gates.MAX_DECISIONS)
                 if drawing:
                     report.update(wrist_policy=micro.VERSION,forearm_draw_enabled=True,
+                                  minimum_draw_transitions=forearm.MIN_DRAW_WINDOW_TRANSITIONS,
                                   correction=report['correction']+' '+micro.GUIDE+garment.GUIDE+forearm.GUIDE)
                 report['activity']='model_request'
                 gates.write_report(folder,report,publish)
@@ -519,8 +615,7 @@ def run(folder,descriptor,method,lane,publish):
         if report['acknowledged_steps']:
             report['activity']='validating_capture'
             gates.write_report(folder,report,publish)
-            qc=validate_capture(folder/'rollout')
-            practice.write(folder/'rollout/validation.json',qc)
+            qc=validate_suffix(folder,report,actions)
             if not qc['quality_passed'] or qc['validated_transitions']!=report['acknowledged_steps']:
                 raise ValueError('Branch suffix HDF5 QC or length mismatch')
             report['capture_qc']=True
@@ -547,8 +642,7 @@ def run(folder,descriptor,method,lane,publish):
         except OSError:
             report['terminal_slot']=dict(saved=False,step=report['acknowledged_steps'],reason='terminal_manifest_write_failed')
         if report['acknowledged_steps'] and not report['capture_qc'] and (folder/'rollout/capture.json').is_file():
-            qc=validate_capture(folder/'rollout')
-            practice.write(folder/'rollout/validation.json',qc)
+            qc=validate_suffix(folder,report,actions)
             report['capture_qc']=bool(qc['quality_passed'] and qc['validated_transitions']==report['acknowledged_steps'])
         if (report.get('capture_qc') and report.get('saved_gains') and 'gain_restore_attempts' not in report
                 and not (practice.OUT/'atlas/drain.json').exists() and not report.get('verified_end_source')):

@@ -39,3 +39,5 @@ nav a.gallery-link{color:#d0efae;font-weight:700;white-space:nowrap}
 .panelHead h2{font-size:clamp(.93rem,1.25vw,1.25rem)}
 @media(max-width:540px){header{min-height:52px;height:auto}.panelHead .lane{font-size:.66rem}}
 #lanePlan{margin:.25rem 0 0;color:#31523f;line-height:1.4}
+
+.rows .item[hidden]{display:none}

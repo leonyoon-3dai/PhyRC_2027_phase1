@@ -4,6 +4,7 @@ import math
 import numpy as np
 
 from participant.collection.atlas import CAMERAS
+from participant.collection import atlas_white_stripe as stripe
 from participant.collection.named_actions import CHANNELS
 
 SIDES=('left_wrist','right_wrist')
@@ -12,6 +13,7 @@ PURPOSE='draw_elbowward'
 MAX_DECISIONS=12
 MAX_DRAWS=8
 EXTENDED_STEPS=4
+MIN_DRAW_WINDOW_TRANSITIONS=70
 AXES=('base_forward','base_left','lift','arm_extension')
 number={'type':'number','minimum':-1,'maximum':1}
 flag={'type':'boolean'}
@@ -24,6 +26,7 @@ FIELDS={
     'draw_axis':{'type':'string','enum':['unknown',*AXES]},
     'draw_sign':{'type':'integer','minimum':-1,'maximum':1},
     'views':{'type':'array','items':{'type':'string','enum':list(CAMERAS)}},'evidence':{'type':'string'},
+    'white_stripe':stripe.SCHEMA,
 }
 SCHEMA={'type':'object','additionalProperties':False,'properties':FIELDS,'required':list(FIELDS)}
 REVIEW=(' Assess forearm_evidence for BOTH wearer sides. The operator sees cloth over both wrists and wants '
@@ -41,7 +44,7 @@ REVIEW=(' Assess forearm_evidence for BOTH wearer sides. The operator sees cloth
         'robot (0/1) and one signed robot command (base_forward/left, lift or arm_extension), based on the '
         'current views and orientation. One visibly draped wrist can advance when the other is safely supported '
         'and stationary, even if that opposite wrist is hidden. Occluded cuff lips do not prevent a supported proximal draw on visible '
-        'cloth. Unknown motion geometry: working_robot=-1, draw_axis=unknown, draw_sign=0.')
+        'cloth. Unknown motion geometry: working_robot=-1, draw_axis=unknown, draw_sign=0.'+stripe.REVIEW)
 GUIDE=(' The operator requests a physical elbowward draw on the cloth already draped over both wrist regions. '
        'This is an exploratory garment-position test; it does not require proof of fingers inside true cuffs. '
        'If the independent draw_sides includes a side, try purpose=draw_elbowward, using the named working robot, '
@@ -51,6 +54,9 @@ GUIDE=(' The operator requests a physical elbowward draw on the cloth already dr
        'zero keeps each already closed jaw closed. All nine channels on the parked robot stay zero. Source_contact '
        'refers to the current physical pad support; a hidden cuff lip does not by itself make it uncertain. '
        'Compare the same edge against the wrist, striped forearm and elbow before/action/neutral2. '
+       'Follow the gap from the yellow hem to the SAME white anatomical stripe counted from the wrist. '
+       'A retained narrowing is an early cue; actual cloth hiding that previously visible stripe after settling '
+       'is stronger coverage evidence. Keep the opposite support and inspect the same named cameras. '
        'When the pad traveled but the edge stayed on the same stripe, inspect where slack or a fold took up '
        'the motion. Continue that line if it visibly takes up slack along the forearm; otherwise select a '
        'changed, independently supported direction. Keep the opposite pad anchored and both grips closed. '
@@ -58,6 +64,10 @@ GUIDE=(' The operator requests a physical elbowward draw on the cloth already dr
        'physical test over another neutral observation or repeated lip reveal when the cuff is hidden. If only '
        'one draped wrist has a supported clear path, continue that side while the other remains anchored. If the '
        'actor sees a new hazard or cannot confirm the direction, stop and state exactly what blocks the path. '
+       'While support and a safe signed draw remain, work through the minimum physical draw window. '
+       'Count only the nonzero draw ticks actually performed and the next two neutral settling ticks. '
+       'Use the controllable available stroke where clearance allows: a meaningful 1–2 step onset, then '
+       '3–4 steps after measured stable motion. A stationary request or an unrelated recovery does not count. '
        'While the same edge keeps advancing toward the elbow through independent settling checks, continue '
        'in the same demonstration. Each newly attained station renews the opportunity to advance. Stop when '
        'the pose becomes unsafe or no meaningful changed test remains; never pad with stationary observations.')
@@ -104,6 +114,14 @@ def validate(action,steps,side,cue,previous_side,closed_grips,extended):
     limit=EXTENDED_STEPS if extended else 2
     if (len(np.flatnonzero(action))!=1 or not 1<=steps<=limit or not 0<float(action[robot,axis])*evidence['draw_sign']<=.1200001):
         raise ValueError(f'Use only robot_{robot} {evidence["draw_axis"]} sign {evidence["draw_sign"]} for 1–{limit} steps, magnitude at most 0.12; both grippers and all opposite control channels stay zero')
+    last=cue.get('applied_draw') or {}
+    if (cue.get('action_side')==side and last.get('measured') is False and last['robot']==robot
+            and last['axis']==evidence['draw_axis'] and last['amount']*action[robot,axis]>0
+            and abs(action[robot,axis])<=abs(last['amount'])+1e-7 and steps<=last['steps']):
+        raise ValueError('This exact supported direction just produced less than 0.2 mm of pad motion. '
+                         'If clearance allows, increase the magnitude (up to 0.12) or duration within the '
+                         'current step limit, or use a different reviewed side or signed path. If no meaningful '
+                         'change is feasible, describe the physical constraint and decline.')
 
 
 def progress(review,decision,action,displacement,baseline,start,settled_step,prior):
@@ -145,6 +163,35 @@ def working_travel(action,displacement):
     return float(np.linalg.norm(np.asarray(displacement[field])[robot])) if field in displacement else None
 
 
+def record_draw_ack(summary,side,start,action_end,settled=None,*,complete=False):
+    """Count newly acknowledged ticks at a validated draw boundary, including a partial final reply."""
+    attempts=summary['attempts']
+    if not attempts or attempts[-1]['start_step']!=start:
+        if action_end<=start or settled is not None:
+            raise ValueError('A draw receipt must start with a positive acknowledged action')
+        summary['applied']+=1
+        attempts.append(dict(side=side,start_step=start,action_end_step=start))
+    attempt=attempts[-1]
+    if (attempt['side']!=side or action_end<attempt['action_end_step']
+            or settled is not None and (action_end!=attempt['action_end_step'] or settled<action_end)):
+        raise ValueError('Draw acknowledgement does not match the active action boundary')
+    summary['active_draw_transitions']+=action_end-attempt['action_end_step']
+    attempt['action_end_step']=action_end
+    if settled is not None:
+        old=attempt.get('settled_step',attempt.get('settle_ack_step',action_end))
+        if settled<old:
+            raise ValueError('Draw settle acknowledgement moved backwards')
+        summary['draw_settle_transitions']+=min(2,settled-action_end)-min(2,old-action_end)
+        if complete:
+            if 'settled_step' not in attempt:
+                summary['settled']+=1
+            attempt.pop('settle_ack_step',None)
+            attempt['settled_step']=settled
+        else:
+            attempt['settle_ack_step']=settled
+    summary['draw_window_transitions']=summary['active_draw_transitions']+summary['draw_settle_transitions']
+
+
 def renew(summary,review,side,decision_count,settled_step):
     """Reopen the physical/decision windows only at an independently measured, retained new station."""
     positions=review.get('earned_forearm_positions') or {}
@@ -158,3 +205,19 @@ def renew(summary,review,side,decision_count,settled_step):
     summary['draw_limit']=max(summary['draw_limit'],summary['applied']+MAX_DRAWS)
     summary['extensions']+=1
     summary['last_extension_step']=settled_step
+
+
+def renew_narrowing(summary,review,side,decision_count):
+    """Continue exploring a freshly reduced gap to the same stripe without awarding a station or slot."""
+    finding=(review.get('white_stripe_progress') or {}).get(side,{})
+    start,immediate,settled=(review.get(k) for k in ('start_step','action_end_step','settled_step'))
+    if (not finding.get('new_narrowing') or finding.get('state')!='narrowing' or not finding.get('cumulative')
+            or review.get('action_purpose')!=PURPOSE or review.get('action_side')!=side
+            or not (review.get('applied_draw') or {}).get('measured') or not review.get('verified_support')
+            or not all(type(s) is int for s in (start,immediate,settled))
+            or not summary.get('last_narrowing_step',0)<=start<immediate<settled):
+        return
+    summary['decision_limit']=max(summary['decision_limit'],decision_count+MAX_DECISIONS)
+    summary['draw_limit']=max(summary['draw_limit'],summary['applied']+MAX_DRAWS)
+    summary['narrowing_extensions']=summary.get('narrowing_extensions',0)+1
+    summary['last_narrowing_step']=settled

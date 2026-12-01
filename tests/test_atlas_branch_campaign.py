@@ -128,6 +128,32 @@ class BranchRoundTest(unittest.TestCase):
         self.assertNotIn('source_slot_sha256',b)
         self.assertEqual(self.data['operator_branch_sources'][0]['prior_sources'],list(branch.INITIAL))
 
+    def test_paused_reset_only_pair_keeps_numbers_and_stages_new_attempts_without_resuming(self):
+        self.data['collection_window']['status']='drained'
+        rows=self.data['lanes']
+        for row in rows:
+            row.update(status='waiting_peer',step=0,qc=False,physical_started=True,
+                       start_only_observation=False,reason='planned_shutdown')
+            self.data['completed'].append(dict(row,status='closed'))
+        originals=[r['run_id'] for r in rows]
+        selected=[self.source(f'atlas-branches/selected/{i}.json','recorded_terminal',
+                              f'atlas-demo{i:04d}-a01',step,'carried_to_hands') for i,step in ((45,43),(46,42))]
+        def select():
+            return branch.set_pair_sources(self.data,selected,set(originals),self.out,atlas.fresh,self.read,atlas.stamp)
+        self.data['completed'][-1]['step']=1
+        with self.assertRaises(ValueError):
+            select()
+        self.data['completed'][-1]['step']=0
+        select()
+        self.assertEqual([r['attempt'] for r in self.data['lanes']],[2,2])
+        self.assertEqual([r['parent_run_id'] for r in self.data['lanes']],originals)
+        self.assertEqual([r['display_id'] for r in self.data['lanes']],[r['display_id'] for r in rows])
+        self.assertEqual([r['source_checkpoint_step'] for r in self.data['lanes']],[43,42])
+        self.assertEqual([r['status'] for r in self.data['lanes']],['queued','queued'])
+        self.assertEqual(self.data['collection_window']['status'],'drained')
+        select()
+        self.assertEqual(len(self.data['operator_branch_sources']),1)
+
     def test_full_dressing_stops_at_round_boundary(self):
         self.finish(['left'], 'full_dressing_visual')
         self.advance()

@@ -10,8 +10,9 @@ import re
 from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
-from participant.ops.atlas_gallery import ENTRY_LABELS, METHODS, REASONS, RUN_ID, forearm_motion, garment_entry
+from participant.ops.atlas_gallery import ENTRY_LABELS, METHODS, REASONS, RUN_ID, forearm_motion, garment_entry, stripe_label, white_stripes
 from participant.ops import atlas_terminal_record as terminal
+from participant.ops import atlas_draw_counts as draw_counts
 from participant.ops.atlas_groups import PILOT2_RUN, identify, technical_only
 from participant.ops.atlas_recipes import HYPOTHESES, assignment_label
 
@@ -234,22 +235,36 @@ def continuation_row(out, row):
         if observed:
             verdict = ' / '.join(v for v in ('소매 · '+verdict if verdict else '', '옷 진입 · '+' · '.join(observed)) if v)
         motion = forearm_motion(review) or forearm_motion(row.get('diagnostic'))
-        if motion:
+        stripes=white_stripes(review) or white_stripes(row.get('diagnostic'))
+        if motion or stripes:
+            motion=motion or {}
             arms=[]
             for side,label in (('left_wrist','착용자 왼팔'),('right_wrist','착용자 오른팔')):
-                detail=motion['sides'].get(side)
+                detail=motion.get('sides',{}).get(side)
+                stripe = stripe_label(stripes[side]) if side in stripes else ''
                 if detail:
                     values=[detail.get(k,-1) for k in ('before_fraction','immediate_fraction','settled_fraction')]
                     if 'steps' not in motion:
                         values=values[-1:]
                     positions=('경계 추적 미확인' if detail.get('edge_traced_on_limb') is False else
                                '→'.join(f'{v:.0%}' if v>=0 else '미확인' for v in values))
-                    arms.append(f'{label} {positions}'+(' · 장력 이탈' if detail.get('tension_lost') else ''))
+                    parts=[positions,'장력 이탈' if detail.get('tension_lost') else '',stripe]
+                    arms.append(label+' '+' · '.join(v for v in parts if v))
+                elif stripe:
+                    arms.append(label+' '+stripe)
             phase='당김 전→직후→정착' if motion.get('draw') else '동작 전→직후→정착' if 'steps' in motion else '기준 자세'
             verdict=' / '.join(v for v in (verdict,phase+' · '+' · '.join(arms)) if v)
     qc = ('QC 통과' if checked is not None else ('전수 QC 미확인' if row['status']=='closed' else '종료 전'))
+    step_label = str(steps) if type(steps) is int and steps >= 0 else '대기'
+    draw = draw_counts.for_run(out, {**row,'step':steps})
+    if draw is not None:
+        window = str(draw[draw_counts.WINDOW])
+        if draw_counts.MINIMUM in draw:
+            window += f" / 최소 {draw[draw_counts.MINIMUM]}"
+        step_label = (f"전체 {steps} · 당김 구간 {window} "
+                      f"(동작 {draw[draw_counts.ACTIVE]} + 중립 정착 {draw[draw_counts.NEUTRAL]})")
     cells = [identity(row),period_label(row),actor,method + ' · 목표 ' + target,start,
-             str(steps) if type(steps) is int and steps>=0 else '대기',retained,verdict or '시험 대기',
+             step_label,retained,verdict or '시험 대기',
              state,qc + ' · 공식 채점 제외',terminal_label(out, row)]
     return '| ' + ' | '.join(cells) + ' |', checked, None
 
