@@ -35,6 +35,8 @@ PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?
 NEXT_PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?:stabilized/)?next-[a-z_]+/(?:(?:report|actions|(?:stabilized-)?restore-result)\.json|practice\.gif|frames/\d{{6}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 CONTINUATION = re.compile(rf'output/atlas-continuations/{RUN}/(?:(?:report|state|actions|restore-result)\.json|practice\.gif|frames/\d{{6,}}\.jpg|rollout/(?:(?:policy|audit)\.hdf5|(?:capture|run_metadata|validation)\.json|checkpoints/practice-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_practice-[a-z_]+-\d{{6}}\.npz)))')
 WINDOW_SAMPLES = re.compile(r'output/atlas-ops/window-\d{8}/samples\.jsonl')
+POSTHOC_DRAW_DIR = 'output/atlas-ops/independent-review/atlas-demo0043-a01/draw-000010-000014-000016'
+POSTHOC_DRAW = re.compile(re.escape(POSTHOC_DRAW_DIR) + r'/(?:(?:inputs|review)\.json|frame-(?:000010|000014|000016)\.jpg)')
 CANDIDATE_INDEX = re.compile(rf'output/(?:operator-traces|atlas-continuations)/{RUN}/wrist-candidates\.json')
 CANDIDATE_SLOT = re.compile(rf'output/(?:collections/{RUN}|atlas-continuations/{RUN}/rollout)/checkpoints/'
                             r'candidate-wrist-(\d{6})/(?:receipt\.json|slot_candidate-wrist-\1\.npz)')
@@ -82,6 +84,7 @@ def safe(name):
             or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
             or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
+            or POSTHOC_DRAW.fullmatch(name)
             or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
 
 
@@ -160,6 +163,28 @@ def verify_visual_feedback(root,files):
                 source = f"output/atlas-continuations/{card['run_id']}/actions.json"
                 if files.get(source,{}).get('sha256') != card['evidence_id']:
                     raise ValueError('Visual skill action evidence differs')
+
+
+def verify_posthoc_draw(root):
+    folder = root/POSTHOC_DRAW_DIR
+    if not (folder/'review.json').is_file():
+        return
+    inputs = json.loads((folder/'inputs.json').read_bytes())
+    review = json.loads((folder/'review.json').read_bytes())
+    original = root/'output/atlas-continuations/atlas-demo0043-a01'
+    if (inputs.get('schema') != 'phyrc-independent-forearm-audit-v1' or inputs.get('run_id') != original.name
+            or [inputs.get(k) for k in ('step_before','step_immediate','step_settled')] != [10,14,16]
+            or inputs.get('simulation_started') is not False or inputs.get('official_evaluation') is not False
+            or inputs.get('source_report_sha256') != digest(original/'report.json')
+            or inputs.get('actions_sha256') != digest(original/'actions.json') or review.get('status') != 'reviewed'
+            or any(review.get(k) != v for k,v in inputs.items()) or len(inputs.get('frames',[])) != 3):
+        raise ValueError('Independent review provenance differs from original Atlas 43 receipts')
+    for step, image in zip((10,14,16),inputs['frames'],strict=True):
+        path = original/'frames'/f'{step:06d}.jpg'
+        name = f'frame-{step:06d}.jpg'
+        if (image != dict(step=step,file=name,sha256=digest(path),original_file=path.relative_to(root/'output').as_posix())
+                or digest(folder/name) != image['sha256']):
+            raise ValueError('Independent review camera differs from original Atlas 43 evidence')
 
 
 def download(name, revision):
@@ -315,6 +340,15 @@ def snapshot(previous, tmp):
         name = samples.relative_to(ROOT).as_posix()
         if WINDOW_SAMPLES.fullmatch(name):
             copy_small(name, samples)
+    review_dir = ROOT/POSTHOC_DRAW_DIR
+    if (review_dir/'review.json').is_file():
+        verify_posthoc_draw(ROOT)
+        for name in ('inputs.json','review.json'):
+            copy_small(f'{POSTHOC_DRAW_DIR}/{name}',review_dir/name)
+        for step in (10,14,16):
+            image = f'frame-{step:06d}.jpg'
+            name = f'{POSTHOC_DRAW_DIR}/{image}'
+            copy_small(name,review_dir/image)
     # A completed report is the commit point for its independent recovery trial.
     practice_root = ROOT / 'output/atlas-practice'
     reports = [*practice_root.glob('atlas-demo*-a*/**/report.json'),
@@ -606,6 +640,7 @@ def restore(revision, *, keep_checkout_source=False):
         else:
             place(src, ROOT / name.removeprefix('source/'), row['sha256'], row['mode'])
     verify_visual_feedback(ROOT,manifest['files'])
+    verify_posthoc_draw(ROOT)
     (WORK / 'revision').write_text(revision + '\n')
     print(f'Restored {revision}', flush=True)
 

@@ -13,6 +13,7 @@ from participant.collection import atlas_forearm_draw as forearm
 from participant.collection import atlas_wrist_micro as micro, atlas_wrist_candidates as candidates, named_actions
 from participant.collection.atlas import CAMERAS,GATES
 from participant.collection.checkpoint import sha256,verify_checkpoint
+from participant.collection.codex_actor import ActorError
 from participant.collection.continuation import load_replay_prefix
 from participant.collection.validate_capture import validate_capture
 from participant.ops import atlas_branch_source as sources, atlas_gate_practice as gates, atlas_restore_practice as practice
@@ -158,9 +159,32 @@ def check_views(folder,images,stage,target,context,*,comparison=True):
             if notes:
                 task += f'\nAdjudicate the first {len(images)} current panels. The following examples supply cues only.\n' + notes
                 images = [*images,*examples]
-        r=actor.invoke(task,images,{'type':'object','additionalProperties':False,'properties':fields,'required':list(fields)})['decision']
+        schema={'type':'object','additionalProperties':False,'properties':fields,'required':list(fields)}
+        image_hashes=[sha256(path) for path in images]
+        inference_timed_out=False
+        try:
+            r=actor.invoke(task,images,schema)['decision']
+        except ActorError as exc:
+            if str(exc) not in ('Codex inference timed out; no action returned',
+                                'Codex inference timed out; no action returned; container cleanup pending'):
+                raise
+            inference_timed_out=True
     finally:
         actor.close()
+    if inference_timed_out:
+        # Physical dispatch is owned by the outer controller. Only reread the same frozen panels/prompt.
+        practice.check_window()
+        if [sha256(path) for path in images]!=image_hashes:
+            raise ValueError('Independent review input changed during the timed-out read')
+        retry=practice.make_actor(folder.with_name(folder.name+'-inference-retry-01'))
+        try:
+            r=retry.invoke(task,images,schema)['decision']
+        finally:
+            retry.close()
+        practice.check_window()
+        if [sha256(path) for path in images]!=image_hashes:
+            raise ValueError('Independent review input changed during the repeat read')
+        r.update(reviewer_inference_retries=1,review_input_sha256=image_hashes)
     if example_ids:
         r['human_visual_skill_ids'] = example_ids
     if reviewer_start_retries:

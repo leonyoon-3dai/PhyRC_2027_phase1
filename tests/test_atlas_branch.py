@@ -113,6 +113,7 @@ class BranchTests(unittest.TestCase):
                         cmd=launch.call_args.args[0]
                         self.assertIn('/scripts/collect_atlas_branch.py',cmd)
                         self.assertEqual(cmd[cmd.index('--branch-terminal-folder')+1],practice.out_path(folder))
+                        self.assertEqual(cmd[cmd.index('--input-timeout')+1],'900')
                     sim.dispatch.assert_called_once_with('finish_episode')
 
     def test_prefix_runs_239_exact_actions_in_same_env_before_new_local_zero(self):
@@ -148,8 +149,12 @@ class BranchTests(unittest.TestCase):
             self.assertEqual(r['wrist_levels'],dict(left_wrist=0,right_wrist=0))
 
     def test_review_retries_only_its_owned_proxy_start_once_in_a_new_directory(self):
-        folder=Path('/tmp/independent-000006')
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder=Path(tmp.name)/'independent-000006'
         images=[folder.parent/'before.jpg',folder.parent/'settled.jpg']
+        for path in images:
+            path.write_bytes(path.name.encode())
         timeout=subprocess.TimeoutExpired(['docker','start','phyrc-actor-0123456789abcdef-egress'],30)
         actor=Mock()
         actor.invoke.return_value={'decision':reviewed()}
@@ -176,6 +181,46 @@ class BranchTests(unittest.TestCase):
                 branch.check_views(folder,images,'carried_to_hands','one_wrist','')
             start.assert_called_once()
             actor.close.assert_called_once()
+
+    def test_inference_retry_reuses_frozen_prompt_schema_and_pixel_hashes_and_never_replays_an_action(self):
+        with TemporaryDirectory() as tmp:
+            folder=Path(tmp)/'branch-review-000016'
+            panels=[Path(tmp)/f'{step:06d}.jpg' for step in (10,14,16)]
+            for panel in panels:
+                panel.write_bytes(panel.name.encode())
+            timeout=branch.ActorError('Codex inference timed out; no action returned')
+            for outcome in ('success','double_timeout','changed_frame','invalid','drain','drain_during_retry'):
+                with self.subTest(outcome=outcome):
+                    first,second=Mock(),Mock()
+                    def fail(*args):
+                        if outcome=='changed_frame':
+                            panels[0].write_bytes(b'changed since first call')
+                        raise branch.ActorError('invalid response JSON') if outcome=='invalid' else timeout
+                    first.invoke.side_effect=fail
+                    second.invoke.return_value={'decision':reviewed()}
+                    if outcome=='double_timeout':
+                        second.invoke.side_effect=timeout
+                    stopped=practice.WindowClosed('operator drain')
+                    with patch.object(practice,'make_actor',side_effect=[first,second]) as setup,patch.object(practice,'check_window',
+                            side_effect=[stopped] if outcome=='drain' else [None,stopped] if outcome=='drain_during_retry' else [None,None]):
+                        if outcome=='success':
+                            proof=branch.check_views(folder,panels,'carried_to_hands','one_wrist','')
+                            self.assertEqual(proof['reviewer_inference_retries'],1)
+                            self.assertEqual(proof['review_input_sha256'],[sources.sha256(p) for p in panels])
+                        else:
+                            error=(practice.WindowClosed if outcome.startswith('drain') else
+                                   ValueError if outcome=='changed_frame' else branch.ActorError)
+                            with self.assertRaises(error):
+                                branch.check_views(folder,panels,'carried_to_hands','one_wrist','')
+                        first.close.assert_called_once()
+                        if outcome in ('success','double_timeout','drain_during_retry'):
+                            self.assertEqual(setup.call_args_list[-1].args[0],folder.with_name(folder.name+'-inference-retry-01'))
+                            self.assertEqual(second.invoke.call_args,first.invoke.call_args)
+                            second.close.assert_called_once()
+                        else:
+                            self.assertEqual(setup.call_count,1)
+                        self.assertLessEqual(setup.call_count,2)
+                    panels[0].write_bytes(panels[0].name.encode())
 
     def test_partial_improves_monotonically_only_with_visible_physical_gain(self):
         report=dict(target='one_wrist',source_gate='carried_to_hands',start_levels=dict(left_wrist=1,right_wrist=0))

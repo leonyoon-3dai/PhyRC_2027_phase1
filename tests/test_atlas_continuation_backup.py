@@ -15,6 +15,40 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_separate_timeout_review_only_archives_original_frames_and_public_verdict(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            review = root/backup.POSTHOC_DRAW_DIR
+            frames = root/'output/atlas-continuations/atlas-demo0043-a01/frames'
+            review.mkdir(parents=True)
+            frames.mkdir(parents=True)
+            original = frames.parent
+            (original/'report.json').write_text(json.dumps(dict(acknowledged_steps=16)))
+            (original/'actions.json').write_text('[]')
+            metadata = dict(schema='phyrc-independent-forearm-audit-v1',run_id=original.name,step_before=10,
+                            step_immediate=14,step_settled=16,simulation_started=False,official_evaluation=False,
+                            source_report_sha256=backup.digest(original/'report.json'),
+                            actions_sha256=backup.digest(original/'actions.json'),frames=[])
+            for step in (10,14,16):
+                image = bytes([step])
+                name = f'frame-{step:06d}.jpg'
+                (review/name).write_bytes(image)
+                path = frames/f'{step:06d}.jpg'
+                path.write_bytes(image)
+                metadata['frames'].append(dict(file=name,step=step,sha256=backup.digest(path),
+                                               original_file=path.relative_to(root/'output').as_posix()))
+            (review/'inputs.json').write_text(json.dumps(metadata))
+            (review/'review.json').write_text(json.dumps(dict(metadata,status='reviewed')))
+            (review/'actor-runtime.json').write_text('{}')
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]):
+                files,_ = backup.snapshot({},root/'copy')
+                self.assertEqual({n for n in files if n.startswith(backup.POSTHOC_DRAW_DIR)},
+                                 {f'{backup.POSTHOC_DRAW_DIR}/{n}' for n in (
+                    'inputs.json','review.json','frame-000010.jpg','frame-000014.jpg','frame-000016.jpg')})
+                (review/'frame-000016.jpg').write_bytes(b'altered')
+                with self.assertRaisesRegex(ValueError,'camera differs from original Atlas 43'):
+                    backup.snapshot({},root/'bad')
+
     def test_reconstructed_donor_requires_its_own_step_zero_slot_and_keeps_prior_trial(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

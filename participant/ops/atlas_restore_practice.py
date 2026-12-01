@@ -266,10 +266,13 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
     else:
         prompt_option = ['--prompt', prompt]
     entry = '/scripts/collect_atlas_branch.py' if prefix or terminal else '/scripts/collect_operator.py'
+    # Paired control may need two independent 180s reads followed by a 180s actor turn and one correction.
+    # Leave 180s for provisioning and serialization inside the simulator's zero-physics waiting interval.
+    input_timeout = 900 if terminal else 420
     command = ['./run.sh', 'python', '-X', 'faulthandler', entry,
                '--output', out_path(dest), '--source', 'gpt' if model else 'integration_test', '--source-group', group,
                '--model-id', model or 'trusted-bounded-practice-probe', *prompt_option,
-               '--input-timeout', '420', '--max-steps', str(horizon), *options]
+               '--input-timeout', str(input_timeout), '--max-steps', str(horizon), *options]
     if terminal:
         command += ['--branch-terminal-folder', out_path(folder)]
     if model:
