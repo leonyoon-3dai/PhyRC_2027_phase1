@@ -396,12 +396,14 @@ def project_continuation(row):
     if row.get('branch_round'):
         info.update(branch_review_fields(state))
         info['target_gate'] = state.get('target_gate') or row.get('target_gate')
-        awaiting_draw=(row['status']=='queued' and not state
+        draw_policy=state.get('draw_plan_review')
+        starting_draw=(row['status'] in ('queued','starting','running') and not draw_policy
+                       and not state.get('actor_calls') and not step
                        and info['target_gate'] in (*atlas_wrist_micro.TARGETS,'one_elbow','both_elbows'))
-        if state.get('draw_plan_review') or awaiting_draw:
-            info['stop_conditions']=('최소 당김 구간 70전이 · 당김 8회/판단 12회는 재판독 · '
-                                     '안전한 다음 동작이 있으면 계속 · 확인된 이탈·위험, '
-                                     '70전이 이후 다른 당김도 정체되고 대안이 없을 때, 양 팔꿈치 정착 또는 운영자 중지')
+        if draw_policy or starting_draw:
+            info['stop_conditions']=('최소 당김 구간 70전이 · 안전한 전진은 계속 · 지지 이탈이나 위험 확인, '
+                                     '70전이 이후 서로 다른 방향에서 정체되고 안전한 대안이 없을 때, '
+                                     '양 팔꿈치 정착, 운영자 중지 또는 기술 중단')
             if state.get('plan_hold'):
                 info['plan_hold']=state['plan_hold']
                 if state.get('activity') in ('waiting_plan_review','plan_reassessment'):

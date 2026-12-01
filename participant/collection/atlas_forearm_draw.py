@@ -10,8 +10,6 @@ from participant.collection.named_actions import CHANNELS
 SIDES=('left_wrist','right_wrist')
 EMPTY=dict.fromkeys(SIDES,0.)
 PURPOSE='draw_elbowward'
-MAX_DECISIONS=12
-MAX_DRAWS=8
 EXTENDED_STEPS=4
 MIN_DRAW_WINDOW_TRANSITIONS=70
 AXES=('base_forward','base_left','lift','arm_extension')
@@ -190,34 +188,3 @@ def record_draw_ack(summary,side,start,action_end,settled=None,*,complete=False)
         else:
             attempt['settle_ack_step']=settled
     summary['draw_window_transitions']=summary['active_draw_transitions']+summary['draw_settle_transitions']
-
-
-def renew(summary,review,side,decision_count,settled_step):
-    """Reopen the physical/decision windows only at an independently measured, retained new station."""
-    positions=review.get('earned_forearm_positions') or {}
-    best=summary['progress_positions']
-    if (not review.get('branch_advance') or not review.get('forearm_advance') or not review.get('verified_support')
-            or side not in SIDES or positions.get(side,0)<=best[side]
-            or any(positions.get(s,0)<best[s] for s in SIDES)):
-        return
-    summary['progress_positions']=dict(positions)
-    summary['decision_limit']=max(summary['decision_limit'],decision_count+MAX_DECISIONS)
-    summary['draw_limit']=max(summary['draw_limit'],summary['applied']+MAX_DRAWS)
-    summary['extensions']+=1
-    summary['last_extension_step']=settled_step
-
-
-def renew_narrowing(summary,review,side,decision_count):
-    """Continue exploring a freshly reduced gap to the same stripe without awarding a station or slot."""
-    finding=(review.get('white_stripe_progress') or {}).get(side,{})
-    start,immediate,settled=(review.get(k) for k in ('start_step','action_end_step','settled_step'))
-    if (not finding.get('new_narrowing') or finding.get('state')!='narrowing' or not finding.get('cumulative')
-            or review.get('action_purpose')!=PURPOSE or review.get('action_side')!=side
-            or not (review.get('applied_draw') or {}).get('measured') or not review.get('verified_support')
-            or not all(type(s) is int for s in (start,immediate,settled))
-            or not summary.get('last_narrowing_step',0)<=start<immediate<settled):
-        return
-    summary['decision_limit']=max(summary['decision_limit'],decision_count+MAX_DECISIONS)
-    summary['draw_limit']=max(summary['draw_limit'],summary['applied']+MAX_DRAWS)
-    summary['narrowing_extensions']=summary.get('narrowing_extensions',0)+1
-    summary['last_narrowing_step']=settled

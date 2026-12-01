@@ -55,18 +55,10 @@ class ForearmDrawTests(unittest.TestCase):
             self.assertTrue(second['white_stripe_progress']['left_wrist']['cumulative'])
             self.assertFalse(second['branch_advance'])
             self.assertFalse(second['white_stripe_progress']['left_wrist']['new_narrowing'])
-            # Beyond the 70-transition floor, an additional registered advance can extend the same episode.
-            budget=dict(applied=20,draw_limit=20,decision_limit=21,draw_window_transitions=80)
-            def extend(review):
-                forearm.renew_narrowing(budget,dict(review,applied_draw={'measured':True}),'left_wrist',21)
-            extend(second)
-            self.assertNotIn('narrowing_extensions',budget)
             fresh,_=run(4,proof(same_anchor_gap_retained=True))
             self.assertFalse(fresh['branch_advance'])
             self.assertEqual(fresh['white_stripe_frame_sha256']['4'],branch.sources.sha256(folder/'frames/000004.jpg'))
-            extend(fresh)
-            extend(fresh)
-            self.assertEqual((budget['draw_limit'],budget['decision_limit'],budget['narrowing_extensions']),(28,33,1))
+            self.assertTrue(fresh['white_stripe_progress']['left_wrist']['new_narrowing'])
             crossed,_=run(8,proof(immediate='partly_covered',settled='yellow_hem_covers',same_anchor_gap_retained=True))
             finding=crossed['white_stripe_progress']['left_wrist']
             self.assertEqual((finding['state'],finding['ordinal']),('covered',2))
@@ -120,6 +112,7 @@ class ForearmDrawTests(unittest.TestCase):
                     summary=report['draw_summary']
                     number=report.get('decision_count',0)
                     completed=summary['applied']
+                    self.assertLess(completed,30)
                     side=forearm.SIDES[completed%2]
                     a=np.zeros((2,9))
                     purpose='observe' if number==0 else 'recover' if number==1 else forearm.PURPOSE
@@ -136,8 +129,15 @@ class ForearmDrawTests(unittest.TestCase):
                         action={r:dict(zip(named_actions.CHANNELS,row.tolist())) for r,row in zip(named_actions.ROBOTS,a)}))
                 def review(folder,source,report,decision,start,immediate,settled,action,physical):
                     summary=report['draw_summary']
-                    newly_retained=gain_at_floor and summary['draw_window_transitions']==70
-                    return dict(blocked if decision['purpose']=='observe' else cue(),verdict='uncertain',
+                    window=summary['draw_window_transitions']
+                    newly_retained=gain_at_floor and window==70
+                    station=observation(.1,.1,.1)
+                    visual=cue(station,dict(station,working_robot=1))
+                    if gain_at_floor and 70<window<110:
+                        visual['white_stripe_progress']={decision['side']:dict(state='narrowing',ordinal=2,
+                            new_narrowing=True,cumulative=True)}
+                    return dict(blocked if decision['purpose']=='observe' else visual,verdict='uncertain',
+                        start_step=start,action_end_step=immediate,settled_step=settled,
                         forearm_advance=newly_retained,branch_advance=newly_retained,earned_gate='carried_to_hands',
                         earned_forearm_positions=dict(left_wrist=.21,right_wrist=.23))
                 sim=Sim()
@@ -148,26 +148,28 @@ class ForearmDrawTests(unittest.TestCase):
                 def reassess(folder,report,source,actions,start,reason):
                     window=report['draw_summary']['draw_window_transitions']
                     reviewed_windows.append(window)
-                    result='continue' if window==70 else 'plateau'
-                    return dict(outcome=result,evidence='two controlled lines compared in the same views',cue=cue())
-                with patch.object(practice,'wait_for_fresh'),patch.object(gates,'prepare_observation',return_value=({},[])),patch(
+                    self.assertEqual(reason,'possible_visual_plateau')
+                    return dict(outcome='plateau',evidence='two controlled lines compared in the same views',cue=cue())
+                with patch.object(gates,'wait_for_same_frame_plan',side_effect=lambda f,r,s,o,*a:o),patch.object(practice,'wait_for_fresh'),patch.object(gates,'prepare_observation',return_value=({},[])),patch(
                         'participant.ops.atlas_visual_skills.context',return_value=('',[],[])),patch.object(branch,'interval',side_effect=review),patch.object(
                         atlas_plan_hold,'reassessment_hold',side_effect=lambda f,r,s,c,e,p,**kw: e()),patch.object(branch,'reassess_draw_plan',side_effect=reassess):
                     outcome=gates.run_decisions(folder,dict(gate='carried_to_hands'),actor,sim,pose(0),report,items)
                 self.assertEqual(outcome,'visual_plateau')
                 self.assertEqual(report['closure_reason'],'independent_visual_plateau')
-                self.assertEqual(reviewed_windows,[110] if gain_at_floor else [70,110])
+                self.assertEqual(reviewed_windows,[114] if gain_at_floor else [70])
                 summary=report['draw_summary']
                 applied=[i for i in items if i['decision']['purpose']==forearm.PURPOSE and 'applied_action' in i]
                 self.assertEqual(summary['minimum_draw_transitions'],70)
-                self.assertEqual(summary['applied'],22)
+                self.assertGreater(summary['applied'],12)
+                self.assertNotIn('draw_limit',summary)
+                self.assertNotIn('decision_limit',summary)
+                self.assertEqual(summary['window_action'],'physical_evidence')
                 self.assertEqual(summary['active_draw_transitions'],sum(i['action_end_step']-i['start_step'] for i in applied))
                 self.assertEqual(summary['draw_settle_transitions'],2*len(applied))
-                self.assertEqual(summary['draw_window_transitions'],110)
+                self.assertEqual(summary['draw_window_transitions'],reviewed_windows[-1])
                 self.assertEqual(sim.observation_step,summary['draw_window_transitions']+6)
                 self.assertIn('held_without_motion',items[2])
                 self.assertTrue(all(i['independent_review'] for i in applied))
-                self.assertEqual(summary['extensions'],int(gain_at_floor))
 
     def test_partial_draw_and_settle_receipts_count_only_new_acknowledged_ticks(self):
         summary=dict(attempts=[],applied=0,settled=0,active_draw_transitions=0,draw_settle_transitions=0)
@@ -186,27 +188,6 @@ class ForearmDrawTests(unittest.TestCase):
         forearm.record_draw_ack(summary,'left_wrist',48,50,60,complete=True)
         self.assertEqual((summary['active_draw_transitions'],summary['draw_settle_transitions']),(2,2))
         self.assertEqual((summary['applied'],summary['settled'],summary['draw_window_transitions']),(1,1,4))
-
-    def test_retained_new_stations_renew_both_windows_without_limit_on_continuing_progress(self):
-        summary=dict(progress_positions=forearm.EMPTY.copy(),extensions=0,draw_limit=8,decision_limit=12,applied=0)
-        for i in range(1,16):
-            side=forearm.SIDES[i%2]
-            levels=dict(summary['progress_positions'])
-            levels[side]=round(levels[side]+.03,2)
-            proof=dict(earned_forearm_positions=levels,branch_advance=True,forearm_advance=True,verified_support=True)
-            summary['applied']=i
-            forearm.renew(summary,proof,side,i+1,i*4)
-            self.assertEqual(summary['extensions'],i)
-            self.assertGreater(summary['draw_limit'],i)
-            self.assertGreater(summary['decision_limit'],i+1)
-            old=dict(summary)
-            forearm.renew(summary,proof,side,i+2,i*4+3)
-            self.assertEqual(summary,old)
-            new=dict(levels);new[side]+=.01
-            for change in ({'verified_support':False},{'forearm_advance':False},{'branch_advance':False}):
-                forearm.renew(summary,dict(proof,earned_forearm_positions=new,**change),side,i+3,i*4+6)
-                self.assertEqual(summary,old)
-        self.assertEqual((summary['decision_limit'],summary['draw_limit']),(28,23))
 
     def test_two_real_draws_can_accumulate_one_percent_each_on_same_recorded_edge(self):
         action=np.zeros((2,9));action[0,4]=-.10
@@ -344,8 +325,10 @@ class ForearmDrawTests(unittest.TestCase):
                 return dict(active=True,observation=pose(self.observation_step))
         actor=Mock()
         actor.invoke.side_effect=[dict(decision=d) for d in (decision(True,'observe'),decision(False,'observe'),
-            decision(True,forearm.PURPOSE),decision(False,'observe'),decision(False,'observe'))]
-        with TemporaryDirectory() as tmp,patch.object(atlas_plan_hold,'reassessment_hold',return_value=dict(
+            decision(True,forearm.PURPOSE),decision(False,'observe'),decision(False,'observe'),
+            dict(decision(False,'observe'),source_contact='lost'))]
+        with TemporaryDirectory() as tmp,patch.object(gates,'wait_for_same_frame_plan',
+                side_effect=lambda f,r,s,o,*a:o) as replans,patch.object(atlas_plan_hold,'reassessment_hold',return_value=dict(
                 outcome='blocked',evidence='newly verified loss of safe clearance',cue={})) as held,patch.object(
                 practice,'wait_for_fresh'),patch.object(gates,'prepare_observation',return_value=({},[])),patch(
                 'participant.ops.atlas_visual_skills.context',return_value=('',[],[])),patch.object(branch,'interval',return_value=dict(
@@ -354,15 +337,63 @@ class ForearmDrawTests(unittest.TestCase):
                 wrist_policy=micro.VERSION,source_check=cue(),source_reference_frame='source.jpg',max_decisions=5)
             items=[]
             status=gates.run_decisions(folder,dict(gate='carried_to_hands'),actor,Sim(),pose(0),report,items)
-            self.assertEqual((status,report['acknowledged_steps'],report['draw_summary']['decline_replans']),('uncertain',3,2))
+            self.assertEqual((status,report['acknowledged_steps'],report['draw_summary']['decline_replans']),('uncertain',3,3))
             self.assertEqual(report['draw_summary']['attempts'],[dict(side='left_wrist',start_step=0,action_end_step=1,
                 settled_step=3,retained=True,advanced=False,measured=False)])
             held.assert_called_once()
-            self.assertEqual(held.call_args.args[3],'actor_declined')
+            self.assertEqual(held.call_args.args[3],'actor_contact_alert')
+            self.assertEqual(replans.call_count,4)
             self.assertEqual(report['closure_reason'],'independent_no_safe_path')
             self.assertEqual(report['draw_summary']['applied'],1)
             self.assertEqual(items[2]['independent_review']['applied_draw']['travel_m'],0.)
             self.assertIn('increase the magnitude',items[2]['independent_review']['draw_adjustment'])
+
+    def test_invalid_plan_backoff_reads_bare_observe_no_action_and_can_be_drained(self):
+        for case in ('unchanged','clock_changed','step_changed','drained'):
+            with self.subTest(case),TemporaryDirectory() as tmp:
+                folder=Path(tmp)
+                timer=[10.]
+                def sleep(duration):
+                    self.assertGreater(duration,0.)
+                    self.assertLessEqual(duration,2.)
+                    timer[0]+=duration
+                    if case=='drained':
+                        (folder/'stop-prefix').touch()
+                sim=Mock(observation_step=4)
+                def observe(method,arguments):
+                    self.assertEqual((method,arguments),('observe',{}))
+                    if case=='step_changed': sim.observation_step=5
+                    # The collector returns the bare public observation for this RPC.
+                    return {'simulation_time_s':.25 if case=='clock_changed' else .2}
+                sim.dispatch.side_effect=observe
+                with patch.object(gates.time,'monotonic',side_effect=lambda:timer[0]),patch.object(
+                        gates.time,'sleep',side_effect=sleep),patch.object(practice,'check_window'):
+                    args=(folder,{},sim,{'simulation_time_s':.2},4,10.,10.,None)
+                    if case=='unchanged':
+                        self.assertEqual(gates.wait_for_same_frame_plan(*args),{'simulation_time_s':.2})
+                        self.assertGreaterEqual(timer[0],25.)
+                    else:
+                        with self.assertRaises(practice.WindowClosed if case=='drained' else RuntimeError):
+                            gates.wait_for_same_frame_plan(*args)
+                self.assertEqual(sim.dispatch.call_count,0 if case=='drained' else 1)
+
+    def test_no_camera_supported_path_rechecks_immediately_at_same_step(self):
+        no_path=cue(dict(observation(),path_clear=False),dict(observation(),path_clear=False))
+        report=dict(branch_source=True,run_id='trial',target='one_wrist',source_check=no_path,
+                    wrist_policy=micro.VERSION,source_reference_frame='original.jpg',acknowledged_steps=0)
+        actor=Mock()
+        actor.invoke.return_value=dict(decision={'continue':False,'purpose':'observe','source_contact':'retained',
+                                               'reason':'The present cameras do not establish a route'})
+        sim=Mock(observation_step=0)
+        with TemporaryDirectory() as tmp,patch.object(gates,'prepare_observation',return_value=({},[])),patch(
+                'participant.ops.atlas_visual_skills.context',return_value=('',[],[])),patch.object(
+                atlas_plan_hold,'reassessment_hold',return_value=dict(outcome='blocked',cue={},
+                    evidence='independent head and wrist views show an obstructed path')) as held:
+            status=gates.run_decisions(Path(tmp),dict(gate='carried_to_hands'),actor,sim,{},report,[])
+        self.assertEqual(status,'uncertain')
+        self.assertEqual(held.call_args.args[3],'no_visually_supported_path')
+        actor.invoke.assert_called_once()
+        sim.dispatch.assert_not_called()
 
     def test_twelve_rejected_plans_at_zero_can_still_lead_to_the_first_draw(self):
         sim=Mock(observation_step=0)
@@ -390,13 +421,14 @@ class ForearmDrawTests(unittest.TestCase):
         report=dict(branch_source=True,run_id='trial',target='one_wrist',source_check=cue(),
                     wrist_policy=micro.VERSION,source_reference_frame='old.jpg',acknowledged_steps=0)
         review=dict(cue(),contact_issue='unsafe',verdict='uncertain',forearm_advance=False,branch_advance=False)
-        with TemporaryDirectory() as tmp,patch.object(practice,'wait_for_fresh'),patch.object(
+        with TemporaryDirectory() as tmp,patch.object(gates,'wait_for_same_frame_plan',
+                side_effect=lambda f,r,s,o,*a:o) as replans,patch.object(practice,'wait_for_fresh'),patch.object(
                 gates,'prepare_observation',return_value=({},[])),patch(
                 'participant.ops.atlas_visual_skills.context',return_value=('',[],[])),patch.object(
-                branch,'interval',return_value=review),patch.object(atlas_plan_hold,'reassessment_hold',
-                return_value=dict(outcome='continue',cue=cue(),evidence='visible safe path')) as held:
+                branch,'interval',return_value=review),patch.object(atlas_plan_hold,'reassessment_hold') as held:
             status=gates.run_decisions(Path(tmp),dict(gate='carried_to_hands'),actor,sim,pose(),report,items)
-        self.assertEqual(held.call_args.args[3],'planning_window')
+        held.assert_not_called()
+        self.assertEqual(replans.call_count,12)
         self.assertTrue(all(i['start_step']==0 and 'held_without_motion' in i for i in items[:12]))
         self.assertEqual((len(items),sim.dispatch.call_count,sim.observation_step),(13,2,3))
         self.assertEqual((status,report['closure_reason']),('uncertain','draw_support_or_tension_lost'))

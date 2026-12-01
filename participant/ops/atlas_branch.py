@@ -27,6 +27,8 @@ METHODS={
 }
 STAGES=('carried_to_hands','one_wrist','both_wrists','one_elbow','both_elbows','collar_at_crown','neck_through',
         'one_shoulder','both_shoulders',gates.DRESSED)
+# Native recorder capacity bounds one session's resources. Visual assessment governs the physical trial.
+PAIRED_SUFFIX_CAPACITY=39_850
 
 
 def observed_actions(items):
@@ -270,6 +272,58 @@ def trial_progress(trial):
     stripe=edge.get('white_stripe') or {}
     return bool(trial['gain'] or edge.get('advanced') or stripe.get('state')=='covered'
                 or stripe.get('state')=='narrowing' and (not stripe.get('cumulative') or stripe.get('new_narrowing')))
+
+
+def potential_plateau(report,actions,boundary):
+    """Request a comparative read only after real measured alternatives and a freshly registered flat edge."""
+    summary=report.get('draw_summary') or {}
+    minimum=summary.get('minimum_draw_transitions')
+    if (type(minimum) is not int or minimum<forearm.MIN_DRAW_WINDOW_TRANSITIONS
+            or summary.get('draw_window_transitions',0)<minimum or not actions
+            or boundary!=report.get('acknowledged_steps') or (report.get('plan_hold') or {}).get('step')==boundary):
+        return False
+    current=actions[-1]
+    dec=current.get('decision') or {}
+    review=current.get('independent_review') or {}
+    side=dec.get('side')
+    edge=(review.get('forearm_evidence') or {}).get(side,{})
+    if (side not in micro.SIDES or dec.get('purpose')!=forearm.PURPOSE or current.get('held_without_motion')
+            or review.get('settled_step')!=boundary or current.get('settled_step')!=boundary
+            or current.get('action_end_step')!=boundary-gates.SETTLE or not review.get('verified_support')
+            or not forearm.supported(edge,set(review.get('views',()))) or not edge.get('edge_traced_on_limb')
+            or not edge.get('retained_after_settle')):
+        return False
+    stripe=(review.get('white_stripe_progress') or {}).get(side,{})
+    fractions=[edge.get(k) for k in ('before_fraction','immediate_fraction','settled_fraction')]
+    flat_station=(edge.get('edge_kind') in ('hem','sleeve','other_garment_edge') and
+                  all(type(v) in (float,int) and 0<=v<=1 for v in fractions) and len(set(fractions))==1)
+    if stripe.get('state')=='unchanged':
+        registered=forearm.stripe.assess(edge,review['views'])
+        if registered['state']!='unchanged' or registered['ordinal']!=stripe.get('ordinal'):
+            return False
+    elif stripe.get('state') in ('narrowing','covered') or not flat_station:
+        return False
+    counts=atlas_draw_counts.acknowledged(actions,boundary)
+    if counts is None or any(summary.get(k)!=v for k,v in counts.items()):
+        return False
+    lines=set()
+    for item in reversed(actions):
+        trials=observed_actions([item])
+        if not trials:
+            if item is current:
+                return False
+            continue
+        trial=trials[0]
+        if trial_progress(trial) or (item.get('independent_review') or {}).get('branch_advance'):
+            break
+        line=draw_line(trial)
+        if line and (trial['forearm']['working_travel_m'] or 0)>=.0002:
+            lines.add(line)
+            if len(lines)>=2:
+                return True
+        elif item is current:
+            return False
+    return False
 
 
 def acknowledged_draw_lines(actions,boundary):
@@ -744,12 +798,7 @@ def run(folder,descriptor,method,lane,publish):
                 break
             time.sleep(15)
         practice.prepare(room['uuid'],lane_name='atlas-'+lane)
-        # The operational limit is a rolling window of stalled decisions. Allow enough physical ticks/requests
-        # for every representable arm station (1% of each forearm), garment/cuff level and later dressing gate.
-        representable_gains=2*(100+3+2)+len(STAGES)+1
-        suffix_capacity=(forearm.MIN_DRAW_WINDOW_TRANSITIONS+
-                         representable_gains*forearm.MAX_DECISIONS*(gates.MAX_ACTION_STEPS+gates.DRESSED_STEPS))
-        opts=['--segment-frame-dir',practice.out_path(frames),'--max-requests',str(6*suffix_capacity)]
+        opts=['--segment-frame-dir',practice.out_path(frames),'--max-requests',str(6*PAIRED_SUFFIX_CAPACITY)]
         if prefix:
             replay=load_replay_prefix(practice.ROOT,source['source_run'],prefix)
             file=folder/'prefix-actions.npy'
@@ -763,7 +812,7 @@ def run(folder,descriptor,method,lane,publish):
             opts.extend(['--initial-slot',source['slot_path']])
         report['activity']='replaying_prefix' if prefix else 'loading_source'
         gates.write_report(folder,report,publish)
-        with practice.simulation(folder,'rollout',source['source_group'],prefix+suffix_capacity,opts,model=practice.DEFAULT_MODEL,
+        with practice.simulation(folder,'rollout',source['source_group'],prefix+PAIRED_SUFFIX_CAPACITY,opts,model=practice.DEFAULT_MODEL,
                 prompt=METHODS[base]+' '+micro.GUIDE,prefix=bool(prefix),terminal=True) as (sim,obs):
             report.update(physical_started=True,activity='source_review',
                           acknowledged_simulation_time_s=float(obs['simulation_time_s']))
@@ -799,11 +848,12 @@ def run(folder,descriptor,method,lane,publish):
                     '. New physical target: '+GATES.get(goal,gates.DRESSED_CRITERION)+'. Preserve current confirmed '
                     'contacts and evaluate the actual target from the live cameras before acting.')
                 drawing=goal in (*micro.TARGETS,'one_elbow','both_elbows')
-                report.update(max_decisions=forearm.MAX_DECISIONS if drawing else gates.MAX_DECISIONS)
                 if drawing:
                     report.update(wrist_policy=micro.VERSION,forearm_draw_enabled=True,
                                   minimum_draw_transitions=forearm.MIN_DRAW_WINDOW_TRANSITIONS,
                                   correction=report['correction']+' '+micro.GUIDE+garment.GUIDE+forearm.GUIDE)
+                else:
+                    report['max_decisions']=gates.MAX_DECISIONS
                 report['activity']='model_request'
                 gates.write_report(folder,report,publish)
                 actor=practice.make_actor(folder/'actor')

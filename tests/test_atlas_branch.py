@@ -207,6 +207,40 @@ class BranchTests(unittest.TestCase):
                         flat_trial_starts=[0,6*(number-1)],hazard='none',views=views,evidence='Compared the same visible arm stripe.'))
         return folder,report,source,actions,boundary,proof
 
+    def test_possible_plateau_requires_two_measured_lines_since_gain_and_a_current_flat_edge(self):
+        for change in ('none','stripe','stripe_switched','below_floor','fake_floor','same_line','gain','current_not_measured',
+                       'no_known_station','one_view','moving_edge','narrowing','stale','already_reviewed'):
+            with self.subTest(change=change):
+                _,report,_,actions,step,_=self.plan_fixture(11 if change=='below_floor' else 12)
+                current=actions[-1]
+                review=current['independent_review']
+                side=current['decision']['side']
+                edge=review['forearm_evidence'][side]
+                review['verified_support']=True
+                edge.update(views=review['views'],evidence='Same blue edge at the same wrist stripe.',
+                            both_pads_support=True,neck_clear=True,tension_lost=False,
+                            edge_traced_on_limb=True,retained_after_settle=True)
+                if change=='fake_floor': report['draw_summary']['draw_window_transitions']+=1
+                if change=='same_line':
+                    for row in actions:
+                        row['decision']['side']=side
+                        row['applied_action']=current['applied_action']
+                if change=='gain': actions[-2]['independent_review']['branch_advance']=True
+                if change=='current_not_measured': current['measured_motion']={'grasp_pose_base':[[.0001,0,0]]*2}
+                if change=='no_known_station': edge['before_fraction']=edge['immediate_fraction']=edge['settled_fraction']=-1
+                if change in ('stripe','stripe_switched'):
+                    edge['before_fraction']=edge['immediate_fraction']=edge['settled_fraction']=-1
+                    edge['white_stripe']=dict(ordinal=2,before='visible',immediate='visible',settled='visible',
+                        views=edge['views'],same_yellow_hem_and_stripe=True,body_registered=True,other_occlusion_excluded=True,
+                        gap_after_motion='unchanged',gap_after_settle='unchanged')
+                    review['white_stripe_progress']={side:dict(state='unchanged',ordinal=2 if change=='stripe' else 1)}
+                if change=='one_view': edge['views']=['robot_0_head']
+                if change=='moving_edge': edge['settled_fraction']=.01
+                if change=='narrowing': review['white_stripe_progress']={side:{'state':'narrowing','new_narrowing':True}}
+                if change=='stale': report['acknowledged_steps']=step+1
+                if change=='already_reviewed': report['plan_hold']={'step':step}
+                self.assertEqual(branch.potential_plateau(report,actions,step),change in ('none','stripe'))
+
     def test_independent_plateau_needs_real_window_distinct_measured_trials_and_original(self):
         for change,outcome in [('none','plateau'),('below','unresolved'),('unearned_count','unresolved'),
                 ('same_line','unresolved'),('no_travel','unresolved'),('gain','unresolved'),

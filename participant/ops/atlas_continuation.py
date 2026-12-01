@@ -343,8 +343,9 @@ def publish(folder, report):
         state.update(branch_lane=report['branch_lane'],source_kind=report['source_kind'],prefix_target=report['prefix_steps'],
                      source_identity_sha256=report['source_identity_sha256'],verified_end_source=report.get('verified_end_source'),
                      end_validation=report.get('end_validation'))
-        if (report.get('draw_summary') or {}).get('window_action')=='independent_reassessment':
-            state['draw_plan_review']=True
+        draw_policy=(report.get('draw_summary') or {}).get('window_action')
+        if draw_policy in ('physical_evidence','independent_reassessment'):
+            state['draw_plan_review']=draw_policy
             state['draw_summary']=atlas_draw_counts.compact(report['draw_summary'],step)
         if report.get('plan_hold'):
             hold=report['plan_hold']
