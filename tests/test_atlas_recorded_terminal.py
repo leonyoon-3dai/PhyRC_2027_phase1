@@ -12,6 +12,100 @@ from participant.ops import atlas_branch_source as sources, atlas_recorded_termi
 
 
 class RecordedTerminal(unittest.TestCase):
+    def test_same_lane_continuity_requires_a_true_closed_terminal_and_preserves_only_verified_minima(self):
+        for n,lane in ((47,'left'),(48,'right')):
+            with self.subTest(lane=lane),TemporaryDirectory() as tmp:
+                out=Path(tmp);run=f'atlas-demo{n:04d}-a04';step=72;clock=4.
+                folder=out/'atlas-continuations'/run;roll=folder/'rollout'
+                def put(p,value):
+                    p.parent.mkdir(parents=True,exist_ok=True)
+                    p.write_bytes(value if isinstance(value,bytes) else json.dumps(value).encode())
+                    return checkpoint.sha256(p)
+                parent=recorded.SELECTION_PATHS[n-2];parent_data=dict(source_gate='carried_to_hands',source_step=43,
+                    source_run=f'atlas-demo{n-2:04d}-a01',slot_sha256='b'*64,wrist_levels=dict.fromkeys(recorded.forearm.SIDES,0))
+                parent_sha=put(out/parent,parent_data)
+                key=f'terminal-{step:06d}';slot=roll/'checkpoints'/key/f'slot_{key}.npz'
+                slot_sha=put(slot,b'actual final topology in fixture')
+                receipt_sha=put(slot.parent/'receipt.json',dict(schema='phyrc-held-checkpoint-v1',key=key,
+                    run_id=run,source_group=sources.ORIGIN,observation_step=step,episode_tick=step*12,
+                    simulation_time_s=clock,world_time_s=clock,slot_path='/output/'+slot.relative_to(out).as_posix(),
+                    slot_sha256=slot_sha,slot_bytes=slot.stat().st_size,source_files_sha256={
+                        name:checkpoint.sha256(checkpoint.ROOT/name) for name in checkpoint.SOURCE_FILES}))
+                frame=folder/'frames'/f'{step:06d}.jpg';frame_sha=put(frame,b'actual final cameras')
+                terminal=dict(saved=True,step=step,sha256=slot_sha)
+                put(folder/'terminal-slot.json',dict(terminal,schema='phyrc-atlas-terminal-slot-v1',run_id=run,
+                    simulation_time_s=clock,source_group=sources.ORIGIN,physically_verified_end=False,
+                    slot_path=slot.relative_to(out).as_posix(),frame_sha256=frame_sha,receipt_sha256=receipt_sha))
+                views=['robot_0_head','robot_1_head']; levels=dict.fromkeys(recorded.forearm.SIDES,0)
+                edge=dict(views=views,evidence='both supports independently observed',both_pads_support=True,
+                          opposite_stable=True,neck_clear=True,tension_lost=False,retained_after_settle=True)
+                review=dict(views=views,verified_support=True,contact_issue='stable',source_anchor_lost=False,
+                    wrist_levels=dict(left_wrist=1,right_wrist=0),garment_entry_levels=levels,
+                    forearm_positions=dict(left_wrist=.1,right_wrist=0.),forearm_evidence={s:edge for s in levels},
+                    start_step=step-6,action_end_step=step-2,settled_step=step,draw_side='left_wrist')
+                native=np.zeros((step,18))
+                actions=[]
+                for start in range(0,step,6):
+                    native[start:start+4,4]=.08
+                    actions.append(dict(start_step=start,action_end_step=start+4,settled_step=start+6,
+                        applied_action=native[start].reshape(2,9).tolist(),decision=dict(purpose='draw_elbowward')))
+                actions[-1]['independent_review']=review
+                actions.append(dict(decision=dict(purpose='draw_elbowward'),held_without_motion='rejected proposal at boundary'))
+                actions_sha=put(folder/'actions.json',actions)
+                with h5py.File(roll/'policy.hdf5','w') as h:
+                    e=h.create_group('data/demo_0');e['actions']=native;obs=e.create_group('next_obs')
+                    obs['simulation_time_s']=np.full((step,1),clock)
+                    for k in recorded.practice.POSE_FIELDS:
+                        obs[k]=np.ones((step,2,1 if k=='gripper_close_command' else 7))
+                audit_sha=put(roll/'audit.hdf5',b'audit')
+                counts=dict(active_draw_transitions=48,draw_settle_transitions=24,draw_window_transitions=72)
+                qc=dict(quality_passed=True,validated_transitions=step,total_transitions=step,draw_window=counts,
+                    sha256={'policy.hdf5':checkpoint.sha256(roll/'policy.hdf5'),'audit.hdf5':audit_sha})
+                put(roll/'validation.json',qc)
+                report=dict(schema='phyrc-atlas-paired-branch-v1',branch_lane=lane,source_group=sources.ORIGIN,
+                    run_id=run,finished_utc='closed',physical_started=True,capture_qc=True,actions_sha256=actions_sha,
+                    acknowledged_steps=step,acknowledged_simulation_time_s=clock,terminal_slot=terminal,
+                    source_slot_sha256=parent_data['slot_sha256'],source_run=parent_data['source_run'],
+                    source_step=parent_data['source_step'],source_gate=parent_data['source_gate'],
+                    source_identity_sha256=parent_sha,parent_source=parent.as_posix(),parent_source_sha256=parent_sha,
+                    last_review=review,status='visual_plateau',closure_reason='independent_visual_plateau',
+                    closure_evidence='same edge remained stationary',draw_summary=counts,
+                    plan_hold=dict(step=step,outcome='plateau',status='released',frame_sha256=frame_sha,
+                                   evidence='same edge remained stationary'))
+                put(folder/'report.json',report)
+                original=sources.read_source
+                with patch.object(recorded.practice,'OUT',out),patch.object(sources,'read_source',
+                        side_effect=lambda path:parent_data if path==out/parent else original(path)):
+                    for change in (dict(status='error'),dict(acknowledged_steps=0),dict(branch_lane='opposite'),
+                            dict(closure_reason='independent_no_safe_path'),dict(source_slot_sha256='other'),
+                            dict(plan_hold=dict(report['plan_hold'],frame_sha256='other'))):
+                        put(folder/'report.json',dict(report,**change))
+                        with self.assertRaises(ValueError): recorded.freeze_lane_terminal(out,run)
+                    put(folder/'report.json',report)
+                    gain_path=folder/'end-source.json'
+                    gained=dict(parent_data,kind='verified_end',source_run=run,source_step=step-6,
+                        source_frame_sha256='a'*64,source_gate='carried_to_hands',parent_source=parent.as_posix(),
+                        parent_source_sha256=parent_sha,wrist_levels=review['wrist_levels'],forearm_positions=review['forearm_positions'])
+                    put(folder/'report.json',dict(report,verified_end_source=gain_path.relative_to(out).as_posix(),
+                        verified_end_source_sha256=put(gain_path,gained)))
+                    with patch.object(sources,'read_source',side_effect=lambda path:gained if path==gain_path else parent_data):
+                        retained=recorded._continuity_evidence(out,run)
+                        self.assertEqual((retained['wrist_levels'],retained['forearm_positions']),
+                                         (review['wrist_levels'],review['forearm_positions']))
+                        gained['forearm_positions']=dict(left_wrist=.3,right_wrist=0.)
+                        with self.assertRaisesRegex(ValueError,'verified donor relationship'):
+                            recorded._continuity_evidence(out,run)
+                    put(folder/'report.json',report)
+                    path=recorded.freeze_lane_terminal(out,run)
+                    self.assertEqual(path,out/recorded.CONTINUITY_DIR/(run+'.json'))
+                    restored=original(path)
+                    self.assertFalse(restored['operator_selected'] or restored['physically_verified_end'])
+                    self.assertTrue(restored['terminal_continuity'] and restored['recheck_terminal_support'])
+                    self.assertEqual((restored['wrist_levels'],restored['forearm_positions']),(levels,recorded.forearm.EMPTY))
+                    self.assertEqual(recorded.freeze_lane_terminal(out,run).read_bytes(),path.read_bytes())
+                    put(frame,b'different camera')
+                    with self.assertRaisesRegex(ValueError,'receipt, clock or camera'): original(path)
+
     def test_only_the_selected_original_slot_matches_its_final_validated_policy_and_review(self):
         for number in (37,45,46):
             with self.subTest(number=number):

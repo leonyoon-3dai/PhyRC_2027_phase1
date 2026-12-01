@@ -59,6 +59,7 @@ REASONS = {
 FPS = 20
 SIZE = (768, 552)
 GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branch_round', 'source_kind',
+                'continuity_source','selection_basis',
                 'source_run', 'source_continuation_run', 'source_gate', 'source_checkpoint_step', 'source_slot_sha256',
                 'historical_source_run', 'historical_prefix_steps',
                 'target_gate', 'verified_stage', 'start_only_observation', 'wrist_levels', 'end_validation',
@@ -233,7 +234,8 @@ def summary(row, rid):
     source_methods = {'seed_prefix':'원본 동작 재생', 'snapshot':'저장 슬롯 복원', 'verified_end':'검증된 종료 자세 복원'}
     if checkpoint and row.get('source_kind') == 'recorded_terminal':
         parent = RUN_ID.fullmatch(row.get('source_run') or '')
-        start.append((f'{int(parent[1])}번 ' if parent else '') + '원본 종료 슬롯 · 운영자 지정')
+        basis = '종료 지점 승계' if row.get('continuity_source') else '운영자 지정'
+        start.append((f'{int(parent[1])}번 ' if parent else '') + '원본 종료 슬롯 · ' + basis)
         if parent and type(row.get('source_checkpoint_step')) is int:
             start.append(f"{parent[0]} · {row['source_checkpoint_step']}전이")
     elif checkpoint and row.get('source_kind') == 'reconstructed_terminal':

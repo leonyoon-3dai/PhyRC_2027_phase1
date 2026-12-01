@@ -232,8 +232,8 @@ def verify_continuation(row,files):
 
 def verify(state, *, full=False):
     import h5py
-    from scripts.atlas_backup import (RECORDED_TERMINALS, RECONSTRUCTED_DIR, span_evidence, terminal_members, verify_posthoc_draw,
-                                      verify_stripe_members, verify_visual_feedback)
+    from scripts.atlas_backup import (RECONSTRUCTED_DIR, span_evidence, terminal_members, verify_posthoc_draw,
+                                      verify_recorded_sources, verify_stripe_members, verify_visual_feedback)
     if not MANIFEST.is_file() or checksum(MANIFEST) != state.get('manifest_sha256'):
         raise ValueError('The pinned snapshot manifest differs or is missing')
     revision = state['revision']
@@ -251,6 +251,7 @@ def verify(state, *, full=False):
     verify_posthoc_draw(ROOT)
     span_evidence(ROOT,files)
     verify_stripe_members(ROOT,files)
+    verify_recorded_sources(ROOT,files,ATLAS/'campaign.json')
     ledger = read(ATLAS/'campaign.json')
     donor_name = RECONSTRUCTED_DIR + '/source.json'
     if donor_name in files:
@@ -259,14 +260,6 @@ def verify(state, *, full=False):
         if donor.resolve() != donor or checksum(donor) != files[donor_name]['sha256']:
             raise ValueError('Reconstructed Atlas 35 source record differs')
         read_source(donor)
-    for selected_name in RECORDED_TERMINALS:
-        if selected_name not in files:
-            continue
-        from participant.ops.atlas_branch_source import read_source
-        selected = ROOT/selected_name
-        if selected.resolve() != selected or checksum(selected) != files[selected_name]['sha256']:
-            raise ValueError(f'Selected original terminal descriptor differs: {selected.name}')
-        read_source(selected)
     terminal_count = 0
     for name, entry in files.items():
         match = re.fullmatch(r'output/atlas-continuations/(atlas-demo\d{4,}-a\d{2,})/(report|terminal-slot)\.json',name)

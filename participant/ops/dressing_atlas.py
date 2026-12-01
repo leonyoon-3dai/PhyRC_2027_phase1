@@ -24,6 +24,7 @@ from participant.ops import atlas_draw_counts as draw_counts
 from participant.ops import atlas_branch_campaign as branches
 from participant.ops import atlas_recipes as recipes
 from participant.collection import atlas_presentation, atlas_wrist_micro
+from participant.collection.checkpoint import sha256
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -411,6 +412,8 @@ def project_continuation(row):
                     info['next_plan']='같은 장면에서 안전한 다음 당김을 확인한 뒤 재개'
         info['plan'] = (f"원본 {row['source_checkpoint_step']}전이까지 행동 재생 후 분기"
                         if row['source_kind'] == 'seed_prefix' else f"물리 슬롯 {row['source_checkpoint_step']}전이 복원 후 분기")
+        if row.get('continuity_source'):
+            info['plan']=f"{row['source_run']}의 마지막 물리 슬롯 {row['source_checkpoint_step']}전이 복원 · 양쪽 지지 확인 후 계속"
         if prefix and not (folder / 'frames/000000.jpg').is_file():
             info.update(activity=f"원본 행동 재생 {prefix_step}/{row['source_checkpoint_step']}", status=row['status'])
             if frame and row['status'] in ('running', 'starting'):
@@ -507,6 +510,21 @@ def closeout(row, info):
         if row.get('branch_round'):
             row.update(branch_review_fields(state))
             row['target_gate'] = state.get('target_gate') or row.get('target_gate')
+            if (steps==0 and row.get('selection_basis') and row.get('demo') in (49,50)):
+                if (observed_start_only and report.get('source_restore_rejected') is True
+                        and report.get('source_identity_sha256')==row.get('source_identity_sha256')
+                        and (report.get('source_check') or {}).get('verdict')=='uncertain'):
+                    row['source_restore_rejected']=True
+                elif groups.technical_only(row):
+                    # Only a reproducible source-file failure changes donor after a startup incident.
+                    from participant.ops.atlas_branch_source import read_source
+                    path=OUT/row['branch_source']
+                    try:
+                        read_source(path)
+                        if sha256(path)!=row['source_identity_sha256']:
+                            raise ValueError('Selected donor descriptor changed after assignment')
+                    except (OSError,KeyError,TypeError,ValueError):
+                        row['source_restore_rejected']=True
         if row.get('branch_round') and complete:
             expected = f"atlas-continuations/{row['run_id']}/end-source.json"
             verified = report.get('verified_end_source') or state.get('verified_end_source')
@@ -1205,6 +1223,8 @@ def main():
                     lanes=[fresh(side, i+1, DIRECT_TRANSPORT+i, 'elbows') for i, side in enumerate(SIDES)])
         write(LEDGER, data)
     if data.get('group_protocol') == groups.PAIRED_PROTOCOL:
+        from participant.ops.atlas_branch_source import read_source
+        branches.reconcile_queued_continuity(data,OUT,fresh,read_source,stamp)
         terminal.audit_historical_finishes(OUT, data)
         audit_pre_terminal_branches(data)
     for row in data['lanes']:
@@ -1273,7 +1293,13 @@ def main():
                     experiment.update_decisions(data, PROGRESS_ENDS)
                     refresh_skills(data)
                 if row.get('branch_round'):
-                    if groups.technical_only(row) and not draining:
+                    alternate=None
+                    if row.get('source_restore_rejected') and not draining:
+                        from participant.ops.atlas_branch_source import read_source
+                        alternate=branches.retry_failed_start(data,row,OUT,fresh,read_source,stamp)
+                    if alternate is not None:
+                        data['lanes'][i]=alternate
+                    elif groups.technical_only(row) and not draining:
                         new = branches.retry(row, run_id, stamp, time.time())
                         data['lanes'][i] = new
                     else:

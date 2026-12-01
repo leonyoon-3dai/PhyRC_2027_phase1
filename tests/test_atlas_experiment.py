@@ -34,6 +34,27 @@ def cohort():
 
 
 class Experiment(unittest.TestCase):
+    def test_zero_step_continuity_restore_rejection_is_separate_from_inference_timeout(self):
+        rid='atlas-demo0049-a01'
+        row=dict(run_id=rid,demo=49,start_mode='checkpoint',selection_basis='own_terminal',
+                 branch_round=9,source_identity_sha256='abc',branch_source='parent.json')
+        with TemporaryDirectory() as tmp,patch.object(atlas,'OUT',Path(tmp)):
+            path=Path(tmp)/'atlas-continuations'/rid
+            (path/'frames').mkdir(parents=True)
+            (path/'frames/000000.jpg').write_bytes(b'frame')
+            for verdict in ('uncertain','technical_interruption'):
+                atlas.write(path/'state.json',dict(run_id=rid,status='closed',step=0,physical_started=True,reason=verdict))
+                atlas.write(path/'report.json',dict(run_id=rid,finished_utc='time',source_identity_sha256='abc',
+                    source_restore_rejected=verdict=='uncertain',source_check={'verdict':verdict}))
+                closed=dict(row)
+                with patch('participant.ops.atlas_branch_source.read_source',return_value={}),patch.object(atlas,'sha256',return_value='abc'):
+                    atlas.closeout(closed,{})
+                self.assertEqual(bool(closed.get('source_restore_rejected')),verdict=='uncertain')
+            with patch('participant.ops.atlas_branch_source.read_source',side_effect=ValueError('changed receipt')):
+                closed=dict(row)
+                atlas.closeout(closed,{})
+                self.assertTrue(closed['source_restore_rejected'])
+
     def test_asynchronous_lane_order_crosses_arms_and_freezes_context_across_heldout(self):
         data = dict(completed=[])
         context = Mock(return_value=(['edge'], 'old frozen context'))

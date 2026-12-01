@@ -49,6 +49,7 @@ CANDIDATE_SLOT = re.compile(rf'output/(?:collections/{RUN}|atlas-continuations/{
 BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203))\.json')
 RECORDED_TERMINALS = tuple('output/atlas-branches/selected/'+name+'.json'
                            for name in ('37-terminal-000009','45-terminal-000043','46-terminal-000042'))
+CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo004[78]-a[0-9]{2,}\.json')
 TERMINAL = re.compile(rf'output/atlas-continuations/{RUN}/(?:terminal-slot\.json|'
                       r'rollout/checkpoints/terminal-(\d{6})/(?:receipt\.json|slot_terminal-\1\.npz))')
 VISUAL_FEEDBACK = re.compile(r'output/atlas/visual-feedback/[0-9a-f]{64}/(?:record\.json|(?:before|reference|after)\.jpg)')
@@ -93,6 +94,7 @@ def safe(name):
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
             or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
             or POSTHOC_DRAW.fullmatch(name) or name in SPAN_MEMBERS or name in RECORDED_TERMINALS
+            or CONTINUITY_SOURCE.fullmatch(name)
             or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
 
 
@@ -250,7 +252,7 @@ def span_evidence(root, files=None):
 
 def verify_stripe_members(root, files):
     for name in files:
-        if not name.endswith('/end-source.json') or not BRANCH_EVIDENCE.fullmatch(name):
+        if not ((name.endswith('/end-source.json') and BRANCH_EVIDENCE.fullmatch(name)) or CONTINUITY_SOURCE.fullmatch(name)):
             continue
         source = json.loads((root/name).read_bytes())
         landmarks = source.get('covered_white_stripes',{})
@@ -259,6 +261,48 @@ def verify_stripe_members(root, files):
             for side,frame in stripe_frames(root/'output',landmarks).items():
                 if files.get(frame.relative_to(root).as_posix(),{}).get('sha256') != landmarks[side]['sha256']:
                     raise ValueError('White stripe reference is missing from the pinned snapshot')
+
+
+def verify_recorded_sources(root, files, ledger_path):
+    """Every assigned continuity source must restore its precise terminal and any earlier proved gain."""
+    from participant.ops.atlas_branch_source import read_source
+    if ledger_path.is_file():
+        ledger = json.loads(ledger_path.read_bytes())
+        for row in (*ledger.get('lanes',[]), *ledger.get('completed',[])):
+            name = 'output/' + (row.get('branch_source') or '')
+            if name.startswith('output/atlas-branches/continuity/'):
+                pin = files.get(name,{}).get('sha256')
+                if not CONTINUITY_SOURCE.fullmatch(name) or not pin or pin != row.get('source_identity_sha256'):
+                    raise ValueError('Campaign continuity source is missing or differs from its pinned identity')
+    for name,entry in files.items():
+        if name not in RECORDED_TERMINALS and not CONTINUITY_SOURCE.fullmatch(name):
+            continue
+        recorded = root/name
+        if recorded.resolve() != recorded or digest(recorded) != entry['sha256']:
+            raise ValueError(f'Recorded terminal descriptor differs: {recorded.name}')
+        selected = read_source(recorded)
+        slot = Path(selected['slot_path'].removeprefix('/'))
+        folder = f"output/atlas-continuations/{selected['source_run']}"
+        evidence = {
+            slot.as_posix():selected['slot_sha256'],
+            (slot.parent/'receipt.json').as_posix():selected['slot_receipt_sha256'],
+            'output/'+selected['source_frame']:selected['source_frame_sha256'],
+            'output/'+selected['terminal_record']:selected['terminal_record_sha256'],
+            'output/'+selected['parent_source']:selected['parent_source_sha256'],
+            f'{folder}/report.json':selected['source_report_sha256'],
+            f'{folder}/rollout/validation.json':selected['source_validation_sha256'],
+            f'{folder}/rollout/policy.hdf5':selected['source_policy_sha256'],
+            f'{folder}/rollout/audit.hdf5':selected['source_audit_sha256'],
+        }
+        if 'source_actions_sha256' in selected:
+            evidence[f'{folder}/actions.json'] = selected['source_actions_sha256']
+        if selected.get('verified_gain_source'):
+            gain = 'output/' + selected['verified_gain_source']
+            if gain != f'{folder}/end-source.json':
+                raise ValueError('Verified gain source belongs to a different run')
+            evidence[gain] = selected['verified_gain_source_sha256']
+        if any(files.get(key,{}).get('sha256') != sha for key,sha in evidence.items()):
+            raise ValueError(f'Recorded terminal source evidence is missing from snapshot: {recorded.name}')
 
 
 def download(name, revision):
@@ -515,30 +559,12 @@ def snapshot(previous, tmp):
                     continue
                 add(name, artifact)
     for name in RECORDED_TERMINALS:
-        recorded = ROOT/name
-        if not recorded.is_file():
-            continue
-        from participant.ops import atlas_recorded_terminal
-        copy_small(name,recorded)
-        selected = json.loads((tmp/name).read_bytes())
-        atlas_recorded_terminal.validate(recorded,selected)
-        slot = Path(selected['slot_path'].removeprefix('/'))
-        folder = f"output/atlas-continuations/{selected['source_run']}"
-        evidence = {
-            slot.as_posix():selected['slot_sha256'],
-            (slot.parent/'receipt.json').as_posix():selected['slot_receipt_sha256'],
-            'output/'+selected['source_frame']:selected['source_frame_sha256'],
-            'output/'+selected['terminal_record']:selected['terminal_record_sha256'],
-            'output/'+selected['parent_source']:selected['parent_source_sha256'],
-            f'{folder}/report.json':selected['source_report_sha256'],
-            f'{folder}/rollout/validation.json':selected['source_validation_sha256'],
-            f'{folder}/rollout/policy.hdf5':selected['source_policy_sha256'],
-            f'{folder}/rollout/audit.hdf5':selected['source_audit_sha256'],
-        }
-        if 'source_actions_sha256' in selected:
-            evidence[f'{folder}/actions.json'] = selected['source_actions_sha256']
-        if any(files.get(key,{}).get('sha256') != sha for key,sha in evidence.items()):
-            raise ValueError(f'Selected terminal source evidence is missing from snapshot: {recorded.name}')
+        if (ROOT/name).is_file():
+            copy_small(name,ROOT/name)
+    for recorded in sorted((branches/'continuity').glob('*.json')):
+        name = recorded.relative_to(ROOT).as_posix()
+        if CONTINUITY_SOURCE.fullmatch(name):
+            copy_small(name,recorded)
     if (ROOT / marker).is_file():
         copy_small(marker, ROOT / marker)
     elif marker in files:
@@ -605,6 +631,7 @@ def snapshot(previous, tmp):
             add(name, target)
             files[name]['count'] = len(frames)
     verify_visual_feedback(ROOT,files)
+    verify_recorded_sources(ROOT,files,tmp/'output/atlas/campaign.json')
     verify_stripe_members(ROOT,files)
     span_evidence(ROOT,files)
     return files, ops
@@ -728,6 +755,7 @@ def restore(revision, *, keep_checkout_source=False):
         else:
             place(src, ROOT / name.removeprefix('source/'), row['sha256'], row['mode'])
     verify_visual_feedback(ROOT,manifest['files'])
+    verify_recorded_sources(ROOT,manifest['files'],ROOT/'output/atlas/campaign.json')
     verify_posthoc_draw(ROOT)
     span_evidence(ROOT,manifest['files'])
     verify_stripe_members(ROOT,manifest['files'])

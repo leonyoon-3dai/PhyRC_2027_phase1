@@ -839,7 +839,8 @@ def run(folder,descriptor,method,lane,publish):
                           source_reference_frame=source['source_frame'],start_levels=proof['wrist_levels'],
                           start_garment_entry_levels=proof['garment_entry_levels'],start_forearm_positions=proof['forearm_positions'])
             if not accepted:
-                report.update(status='uncertain',reason='current start failed independent support or verified-end check')
+                report.update(status='uncertain',source_restore_rejected=True,
+                              reason='current start failed independent support or verified-end check')
             else:
                 confirmed=effective_gate(stage,proof['wrist_levels'])
                 report['target']=goal=STAGES[min(STAGES.index(confirmed)+1,len(STAGES)-1)]

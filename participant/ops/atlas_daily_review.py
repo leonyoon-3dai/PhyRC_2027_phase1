@@ -173,7 +173,8 @@ def continuation_row(out, row):
         route = {'seed_prefix':'원본 동작 재생', 'snapshot':'원본 슬롯 복원',
                  'verified_end':'검증된 종료 자세 복원'}.get(kind, GATES.get(gate,'원본 자세'))
         if kind == 'recorded_terminal' and RUN_ID.fullmatch(parent):
-            route = f'{int(RUN_ID.fullmatch(parent)[1])}번 원본 종료 슬롯 · 운영자 지정'
+            basis = '종료 지점 승계' if row.get('continuity_source') else '운영자 지정'
+            route = f'{int(RUN_ID.fullmatch(parent)[1])}번 원본 종료 슬롯 · {basis}'
         if kind == 'reconstructed_terminal' and RUN_ID.fullmatch(parent):
             route = f'{int(RUN_ID.fullmatch(parent)[1])}번 종료 자세 재현 슬롯'
         start = f'{name} · {route} · 부모 {checkpoint}전이'

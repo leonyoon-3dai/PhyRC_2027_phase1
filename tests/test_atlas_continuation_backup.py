@@ -15,6 +15,52 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_continuity_descriptor_cannot_outlive_its_run_camera_terminal_or_prior_gain(self):
+        from participant.ops import atlas_branch_source
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = 'atlas-demo0047-a03'
+            prefix = 'output/atlas-branches/continuity/'
+            name = prefix + run + '.json'
+            path = root/name
+            path.parent.mkdir(parents=True)
+            folder = 'output/atlas-continuations/'+run
+            slot = folder+'/rollout/checkpoints/terminal-000023/slot_terminal-000023.npz'
+            gain = folder+'/end-source.json'
+            parent = 'output/atlas-branches/sources/26-prefix-239.json'
+            fields = {'slot_sha256':slot, 'slot_receipt_sha256':str(Path(slot).parent/'receipt.json'),
+                      'source_frame_sha256':folder+'/frames/000023.jpg',
+                      'terminal_record_sha256':folder+'/terminal-slot.json',
+                      'source_actions_sha256':folder+'/actions.json','source_report_sha256':folder+'/report.json',
+                      'source_validation_sha256':folder+'/rollout/validation.json',
+                      'source_policy_sha256':folder+'/rollout/policy.hdf5','source_audit_sha256':folder+'/rollout/audit.hdf5',
+                      'parent_source_sha256':parent,'verified_gain_source_sha256':gain}
+            manifest = {p:dict(sha256=hashlib.sha256(p.encode()).hexdigest()) for p in fields.values()}
+            selected = dict(source_run=run,slot_path='/'+slot,source_frame=fields['source_frame_sha256'][7:],
+                            terminal_record=fields['terminal_record_sha256'][7:],parent_source=parent[7:],
+                            verified_gain_source=gain[7:], **{field:manifest[p]['sha256'] for field,p in fields.items()})
+            path.write_text(json.dumps(selected))
+            manifest[name] = dict(sha256=backup.digest(path))
+            ledger = root/'campaign.json'
+            ledger.write_text(json.dumps(dict(lanes=[dict(branch_source=name[7:],source_identity_sha256=manifest[name]['sha256'])])))
+            self.assertTrue(backup.safe(name))
+            self.assertFalse(backup.safe(prefix+'atlas-demo0049-a01.json'))
+            self.assertFalse(backup.safe(prefix+run+'/reviewer.json'))
+            with patch.object(atlas_branch_source,'read_source',return_value=selected) as validate:
+                backup.verify_recorded_sources(root,manifest,ledger)
+                validate.assert_called_once_with(path)
+                for member in (slot,fields['source_frame_sha256'],gain):
+                    missing=dict(manifest)
+                    del missing[member]
+                    with self.assertRaisesRegex(ValueError,'source evidence is missing'):
+                        backup.verify_recorded_sources(root,missing,ledger)
+                with self.assertRaisesRegex(ValueError,'pinned identity'):
+                    backup.verify_recorded_sources(root,{k:v for k,v in manifest.items() if k!=name},ledger)
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]), \
+                    patch.object(backup,'verify_recorded_sources'):
+                files,_=backup.snapshot({},root/'stage')
+                self.assertEqual(files[name]['sha256'],manifest[name]['sha256'])
+
     def test_selected_recorded_terminal_is_bound_to_the_requested_number_and_real_step(self):
         folder = 'output/atlas-branches/selected/'
         for name in ('37-terminal-000009','45-terminal-000043','46-terminal-000042'):
