@@ -8,6 +8,15 @@ from participant.ops import dressing_atlas as atlas
 
 
 class AtlasGroupTest(unittest.TestCase):
+    def test_only_startup_incidents_are_excluded_from_research_history(self):
+        incident = dict(status='closed', reason='technical_interruption', step=0, physical_started=False,
+                        start_only_observation=False, qc=False)
+        self.assertTrue(groups.technical_only(incident))
+        self.assertFalse(groups.technical_only(dict(incident, step=1)))
+        self.assertFalse(groups.technical_only(dict(incident, physical_started=True,
+                                                   start_only_observation=True, reason='lost')))
+        self.assertFalse(groups.technical_only(dict(status='closed', step=0)))
+
     def test_boundary_preserves_ids_and_independent_fresh_and_checkpoint_sequences(self):
         rows = [atlas.fresh(side, demo, 7, 'elbows', attempt)
                 for side, demo, attempt in [('left', 21, 2), ('left', 23, 1), ('right', 24, 2),

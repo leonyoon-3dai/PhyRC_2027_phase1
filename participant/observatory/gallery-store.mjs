@@ -107,8 +107,12 @@ async function putGalleryCatalog(request, bucket) {
   }
   if (existing) {
     const previous = indexGallery(await existing.json());
+    const technical = new Set((request.headers.get('X-Atlas-Technical-Launches') || '').split(','));
     for (const [id, old] of previous) {
       const updated = attempts.get(id);
+      // The authenticated publisher checks these IDs against the private scheduler ledger.
+      if (!updated && technical.has(id) && old.first === 0 && old.last === 0 && !old.scoreValid &&
+          !old.gif && !old.poster && !old.mp4 && !old.frames && !old.verified_stage && !old.start_only_observation) continue;
       if (!updated || (old.gif && !updated.gif) || (old.poster && !updated.poster)) {
         return galleryResponse(409, 'Catalog would remove an archived attempt or media');
       }

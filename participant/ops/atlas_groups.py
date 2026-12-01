@@ -4,6 +4,15 @@ PROTOCOL = 'g3-left-fresh-right-seated-wrist-v2'
 PILOT2_RUN = '20261123T032900Z-astra62-autonomous'
 
 
+def technical_only(row):
+    """A zero-step startup incident is operational history, not a dressing trial."""
+    return (row.get('status') == 'closed' and row.get('step') == 0 and not row.get('qc')
+            and not row.get('start_only_observation') and
+            (row.get('physical_started') is False or
+             (row.get('physical_started') is True and row.get('start_only_observation') is False
+              and row.get('reason') in ('technical_interruption', 'technical_failure', 'validation_failed'))))
+
+
 def identify(row):
     """Preserve the historical lane boundaries and count fresh and checkpoint starts separately."""
     side, number = row['lane'], row['demo']

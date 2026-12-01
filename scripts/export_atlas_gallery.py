@@ -58,7 +58,7 @@ def daily_catalog(raw, ledger, day):
     published, attempts = source.parse_catalog(raw)
     selected = {}
     for row in ledger['completed']:
-        if row.get('status') != 'closed' or clock(row['updated_at']).date() != day:
+        if row.get('status') != 'closed' or gallery.technical_only(row) or clock(row['updated_at']).date() != day:
             continue
         rid = row['run_id']
         if rid not in attempts:

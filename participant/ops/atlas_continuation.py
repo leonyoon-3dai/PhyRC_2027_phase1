@@ -7,6 +7,7 @@ import time
 
 from participant.collection.atlas import CAMERAS, GATES, grounded_wrists, localized_wrist_schema
 from participant.collection.checkpoint import sha256
+from participant.collection import atlas_wrist_micro as micro
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
 
 CONTINUATIONS = practice.OUT / 'atlas-continuations'
@@ -200,13 +201,17 @@ def qualified_parent(source):
         return False
 
 
-def review_cuffs(folder, images, gate, context, *, preserve_left=True):
+def review_cuffs(folder, images, gate, context, *, preserve_left=True, micro_cue=False):
     schema = localized_wrist_schema()
     schema['properties']['left_retained_throughout'] = {'type':'boolean'}
     schema['required'] = [*schema['required'], 'left_retained_throughout']
     side = schema['properties']['wrist_proofs']['items']
     side['properties']['correct_anatomical_sleeve'] = {'type':'boolean'}
     side['required'].append('correct_anatomical_sleeve')
+    if micro_cue:
+        schema['properties'].update(micro.CUE_FIELDS)
+        schema['required'].extend(micro.CUE_FIELDS)
+        context += micro.REVIEW_PROMPT
     required = required_sides(gate)
     aim = ('Prove the LEFT wrist in the anatomically LEFT sleeve. The right may be unthreaded.'
            if len(required)==1 else 'Prove both wrists in the distinct, anatomically corresponding sleeves.')
@@ -233,6 +238,8 @@ def review_cuffs(folder, images, gate, context, *, preserve_left=True):
         verdict = 'uncertain'
     side_status = {side: ('unconfirmed' if status == 'seated' and side not in sides else status)
                    for side, status in judged['wrist_side_status'].items()}
+    if micro_cue:
+        review['safe_next_sides'] = [s for s in review['safe_next_sides'] if s not in sides] if len(named)>=2 else []
     return dict(review, gate=gate, verdict=verdict, seated_wrists=sorted(sides), wrist_side_status=side_status)
 
 
@@ -261,11 +268,13 @@ def review_start(parent, folder, source):
                   'properties':{'verdict':{'type':'string','enum':list(practice.VERDICTS)},
                                 'views':{'type':'array','items':{'type':'string','enum':list(CAMERAS)}},
                                 'evidence':{'type':'string'}}}
+        schema['properties'].update(micro.CUE_FIELDS)
+        schema['required'].extend(micro.CUE_FIELDS)
         actor = practice.make_actor(folder/'source-reviewer')
         try:
             review = actor.invoke('Compare the validated hand waypoint and the current reset. Confirm the same '
                 'garment opening at the identifiable hands and BOTH supported folds in two current views. '
-                'Report uncertain for occlusion, lost for a clear miss. Describe the evidence in Korean.',
+                'Report uncertain for occlusion, lost for a clear miss. Describe the evidence in Korean.' + micro.REVIEW_PROMPT,
                 [reference,current],schema)['decision']
         finally:
             actor.close()
@@ -277,17 +286,19 @@ def review_start(parent, folder, source):
     else:
         review = review_cuffs(folder/'source-reviewer', [reference,current], source['gate'],
                               'Panels show the validated reference reset and the new active reset at local step zero. '
-                              'The same required anatomical contacts and source stage must be present in BOTH panels.')
+                              'The same required anatomical contacts and source stage must be present in BOTH panels.',
+                              micro_cue=source['gate'] == 'one_wrist')
     return dict(review, reference_sha256=sha256(reference), current_sha256=sha256(current))
 
 
-def review_motion(folder, gate, prediction, start, immediate, settled):
+def review_motion(folder, gate, prediction, start, immediate, settled, *, micro_cue=False):
     frames = [folder/'frames'/f'{i:06d}.jpg' for i in (start, immediate, settled)]
     context = ('Panels show before action, immediately after, and after neutral settling. '
                'Judge actual changes independently of this prospective prediction: ' + prediction)
     if gate != 'one_wrist':
         context += ' Check that the left cuff remained on its original wrist throughout the interval.'
-    review = review_cuffs(folder/f'cuff-reviewer-{settled:06d}', frames, gate, context, preserve_left=gate != 'one_wrist')
+    review = review_cuffs(folder/f'cuff-reviewer-{settled:06d}', frames, gate, context,
+                          preserve_left=gate != 'one_wrist', micro_cue=micro_cue)
     left = review['wrist_side_status']['left_wrist']
     lost_left = gate != 'one_wrist' and left in ('overhead_pass','loose_drape','fingertip_outside','first_wrist_lost')
     return dict(review, start_step=start, action_end_step=immediate, settled_step=settled, source_anchor_lost=lost_left)

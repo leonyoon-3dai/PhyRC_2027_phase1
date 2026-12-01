@@ -246,6 +246,8 @@ def launch(row, history, gpu):
                    PHYRC_ATLAS_METHOD_VERSION=experiment.VERSION,
                    PHYRC_ATLAS_SKILL_IDS=','.join(row['skill_cards']))
         test = row['experiment']
+        if row.get('group_id') == 'G3' and row.get('start_mode') == 'fresh':
+            env['PHYRC_ATLAS_WRIST_MICRO'] = '1'
         if test.get('presentation_recovery'):
             env['PHYRC_ATLAS_PRESENTATION_RECOVERY'] = '1'
         else:
@@ -432,6 +434,8 @@ def closeout(row, info):
     if reason in PROGRESS_ENDS and (not clean or not report.get('quality_passed') or not evaluated.get('valid')):
         reason = 'validation_failed'
     row.update(status='closed', updated_at=stamp(), reason=reason, qc=bool(clean and report.get('quality_passed')),
+               physical_started=(info['step'] > 0 or
+                                 (OUT / 'operator-traces' / row['run_id'] / 'segment-frames/000000.jpg').is_file()),
                dressing_success=evaluated.get('dressing_success'),
                evaluation_valid=evaluated.get('valid'), reset_verified=reset.get('verified_after_reset') is True,
                actual_seed=reset.get('episode_seed'), score=evaluated.get('raw_points'),
@@ -1019,7 +1023,8 @@ def main():
     write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
                                     updated_at=stamp(), draining=DRAIN.exists(), drained=False, lanes=initial,
                                     collection_window=data.get('collection_window', {}),
-                                    skill_experiment=public_experiment(data), completed=data['completed']))
+                                    skill_experiment=public_experiment(data),
+                                    completed=[r for r in data['completed'] if not groups.technical_only(r)]))
     gpu = prepare_runtime()
     children, media_workers, validations = {}, {}, {}
     analyst_worker = None
@@ -1090,7 +1095,7 @@ def main():
         write(LIVE / 'state.json', dict(dataset=data['dataset'], phase=phase(data['completed']),
                                         collection_window=window, skill_experiment=public_experiment(data),
                                         draining=draining, drained=drained, updated_at=stamp(),
-                                        lanes=states, completed=data['completed']))
+                                        lanes=states, completed=[r for r in data['completed'] if not groups.technical_only(r)]))
         time.sleep(2)
 
 

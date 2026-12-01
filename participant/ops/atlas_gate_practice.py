@@ -11,7 +11,7 @@ import time
 import h5py
 import numpy as np
 
-from participant.collection import atlas_presentation, atlas_skills, named_actions
+from participant.collection import atlas_presentation, atlas_skills, atlas_wrist_micro as micro, named_actions
 from participant.collection.atlas import CAMERAS, GATES, MILESTONES, blinded_probe
 from participant.collection.boundary import validate_action
 from participant.collection.checkpoint import sha256, verify_checkpoint
@@ -229,7 +229,7 @@ def checked_action(decision, gate, index=0, method=None):
     return action
 
 
-def actor_prompt(gate, target, method=None):
+def actor_prompt(gate, target, method=None, *, wrist_micro=False):
     if target == DRESSED:
         goal = DRESSED_CRITERION
     else:
@@ -242,6 +242,8 @@ def actor_prompt(gate, target, method=None):
         goal += ' ' + RIGHT_CUFF_GUIDE
     travel = (' For carried_to_hands only, use a supported 6–12 step setup displacement for visible long transit '
               'when needed. End with a 2–5 step motion test of both supports and the hand relationship.' if target == 'carried_to_hands' else '')
+    budget = ('At most eight decisions. Use only 1–2 steps on a single axis at up to 0.12 or a stationary observation. '
+              if wrist_micro else 'Maximum four action decisions. Use 2–5 steps, normalized velocities within ±0.30. ')
     return (f'You control two physical simulated dressing robots using only the designated public cameras, '
             f'depth and robot states. The shared long-term task is stable bilateral wrist/elbow coverage, then '
             f'neck and both shoulders. This short isolated practice must achieve ONE next goal: {goal} '
@@ -251,8 +253,7 @@ def actor_prompt(gate, target, method=None):
             'overlap, or a past image is insufficient. The first five images are the current robot cameras in '
             'the stated order. One historical panel from the source may follow on the first call only. '
             'Choose an actionable, prospective physical test. Predict in Korean which tracked edge or limb '
-            'will move and where it will stay after relaxation. Maximum four action decisions. Use 2–5 steps, '
-            'normalized non-gripper velocity components within ±0.30. Small supported lift or separation may be '
+            f'will move and where it will stay after relaxation. {budget}Small supported lift or separation may be '
             'sufficient. Avoid large unsupported excursions. Do not release established supports while opening '
             'or transporting. Return named per-robot actions. Neutral gripper preserves intent; above 0.5 closes, '
             'below -0.5 opens. The supervisor adds two neutral steps and independently tests this goal. '
@@ -304,9 +305,13 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     frames, gate, target = folder / 'frames', source['gate'], report['target']
     method = report.get('method')
     settle_steps = DRESSED_STEPS if target == DRESSED else SETTLE
-    guidance = actor_prompt(gate, target, method) + '\n' + report.get('correction', '')
-    last_evidence = None
-    for index in range(MAX_DECISIONS):
+    wrist_micro = report.get('wrist_policy') == micro.VERSION
+    guidance = actor_prompt(gate, target, method, wrist_micro=wrist_micro) + '\n' + report.get('correction', '')
+    last_evidence = report.get('source_check') if wrist_micro else None
+    previous_side = None
+    rejection = None
+    insertion_seen = False
+    for index in range(report.get('max_decisions', MAX_DECISIONS)):
         practice.check_window()
         start = sim.observation_step
         report['activity'] = 'model_request'
@@ -319,9 +324,23 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             prompt = guidance + '\nCURRENT public observation: ' + json.dumps(payload, ensure_ascii=False)
             if last_evidence:
                 prompt += '\nPrevious motion test in this episode: ' + json.dumps(last_evidence, ensure_ascii=False)
+            if wrist_micro:
+                prompt += '\nLast physical insertion side: ' + str(previous_side)
+                if rejection:
+                    prompt += '\nPrevious request was held without moving: ' + rejection
             begun = time.monotonic()
             schema = deepcopy(SCHEMA)
             schema['properties']['steps']['maximum'] = action_limit(target, index)
+            if wrist_micro:
+                schema['properties'].update(micro.ACTION_FIELDS)
+                schema['required'].extend(micro.ACTION_FIELDS)
+                schema['properties']['steps'].update(minimum=1, maximum=micro.MAX_STEPS)
+                for robot_schema in schema['properties']['action']['properties'].values():
+                    for channel, field in robot_schema['properties'].items():
+                        if channel == 'gripper':
+                            field.update(minimum=0)
+                        else:
+                            field.update(minimum=-micro.LIMIT, maximum=micro.LIMIT)
             if method == ANCHORED_RIGHT_CUFF:
                 robots = schema['properties']['action']['properties']
                 for field in robots['robot_1']['properties'].values():
@@ -334,7 +353,28 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         actions.append(item)
         practice.write(folder / 'actions.json', actions)
         report['decision_count'] = len(actions)
-        action = checked_action(decision, target, index, method)
+        if wrist_micro:
+            if decision['source_contact'] == 'lost' or (last_evidence or {}).get('contact_issue') == 'slipped_wrist':
+                return 'lost'
+            if (last_evidence or {}).get('contact_issue') == 'unsafe':
+                return 'uncertain'
+            try:
+                if not decision['continue'] or (decision['source_contact'] != 'retained' and decision['purpose'] != 'observe'):
+                    raise ValueError('Inspect using stationary observe, or choose a safe bounded motion from the review')
+                if not decision['prediction'].strip() or len(set(decision['views']) & set(CAMERAS)) < 2:
+                    raise ValueError('Identify two current cameras and predict the settled result')
+                action = validate_action(named_actions.pack(decision['action']), decision['steps'])
+                micro.validate(action,decision['steps'],purpose=decision['purpose'],side=decision['side'],
+                               cue=last_evidence or {},previous_side=previous_side,closed_grips=atlas_skills.closed_grips(obs))
+            except ValueError as exc:
+                item['held_without_motion'] = rejection = str(exc)
+                practice.write(folder/'actions.json',actions)
+                continue
+            rejection = None
+            if decision['purpose'] == 'insert':
+                previous_side = decision['side']
+        else:
+            action = checked_action(decision, target, index, method)
         if action is None:
             return 'lost' if decision['source_contact'] == 'lost' else 'uncertain'
         before = obs
@@ -384,12 +424,20 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             report['activity'] = 'independent_review'
             write_report(folder, report, on_update)
             review = dressed_review(folder, start, immediate, settled, obs['simulation_time_s'] - moved['simulation_time_s'])
-        elif qualified:
+        elif qualified or wrist_micro:
             report['activity'] = 'independent_review'
             write_report(folder, report, on_update)
             if report.get('run_id') or method == 'left_sleeve':
                 from participant.ops.atlas_continuation import review_motion
-                review = review_motion(folder, target, decision['prediction'], start, immediate, settled)
+                review = review_motion(folder, target, decision['prediction'], start, immediate, settled,
+                                       micro_cue=wrist_micro)
+                if wrist_micro:
+                    # Tiny intended insertions can move less than the legacy 2 mm grasp-lift cutoff.
+                    measured = micro.measured_insertion(action,decision['purpose'],physical)
+                    insertion_seen = insertion_seen or measured
+                    item['measured_wrist_insertion'] = bool(measured)
+                    if review['verdict'] == 'retained' and not insertion_seen:
+                        review = dict(review, visual_verdict='retained',verdict='uncertain')
             else:
                 review = blinded_probe(lambda name: practice.make_actor(folder / ('reviewer-' + name)), frames,
                                        target, decision['prediction'], start, immediate, settled,
@@ -406,8 +454,10 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         item['independent_review'] = last_evidence = review
         report['last_review'] = review
         practice.write(folder / 'actions.json', actions)
-        if review.get('source_anchor_lost'):
+        if review.get('source_anchor_lost') or (wrist_micro and review.get('contact_issue') == 'slipped_wrist'):
             return 'lost'
+        if wrist_micro and review.get('contact_issue') == 'unsafe':
+            return 'uncertain'
         if review['verdict'] == 'retained':
             if target in (atlas_presentation.FACTOR, DRESSED):
                 return 'retained'
@@ -509,6 +559,10 @@ def execute_trial(path, source, target, folder, room, *, metadata=None, on_updat
                   fresh_evaluation=False, evaluation_enabled=False, training_approval='unreviewed',
                   resources_before=room)
     report.update(metadata or {})
+    if report.get('run_id') and target in micro.TARGETS:
+        report.update(wrist_policy=micro.VERSION, max_decisions=micro.MAX_DECISIONS,
+                      max_transitions=micro.MAX_DECISIONS * (micro.MAX_STEPS + SETTLE))
+        report['correction'] = report.get('correction', '') + '\n' + micro.GUIDE
     actions = []
     write_report(folder, report, on_update)
     practice.write(folder / 'actions.json', actions)
@@ -517,8 +571,9 @@ def execute_trial(path, source, target, folder, room, *, metadata=None, on_updat
         practice.prepare(room['uuid'], lane_name=lane)
         practice.wait_for_fresh(report)
         opts = ('--initial-slot', source['slot_path'], '--segment-frame-dir', practice.out_path(frames))
+        prompt = actor_prompt(source['gate'], target, report.get('method'), wrist_micro=report.get('wrist_policy') == micro.VERSION)
         with practice.simulation(folder, 'rollout', source['source_run'], max(HORIZON,report['max_transitions']+1), opts, model=practice.DEFAULT_MODEL,
-                                 prompt=actor_prompt(source['gate'], target, report.get('method')) + '\n' + report.get('correction', '')) as (sim, obs):
+                                 prompt=prompt + '\n' + report.get('correction', '')) as (sim, obs):
             reset = practice.pose_change(source['public_pose']['reference'], obs)
             report['reset_drift'] = reset
             report['physical_started'] = True
@@ -599,15 +654,27 @@ def verified_actions(path):
         episode = hdf['data/demo_0']
         actions = episode['actions'][:].reshape(-1, 2, 9)
         final_pose = {k: episode['next_obs'][k][-1] for k in practice.POSE_FIELDS}
+        wrist_micro = origin.get('wrist_policy') == micro.VERSION
+        grips = episode['obs/gripper_close_command'][:] if wrist_micro else None
     records = [item for item in practice.read(actions_path) if 'applied_action' in item]
     expected = []
+    cue = origin.get('source_check') or {}
+    previous_side = None
     for index, item in enumerate(records):
         steps = item['action_end_step'] - item['start_step']
         neutral = item.get('settled_step', item['action_end_step']) - item['action_end_step']
         preempted = origin['status'] == 'stopped_by_window' and index == len(records) - 1
-        if (len(expected) != item['start_step'] or not (1 if preempted else 2) <= steps <= action_limit(origin['target'], index)
+        if (len(expected) != item['start_step'] or
+                not (1 if preempted or wrist_micro else 2) <= steps <= (micro.MAX_STEPS if wrist_micro else action_limit(target, index))
                 or not (neutral == (DRESSED_STEPS if target==DRESSED else SETTLE) or (preempted and neutral in (0, 5) and neutral < (DRESSED_STEPS if target==DRESSED else SETTLE)))):
             raise ValueError('source action boundaries are inconsistent')
+        if wrist_micro:
+            decision = item['decision']
+            micro.validate(item['applied_action'],steps,purpose=decision['purpose'],side=decision['side'],
+                           cue=cue,previous_side=previous_side,closed_grips=np.asarray(grips[len(expected)]).reshape(-1))
+            if decision['purpose'] == 'insert':
+                previous_side = decision['side']
+            cue = item.get('independent_review') or {}
         expected.extend([validate_action(item['applied_action'], steps)] * steps)
         expected.extend([np.zeros((2, 9), dtype=np.float32)] * neutral)
     if len(expected) != origin['acknowledged_steps'] or not np.array_equal(np.asarray(expected), actions):

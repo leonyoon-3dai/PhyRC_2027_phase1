@@ -17,6 +17,11 @@ import re
 import subprocess
 import tempfile
 
+if __package__:
+    from .atlas_groups import technical_only
+else:
+    from atlas_groups import technical_only
+
 
 RUN_ID = re.compile(r'atlas-demo([0-9]{4,})-a([0-9]{2,})')
 METHODS = (
@@ -45,6 +50,9 @@ REASONS = {
     'validation_failed': '종료 검증 실패',
     'score_verification_failed': '점수 검증 실패',
     'human_finish': '운영자 종료',
+    'uncertain': '목표 단계 확인 보류',
+    'lost': '목표 접촉 이탈',
+    'retained': '목표 접촉 유지',
 }
 FPS = 20
 SIZE = (768, 552)
@@ -136,7 +144,7 @@ def summary(row, rid):
     if row.get('actual_seed') is not None:
         start.append(f"실제 시드 {row['actual_seed']}")
     method = row.get('method')
-    if type(method) is int:
+    if not checkpoint and type(method) is int:
         start.append(row.get('recipe_summary') or
                      (METHODS[method] if 0 <= method < len(METHODS) else f'실험 방법 {method}'))
     reason = row.get('reason')
@@ -158,6 +166,8 @@ def summary(row, rid):
             if row.get(key) is not None:
                 record[key] = row[key]
     observation = row.get('observation')
+    if checkpoint and not observation and isinstance(row.get('diagnostic'), dict):
+        observation = row['diagnostic'].get('evidence')
     if isinstance(observation, str) and observation.strip():
         record['observation'] = ' '.join(observation.split())
     return record
@@ -170,6 +180,12 @@ def validated_summary(row):
             not match or rid != f'atlas-demo{num:04d}-a{attempt:02d}'):
         raise ValueError('Invalid Atlas run ID')
     return summary(row, rid)
+
+
+def retractable_start(entry):
+    """Only a media-free zero-transition placeholder can be corrected from the private ledger."""
+    return (entry.get('first') == entry.get('last') == 0 and not entry.get('scoreValid') and
+            not any(entry.get(k) for k in ('gif', 'poster', 'mp4', 'frames', 'verified_stage', 'start_only_observation')))
 
 
 def video_fields(entry, source, dest, assets):
@@ -225,6 +241,11 @@ def append_gallery(state_file, media_dir, output, through):
                 continue
             entry = validated_summary(row)
             archived = records.get(rid)
+            if technical_only(row):
+                if archived and not retractable_start(archived):
+                    raise ValueError(f'{rid}: private startup incident conflicts with published physical evidence')
+                records.pop(rid, None)
+                continue
             if archived and archived.get('gif'):
                 if (archived['first'], archived['last']) != (entry['first'], entry['last']):
                     raise ValueError(f'{rid}: archived transition range differs from closeout')

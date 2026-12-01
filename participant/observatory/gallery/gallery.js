@@ -243,6 +243,21 @@ async function loadCatalog() {
     .map(demo => ({...demo, attempts: demo.attempts.filter(matches)}))
     .filter(demo => demo.attempts.length)
     .sort((a, b) => b.number - a.number);
+  const published = new Map(demos.map(d => [d.number, new Set(d.attempts.map(a => a.id))]));
+  for (const [number, group] of sections) {
+    const remaining = published.get(number);
+    if (!remaining) {
+      group.section.remove();
+      sections.delete(number);
+      continue;
+    }
+    for (const [id, entry] of group.cards) {
+      if (!remaining.has(id)) {
+        entry.card.remove();
+        group.cards.delete(id);
+      }
+    }
+  }
   document.querySelector('#count').textContent = demos.length + '개 시연 · 시연 번호 내림차순';
   notice.hidden = demos.length > 0;
   if (!demos.length) notice.textContent = filter === 'G3-C' ? '아직 종료된 체크포인트 이어가기 시연이 없습니다.' : '이 그룹에 등록된 종료 시연이 없습니다.';

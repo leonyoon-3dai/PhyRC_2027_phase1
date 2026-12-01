@@ -220,6 +220,60 @@ class AutonomousTests(unittest.TestCase):
                 self.assertEqual(len(m['atlas_milestone_checkpoints']),3)
                 self.assertEqual(next(e for e in events if e['type']=='atlas_probe')['skill_id'],'example')
 
+    def test_fresh_wrist_policy_begins_at_earned_waypoint_and_checks_each_increment(self):
+        from participant.collection import atlas_wrist_micro as micro
+        views=['overview','robot_0_head']
+        def ask(gate,steps,robot=0,channel=3,amount=.10,**annotation):
+            r=proposal(steps=steps)
+            a=np.zeros((2,9))
+            a[robot,channel]=amount
+            r['decision'].update(action=a.tolist(),atlas_observation=dict(milestone='jaw_at_rim',probe_gate=gate,
+                covered=[],views=views,evidence='film at both pads',prediction='trace the intended sleeve at settling',
+                skill_id='none',transport_toward_hands=gate=='carried_to_hands',
+                proof_robot=f'robot_{robot}' if 'grasp' in gate else 'none',**annotation))
+            return r
+        responses=[ask('first_supported_grasp',5,1),ask('two_supported_grasps',5,0),
+                   ask('carried_to_hands',5,channel=0),
+                   ask('none',4,purpose='insert',side='left_wrist'),
+                   ask('none',1,amount=0,purpose='observe',side='none'),
+                   ask('one_wrist',1,purpose='insert',side='left_wrist'),
+                   ask('none',1,purpose='insert',side='left_wrist'),
+                   ask('both_wrists',1,1,purpose='insert',side='right_wrist')]
+        dispatch=Simulator.dispatch
+        def move(sim,tool,args=None):
+            sim.obs['gripper_close_command'][:]=True
+            if tool=='act':
+                a=np.asarray(args['action'])
+                sim.obs['grasp_pose_base'][:,2]+=a[:,3]*args['steps']*.01
+                sim.obs['base_pose_world'][:,0]+=a[:,0]*args['steps']*.01
+            return dispatch(sim,tool,args)
+        def retained(factory,frames,gate,prediction,start,immediate,settled,**kwargs):
+            result=dict(gate=gate,prediction=prediction,start_step=start,action_end_step=immediate,settled_step=settled,
+                        verdict='retained',views=views,evidence='both sleeve paths traced',wall_s=.1,partial_gain='none')
+            if kwargs.get('wrist_micro'):
+                result.update(safe_next_sides=list(micro.SIDES),contact_issue='stable')
+            if gate in micro.TARGETS:
+                result.update(wrist_relation='cuff_seated',seated_wrists=list(micro.SIDES) if gate=='both_wrists'
+                              else ['left_wrist'])
+            return result
+        events=[]
+        with patch.dict('os.environ',{'PHYRC_ATLAS_WRIST_MICRO':'1','PHYRC_ATLAS_METHOD_VERSION':'skill-reuse-v4',
+                                     'PHYRC_ATLAS_TRANSPORT_STEPS':'5'}),patch.object(Simulator,'dispatch',move),patch(
+                'participant.collection.atlas.blinded_probe',side_effect=retained) as review:
+            actor,_,m,_=self.execute(responses,atlas_goal='elbows',max_steps=30,scores=True,events=events)
+        self.assertEqual(m['atlas_wrist_policy'],micro.VERSION)
+        self.assertEqual(m['atlas_verified_landmarks']['carried_to_hands'],21)
+        self.assertEqual(m['atlas_verified_landmarks']['one_wrist'],27)
+        self.assertEqual(m['atlas_verified_landmarks']['both_wrists'],30)
+        self.assertFalse(m['atlas_wrist_micro']['active'])
+        self.assertEqual([e['step'] for e in events if e['type']=='atlas_wrist_micro_held'],[21,27])
+        self.assertEqual([e['steps'] for e in events if e['type']=='atlas_wrist_micro_action'],[1,1,1])
+        self.assertEqual([c.args[-3:] for c in review.call_args_list if c.kwargs.get('wrist_proof')],
+                         [(21,22,24),(24,25,27),(27,28,30)])
+        for i,call in enumerate(actor.invoke.call_args_list):
+            fields=call.args[2]['properties']['atlas_observation']['properties']
+            self.assertEqual('purpose' in fields,i>=3)
+
     def test_bilateral_presentation_reuses_wrist_review_and_cannot_award_wrist(self):
         factor='bilateral_wrist_presentation'
         responses=[]

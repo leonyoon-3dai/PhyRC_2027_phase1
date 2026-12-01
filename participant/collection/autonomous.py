@@ -59,6 +59,8 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
     tested_factor = None
     presentation_recovery = False
     separate_presentation = False
+    micro_enabled = False
+    wrist_control = {}
     first_grasp_robot = None
     bilateral_retained = False
     if getattr(args, 'atlas_goal', None):
@@ -71,6 +73,11 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         v4 = os.environ.get('PHYRC_ATLAS_METHOD_VERSION') == VERSION
         if v4:
             from participant.collection import atlas_skills as skills, atlas_presentation
+            from participant.collection import atlas_wrist_micro as micro
+            micro_enabled = (os.environ.get('PHYRC_ATLAS_WRIST_MICRO') == '1'
+                             and not getattr(args,'initial_slot',None) and not manifest.get('replay_steps_completed'))
+            if micro_enabled:
+                manifest['atlas_wrist_policy'] = micro.VERSION
             ids = [i for i in os.environ.get('PHYRC_ATLAS_SKILL_IDS', '').split(',') if i]
             assigned_transport = int(os.environ['PHYRC_ATLAS_TRANSPORT_STEPS'])
             if assigned_transport not in (5, 20):
@@ -201,6 +208,15 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 prompt += '\nSettled public-camera review of the first transport: ' + transport['verdict'] + ' ' + transport['evidence']
         if direction:
             prompt += '\nHuman direction from the reviewed public clip: ' + direction
+        request_schema = schema
+        if wrist_control.get('active'):
+            annotation = schema['properties']['atlas_observation']
+            annotation = dict(annotation,required=[*annotation['required'],*micro.ACTION_FIELDS],
+                              properties=dict(annotation['properties'],**micro.ACTION_FIELDS))
+            request_schema = dict(schema,properties=dict(schema['properties'],atlas_observation=annotation,
+                steps=dict(schema['properties']['steps'],minimum=1,maximum=micro.MAX_STEPS)))
+            prompt += '\n' + micro.GUIDE + '\nCurrent settled wrist review and action budget: ' + json.dumps(
+                wrist_control,ensure_ascii=False)
         prompt += '\nPublic interface: ' + json.dumps(interface, allow_nan=False)
         prompt += '\nCurrent public observation: ' + json.dumps(payload, allow_nan=False)
         if args.wrist_depth_panel:
@@ -213,7 +229,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
         begun, result = time.monotonic(), None
         try:
             try:
-                result = actor.invoke(prompt, images, schema)
+                result = actor.invoke(prompt, images, request_schema)
             finally:
                 actor_ended = time.monotonic()
             if camera_briefing_pending:
@@ -235,7 +251,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                            or type(atlas_data.get('transport_toward_hands')) is not bool):
                     raise ValueError('missing or invalid Atlas skill or movement annotation')
                 observation, endpoint = atlas.observe(atlas_data, manifest['simulation_steps'], summary['labels'])
-                if atlas.recovery.get('active') and not np.any(action):
+                if atlas.recovery.get('active') and not np.any(action) and not wrist_control.get('active'):
                     raise ValueError('recovery action needs a physical adjustment or proof command')
         except Exception as exc:
             consecutive_failures += 1
@@ -382,6 +398,16 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
             if control_state(journal, run) == 'pause_requested':
                 if boundary('human_intervention', None) == 'closed':
                     return obs
+            if wrist_control.get('active'):
+                latest = wrist_control['cue']
+                stop = (latest.get('contact_issue') if latest.get('contact_issue') in ('unsafe','slipped_wrist')
+                        else 'microstep_budget' if wrist_control['requests'] >= micro.MAX_DECISIONS
+                        else 'insufficient_settle_budget' if action_limit - acknowledged_step <= SETTLE_STEPS else None)
+                if stop:
+                    wrist_control['stop_reason'] = stop
+                    event(dict(type='atlas_wrist_micro_close',step=acknowledged_step,reason=stop))
+                    boundary('recovery_exhausted',None,'recovery_exhausted')
+                    return obs
             proposal = infer()
             check_interrupt()
             if not proposal:
@@ -394,6 +420,22 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 return obs
             step = manifest['simulation_steps']
             requested_action, model_steps = action, decision['steps']
+            micro_active = wrist_control.get('active',False)
+            if micro_active:
+                observation = manifest['atlas_progress']
+                wrist_control['requests'] += 1
+                cue = wrist_control['cue'] if wrist_control['cue_step'] == step else {}
+                try:
+                    micro.validate(action,model_steps,purpose=observation.get('purpose'),side=observation.get('side'),
+                                   cue=cue,previous_side=wrist_control['previous_side'],closed_grips=skills.closed_grips(obs))
+                    if (len(set(observation['views']) & set(micro.CAMERAS)) < 2 or not observation['prediction'].strip()):
+                        raise ValueError('Name two current camera views and a prospective settled result')
+                except ValueError as exc:
+                    wrist_control['last_rejection'] = str(exc)
+                    event(dict(type='atlas_wrist_micro_held',step=step,decision_index=index,reason=str(exc)))
+                    persist()
+                    continue
+                wrist_control.pop('last_rejection',None)
             if gentle and decision['tool'] == 'act':
                 action, model_steps, scale = bound_gentle_action(action, model_steps, decision['stage'])
             settle = args.post_action_settle_steps if np.any(action[:, :8]) else 0
@@ -438,7 +480,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                             and (previous_presentation is None or retry_presentation)
                             and skills.command_eligible(atlas_presentation.FACTOR, action)
                             and action_limit-step > SETTLE_STEPS)
-            if v4:
+            if v4 and not micro_active:
                 observation = manifest['atlas_progress']
                 role = observation.get('proof_robot', 'none')
                 robot = {'robot_0': 0, 'robot_1': 1}.get(role)
@@ -466,7 +508,16 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 original_steps = model_steps
                 probe, prediction, model_steps = atlas.reserve(
                     probe, manifest['atlas_progress']['next_prediction'], model_steps, action_limit - step)
-                if v4 and probe != 'none':
+                if micro_active:
+                    probe, prediction = wrist_control['target'], manifest['atlas_progress']['prediction']
+                    model_steps = min(original_steps,action_limit-step-SETTLE_STEPS)
+                    presentation = False
+                    event(dict(type='atlas_wrist_micro_action',decision_index=index,step=step,gate=probe,
+                               steps=model_steps,purpose=observation['purpose'],side=observation['side'],
+                               previous_side=wrist_control['previous_side'],cue_step=wrist_control['cue_step']))
+                    if observation['purpose'] == 'insert':
+                        wrist_control['previous_side'] = observation['side']
+                elif v4 and probe != 'none':
                     eligible = (skills.command_eligible(probe, action, robot) and
                                 (probe != 'two_supported_grasps' or
                                  (first_grasp_robot is not None and (robot != first_grasp_robot or
@@ -550,7 +601,7 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                 physical = not v4 or (skills.motion_qualified(gate, action, delta, robot) and
                     skills.held_during_proof(gate, robot, prior_grips, moved_grips, skills.closed_grips(obs))
                     and (gate == 'transport_support' or eligible))
-                if physical:
+                if physical or micro_active:
                     manifest['activity'] = 'independent_review'
                     manifest['reviewer_calls'] = manifest.get('reviewer_calls', 0) + 1
                     persist()
@@ -559,6 +610,10 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                         check = {'wrist_proof': True} if v4 and gate in WRIST_GATES else {}
                         if check and tested_factor:
                             check['localized_sides'] = True
+                        if micro_enabled and (gate == 'carried_to_hands' or micro_active):
+                            check['wrist_micro'] = True
+                            if micro_active:
+                                check['localized_sides'] = True
                         if presentation and review_index == 0:
                             check['presentation'] = True
                         diagnostic = blinded_probe(web.actor_factory, web.frames, gate, predicted, step,
@@ -576,6 +631,29 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                         partial_gain='none', views=[], evidence='지정된 파지 유지·시험 변위 조건을 충족하지 않아 지지를 확인할 수 없음.',
                         wall_s=0)
                 if v4:
+                    if micro_active:
+                        measured = micro.measured_insertion(action,observation['purpose'],delta)
+                        if measured:
+                            wrist_control['insertion_step'] = immediate
+                        physical = measured
+                        diagnostic['measured_wrist_insertion'] = measured
+                        diagnostic['latest_measured_insertion_step'] = wrist_control.get('insertion_step')
+                        if diagnostic.get('contact_issue') in ('slipped_wrist','unsafe'):
+                            diagnostic['verdict'] = 'lost' if diagnostic['contact_issue'] == 'slipped_wrist' else 'uncertain'
+                        if diagnostic['verdict'] == 'retained' and wrist_control.get('insertion_step') is None:
+                            diagnostic.update(visual_verdict='retained',verdict='uncertain',seated_wrists=[])
+                    if micro_enabled and ((gate == 'carried_to_hands' and diagnostic['verdict'] == 'retained') or micro_active):
+                        if not wrist_control:
+                            wrist_control.update(active=True,target='one_wrist',requests=0,previous_side=None)
+                            manifest['atlas_wrist_micro'] = wrist_control
+                        wrist_control['cue_step'] = acknowledged_step
+                        wrist_control['cue'] = {k:diagnostic.get(k) for k in
+                            ('safe_next_sides','contact_issue','views','evidence')}
+                        if gate == 'one_wrist' and diagnostic['verdict'] == 'retained':
+                            wrist_control.update(target='both_wrists',requests=0,insertion_step=None)
+                        elif gate == 'both_wrists' and diagnostic['verdict'] == 'retained':
+                            wrist_control['active'] = False
+                        diagnostic['wrist_policy'] = micro.VERSION
                     diagnostic.update(proof_robot=robot if gate in skills.GRASPS else None,
                                       motion_qualified=bool(physical), measured_displacement_m=delta,
                                       closed_grips_before_immediate_settled=[prior_grips, moved_grips, skills.closed_grips(obs)],
@@ -632,6 +710,10 @@ def run_autonomous(*, sim, actor, obs, args, root, trace, actor_root, task, inte
                     if gate == 'two_supported_grasps':
                         bilateral_retained = diagnostic['verdict'] == 'retained'
                 outcome = atlas.record_probe(diagnostic)
+                if micro_active and wrist_control['active']:
+                    # Each settled inspection supplies the next permitted side. Close on its explicit
+                    # slip/unsafe verdict or bounded phase budget rather than a generic recovery round.
+                    outcome = None
                 if v4 and gate in WRIST_GATES and atlas.recovery.get('active') and 'wrist_relation' in diagnostic:
                     recovery = atlas.recovery
                     seated = manifest['atlas_seated_wrists']

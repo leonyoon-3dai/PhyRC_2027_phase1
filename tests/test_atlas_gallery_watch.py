@@ -116,6 +116,18 @@ class GalleryWatchTest(unittest.TestCase):
         self.assertTrue(self.sync([row]))
         self.assertEqual(saved, self.site.doc['demos'][0]['attempts'][0])
 
+    def test_private_startup_record_removes_only_its_empty_public_placeholder(self):
+        aborted = {**self.row(28), 'step': 0, 'qc': False, 'reason': 'technical_interruption'}
+        observed = {**aborted, 'attempt': 2, 'run_id': 'atlas-demo0028-a02',
+                    'physical_started': True, 'start_only_observation': True, 'reason': 'uncertain'}
+        self.assertTrue(self.sync([aborted, observed]))
+        self.assertEqual(len(self.site.doc['demos'][0]['attempts']), 2)
+        aborted.update(physical_started=False, start_only_observation=False)
+        self.assertTrue(self.sync([aborted, observed]))
+        self.assertEqual([r['id'] for r in self.site.doc['demos'][0]['attempts']], [observed['run_id']])
+        self.assertTrue(self.sync([aborted]))
+        self.assertEqual([r['id'] for r in self.site.doc['demos'][0]['attempts']], [observed['run_id']])
+
     def test_restart_after_cas_race_reuses_staged_encode_and_preserves_remote_only_attempt(self):
         row = self.row(9)
         (self.root / (row['run_id'] + '.mp4')).write_bytes(b'ready')

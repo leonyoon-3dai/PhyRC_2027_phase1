@@ -139,7 +139,8 @@ def grounded_wrists(review, gate):
                 seated_wrists=sorted(seated), wrist_side_status=side_status)
 
 
-def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False, localized_sides=False, presentation=False):
+def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, *, wrist_proof=False,
+                  localized_sides=False, presentation=False, wrist_micro=False):
     if not start < immediate < settled:
         raise ValueError('probe needs three distinct acknowledged boundaries')
     actor = factory(f'probe-{start:06d}-{settled:06d}')
@@ -179,6 +180,18 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
         schema = atlas_presentation.attach_schema(schema, CAMERAS)
         prompt += (' Assess the separate bilateral_presentation field in these same frames. '
                    + atlas_presentation.CRITERION)
+    if wrist_micro:
+        from participant.collection import atlas_wrist_micro as micro
+        schema = dict(schema, required=[*schema['required'],*micro.CUE_FIELDS],
+                      properties=dict(schema['properties'],**micro.CUE_FIELDS))
+        prompt += micro.REVIEW_PROMPT
+        if wrist_proof:
+            from copy import deepcopy
+            schema = deepcopy(schema)
+            proof = schema['properties']['wrist_proofs']['items']
+            proof['properties']['correct_anatomical_sleeve'] = {'type':'boolean'}
+            proof['required'].append('correct_anatomical_sleeve')
+            prompt += ' Trace each sleeve to its own garment shoulder and assign correct_anatomical_sleeve accordingly.'
     begun = monotonic()
     try:
         result = actor.invoke(prompt, [frames / f'{n:06d}.jpg' for n in (start, immediate, settled)], schema)
@@ -197,7 +210,16 @@ def blinded_probe(factory, frames, gate, prediction, start, immediate, settled, 
                     evidence=evidence, start_step=start, action_end_step=immediate,
                     settled_step=settled, wall_s=round(monotonic()-begun, 3))
         if wrist_proof:
+            if wrist_micro:
+                review = dict(review,wrist_proofs=[p for p in review['wrist_proofs']
+                    if p.get('side_relation') != 'cuff_seated' or p.get('correct_anatomical_sleeve') is True])
             result.update(grounded_wrists(dict(review, verdict=verdict), gate))
+        if wrist_micro:
+            sides = list(dict.fromkeys(review['safe_next_sides']))
+            if not set(sides) <= set(micro.SIDES) or review['contact_issue'] not in micro.CUE_FIELDS['contact_issue']['enum']:
+                raise ValueError('invalid settled wrist microstep cue')
+            clear = [side for side in sides if side not in result.get('seated_wrists',())]
+            result.update(contact_issue=review['contact_issue'],safe_next_sides=clear if len(views)>=2 else [])
         if presentation:
             result['bilateral_presentation'] = atlas_presentation.grounded(review['bilateral_presentation'], CAMERAS)
         return result

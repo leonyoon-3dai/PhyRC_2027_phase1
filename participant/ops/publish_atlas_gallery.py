@@ -20,6 +20,11 @@ from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
+if __package__:
+    from .atlas_gallery import retractable_start
+else:
+    from atlas_gallery import retractable_start
+
 ORIGIN = 'https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site'
 CATALOG = '/gallery/catalog.json'
 MEDIA = '/gallery/media/'
@@ -156,12 +161,14 @@ def publish(client, directory, *, verify=False):
     publish_document(client, directory, body, published(client), verify=verify)
 
 
-def publish_document(client, directory, body, baseline, *, verify=False, delta=False, verified_assets=()):
+def publish_document(client, directory, body, baseline, *, verify=False, delta=False, verified_assets=(), technical_launches=()):
     local, runs = parse_catalog(body)
     remote, old_runs, etag = baseline
     if verify and local != remote:
         raise PublishError('Published catalog differs from the local catalog')
     for rid, old in old_runs.items():
+        if rid not in runs and rid in technical_launches and retractable_start(old):
+            continue
         if rid not in runs or any(old.get(k) and not runs[rid].get(k) for k in ('gif', 'poster')):
             raise PublishError(f'Catalog would remove a published attempt or its media: {rid}')
     for name, entry in local['assets'].items():
@@ -177,6 +184,8 @@ def publish_document(client, directory, body, baseline, *, verify=False, delta=F
         upload_media(client, directory, name, entry)
     if local != remote:
         headers = {'Content-Type': 'application/json', 'Content-Length': str(len(body))}
+        if technical_launches:
+            headers['X-Atlas-Technical-Launches'] = ','.join(sorted(technical_launches))
         headers.update({'If-Match': etag} if remote is not None else {'If-None-Match': '*'})
         with client.request('PUT', CATALOG, body=body, headers=headers) as response:
             if response.status == 412:

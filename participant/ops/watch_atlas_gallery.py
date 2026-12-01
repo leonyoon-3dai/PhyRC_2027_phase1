@@ -101,12 +101,20 @@ def sync(client, rows, media, directory):
     records = indexed.copy()
     assets = dict(remote['assets']) if remote else {}
     verified_assets = set()
+    technical_launches = set()
     failed = False
     for row, source_stamp in rows:
         try:
             entry = gallery.validated_summary(row)
             rid = entry['id']
             previous = records.get(rid, {})
+            if gallery.technical_only(row):
+                if previous and not gallery.retractable_start(previous):
+                    raise ValueError(f'{rid}: private startup incident conflicts with published physical evidence')
+                if previous:
+                    technical_launches.add(rid)
+                    del records[rid]
+                continue
             # Publish the closeout even when its capture is pending or fails verification.
             records[rid] = merge_closeout(previous, entry, row)
             if not previous.get('gif') and source_stamp is not None:
@@ -128,7 +136,8 @@ def sync(client, rows, media, directory):
     catalog = gallery.ordered_catalog(records.values(), assets)
     if catalog != remote and (remote is not None or records):
         body = json.dumps(catalog, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
-        publisher.publish_document(client, directory, body, baseline, delta=True, verified_assets=verified_assets)
+        publisher.publish_document(client, directory, body, baseline, delta=True,
+                                   verified_assets=verified_assets, technical_launches=technical_launches)
     # Only discard local encodes after a confirmed remote commit or matching baseline.
     for file in (directory / 'media').iterdir():
         match = publisher.ASSET.fullmatch(file.name)
@@ -167,7 +176,7 @@ def watch(args, client):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--state', type=Path, default=ROOT / 'output/atlas-live/state.json')
+    parser.add_argument('--state', type=Path, default=ROOT / 'output/atlas/campaign.json')
     parser.add_argument('--media-dir', type=Path, default=ROOT / 'output/atlas-live/runs')
     parser.add_argument('--output', type=Path, default=ROOT / 'output/atlas-ops/gallery-auto')
     parser.add_argument('--token-file', type=Path, help='File containing the private Site token')

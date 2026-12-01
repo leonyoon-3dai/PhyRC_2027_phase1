@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from zoneinfo import ZoneInfo
 
 from participant.ops.atlas_gallery import METHODS, REASONS, RUN_ID
-from participant.ops.atlas_groups import PILOT2_RUN, identify
+from participant.ops.atlas_groups import PILOT2_RUN, identify, technical_only
 from participant.ops.atlas_recipes import HYPOTHESES, assignment_label
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -275,7 +275,7 @@ def refresh(root, day):
         if 'completed' not in ledger or 'lanes' not in ledger:
             return
         rows = {r['run_id']:r for r in [*ledger['lanes'], *ledger['completed']]
-                if r.get('started_at') and kst(r['started_at']).date() == day}
+                if r.get('started_at') and kst(r['started_at']).date() == day and not technical_only(r)}
         original = page.read_text()
         if original.count(START) != 1 or original.count(END) != 1 or original.index(START) > original.index(END):
             raise ValueError('The review must contain one ordered pair of run markers')
@@ -298,7 +298,7 @@ def refresh(root, day):
             for name, records in sorted(groups.items()):
                 closed_steps = [n for n,_ in records if n is not None]
                 scores = [v for _,v in records if v is not None]
-                starts = (f'실행 요청 {len(records)}회 · 복원 첫 화면 {restored_starts}회 · 신규 전이 실행 {moving_starts}회'
+                starts = (f'복원 첫 화면 {restored_starts}회 · 신규 전이 실행 {moving_starts}회'
                           if name == 'G3-C' else f'시작 {len(records)}회')
                 line = f'{name} {starts} · 전수 QC 확인 {len(closed_steps)}회 · 검증된 신규 전이 {sum(closed_steps)}'
                 if scores:
