@@ -50,6 +50,8 @@ BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/2
 RECORDED_TERMINALS = tuple('output/atlas-branches/selected/'+name+'.json'
                            for name in ('37-terminal-000009','45-terminal-000043','46-terminal-000042'))
 CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo004[78]-a[0-9]{2,}\.json')
+FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
+                  'output/atlas-continuations/atlas-demo0048-a02/operator-close.json')
 TERMINAL = re.compile(rf'output/atlas-continuations/{RUN}/(?:terminal-slot\.json|'
                       r'rollout/checkpoints/terminal-(\d{6})/(?:receipt\.json|slot_terminal-\1\.npz))')
 VISUAL_FEEDBACK = re.compile(r'output/atlas/visual-feedback/[0-9a-f]{64}/(?:record\.json|(?:before|reference|after)\.jpg)')
@@ -94,7 +96,7 @@ def safe(name):
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
             or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
             or POSTHOC_DRAW.fullmatch(name) or name in SPAN_MEMBERS or name in RECORDED_TERMINALS
-            or CONTINUITY_SOURCE.fullmatch(name)
+            or CONTINUITY_SOURCE.fullmatch(name) or name in FINAL_REQUESTS
             or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
 
 
@@ -266,6 +268,19 @@ def verify_stripe_members(root, files):
 def verify_recorded_sources(root, files, ledger_path):
     """Every assigned continuity source must restore its precise terminal and any earlier proved gain."""
     from participant.ops.atlas_branch_source import read_source
+    from participant.ops.atlas_recorded_terminal import operator_close_request
+    for name in FINAL_REQUESTS:
+        if name not in files:
+            continue
+        path = root/name
+        if path.resolve() != path or digest(path) != files[name]['sha256']:
+            raise ValueError('Final-action request differs from the pinned snapshot')
+        request = operator_close_request(path.parent)
+        if request['status'] == 'acknowledged':
+            frame = path.parent/'frames'/f"{request['target_step']:06d}.jpg"
+            if (files.get(frame.relative_to(root).as_posix(),{}).get('sha256') != request['frame_sha256']
+                    or frame.resolve() != frame or digest(frame) != request['frame_sha256']):
+                raise ValueError('Final-action acknowledged frame is missing or changed')
     if ledger_path.is_file():
         ledger = json.loads(ledger_path.read_bytes())
         for row in (*ledger.get('lanes',[]), *ledger.get('completed',[])):
@@ -296,6 +311,11 @@ def verify_recorded_sources(root, files, ledger_path):
         }
         if 'source_actions_sha256' in selected:
             evidence[f'{folder}/actions.json'] = selected['source_actions_sha256']
+        if selected.get('operator_request'):
+            request = 'output/' + selected['operator_request']
+            if request != f'{folder}/operator-close.json' or request not in FINAL_REQUESTS:
+                raise ValueError('Final-action request belongs to a different run')
+            evidence[request] = selected['operator_request_sha256']
         if selected.get('verified_gain_source'):
             gain = 'output/' + selected['verified_gain_source']
             if gain != f'{folder}/end-source.json':
@@ -559,6 +579,9 @@ def snapshot(previous, tmp):
                     continue
                 add(name, artifact)
     for name in RECORDED_TERMINALS:
+        if (ROOT/name).is_file():
+            copy_small(name,ROOT/name)
+    for name in FINAL_REQUESTS:
         if (ROOT/name).is_file():
             copy_small(name,ROOT/name)
     for recorded in sorted((branches/'continuity').glob('*.json')):

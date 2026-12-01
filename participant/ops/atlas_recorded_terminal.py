@@ -1,5 +1,6 @@
 """Freeze explicit operator-selected native endpoints for an independent start review."""
 import argparse
+from datetime import datetime
 from pathlib import Path
 import re
 
@@ -29,6 +30,77 @@ PAIRED_SELECTIONS = {
 SELECTION_PATHS = {37:RELATIVE,**{n:RELATIVE.parent/f'{n}-terminal-{row[0]:06d}.json' for n,row in PAIRED_SELECTIONS.items()}}
 CONTINUITY_DIR=Path('atlas-branches/continuity')
 CONTINUITY_RUN=re.compile(r'atlas-demo00(47|48)-a([0-9]{2,})')
+OPERATOR_CLOSE='operator-close.json'
+
+
+def operator_close_request(folder):
+    """Validate the local operator's request or ACK. The physical endpoint is checked separately."""
+    path=folder/OPERATOR_CLOSE
+    if not CONTINUITY_RUN.fullmatch(folder.name) or path.resolve()!=path:
+        raise ValueError('Unexpected operator close request location')
+    row=practice.read(path)
+    def timestamp(key):
+        value=datetime.fromisoformat(row[key])
+        if value.tzinfo is None:
+            raise ValueError('Operator close timestamp lacks timezone')
+        return value
+    start=row.get('request_step')
+    if (row.get('schema')!='phyrc-atlas-operator-close-v1' or row.get('run_id')!=folder.name
+            or not re.fullmatch('[0-9a-f]{32}',row.get('request_id','')) or row.get('status') not in ('requested','acknowledged')
+            or type(start) is not int or start<0 or type(row.get('max_additional_actions')) is not int
+            or row['max_additional_actions']!=1):
+        raise ValueError('Invalid operator close request identity or action allowance')
+    requested=timestamp('requested_utc')
+    if row['status']=='acknowledged':
+        step=row.get('target_step')
+        if (timestamp('acknowledged_utc')<requested or type(step) is not int or step<start
+                or not re.fullmatch('[0-9a-f]{64}',row.get('frame_sha256',''))):
+            raise ValueError('Invalid operator close acknowledgement')
+        if row.get('no_safe_final_action') is True:
+            if step!=start or any(row.get(k) not in (None,start) for k in ('action_start_step','action_end_step')):
+                raise ValueError('Operator unchanged boundary moved')
+        elif (type(row.get('action_start_step')) is not int or type(row.get('action_end_step')) is not int
+                or row['action_start_step']!=start or not start<row['action_end_step']<=step):
+            raise ValueError('Operator close names a different physical interval')
+    return row
+
+
+def operator_boundary(request,report,terminal,actions,episode):
+    """Match a single authorized action (or explicitly unchanged hold) to native suffix rows."""
+    step=terminal['step']
+    if (request['status']!='acknowledged' or request['target_step']!=step
+            or request['frame_sha256']!=terminal['frame_sha256']
+            or not np.all(episode['next_obs/gripper_close_command'][-1])):
+        raise ValueError('Operator close does not match the captured terminal or closed grippers')
+    if report.get('status')=='lost' or report.get('closure_reason') in ('draw_support_or_tension_lost','support_lost','unsafe_tension'):
+        raise ValueError('Terminal has a recorded physical hazard')
+    last=next((a for a in reversed(actions) if 'applied_action' in a and not a.get('held_without_motion')),{})
+    final_review=last.get('independent_review') or {}
+    if final_review.get('settled_step')!=step:
+        final_review={}
+    recent=final_review or report.get('last_review') or {}
+    hold=report.get('plan_hold') or {}
+    if (recent.get('contact_issue') in ('unsafe','slipped_wrist') or recent.get('source_anchor_lost') is True
+            or any(s.get('tension_lost') is True for s in (recent.get('forearm_evidence') or {}).values())
+            or (hold.get('outcome')=='blocked' and hold.get('step')==step)):
+        raise ValueError('Terminal has a recorded physical hazard')
+    start=request['request_step']
+    after=[a for a in actions if 'applied_action' in a and a['action_end_step']>start]
+    if request.get('no_safe_final_action') is True:
+        if after:
+            raise ValueError('Unexpected motion following explicit unchanged operator boundary')
+    else:
+        end=request['action_end_step']
+        if (len(after)!=1 or after[0]!=last or last.get('start_step')!=start or last.get('action_end_step')!=end
+                or last.get('settled_step',last.get('settle_ack_step',end))!=step
+                or step-end>(10 if report.get('target')=='full_dressing_visual' else 2)):
+            raise ValueError('No unique authorized final action and matching settle at the operator boundary')
+        native=episode['actions'];command=np.asarray(last['applied_action'],dtype=native.dtype)
+        if (command.shape!=(2,9) or not np.isfinite(command).all() or not np.any(command)
+                or not np.all(native[start:end]==command.reshape(18)) or np.any(native[end:step])
+                or not np.all(episode['next_obs/gripper_close_command'][start:step])):
+            raise ValueError('Operator action or neutral settle differs from native HDF5')
+    return final_review
 
 
 def supported_boundary(review,grips):
@@ -51,11 +123,12 @@ def _continuity_evidence(out,run):
     report=practice.read(folder/'report.json')
     step=report.get('acknowledged_steps')
     closure=(report.get('status'),report.get('closure_reason'))
+    request=operator_close_request(folder) if (folder/OPERATOR_CLOSE).exists() else None
     plateau=closure==('visual_plateau','independent_visual_plateau')
     complete=closure in (('retained','completed_target_saved_for_handoff'),('progressed','completed_target_saved_for_handoff'))
     if (not report.get('finished_utc') or report.get('schema')!='phyrc-atlas-paired-branch-v1'
             or report.get('branch_lane')!=lane or report.get('run_id')!=run or type(step) is not int or step<=0
-            or not (plateau or complete)):
+            or not (plateau or complete or request)):
         raise ValueError('No eligible closed physical lane terminal')
     parent=SELECTION_PATHS[number-2]
     parent_path=out/parent
@@ -65,8 +138,17 @@ def _continuity_evidence(out,run):
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
     slot_hash=(report.get('terminal_slot') or {}).get('sha256')
-    data=_terminal_evidence(out,number,run,step,slot_hash,parent.as_posix(),parent_hash,continuity=True)
+    data=_terminal_evidence(out,number,run,step,slot_hash,parent.as_posix(),parent_hash,continuity=True,request=request)
     review=data['reference_review']
+    if request:
+        # Operator selection attests the saved physical geometry only. Re-establish support and garment
+        # position at the child's actual cold reset, even if the parent completed a positive earlier gain.
+        data.update(terminal_continuity=True,branch_lane=lane,closure_reason=report.get('closure_reason') or report['status'],
+                    operator_request=(folder/OPERATOR_CLOSE).relative_to(out).as_posix(),
+                    operator_request_sha256=sha256(folder/OPERATOR_CLOSE),post_action_review_pending=not bool(review),
+                    garment_entry_levels=dict.fromkeys(forearm.SIDES,0),forearm_positions=dict(forearm.EMPTY),
+                    covered_white_stripes={})
+        return data
     if plateau:
         from participant.ops.atlas_branch import recorded_draw_window
         held=report.get('plan_hold') or {}
@@ -136,7 +218,7 @@ def evidence(number=37):
     return _terminal_evidence(practice.OUT,number,run,step,slot_hash,parent,parent_hash)
 
 
-def _terminal_evidence(out,number,run,step,slot_hash,parent,parent_hash,*,continuity=False):
+def _terminal_evidence(out,number,run,step,slot_hash,parent,parent_hash,*,continuity=False,request=None):
     folder = out/'atlas-continuations'/run
     capture = folder/'rollout'
     terminal_path = folder/'terminal-slot.json'
@@ -173,7 +255,7 @@ def _terminal_evidence(out,number,run,step,slot_hash,parent,parent_hash,*,contin
             or (out/parent).resolve()!=out/parent or sha256(out/report['parent_source']) != report['parent_source_sha256']
             or report.get('terminal_slot') != dict(saved=True,step=step,sha256=slot_hash)
             or not continuity and (report.get('start_gate') != 'carried_to_hands' or report.get('verified_end_source'))
-            or review.get('settled_step') != step or review.get('verified_support') is not True
+            or not request and (review.get('settled_step') != step or review.get('verified_support') is not True)
             or not continuity and review.get('wrist_levels') != levels
             or qc.get('quality_passed') is not True or qc.get('validated_transitions') != step or qc.get('total_transitions') != step
             or any(qc['sha256'].get(p.name) != sha256(p) for p in (policy,audit))):
@@ -189,9 +271,12 @@ def _terminal_evidence(out,number,run,step,slot_hash,parent,parent_hash,*,contin
             if (not report.get('physical_started') or not continuity and report.get('closure_reason')!='draw_window_without_further_progress'
                     or report.get('source_identity_sha256')!=parent_hash or report.get('source_group')!=sources.ORIGIN
                     or actions_path.resolve()!=actions_path or sha256(actions_path)!=report.get('actions_sha256')
-                    or review.get('source_anchor_lost') is not False or not supported_boundary(review,pose['gripper_close_command'])):
+                    or not request and (review.get('source_anchor_lost') is not False or not supported_boundary(review,pose['gripper_close_command']))):
                 raise ValueError('Closed native endpoint lacks intact, independently reviewed supports')
             actions=practice.read(actions_path)
+            if request:
+                review=operator_boundary(request,report,terminal,actions,episode)
+        if (number in PAIRED_SELECTIONS or continuity) and not request:
             last=next((a for a in reversed(actions) if 'applied_action' in a and not a.get('held_without_motion')), {})
             if not last:
                 raise ValueError('Missing final physical action at the selected endpoint')

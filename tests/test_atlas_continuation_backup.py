@@ -15,6 +15,35 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_final_action_request_and_updated_ack_pin_the_exact_physical_frame(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            name=backup.FINAL_REQUESTS[0]
+            request_path=root/name
+            folder=request_path.parent
+            folder.mkdir(parents=True)
+            ledger=root/'campaign.json'
+            record=dict(schema='phyrc-atlas-operator-close-v1',run_id=folder.name,request_id='f'*32,
+                        requested_utc='2026-12-01T06:50:33+00:00',request_step=56,max_additional_actions=1,status='requested')
+            request_path.write_text(json.dumps(record))
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]):
+                initial,_=backup.snapshot({},root/'initial')
+                self.assertEqual(initial[name]['sha256'],backup.digest(request_path))
+                frame=folder/'frames/000062.jpg'
+                frame.parent.mkdir()
+                frame.write_bytes(b'actual frame')
+                (folder/'report.json').write_text(json.dumps(dict(acknowledged_steps=62)))
+                record.update(status='acknowledged',target_step=62,action_start_step=56,action_end_step=60,
+                              acknowledged_utc='2026-12-01T06:52:02+00:00',frame_sha256=backup.digest(frame))
+                request_path.write_text(json.dumps(record))
+                files,_=backup.snapshot(dict(files=initial),root/'final')
+            self.assertNotEqual(files[name]['sha256'],initial[name]['sha256'])
+            backup.verify_recorded_sources(root,files,ledger)
+            del files[frame.relative_to(root).as_posix()]
+            with self.assertRaisesRegex(ValueError,'acknowledged frame'):
+                backup.verify_recorded_sources(root,files,ledger)
+            self.assertFalse(backup.safe(name.replace('a03/','a02/')))
+
     def test_continuity_descriptor_cannot_outlive_its_run_camera_terminal_or_prior_gain(self):
         from participant.ops import atlas_branch_source
         with TemporaryDirectory() as tmp:

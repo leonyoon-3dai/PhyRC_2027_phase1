@@ -1,5 +1,6 @@
 """Durable two-lane rounds with independently verified endpoint inheritance."""
 import hashlib
+import json
 from participant.ops import atlas_groups as groups
 from participant.collection.atlas import MILESTONES
 
@@ -106,11 +107,21 @@ CONTINUITY_RULE='same_lane_terminal_47_48_v1'
 SOURCE_ERRORS=(OSError,ValueError,KeyError,TypeError)
 
 
+def final_request_path(out,rid):
+    return out/'atlas-continuations'/rid/'operator-close.json'
+
+
+def final_request_present(out,runs):
+    return any(path.exists() or path.is_symlink() for path in (final_request_path(out,rid) for rid in runs))
+
+
 def continuity_candidates(rows,out,load_source,accepted):
     """Freeze the exact physical parents and rank recoveries separately for each child."""
     from participant.ops import atlas_recorded_terminal as recorded
     options={side:{} for side in SIDES}
     errors={side:{} for side in SIDES}
+    requested=final_request_present(out,[r['run_id'] for r in rows])
+    receipts={}
     def candidate(relative,basis):
         path=out/relative
         source=load_source(path)
@@ -126,6 +137,19 @@ def continuity_candidates(rows,out,load_source,accepted):
             raise ValueError('Continuity requires these exact final lane attempts')
         choices=options[side]
         try:
+            if requested:
+                request_path=final_request_path(out,rid)
+                if request_path.resolve()!=request_path:
+                    raise ValueError('Final action request path is not canonical')
+                raw=request_path.read_bytes()
+                request=json.loads(raw)
+                receipts[side]={key:request.get(key) for key in ('request_id','request_step','status','target_step',
+                                                                 'frame_sha256','no_safe_final_action')}
+                receipts[side]['sha256']=hashlib.sha256(raw).hexdigest()
+                if (request.get('schema')!='phyrc-atlas-operator-close-v1' or request.get('run_id')!=rid
+                        or request.get('max_additional_actions')!=1 or not request.get('request_id')
+                        or request.get('status')!='acknowledged' or request.get('target_step')!=row.get('step')):
+                    raise ValueError('Exact operator close boundary was not acknowledged')
             if not row.get('qc') or row.get('step',0)<=0:
                 raise ValueError('No QC-verified physical suffix')
             path=recorded.freeze_lane_terminal(out,rid)
@@ -141,9 +165,20 @@ def continuity_candidates(rows,out,load_source,accepted):
                     (receipt is not None and (receipt.get('saved') is not True or receipt.get('step')!=row['step']
                                              or receipt.get('sha256')!=source['slot_sha256']))):
                 raise ValueError('Terminal descriptor disagrees with the physical lane or final receipt')
+            if requested:
+                received=receipts[side]
+                if (source.get('operator_selected') is not True or
+                        source.get('operator_request')!=f'atlas-continuations/{rid}/operator-close.json'
+                        or source.get('operator_request_sha256')!=received['sha256']
+                        or source.get('source_frame_sha256')!=received['frame_sha256']
+                        or receipt is None or type(source.get('post_action_review_pending')) is not bool):
+                    raise ValueError('Exact terminal does not match the operator request, frame or final slot')
+                terminal.update(basis='operator_final_terminal',post_action_review_pending=source['post_action_review_pending'])
             choices['terminal']=terminal
         except SOURCE_ERRORS as exc:
             errors[side]['terminal']=str(exc)
+        if requested:
+            continue
         if side in accepted:
             try:
                 end,source=candidate(accepted[side],'verified_partial')
@@ -165,6 +200,11 @@ def continuity_candidates(rows,out,load_source,accepted):
     plans={}
     for i,side in enumerate(SIDES):
         peer=SIDES[1-i]
+        if requested:
+            own=options[side].get('terminal')
+            plans[side]=dict(candidates=[own] if own else [],selected=own,restore_rejections=[],
+                             operator_final_only=True,operator_request=receipts.get(side))
+            continue
         ranked=[]
         def offer(route,scope):
             if route and all(r['source']!=route['source'] and
@@ -188,6 +228,8 @@ def continuity_row(side,chosen,out,fresh,load_source,attempt=1):
         if row['source_identity_sha256']!=chosen['source_sha256']:
             raise ValueError('Continuity candidate changed after it was selected')
         row.update(selection_basis=chosen['basis'],continuity_source=chosen['basis'].endswith('_terminal'))
+        if chosen['basis']=='operator_final_terminal':
+            row['post_action_review_pending']=chosen['post_action_review_pending']
         return row
     row=fresh(side,49+SIDES.index(side),9,'next_gate',attempt)
     groups.regroup(row)
@@ -206,14 +248,30 @@ def reconcile_queued_continuity(data,out,fresh,load_source,stamp):
     if data.get('group_protocol')!=groups.PAIRED_PROTOCOL:
         return False
     current=sorted(data.get('lanes',[]),key=lambda row:SIDES.index(row['lane']))
-    if [r.get('demo') for r in current]!=[49,50] or any(r.get('branch_round')!=9 for r in current):
+    demos=[r.get('demo') for r in current]
+    if demos==[47,48]:
+        parent_ids=[r['run_id'] for r in current]
+        if (data.get('collection_window',{}).get('status')!='drained' or
+                not all(r.get('branch_round')==8 and r.get('status')=='waiting_peer' for r in current)
+                or not final_request_present(out,parent_ids)):
+            return False
+        if any(used_run_id(data,out,f'atlas-demo{number:04d}-a01') for number in (49,50)):
+            raise ValueError('Future reservations already have launch artifacts')
+        archived={r['run_id']:r for r in data['completed'] if r.get('status')=='closed'}
+        if any(r['run_id'] not in archived or archived[r['run_id']].get('step')!=r.get('step') for r in current):
+            raise ValueError('Missing exact finished parents for offline operator selection')
+        if any(d.get('branch_round')==8 for d in data.get('branch_decisions',[])):
+            raise ValueError('A prior decision already allocated these parent runs')
+        return advance(data,out,fresh,load_source,stamp)
+    if demos!=[49,50] or any(r.get('branch_round')!=9 for r in current):
         return False
     decisions=data.get('branch_decisions') or []
     if not decisions or decisions[-1].get('branch_round')!=CONTINUITY_ROUND:
         raise ValueError('Missing authorized parent round decision')
     previous=decisions[-1]
     if previous.get('selection_rule')==CONTINUITY_RULE:
-        return False
+        if previous.get('operator_final_only') or not final_request_present(out,previous['runs']):
+            return False
     if ([r['lane'] for r in current]!=list(SIDES) or
             any(r.get('status')!='queued' or r.get('attempt')!=1 or r.get('started_at')
             or r['run_id']!=f"atlas-demo{r['demo']:04d}-a01" for r in current)
@@ -327,8 +385,11 @@ def advance(data, out, fresh, load_source, stamp):
         chosen=[plans[side]['selected'] for side in SIDES]
         next_lanes=[continuity_row(side,selected,out,fresh,load_source) for side,selected in zip(SIDES,chosen)]
         selected_paths=[c['source'] if c else None for c in chosen]
-        decision.update(selection_rule=CONTINUITY_RULE,outcome='lane_terminal_continuity',lane_sources=plans,
-                        source_exclusions=errors,next_sources=selected_paths)
+        final_only=all(plans[s].get('operator_final_only') for s in SIDES)
+        decision.update(selection_rule=CONTINUITY_RULE,outcome='operator_final_terminals' if final_only else 'lane_terminal_continuity',
+                        lane_sources=plans,source_exclusions=errors,next_sources=selected_paths)
+        if final_only:
+            decision['operator_final_only']=True
         promoted={r['run_id']:accepted.get(r['lane']) in selected_paths and r['lane'] in accepted for r in rows}
     for r in data['completed']:
         if r.get('run_id') in promoted:
@@ -348,7 +409,7 @@ def retry(row, run_id, stamp, now):
             'group_id', 'display_id', 'start_mode', 'bridge', 'branch_round', 'branch_source',
             'source_run', 'source_kind', 'source_checkpoint_step', 'source_gate', 'source_slot_sha256',
             'source_identity_sha256', 'target_gate', 'historical_source_run', 'historical_prefix_steps',
-            'suffix_steps', 'slot_observation_step', 'fresh_evaluation', 'continuation_method','selection_basis','continuity_source')
+            'suffix_steps', 'slot_observation_step', 'fresh_evaluation', 'continuation_method','selection_basis','continuity_source','post_action_review_pending')
     assignment = {k: row[k] for k in keep if k in row}
     attempt = row['attempt'] + 1
     method = row['continuation_method']

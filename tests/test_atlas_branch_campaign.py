@@ -1,4 +1,5 @@
 import json
+import hashlib
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -175,9 +176,16 @@ class BranchRoundTest(unittest.TestCase):
             if r['lane'] not in eligible: raise ValueError('unsafe end or missing true terminal')
             p=out/'atlas-branches/continuity'/f'{rid}.json'
             p.parent.mkdir(parents=True,exist_ok=True)
-            p.write_text(json.dumps(dict(kind='recorded_terminal',terminal_continuity=True,
-                physically_verified_end=False,recheck_terminal_support=True,branch_lane=r['lane'],
-                source_run=rid,source_gate='carried_to_hands',source_step=r['step'],slot_sha256=r['terminal_slot']['sha256'])))
+            source=dict(kind='recorded_terminal',terminal_continuity=True,physically_verified_end=False,
+                recheck_terminal_support=True,branch_lane=r['lane'],source_run=rid,source_gate='carried_to_hands',
+                source_step=r['step'],slot_sha256=r['terminal_slot']['sha256'])
+            receipt=branch.final_request_path(out,rid)
+            if receipt.is_file():
+                close=self.read(receipt)
+                source.update(operator_selected=True,operator_request=receipt.relative_to(out).as_posix(),
+                              operator_request_sha256=hashlib.sha256(receipt.read_bytes()).hexdigest(),
+                              source_frame_sha256=close['frame_sha256'],post_action_review_pending=True)
+            p.write_text(json.dumps(source))
             return p
         freezing=patch.object(recorded,'freeze_lane_terminal',side_effect=freeze)
         freezing.start()
@@ -296,6 +304,66 @@ class BranchRoundTest(unittest.TestCase):
         self.assertEqual((left['status'],left['selection_basis']),('feedback_requested','no_safe_source'))
         self.assertEqual(right['selection_basis'],'own_original')
         self.assertIsNone(self.data['branch_decisions'][-1]['next_sources'][0])
+
+    def final_requests(self,rows):
+        for i,r in enumerate(rows):
+            p=branch.final_request_path(self.out,r['run_id'])
+            p.parent.mkdir(parents=True,exist_ok=True)
+            p.write_text(json.dumps(dict(schema='phyrc-atlas-operator-close-v1',run_id=r['run_id'],
+                requested_utc='fixture',request_step=r['step']-4,max_additional_actions=1,request_id='same-final',
+                status='acknowledged',target_step=r['step'],frame_sha256=('a','b')[i]*64)))
+
+    def test_explicit_physical_terminal_reconciles_waiting_peers_while_drained_without_substitution(self):
+        rows=self.round_eight(gains={'left':12,'right':5})
+        self.final_requests(rows)
+        self.data['collection_window']['status']='drained'
+        def offline():
+            return branch.reconcile_queued_continuity(self.data,self.out,atlas.fresh,self.read,atlas.stamp)
+        self.assertTrue(offline())
+        self.assertFalse(offline())
+        decision=self.data['branch_decisions'][-1]
+        self.assertTrue(decision['operator_final_only'])
+        self.assertEqual(decision['outcome'],'operator_final_terminals')
+        for i,lane in enumerate(self.data['lanes']):
+            plan=decision['lane_sources'][lane['lane']]
+            self.assertTrue(plan['operator_final_only'])
+            self.assertEqual(len(plan['candidates']),1)
+            self.assertEqual((lane['selection_basis'],lane['source_run'],lane['source_checkpoint_step']),
+                             ('operator_final_terminal',rows[i]['run_id'],rows[i]['step']))
+            self.assertTrue(lane['post_action_review_pending'])
+            held=branch.retry_failed_start(self.data,dict(lane,status='closed',step=0,source_restore_rejected=True),
+                                             self.out,atlas.fresh,self.read,atlas.stamp)
+            self.assertEqual(held['status'],'feedback_requested')
+            self.assertEqual(held['run_id'],lane['run_id'])
+        self.assertEqual(self.data['collection_window']['status'],'drained')
+
+    def test_exact_final_requires_real_receipt_never_uses_prior_gain_or_peer(self):
+        for failure in ('missing','unacknowledged','different_step','unsafe'):
+            with self.subTest(failure):
+                baseline=deepcopy(self.data)
+                rows=self.round_eight(eligible=('right',) if failure=='unsafe' else ('left','right'),gains={'left':6})
+                self.final_requests(rows)
+                path=branch.final_request_path(self.out,rows[0]['run_id'])
+                if failure=='missing': path.unlink()
+                elif failure in ('unacknowledged','different_step'):
+                    note=self.read(path)
+                    note.update({'status':'requested'} if failure=='unacknowledged' else {'target_step':11})
+                    path.write_text(json.dumps(note))
+                self.advance()
+                left,right=self.data['lanes']
+                self.assertEqual((left['status'],left['selection_basis']),('feedback_requested','no_safe_source'))
+                self.assertEqual(right['selection_basis'],'operator_final_terminal')
+                self.assertNotIn(left['run_id'],self.data['branch_decisions'][-1]['next_sources'])
+                self.data=baseline
+
+    def test_explicit_request_supersedes_already_reconciled_natural_decision_only_if_untouched(self):
+        rows=self.round_eight()
+        self.advance()
+        self.assertFalse(self.data['branch_decisions'][-1].get('operator_final_only'))
+        self.final_requests(rows)
+        self.assertTrue(branch.reconcile_queued_continuity(self.data,self.out,atlas.fresh,self.read,atlas.stamp))
+        self.assertTrue(self.data['branch_decisions'][-1]['operator_final_only'])
+        self.assertEqual(len(self.data['branch_decisions']),1)
 
     def test_full_dressing_stops_at_round_boundary(self):
         self.finish(['left'], 'full_dressing_visual')

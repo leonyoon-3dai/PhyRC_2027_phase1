@@ -13,9 +13,15 @@ from participant.ops import atlas_branch_source as sources, atlas_recorded_termi
 
 class RecordedTerminal(unittest.TestCase):
     def test_same_lane_continuity_requires_a_true_closed_terminal_and_preserves_only_verified_minima(self):
+        self.check_continuity(operator=False)
+
+    def test_operator_exact_terminal_below_minimum_requires_request_single_real_action_and_child_recheck(self):
+        self.check_continuity(operator=True)
+
+    def check_continuity(self,operator):
         for n,lane in ((47,'left'),(48,'right')):
             with self.subTest(lane=lane),TemporaryDirectory() as tmp:
-                out=Path(tmp);run=f'atlas-demo{n:04d}-a04';step=72;clock=4.
+                out=Path(tmp);run=f'atlas-demo{n:04d}-a04';step=12 if operator else 72;clock=4.
                 folder=out/'atlas-continuations'/run;roll=folder/'rollout'
                 def put(p,value):
                     p.parent.mkdir(parents=True,exist_ok=True)
@@ -58,7 +64,7 @@ class RecordedTerminal(unittest.TestCase):
                     for k in recorded.practice.POSE_FIELDS:
                         obs[k]=np.ones((step,2,1 if k=='gripper_close_command' else 7))
                 audit_sha=put(roll/'audit.hdf5',b'audit')
-                counts=dict(active_draw_transitions=48,draw_settle_transitions=24,draw_window_transitions=72)
+                counts=dict(active_draw_transitions=step*2//3,draw_settle_transitions=step//3,draw_window_transitions=step)
                 qc=dict(quality_passed=True,validated_transitions=step,total_transitions=step,draw_window=counts,
                     sha256={'policy.hdf5':checkpoint.sha256(roll/'policy.hdf5'),'audit.hdf5':audit_sha})
                 put(roll/'validation.json',qc)
@@ -76,6 +82,47 @@ class RecordedTerminal(unittest.TestCase):
                 original=sources.read_source
                 with patch.object(recorded.practice,'OUT',out),patch.object(sources,'read_source',
                         side_effect=lambda path:parent_data if path==out/parent else original(path)):
+                    if operator:
+                        path=folder/recorded.OPERATOR_CLOSE
+                        request=dict(schema='phyrc-atlas-operator-close-v1',request_id='0123456789abcdef'*2,
+                            run_id=run,request_step=step-6,max_additional_actions=1,status='requested',
+                            requested_utc='2026-12-01T00:00:00+00:00')
+                        put(path,request)
+                        self.assertEqual(recorded.operator_close_request(folder),request)
+                        # Last physical ACK survived the stop, while the independent read of that frame did not.
+                        del actions[-2]['independent_review']
+                        report.update(status='stopped_by_window',closure_reason=None,plan_hold={},
+                            last_review=dict(review,settled_step=step-6),actions_sha256=put(folder/'actions.json',actions))
+                        put(folder/'report.json',report)
+                        with self.assertRaisesRegex(ValueError,'does not match'): recorded.freeze_lane_terminal(out,run)
+                        ack=dict(request,status='acknowledged',target_step=step,action_start_step=step-6,
+                                 action_end_step=step-2,frame_sha256=frame_sha,acknowledged_utc='2026-12-01T00:01:00+00:00')
+                        for bad in (dict(frame_sha256='0'*64),dict(run_id='another-run'),
+                                    dict(request_step=0,action_start_step=0),dict(no_safe_final_action=True),
+                                    dict(action_end_step=step-1),dict(acknowledged_utc='2026-11-01T00:01:00+00:00')):
+                            put(path,dict(ack,**bad))
+                            with self.assertRaises(ValueError): recorded.freeze_lane_terminal(out,run)
+                        put(path,dict(ack,request_step=step,action_start_step=step,action_end_step=step,no_safe_final_action=True))
+                        idem=recorded._continuity_evidence(out,run)
+                        self.assertEqual(idem['source_step'],step)
+                        put(path,ack)
+                        put(folder/'report.json',dict(report,plan_hold=dict(step=step,outcome='blocked')))
+                        with self.assertRaisesRegex(ValueError,'hazard'): recorded.freeze_lane_terminal(out,run)
+                        put(folder/'report.json',report)
+                        command=actions[-2]['applied_action'][0][4]
+                        actions[-2]['applied_action'][0][4]=command*2
+                        put(folder/'report.json',dict(report,actions_sha256=put(folder/'actions.json',actions)))
+                        with self.assertRaisesRegex(ValueError,'HDF5'): recorded.freeze_lane_terminal(out,run)
+                        actions[-2]['applied_action'][0][4]=command
+                        report['actions_sha256']=put(folder/'actions.json',actions)
+                        put(folder/'report.json',report)
+                        selected=recorded.freeze_lane_terminal(out,run)
+                        data=original(selected)
+                        self.assertEqual(data['operator_request_sha256'],checkpoint.sha256(path))
+                        self.assertTrue(data['operator_selected'] and data['recheck_terminal_support'] and data['post_action_review_pending'])
+                        self.assertEqual((data['slot_sha256'],data['reference_review'],data['source_step']),(slot_sha,{},step))
+                        self.assertEqual((data['wrist_levels'],data['covered_white_stripes'],data['physically_verified_end']),(levels,{},False))
+                        continue
                     for change in (dict(status='error'),dict(acknowledged_steps=0),dict(branch_lane='opposite'),
                             dict(closure_reason='independent_no_safe_path'),dict(source_slot_sha256='other'),
                             dict(plan_hold=dict(report['plan_hold'],frame_sha256='other'))):
