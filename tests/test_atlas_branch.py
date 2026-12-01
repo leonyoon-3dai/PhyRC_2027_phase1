@@ -163,6 +163,171 @@ class BranchTests(unittest.TestCase):
             self.assertEqual(practice.read(folder/'prefix-progress.json')['step'],239)
             self.assertEqual(frame.call_args.args[-1],239)
 
+    def plan_fixture(self, number=12):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        out=Path(temp.name)
+        patched=patch.object(practice,'OUT',out)
+        patched.start()
+        self.addCleanup(patched.stop)
+        folder=out/'atlas-continuations'/'atlas-demo0049-a01'
+        (folder/'frames').mkdir(parents=True)
+        original=out/'original.jpg'
+        original.write_bytes(b'camera of original supported pose')
+        source=dict(source_frame=original.name,source_frame_sha256=branch.sha256(original))
+        views=['robot_0_head','robot_1_wrist']
+        actions=[]
+        for i in range(number):
+            start=6*i
+            side=micro.SIDES[i%2]
+            cmd=np.zeros((2,9))
+            cmd[i%2,4]=.1
+            motion={'grasp_pose_base':[[.001,0,0],[.001,0,0]]}
+            review=dict(views=views,evidence='same registered hem remained flat through settle',settled_step=start+6,
+                physical_gain=False,forearm_advance=False,forearm_evidence={side:dict(edge_kind='hem',
+                    before_fraction=0,immediate_fraction=0,settled_fraction=0,opposite_stable=True)})
+            actions.append(dict(start_step=start,action_end_step=start+4,settled_step=start+6,
+                decision=dict(purpose='draw_elbowward',side=side),applied_action=cmd.tolist(),measured_motion=motion,
+                independent_review=review))
+        boundary=6*number
+        for n in range(boundary+1):
+            (folder/'frames'/f'{n:06d}.jpg').write_bytes(f'five-view native camera at {n}'.encode())
+        report=dict(run_id=folder.name,source_gate='carried_to_hands',target='one_wrist',
+                    start_levels=dict.fromkeys(micro.SIDES,0),acknowledged_steps=boundary,
+                    draw_summary=dict(minimum_draw_transitions=70,active_draw_transitions=number*4,
+                                      draw_settle_transitions=number*2,draw_window_transitions=boundary))
+        proof=reviewed()
+        proof['views']=views
+        proof.update(verified_support=True,wrist_levels=dict.fromkeys(micro.SIDES,0),garment_entry_levels=dict(branch.garment.EMPTY),
+                     forearm_positions=dict(branch.forearm.EMPTY),draw_sides=list(micro.SIDES),
+                     forearm_evidence={side:dict(working_robot=i,draw_axis='arm_extension',draw_sign=1,views=views,
+                        retained_after_settle=True,edge_traced_on_limb=True) for i,side in enumerate(micro.SIDES)},
+                     continuation_assessment=dict(basis='plateau',side='none',original_support=dict.fromkeys(micro.SIDES,'retained'),
+                        same_anatomical_landmark=True,recent_trend='unchanged',no_safe_changed_path=True,
+                        flat_trial_starts=[0,6*(number-1)],hazard='none',views=views,evidence='Compared the same visible arm stripe.'))
+        return folder,report,source,actions,boundary,proof
+
+    def test_independent_plateau_needs_real_window_distinct_measured_trials_and_original(self):
+        for change,outcome in [('none','plateau'),('below','unresolved'),('unearned_count','unresolved'),
+                ('same_line','unresolved'),('no_travel','unresolved'),('gain','unresolved'),
+                ('single_panel','unresolved'),('trace_unknown','unresolved'),('alternative','unresolved'),
+                ('regression','unresolved'),('fresh_narrowing','unresolved'),('lost_gained_coverage','unresolved')]:
+            with self.subTest(change):
+                folder,r,s,actions,n,proof=self.plan_fixture(10 if change=='below' else 12)
+                a=proof['continuation_assessment']
+                if change=='unearned_count':
+                    r['draw_summary']['active_draw_transitions']+=10
+                if change=='same_line':
+                    for row in actions:
+                        row['decision']['side']='left_wrist'
+                        row['applied_action']=actions[0]['applied_action']
+                if change=='no_travel':
+                    for row in actions:
+                        row['measured_motion']={'grasp_pose_base':[[0,0,0],[0,0,0]]}
+                if change=='gain': actions[-1]['independent_review']['physical_gain']=True
+                if change=='fresh_narrowing':
+                    actions[-1]['independent_review']['white_stripe_progress']={'right_wrist':
+                        {'ordinal':1,'state':'narrowing','cumulative':True,'new_narrowing':True}}
+                if change=='single_panel': a['views']=['robot_0_head']
+                if change=='trace_unknown': a['same_anatomical_landmark']=False
+                if change=='alternative': proof['forearm_evidence']['right_wrist']['draw_sign']=-1
+                if change=='regression': a['recent_trend']='regressing'
+                if change=='lost_gained_coverage': r['best_forearm_positions']=dict(left_wrist=.25,right_wrist=0)
+                with patch.object(branch,'check_views',return_value=proof) as reviewer:
+                    result=branch.reassess_draw_plan(folder,r,s,actions,n,'refused')
+                self.assertEqual(result['outcome'],outcome)
+                self.assertEqual(result['cue']['draw_sides'],[])
+                self.assertTrue(reviewer.call_args.kwargs['continuation_assessment'])
+                self.assertIn('original source',result['frames'][0]['roles'])
+                self.assertEqual(result['frames'][0]['sha256'],s['source_frame_sha256'])
+                self.assertTrue(any('current held boundary' in img['roles'] for img in result['frames']))
+
+    def test_independent_changed_signed_path_or_ongoing_advance_can_continue_without_floor(self):
+        for change,outcome in [('new','continue'),('stale','unresolved'),('advancing','continue'),
+                ('ambiguous_hazard','unresolved'),('hazard','blocked'),('lost_source','unresolved')]:
+            with self.subTest(change):
+                folder,r,s,actions,n,p=self.plan_fixture(2)
+                a=p['continuation_assessment']
+                a.update(basis='changed_path',side='right_wrist',no_safe_changed_path=False)
+                p['forearm_evidence']['right_wrist']['draw_sign']=-1 if change!='stale' else 1
+                if change=='advancing':
+                    a.update(basis='ongoing_advance',recent_trend='advancing')
+                    p['forearm_evidence']['right_wrist']['draw_sign']=1
+                if change=='lost_source': a['original_support']['left_wrist']='unclear'
+                if 'hazard' in change:
+                    a.update(basis='hazard',hazard='unsafe_clearance',no_safe_changed_path=True)
+                    p['contact_issue']='unsafe' if change=='hazard' else 'occluded_lip'
+                with patch.object(branch,'check_views',return_value=p):
+                    result=branch.reassess_draw_plan(folder,r,s,actions,n,'proposed stop')
+                self.assertEqual(result['outcome'],outcome)
+                self.assertEqual(result['cue']['draw_sides'],['right_wrist'] if outcome=='continue' else [])
+
+    def test_plan_pins_raw_images_both_landmarks_and_accepts_only_current_frame_operator_sightings(self):
+        folder,r,s,actions,n,p=self.plan_fixture(12)
+        # Two earned identities plus two different narrowing anchors across both wearer sides.
+        for key,steps in [('best_covered_white_stripes',(1,2)),('white_stripe_tracks',(3,5))]:
+            r[key]={side:dict(ordinal=1,run_id=folder.name,step=step,sha256=branch.sha256(folder/'frames'/f'{step:06d}.jpg'))
+                    for side,step in zip(micro.SIDES,steps)}
+        r['plan_hold']=dict(step=n,frame_sha256=branch.sha256(folder/'frames'/f'{n:06d}.jpg'),
+                            operator_feedback=[dict(id='example',side='both',observation='Look under this edge.')])
+        for matching in (True,False):
+            if not matching: r['plan_hold']['frame_sha256']='f'*64
+            with patch.object(branch,'check_views',return_value=p) as reader:
+                result=branch.reassess_draw_plan(folder,r,s,actions,n,'recheck')
+            panels=reader.call_args.args[1]
+            self.assertEqual(len(panels),len(set(panels)))
+            self.assertLessEqual(len(panels),16)
+            self.assertTrue(all(folder/'frames'/f'{step:06d}.jpg' in panels for step in (0,1,2,3,5,n-2,n)))
+            self.assertEqual('Look under this edge.' in reader.call_args.args[4],matching)
+            self.assertEqual(result['outcome'],'unresolved')  # No evidence of retention of both prior earned stripes.
+        r.pop('plan_hold')
+        with patch.object(branch,'check_views') as reader:
+            (practice.OUT/s['source_frame']).write_bytes(b'altered original')
+            with self.assertRaisesRegex(ValueError,'receipt'): branch.reassess_draw_plan(folder,r,s,actions,n,'recheck')
+            reader.assert_not_called()
+        (practice.OUT/s['source_frame']).write_bytes(b'camera of original supported pose')
+        def changed(*args,**kwargs):
+            (folder/'frames'/f'{n:06d}.jpg').write_bytes(b'new image')
+            return p
+        with patch.object(branch,'check_views',side_effect=changed),self.assertRaisesRegex(ValueError,'input changed'):
+            branch.reassess_draw_plan(folder,r,s,actions,n,'recheck')
+
+    def test_special_review_retries_same_frozen_panels_without_teaching_examples_or_dispatch(self):
+        folder,r,s,actions,n,p=self.plan_fixture(2)
+        panels=[practice.OUT/s['source_frame'],folder/'frames'/'000000.jpg',folder/'frames'/f'{n:06d}.jpg']
+        first,second=Mock(),Mock()
+        first.invoke.side_effect=branch.ActorError('Codex inference timed out; no action returned')
+        second.invoke.return_value={'decision':{**reviewed(),'continuation_assessment':p['continuation_assessment']}}
+        with patch.object(practice,'make_actor',side_effect=[first,second]),patch.object(practice,'check_window'),patch(
+                'participant.ops.atlas_visual_skills.context') as teaching:
+            result=branch.check_views(folder/'plan-review',panels,'carried_to_hands','one_wrist','special review',
+                                 continuation_assessment=True)
+        self.assertEqual(result['review_input_sha256'],[branch.sha256(path) for path in panels])
+        self.assertEqual(first.invoke.call_args,second.invoke.call_args)
+        self.assertEqual(first.invoke.call_args.args[1],panels)
+        self.assertIn('continuation_assessment',first.invoke.call_args.args[2]['required'])
+        teaching.assert_not_called()
+        regular=Mock()
+        regular.invoke.return_value={'decision':reviewed()}
+        with patch.object(practice,'make_actor',return_value=regular):
+            branch.check_views(practice.OUT/'regular',panels,'carried_to_hands','one_wrist','ordinary review')
+        self.assertNotIn('continuation_assessment',regular.invoke.call_args.args[2]['properties'])
+
+    def test_maximal_frame_pack_keeps_all_original_trial_and_landmark_panels(self):
+        folder,r,s,actions,n,p=self.plan_fixture(6)
+        actions=actions[:3]
+        for start,item in zip((2,12,22),actions):
+            item.update(start_step=start,action_end_step=start+4,settled_step=start+6)
+            item['independent_review']['settled_step']=start+6
+        for key,steps in [('best_covered_white_stripes',(1,3)),('white_stripe_tracks',(4,5))]:
+            r[key]={side:dict(ordinal=1,run_id=folder.name,step=step,sha256=branch.sha256(folder/'frames'/f'{step:06d}.jpg'))
+                    for side,step in zip(micro.SIDES,steps)}
+        with patch.object(branch,'check_views',return_value=p) as reader:
+            result=branch.reassess_draw_plan(folder,r,s,actions,n,'single held boundary')
+        self.assertEqual(len(result['frames']),16)
+        self.assertEqual(set(reader.call_args.args[1]),{practice.OUT/s['source_frame'],
+            *(folder/'frames'/f'{step:06d}.jpg' for step in (0,1,3,4,5,2,6,8,12,16,18,22,26,28,n))})
+
     def test_wrong_sleeve_untraced_hem_and_one_view_cannot_earn_partial(self):
         actor=Mock()
         base=reviewed(3,3)

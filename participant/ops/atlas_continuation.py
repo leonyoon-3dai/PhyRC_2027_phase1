@@ -8,6 +8,7 @@ import time
 from participant.collection.atlas import CAMERAS, GATES, grounded_wrists, localized_wrist_schema
 from participant.collection.checkpoint import sha256
 from participant.collection import atlas_wrist_micro as micro
+from participant.ops import atlas_draw_counts
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
 
 CONTINUATIONS = practice.OUT / 'atlas-continuations'
@@ -92,7 +93,7 @@ def completed_by_slot():
     by_slot = {}
     for path in sorted(CONTINUATIONS.glob('atlas-demo*-a*/report.json')):
         row = practice.read(path)
-        if row.get('finished_utc') and row.get('status') in ('retained', 'lost', 'uncertain', 'budget_exhausted','policy_no_motion'):
+        if row.get('finished_utc') and row.get('status') in ('retained', 'lost', 'uncertain', 'budget_exhausted','policy_no_motion','visual_plateau'):
             by_slot.setdefault((row['source_slot_sha256'], row['target']), []).append((path, row))
     return by_slot
 
@@ -342,6 +343,14 @@ def publish(folder, report):
         state.update(branch_lane=report['branch_lane'],source_kind=report['source_kind'],prefix_target=report['prefix_steps'],
                      source_identity_sha256=report['source_identity_sha256'],verified_end_source=report.get('verified_end_source'),
                      end_validation=report.get('end_validation'))
+        if (report.get('draw_summary') or {}).get('window_action')=='independent_reassessment':
+            state['draw_plan_review']=True
+            state['draw_summary']=atlas_draw_counts.compact(report['draw_summary'],step)
+        if report.get('plan_hold'):
+            hold=report['plan_hold']
+            state['plan_hold']={k:hold[k] for k in ('step','cause','status','attempts','retry_after_s','evidence') if k in hold}
+        if report.get('closure_reason'):
+            state.update(closure_reason=report['closure_reason'],closure_evidence=report.get('closure_evidence'))
         if 'terminal_slot' in report:
             state['terminal_slot']=report['terminal_slot']
         progress=folder/'prefix-progress.json'

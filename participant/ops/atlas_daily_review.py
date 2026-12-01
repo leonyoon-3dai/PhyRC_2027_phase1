@@ -206,8 +206,13 @@ def continuation_row(out, row):
     statuses = {'lost':'접촉 이탈', 'uncertain':'정착 불확실', 'retained':'다음 단계 정착',
                 'progressed':'부분 진전 검증',
                 'unconfirmed_end':'종료 자세 재현 미확인',
-                'budget_exhausted':'연습 한도 도달','stopped_by_window':'수집 종료 요청','error':'기술 중단'}
+                'budget_exhausted':'연습 한도 도달','visual_plateau':'여러 당김에서 정체·안전한 대안 없음',
+                'stopped_by_window':'수집 종료 요청','error':'기술 중단'}
     state = statuses.get(report.get('status'),'기타 종료' if row['status'] == 'closed' else '복원·수집 중')
+    if report.get('closure_reason')=='independent_no_safe_path' and report.get('status')=='uncertain':
+        state='독립 판독에서 지지 이탈 또는 위험 확인'
+    if row['status']!='closed' and activity in ('waiting_plan_review','plan_reassessment'):
+        state='현재 자세 유지 · 다음 당김 독립 판독'
     if row['status'] != 'closed' and activity == 'waiting_resources':
         state = '실행 자원 대기'
     method_id = report.get('method') or row.get('continuation_method') or ''

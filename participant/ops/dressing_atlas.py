@@ -23,7 +23,7 @@ from participant.ops import atlas_terminal_record as terminal
 from participant.ops import atlas_draw_counts as draw_counts
 from participant.ops import atlas_branch_campaign as branches
 from participant.ops import atlas_recipes as recipes
-from participant.collection import atlas_presentation
+from participant.collection import atlas_presentation, atlas_wrist_micro
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -338,6 +338,9 @@ def audit_pre_terminal_branches(data):
 
 def branch_review_fields(state):
     fields = {}
+    for key in ('closure_reason','closure_evidence'):
+        if isinstance(state.get(key),str):
+            fields[key]=state[key]
     draw = draw_counts.compact(state.get('draw_summary'), state.get('step'))
     if draw is not None:
         fields['draw_summary'] = draw
@@ -393,6 +396,17 @@ def project_continuation(row):
     if row.get('branch_round'):
         info.update(branch_review_fields(state))
         info['target_gate'] = state.get('target_gate') or row.get('target_gate')
+        awaiting_draw=(row['status']=='queued' and not state
+                       and info['target_gate'] in (*atlas_wrist_micro.TARGETS,'one_elbow','both_elbows'))
+        if state.get('draw_plan_review') or awaiting_draw:
+            info['stop_conditions']=('최소 당김 구간 70전이 · 당김 8회/판단 12회는 재판독 · '
+                                     '안전한 다음 동작이 있으면 계속 · 확인된 이탈·위험, '
+                                     '70전이 이후 다른 당김도 정체되고 대안이 없을 때, 양 팔꿈치 정착 또는 운영자 중지')
+            if state.get('plan_hold'):
+                info['plan_hold']=state['plan_hold']
+                if state.get('activity') in ('waiting_plan_review','plan_reassessment'):
+                    info['observation']=state['plan_hold'].get('evidence') or '현재 자세를 유지하고 원본 화면을 독립적으로 다시 판독 중'
+                    info['next_plan']='같은 장면에서 안전한 다음 당김을 확인한 뒤 재개'
         info['plan'] = (f"원본 {row['source_checkpoint_step']}전이까지 행동 재생 후 분기"
                         if row['source_kind'] == 'seed_prefix' else f"물리 슬롯 {row['source_checkpoint_step']}전이 복원 후 분기")
         if prefix and not (folder / 'frames/000000.jpg').is_file():

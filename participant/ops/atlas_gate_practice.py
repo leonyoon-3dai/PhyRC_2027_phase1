@@ -351,26 +351,51 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     previous_draw = source.get('last_draw_side')
     draw_prompted = False
     extended_draw=False
-    last_decline_draw_count=-1
+    last_decline_step=None
+    last_reassessment_step=None
+    recheck=None
     if draw_enabled:
         report['draw_summary']=draw=dict(proposed=0,applied=0,settled=0,decline_replans=0,
             minimum_draw_transitions=forearm.MIN_DRAW_WINDOW_TRANSITIONS,active_draw_transitions=0,
             draw_settle_transitions=0,draw_window_transitions=0,
-            attempts=[],retained_sides=[],extensions=0,draw_limit=forearm.MAX_DRAWS,
+            attempts=[],retained_sides=[],extensions=0,window_action='independent_reassessment',draw_limit=forearm.MAX_DRAWS,
             decision_limit=report.get('max_decisions',forearm.MAX_DECISIONS),
             progress_positions=dict(report.get('start_forearm_positions',forearm.EMPTY)))
     rejection = None
     insertion_seen = False
     declined = False
     for index in itertools.count():
-        if index>=(draw['decision_limit'] if draw_enabled else report.get('max_decisions',MAX_DECISIONS)):
+        if not draw_enabled and index>=report.get('max_decisions',MAX_DECISIONS):
             break
         practice.check_window()
-        if (draw_enabled and draw['draw_window_transitions']>=draw['minimum_draw_transitions']
-                and draw['applied']>=draw['draw_limit']):
-            report['closure_reason']='draw_window_without_further_progress'
-            return 'budget_exhausted'
         start = sim.observation_step
+        if draw_enabled:
+            if not recheck and index>=draw['decision_limit']:
+                recheck='planning_window'
+            if (not recheck and draw['draw_window_transitions']>=draw['minimum_draw_transitions']
+                    and draw['applied']>=draw['draw_limit']):
+                recheck='draw_window'
+            if recheck:
+                from participant.ops import atlas_branch, atlas_plan_hold
+                result=atlas_plan_hold.reassessment_hold(folder,report,sim,recheck,
+                    lambda boundary=start,cause=recheck: atlas_branch.reassess_draw_plan(folder,report,source,actions,boundary,cause),
+                    lambda: write_report(folder,report,on_update),defer_first=(last_reassessment_step==start))
+                last_reassessment_step=start
+                recheck=None
+                if result['outcome']!='continue':
+                    if result['outcome'] not in ('blocked','plateau'):
+                        raise ValueError('Independent plan hold returned without a resolved review')
+                    report.update(closure_reason=('independent_visual_plateau' if result['outcome']=='plateau'
+                                                  else 'independent_no_safe_path'),closure_evidence=result['evidence'])
+                    return 'visual_plateau' if result['outcome']=='plateau' else 'uncertain'
+                last_evidence=dict(result['cue'],reassessed_plan=result['evidence'])
+                # The new visual plan may change the active direction. Start it with a short draw.
+                extended_draw=False
+                draw['draw_limit']=max(draw['draw_limit'],draw['applied']+forearm.MAX_DRAWS)
+                draw['decision_limit']=max(draw['decision_limit'],index+forearm.MAX_DECISIONS)
+                draw_prompted=False
+                last_decline_step=None
+                rejection=None
         example_ids = []
         report['activity'] = 'model_request'
         write_report(folder, report, on_update)
@@ -404,8 +429,9 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                              f'({draw["active_draw_transitions"]} draw + {draw["draw_settle_transitions"]} immediate settle). '
                              'Use the current supported direction to draw until this window is met, and keep going '
                              'while the edge advances. If a tested direction only tightened slack, predict a concrete '
-                             'different supported test from the present cameras. Stop on loss, unsafe geometry, '
-                             'completion, or when no feasible changed test remains.')
+                             'different supported test from the present cameras. Decline a motion whose safety '
+                             'or direction you cannot establish. A decline or a spent planning window calls '
+                             'for an independent review of this same scene.')
                 schema['required'].extend(micro.ACTION_FIELDS)
                 schema['properties']['steps'].update(minimum=1, maximum=micro.MAX_STEPS)
                 if draw_enabled and extended_draw:
@@ -442,6 +468,12 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             draw_command=draw_enabled and decision['continue'] and decision['purpose']==forearm.PURPOSE
             if draw_command:
                 draw['proposed']+=1
+            if (draw_enabled and decision['source_contact']=='lost'
+                    and (last_evidence or {}).get('contact_issue') not in ('slipped_wrist','unsafe')):
+                item['held_without_motion']='Actor reported lost contact; verify the current boundary before movement'
+                practice.write(folder/'actions.json',actions)
+                recheck='actor_contact_alert'
+                continue
             if decision['source_contact'] == 'lost' or (last_evidence or {}).get('contact_issue') == 'slipped_wrist':
                 if draw_enabled:
                     report['closure_reason']='support_lost'
@@ -453,14 +485,14 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             try:
                 afforded=(last_evidence or {}).get('draw_sides')
                 if (draw_enabled and afforded and (
-                        (not decision['continue'] and last_decline_draw_count!=draw['applied']) or
+                        (not decision['continue'] and last_decline_step!=start) or
                         (decision['continue'] and decision['purpose'] in ('observe','recover') and not draw_prompted))):
                     if decision['continue']:
                         draw_prompted=True
                     else:
                         declined=True
                         draw['decline_replans']+=1
-                        last_decline_draw_count=draw['applied']
+                        last_decline_step=start
                     raise ValueError('The current independent views identify an elbowward test on '+
                         ', '.join(last_evidence['draw_sides'])+'. Inspect the visible limb direction and select '
                         'draw_elbowward using its reviewed robot/axis/sign if safe; cuff lips need not be visible. '
@@ -471,11 +503,12 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                     raise ValueError('This exact stationary geometry was already inspected. Use an independently '
                                      'safe draw or changed recovery, or explicitly decline; no repeated neutral padding.')
                 if not decision['continue']:
+                    if draw_enabled:
+                        item['held_without_motion']=decision.get('reason') or 'No proposed safe next motion'
+                        practice.write(folder/'actions.json',actions)
+                        recheck='actor_declined'
+                        continue
                     if declined or report.get('acknowledged_steps',0):
-                        if draw_enabled:
-                            report['closure_reason']=('tested_draw_without_gain' if draw['applied'] else
-                                'draw_declined_after_replan' if afforded else 'no_safe_elbowward_direction')
-                            report['closure_evidence']=decision.get('reason')
                         return 'uncertain' if report.get('last_review') else 'policy_no_motion'
                     declined = True
                     raise ValueError('No action was sent. For a safe inspection use continue=true, purpose=observe, '
@@ -616,12 +649,13 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             draw_motion=forearm.measured(action,physical)
             draw['attempts'][-1].update(retained=side['retained_after_settle'],advanced=review['forearm_advance'],
                                         measured=draw_motion)
-            if side['tension_lost'] or not review['verified_support']:
+            if side['tension_lost'] or review.get('contact_issue') in ('unsafe','slipped_wrist') or review.get('source_anchor_lost'):
                 report['closure_reason']='draw_support_or_tension_lost'
                 return 'lost' if review.get('contact_issue')=='slipped_wrist' else 'uncertain'
-            if not side['opposite_stable'] or not side['neck_clear'] or not side['retained_after_settle']:
-                report['closure_reason']='draw_clearance_or_retention_unconfirmed'
-                return 'uncertain'
+            if (not review['verified_support'] or not side['opposite_stable']
+                    or not side['neck_clear'] or not side['retained_after_settle']):
+                recheck='uncertain_support_or_clearance'
+                continue
             if decision['side'] not in draw['retained_sides']:
                 draw['retained_sides'].append(decision['side'])
             extended_draw=draw_motion and side['edge_traced_on_limb'] and side['both_pads_support']
@@ -686,7 +720,7 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                 draw['decision_limit']=max(draw['decision_limit'],index+1+forearm.MAX_DECISIONS)
                 draw['draw_limit']=max(draw['draw_limit'],draw['applied']+forearm.MAX_DRAWS)
                 draw_prompted=False
-                last_decline_draw_count=-1
+                last_decline_step=None
                 guidance=(actor_prompt(gate,target,method,wrist_micro=True,continuous=True)+'\n'+forearm.GUIDE+
                           '\nThe previous target was attained in this same live scene. Preserve it and work toward '+GATES[target])
             # Keep the acquired partial position while testing the next increment in the same scene.
@@ -712,8 +746,6 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                           acquired_slot_restore_status='pending',
                           acquired_restore_result='restore-result.json')
             return 'retained'
-    if draw_enabled:
-        report['closure_reason']='tested_draw_budget' if draw['applied'] else 'decision_budget_without_draw'
     if wrist_micro and not report.get('acknowledged_steps') and not report.get('last_review'):
         return 'policy_no_motion'
     return 'budget_exhausted'
