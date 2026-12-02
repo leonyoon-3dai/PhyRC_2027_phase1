@@ -68,6 +68,7 @@ STOP = '양팔 확인 · ' + LIMITS
 FULL_STOP = LIMITS
 DRAIN = ATLAS / 'drain.json'
 FEEDBACK_HOLD_REASON = 'operator_feedback_required_before_next_demo'
+R0_LOWER_REQUEST = ATLAS / 'r0-lower-pair-request.json'
 MEDIA_VERSIONS = {}
 PROGRESS_ENDS = {'visual_plateau', 'repeated_probe_failure', 'recovery_exhausted', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
 
@@ -170,6 +171,10 @@ def automatic_lane_request(data, row, hold):
 def independent_lane_launch_allowed(row, history, independent):
     automatic=row.get('automatic_source_request')==row['run_id']
     staged=row.get('automatic_source_request') if automatic else row.get('operator_source_request')
+    lower_profile = branches.R0_LOWER_PAIR.get(row['run_id'])
+    if (independent and lower_profile and staged == row['run_id'] and row.get('source_initial_r0_lower') is True
+            and row.get('parent_run_id') == lower_profile['previous'] and launch_hold() is None):
+        return True
     if not launch_approved(row['run_id'],independent=independent,staged_run=staged,automatic=automatic):
         return False
     if not automatic:
@@ -506,10 +511,56 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         selection['source_r1_orbit_view']=True
     if guided:
         selection['prior_terminal_sha256']=terminal_slot['sha256']
+        if guided.get('initial_r0_lower'):
+            child['source_initial_r0_lower'] = selection['source_initial_r0_lower'] = True
     if same_source:
         selection['retry_report_sha256']=retry_report_hash
     data.setdefault(history, []).append(selection)
     return child
+
+
+def stage_r0_lower_pair(data, *, freeze=False):
+    """Stage the operator's approved pair without modifying the restored ledger."""
+    from participant.ops.atlas_recorded_terminal import select_final_terminal
+
+    if data.get('group_protocol') != groups.PAIRED_PROTOCOL or len(data.get('lanes', ())) != 2:
+        raise ValueError('The R0 lowering pair requires the restored two-lane campaign')
+    window = data['collection_window']
+    previous_window = window if window['status'] == 'drained' else (data.get('past_collection_windows') or [{}])[-1]
+    if (previous_window.get('status') != 'drained' or previous_window.get('mode') != 'until_feedback'
+            or window['status'] not in ('drained', 'armed') or freeze and window['status'] != 'drained'):
+        raise ValueError('The prior pair must finish its original collection window before staging')
+    rows = {row['lane']: row for row in data['lanes']}
+    staged = dict(data, lanes=[], operator_branch_sources=list(data.get('operator_branch_sources', ())))
+    for run, profile in branches.R0_LOWER_PAIR.items():
+        row = rows[profile['lane']]
+        if row['run_id'] != profile['previous'] or row.get('status') != 'waiting_peer':
+            raise ValueError('The R0 lowering pair requires the exact drained endpoints')
+        if freeze:
+            select_final_terminal(run)
+        child = stage_independent_lane(staged, row, dict(
+            after_run=row['run_id'], run_id=run, source=profile['path'], method=row['continuation_method'],
+            r0_crown_lead=True, r0_crown_continue=True, r0_approach_and_lower=True, r0_autonomous_review=True))
+        if child is row:
+            raise ValueError('The archived run has no unstarted successor on the same lane')
+        staged['lanes'].append(child)
+    receipt = dict(previous_window_id=previous_window['id'], sources={
+        row['run_id']: row['source_identity_sha256'] for row in staged['lanes']})
+    return staged, receipt
+
+
+def apply_r0_lower_pair(data):
+    request = read(R0_LOWER_REQUEST)
+    if not request or launch_hold() is not None or DRAIN.exists():
+        return
+    current = {row['run_id']: row.get('source_identity_sha256') for row in data['lanes']}
+    if current != request['sources']:
+        staged, receipt = stage_r0_lower_pair(data)
+        if receipt != request:
+            raise ValueError('The staged R0 lowering request differs from the verified terminal sources')
+        write(LEDGER, staged)
+        data.update(staged)
+    R0_LOWER_REQUEST.unlink()
 
 
 def run_id(demo, attempt):
@@ -925,6 +976,8 @@ def project_continuation(row):
                     info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
                 elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
                     info['plan']='같은 천 파지를 유지하며 의자 바깥을 따라 시계 방향으로 착용자 등 뒤로 이동'
+                if row.get('source_initial_r0_lower'):
+                    info['plan']='같은 파지로 R0 높이를 소폭 낮추고 정착 확인 · '+info['plan']
             if state.get('neck_dressing_phase'):
                 info['neck_dressing_phase']=state['neck_dressing_phase']
         if prefix and not (folder / 'frames/000000.jpg').is_file():
@@ -1614,6 +1667,8 @@ def main():
                            help='Arm a timed session beginning at the first new fresh v4 launch')
     migration.add_argument('--resume', action='store_true', help='Allow allocation after a planned shutdown')
     migration.add_argument('--set-pair-sources', type=Path, nargs=2, metavar=('LEFT','RIGHT'), help='Stage a donor for each unstarted or zero-motion drained lane')
+    migration.add_argument('--stage-r0-lower-pair', action='store_true',
+                           help='Stage Atlas 109/110 from the exact 107/108 endpoints on a restored clean server')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1632,6 +1687,20 @@ def main():
             parser.error('Expected a known run ID, a supported checkpoint gate and a nonnegative source step')
         write(ATLAS/'checkpoint-request.json', dict(id=uuid.uuid4().hex, requested_at=stamp(),
               source_run=rid, gate=gate, original_step=int(text_step)))
+        return
+    if args.stage_r0_lower_pair:
+        with (ATLAS / 'scheduler.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            restore = read(OUT/'atlas-clean-server/state.json')
+            if (restore.get('phase') != 'restored'
+                    or launch_hold() != dict(reason='clean_restore_waiting_for_owner', restore_id=restore['id'])):
+                parser.error('Complete the clean-server restore with its original launch hold before staging')
+            try:
+                _, request = stage_r0_lower_pair(read(LEDGER), freeze=True)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                parser.error(str(exc))
+            write(R0_LOWER_REQUEST, request)
+            print('Atlas 109/110 are staged. The clean-server resume command releases both lanes.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
@@ -1816,6 +1885,7 @@ def main():
     analyst_worker = None
     qc_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix='atlas-qc')
     while True:
+        apply_r0_lower_pair(data)
         before = json.dumps(data)
         states = []
         hold = launch_hold() or {}

@@ -32,6 +32,16 @@ BLUE_HEM_REGRASP_PHASE = 'r1_blue_hem_regrasp'
 LEFT_FRONT_REGRASP_PHASE = 'r1_left_front_regrasp'
 FIXED_BASE_BLUE_HEM_PROBE_PHASE = 'r1_fixed_base_blue_hem_probe'
 BLUE_HEM_VIEW_CLEARANCE_PHASE = 'r0_blue_hem_view_clearance'
+R0_LOWER_PAIR = {
+    'atlas-demo0109-a01': dict(lane='left', previous='atlas-demo0107-a01', donor='atlas-demo0107-a01', step=240,
+        path='atlas-branches/continuity/atlas-demo0107-a01-for-0109-a01.json',
+        phase=FIXED_BASE_BLUE_HEM_PROBE_PHASE, source_display_step=240, initial_r0_lower=True,
+        slot_sha256='27395efc24accedc63a0e0f58cffb6e01fd38b4e1b33f765aa27b4700269dfc6'),
+    'atlas-demo0110-a01': dict(lane='right', previous='atlas-demo0108-a01', donor='atlas-demo0108-a01', step=212,
+        path='atlas-branches/continuity/atlas-demo0108-a01-for-0110-a01.json',
+        phase=BLUE_HEM_VIEW_CLEARANCE_PHASE, source_display_step=212, initial_r0_lower=True,
+        slot_sha256='1c3863a495d03965c199f5948ac4a3f06540a125cda368cee45e7e425ae22c91'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -71,6 +81,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0108-a01': dict(lane='right', previous='atlas-demo0106-a01', donor='atlas-demo0104-a01', step=200,
         path='atlas-branches/review-slots/atlas-demo0104-a01-step-000200-for-0108-a01.json',
         phase=BLUE_HEM_VIEW_CLEARANCE_PHASE, periodic_source=True, source_display_step=200),
+    **R0_LOWER_PAIR,
 }
 
 
@@ -133,6 +144,8 @@ def guided_start_source(run_id, lane, path, source):
             or not profile['step']==source.get('source_step')==source.get('slot_observation_step')
             or source.get('source_guidance_phase')!=profile['phase']
             or (source.get('periodic_source') is True)!=(profile.get('periodic_source') is True)
+            or (source.get('source_initial_r0_lower') is True)!=(profile.get('initial_r0_lower') is True)
+            or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')):
         raise ValueError('Guided motion requires its exact approved source and motion profile on the same lane')

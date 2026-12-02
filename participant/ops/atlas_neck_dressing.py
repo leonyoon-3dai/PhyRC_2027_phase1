@@ -268,7 +268,7 @@ def _measured_rear_motion(report, before, after):
                 r0_pad_change_world_mm=pad.round(3).tolist())
 
 
-def _plan_wrist_probe(folder, actor, obs, phase, steps, report, previous):
+def _plan_wrist_probe(folder, actor, obs, phase, steps, report, previous, *, matched_descent=False):
     compare = phase in (WRIST_CHECK, ARM_LOWER_CHECK)
     arm_lower = phase in (ARM_LOWER, ARM_LOWER_CHECK)
     choices = ('advance','stop') if compare else ('adjust','stop')
@@ -295,8 +295,9 @@ def _plan_wrist_probe(folder, actor, obs, phase, steps, report, previous):
                    'leave a clear route for the next clothing movement. Use stop for cloth tension, contact, '
                    'support loss or an unclear route. The garment opening may be obscured. Keep all commands zero.')
     elif phase == ARM_LOWER:
+        lift = f'exactly {-ARM_LOWER_LIMIT}' if matched_descent else f'magnitude at most {ARM_LOWER_LIMIT}'
         prompt += ('The operator asks to lower the whole R0 arm slightly. Choose adjust with one small negative '
-                   f'R0 lift of at most {ARM_LOWER_LIMIT}, for exactly {steps} active transitions. Keep the wrist '
+                   f'R0 lift ({lift}), for exactly {steps} active transitions. Keep the wrist '
                    'angles, arm extension, both bases and both jaws fixed. Check the clear downward path from the '
                    'gripper and cloth to the wearer head and arms. Choose stop with all channels zero if that '
                    'downward path is blocked or the current cloth support cannot be verified.')
@@ -1085,7 +1086,8 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
     if r1_orbit_view:
         proof['r1_head_view'] = raw['r1_head_view'] if grounded and 'robot_1_head' in views else 'unconfirmed'
     observed = raw['observed'] if grounded and len(views & GEOMETRY_VIEWS) >= 2 else 'unconfirmed'
-    return dict(proof, review_kind='neck_dressing', verdict='uncertain', gate='collar_at_crown',
+    return dict(proof, review_kind='neck_dressing', model=result.get('model'), effort=result.get('effort'),
+                verdict='uncertain', gate='collar_at_crown',
                 settled_step=step, start_step=item['start_step'], action_end_step=item['action_end_step'],
                 action_purpose=item['decision']['purpose'], review_span=[previous, step],
                 working_landmark=observed, anchor_retained=anchor or both, route=raw['route'],
@@ -1645,7 +1647,77 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         publish(save_actions=True)
 
 
-def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
+def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish):
+    """Lower the restored R0 once, then independently review the settled fold."""
+    practice.check_window()
+    steps = 2
+    report.update(activity='model_request', working_phase=ARM_LOWER, working_robot=0)
+    publish()
+    began = time.monotonic()
+    result = _plan_wrist_probe(folder, actor, obs, ARM_LOWER, steps, report,
+                               'This is the restored terminal. Lower R0 once before continuing the lane plan.',
+                               matched_descent=True)
+    decision = result['decision']
+    item = dict(index=len(actions), start_step=0, decision=decision, phase=ARM_LOWER,
+                model=result.get('model', report['model']), effort=result.get('effort', report['effort']),
+                actor_wall_s=round(time.monotonic()-began, 3))
+    actions.append(item)
+    report.update(decision_count=len(actions), actor_calls=report.get('actor_calls', 0)+1,
+                  last_actor_wall_s=item['actor_wall_s'])
+    clearance = _record_clearance(report, item, obs)
+
+    def stop(reason, *, lost=False):
+        report.update(closure_reason='initial_r0_lower_unconfirmed', closure_evidence=reason)
+        publish()
+        return obs, 'lost' if lost else 'uncertain'
+
+    try:
+        action = _checked_wrist_probe(decision, ARM_LOWER, atlas_skills.closed_grips(obs), steps)
+        if decision['purpose'] == 'adjust' and not np.isclose(action[0,3], -ARM_LOWER_LIMIT, rtol=0, atol=1e-7):
+            raise ValueError('Both lanes require the same bounded R0 lift command')
+    except (KeyError, TypeError, ValueError) as exc:
+        item['held_without_motion'] = str(exc)
+        clearance['outcome'] = 'rejected'
+        return stop(str(exc))
+    if decision['purpose'] == 'stop':
+        item['held_without_motion'] = decision['evidence'] or 'Downward clearance is unconfirmed'
+        clearance['outcome'] = 'held'
+        return stop(item['held_without_motion'], lost=decision['support']=='lost')
+
+    report['activity'] = 'executing_action'
+    publish()
+    before = obs
+    obs, active = _dispatch(sim, action, steps, report, item, settling=False)
+    if not active:
+        raise RuntimeError('Initial R0 lowering did not reach its native acknowledgement')
+    neutral = np.zeros((2,9), dtype=np.float32)
+    obs, active = _dispatch(sim, neutral, gates.SETTLE, report, item, settling=True)
+    if not active:
+        raise RuntimeError('Initial R0 lowering did not reach its settled acknowledgement')
+    report['autonomous_active_transitions'] += steps
+    report['autonomous_neutral_transitions'] += gates.SETTLE
+    pad_delta = 1000*(_r0_world_pad(obs)-_r0_world_pad(before))
+    lift_delta = 1000*(np.asarray(obs['joint_position']).reshape(2,13)[0,3]
+                       - np.asarray(before['joint_position']).reshape(2,13)[0,3])
+    clearance.update(outcome='applied', lift_command=float(action[0,3]),
+                     r0_lift_change_mm=round(float(lift_delta),3), r0_pad_change_world_mm=pad_delta.round(3).tolist())
+    report['arm_lower_motion'] = dict(clearance, settled_step=sim.observation_step)
+    grips = atlas_skills.closed_grips(obs)
+    if grips != [True, False]:
+        return stop('하강 후 그리퍼 상태가 복원 상태와 다릅니다.', lost=not grips[0])
+    if not (lift_delta < -.15 and pad_delta[2] < -.15):
+        return stop('정착 후 R0 리프트와 집게의 하강 변위를 확인하지 못했습니다.')
+    report.update(activity='independent_review', working_phase=ARM_LOWER_CHECK)
+    publish()
+    proof = _review(folder, 0, sim.observation_step, item, grips, ARM_LOWER_CHECK, 0, anchor_robot=0)
+    item['independent_review'] = report['initial_r0_lower_review'] = proof
+    if not (proof['anchor_retained'] and proof['route']=='clear'):
+        return stop(proof['evidence'], lost=proof['source_anchor_lost'])
+    publish()
+    return obs, None
+
+
+def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update, *, actor=None):
     from participant.ops import atlas_branch, atlas_plan_hold, atlas_r1_hem_regrasp as hem
 
     if source.get('display_step_offset') != 0 or report.get('display_step_offset') != 0:
@@ -1735,6 +1807,11 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
             return 'lost' if evidence['source_anchor_lost'] else 'uncertain'
         return None
 
+    if source.get('source_initial_r0_lower') is True:
+        report['source_initial_r0_lower'] = True
+        obs, result = _initial_arm_lower(folder,actor,sim,obs,report,actions,publish)
+        if result:
+            return result
     directive = review(phase,None,'target')
     if result := hazard(directive):
         return result
@@ -2006,7 +2083,7 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
                                                    campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,
                                                    campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE):
-            return _run_coordinated_hem(folder,source,sim,obs,report,actions,on_update)
+            return _run_coordinated_hem(folder,source,sim,obs,report,actions,on_update,actor=actor)
         return _run_autonomous_guidance(folder,source,sim,obs,report,actions,on_update)
     side_regrasp=report.get('outward_side_regrasp') is True
     opening_phase='base_retreat' if side_regrasp else 'release'

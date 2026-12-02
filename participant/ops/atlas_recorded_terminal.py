@@ -9,9 +9,11 @@ import h5py
 import numpy as np
 
 from participant.collection import atlas_forearm_draw as forearm, atlas_skills, named_actions
+from participant.collection.codex_actor import SOL_MODEL
 
 from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.ops import atlas_branch_source as sources, atlas_restore_practice as practice
+from participant.ops.atlas_branch_campaign import AUTONOMOUS_GUIDANCE_STARTS, R0_LOWER_PAIR
 
 
 RUN = 'atlas-demo0037-a01'
@@ -229,6 +231,12 @@ FINAL_HANDOFFS = {
     'atlas-demo0104-a01': ('atlas-demo0102-a02', 102, 'atlas-demo0102-a02-for-0104-a01',
                          'operator-select-terminal-0104-a01.json',
                          CONTINUITY_DIR/'atlas-demo0102-a01-for-0102-a02.json', 158),
+    **{
+        target: (profile['donor'], int(profile['donor'].removeprefix('atlas-demo').split('-')[0]), Path(profile['path']).stem,
+                 f"operator-select-terminal-{target.removeprefix('atlas-demo')}.json",
+                 Path(AUTONOMOUS_GUIDANCE_STARTS[profile['donor']]['path']), profile['step'])
+        for target,profile in R0_LOWER_PAIR.items()
+    },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
 PENDING_ORBIT_TARGETS = frozenset(('atlas-demo0077-a01','atlas-demo0078-a01','atlas-demo0078-a02'))
@@ -935,6 +943,28 @@ def supported_boundary(review,grips):
                     for edge in ((review.get('forearm_evidence') or {}).get(side,{}) for side in forearm.SIDES)))
 
 
+def pending_hem_lower_boundary(report, actions, episode):
+    """Validate the last independent R0 anchor and the neutral tail to the terminal."""
+    step = report['acknowledged_steps']
+    cadence = report['review_every_transitions']
+    review_step = step - step % cadence
+    review = report['last_review']
+    interval = next((item for item in reversed(actions) if item.get('settled_step') == review_step), {})
+    start = interval.get('start_step', -1)
+    grips = np.asarray(episode['next_obs/gripper_close_command'][start:step]).reshape(-1, 2)
+    if (not 0 <= start < review_step <= step or actions[-1].get('settled_step') != step
+            or interval.get('independent_review') != review or review.get('settled_step') != review_step
+            or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
+            or review.get('review_kind') != 'neck_dressing' or review.get('model') != SOL_MODEL
+            or review.get('effort') != 'ultra' or not {'overview','robot_0_wrist'} <= set(review.get('views', ()))
+            or np.any(episode['actions'][start:step]) or not np.all(grips == [True, False])):
+        raise ValueError('The terminal must retain the independently reviewed R0 anchor through its neutral tail')
+    return dict(r0_crown_continue=True, r0_approach_and_lower=True, r0_autonomous_review=True, anchor_robot=0,
+                display_step_offset=0, source_initial_r0_lower=True, source_display_step=step,
+                source_guidance_phase=report['source_guidance_phase'], source_last_reviewed_step=review_step,
+                source_r0_rear_geometry=report['r0_rear_geometry'])
+
+
 def timeout_boundary(report, actions, episode, step):
     last=next((a for a in reversed(actions) if 'applied_action' in a and not a.get('held_without_motion')), {})
     recent=report.get('last_review') or {}
@@ -1014,6 +1044,7 @@ def _continuity_evidence(out,run,*,selection=None):
     orbit_resume=final_target in PENDING_ORBIT_RESUME_TARGETS
     orbit_view=final_target in PENDING_ORBIT_VIEW_TARGETS
     blue_regrasp=final_target in PENDING_BLUE_REGRASP_TARGETS
+    hem_lower=R0_LOWER_PAIR.get(final_target)
     pending_guided_orbit=final_target in PENDING_FIXED_BASE_TARGETS or orbit_resume or orbit_view or blue_regrasp
     pending_check=None
     if pending_retreat:
@@ -1032,6 +1063,8 @@ def _continuity_evidence(out,run,*,selection=None):
         pending_check,phase,worker,profile=(pending_guidance_terminal_boundary,None,0,'r0_approach_and_lower')
     elif pending_guided_orbit:
         pending_check,phase,worker,profile=pending_fixed_base_boundary,'r0_clockwise_rear_orbit',0,'r0_approach_and_lower'
+    elif hem_lower:
+        pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
     automatic=AUTOMATIC_DESCRIPTOR.fullmatch(run) if isinstance(run,str) else None
     if automatic:
@@ -1095,7 +1128,7 @@ def _continuity_evidence(out,run,*,selection=None):
         raise ValueError('Automatic handoff requires the closed 200-transition cap and its exact same-lane parent')
     if pending_check and (report.get('activity')!='closed' or report.get('neck_dressing') is not True
                           or report.get(profile) is not True or report.get('working_robot')!=worker
-                          or not pending_guidance and report.get('working_phase')!=phase
+                          or not (pending_guidance or hem_lower) and report.get('working_phase')!=phase
                           or pending_orbit and report.get('clockwise_left_shoulder') is not True
                           or report.get('verified_end_source')):
         raise ValueError('Pending cold review requires the exact closed neck dressing phase')
@@ -1109,7 +1142,7 @@ def _continuity_evidence(out,run,*,selection=None):
     elif pending_lower:
         if not reviewed_timeout or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending arm-lower terminal requires the technical close after visual clearance')
-    elif pending_guidance or pending_guided_orbit:
+    elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
     elif pending_check and (closure!=('uncertain','neck_dressing_plan_declined') or report.get('error') is not None):
@@ -1154,6 +1187,19 @@ def _continuity_evidence(out,run,*,selection=None):
                                   or base.get('source_guidance_phase')!=phase
                                   or blue_regrasp and base.get('source_r1_orbit_view') is not True):
         raise ValueError('Guided continuation requires the original approved rear orbit source')
+    if hem_lower and (
+            base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get('r0_autonomous_review') is not True or report.get('r0_autonomous_review') is not True
+            or base.get('r0_approach_and_lower') is not True or report.get('display_step_offset')!=0
+            or base.get('source_guidance_phase')!=hem_lower['phase']
+            or report.get('source_guidance_phase')!=hem_lower['phase']
+            or report.get('r1_hem_phase')!='r1_hem_approach' or report.get('review_every_transitions')!=40
+            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or not base.get('source_r0_rear_geometry')
+            or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
+            or (report.get('terminal_slot') or {}).get('sha256')!=hem_lower['slot_sha256']):
+        raise ValueError('The selected hem terminal differs from its approved lane, model, geometry or physical slot')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')

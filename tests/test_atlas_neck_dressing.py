@@ -35,11 +35,17 @@ def crown_plan(purpose, steps=2):
 
 
 class HemProbeTests(unittest.TestCase):
-    def run_probe(self, guidance, proposal, *, stop_step):
+    def run_probe(self, guidance, proposal, *, stop_step, initial_lower=False):
         geometry = {'center_world_xy': [0., 0.], 'rear_world_xy': [0., .4]}
         source = dict(display_step_offset=0, source_group='group', source_guidance_phase=guidance,
                       source_r0_rear_geometry=geometry)
-        report = dict(display_step_offset=0, review_slots=[], acknowledged_steps=0)
+        report = dict(display_step_offset=0, review_slots=[], acknowledged_steps=0,
+                      model='gpt-6.2-sol', effort='ultra')
+        if initial_lower:
+            source['source_initial_r0_lower'] = True
+        actor = Mock()
+        descent = crown_plan('adjust')
+        descent['action']['robot_0']['lift'] = -.04
         sim = Mock(observation_step=0)
         bases = np.array([[-1., 0., 0., 1., 0., 0., 0.], [.6, 0., 0., 1., 0., 0., 0.]])
         pads = np.array([[.7, 0., 1.25, 1., 0., 0., 0.], [.4, -.08, 1., 1., 0., 0., 0.]])
@@ -58,6 +64,9 @@ class HemProbeTests(unittest.TestCase):
             if np.any(action):
                 motions.append((sim.observation_step, action))
             bases[:, :2] += .05 * steps * action[:, :2]
+            lift = .05 * steps * action[0, 3]
+            joints[0, 3] += lift
+            pads[0, 2] += lift
             arm = .05 * steps * action[1, 3:5]
             joints[1, 3:5] += arm
             pads[1, [2, 0]] += arm
@@ -79,14 +88,34 @@ class HemProbeTests(unittest.TestCase):
               patch.object(neck.practice, 'check_window', side_effect=check_window),
               patch.object(neck.practice, 'wait_for_fresh'),
               patch.object(neck.practice, 'make_actor', return_value=Mock()),
+              patch.object(neck, '_plan_wrist_probe', return_value={'decision': descent}) as lower,
+              patch.object(neck, '_review', return_value={'anchor_retained': True, 'route': 'clear'}) as proof,
               patch.object(hem, 'observe_target', side_effect=read_target),
               patch.object(atlas_branch, 'capture_review_slot',
                            side_effect=lambda _folder, _sim, step, _obs, _group: {'step': step}),
               self.assertRaisesRegex(neck.practice.WindowClosed, 'operator stop')):
-            neck._run_coordinated_hem(Path(temporary), source, sim, observe(), report, [], None)
+            neck._run_coordinated_hem(Path(temporary), source, sim, observe(), report, [], None, actor=actor)
 
         self.assertEqual(report['acknowledged_steps'], stop_step)
+        self.assertEqual([slot['step'] for slot in report['review_slots']], list(range(40, stop_step+1, 40)))
+        if initial_lower:
+            lower.assert_called_once()
+            proof.assert_called_once()
+            self.assertEqual(proof.call_args.args[1:3], (0, 4))
+            self.assertLess(report['arm_lower_motion']['r0_lift_change_mm'], 0)
+            self.assertLess(report['arm_lower_motion']['r0_pad_change_world_mm'][2], 0)
         return motions
+
+    def test_initial_lower_is_one_r0_lift_before_the_original_lane_plan(self):
+        motions = self.run_probe('r1_fixed_base_blue_hem_probe', lambda step: dict(axis='lift', sign=1),
+                                 stop_step=80, initial_lower=True)
+
+        start, descent = motions[0]
+        self.assertEqual(start, 0)
+        self.assertEqual(np.argwhere(descent != 0).tolist(), [[0, named_actions.CHANNELS.index('lift')]])
+        self.assertLess(descent[0, 3], 0)
+        self.assertGreater(motions[1][0], start)
+        self.assertTrue(all(not np.any(action[0]) for _, action in motions[1:]))
 
     def test_fixed_base_probe_only_accepts_one_positive_r1_lift(self):
         def propose(step):

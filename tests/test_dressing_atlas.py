@@ -207,7 +207,8 @@ class ApproachRestartTests(unittest.TestCase):
                 periodic=profile.get('periodic_source',False)
                 same_terminal=not periodic and donor==previous
                 final_step=profile['step'] if same_terminal else 160 if periodic and donor!=previous else max(220,profile['step']+16)
-                old_slot=dict(saved=True,step=final_step,sha256=('b' if same_terminal else 'a')*64)
+                source_hash=profile.get('slot_sha256','b'*64)
+                old_slot=dict(saved=True,step=final_step,sha256=source_hash if same_terminal else 'a'*64)
                 row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
                          status='waiting_peer',branch_round=branch_round,
                          step=final_step,qc=True,terminal_slot=old_slot,r0_autonomous_review=True)
@@ -217,13 +218,15 @@ class ApproachRestartTests(unittest.TestCase):
                 step=profile['step']
                 source=dict(source_run=donor,source_step=step,slot_observation_step=step,kind='recorded_terminal',
                             source_gate='both_elbows',target_run=target,branch_lane=lane,anchor_robot=0,
-                            slot_sha256='b'*64,r0_crown_continue=True,r0_approach_and_lower=True,
+                            slot_sha256=source_hash,r0_crown_continue=True,r0_approach_and_lower=True,
                             r0_autonomous_review=True,display_step_offset=0,periodic_source=periodic,
                             source_guidance_phase=profile['phase'])
                 if 'source_fixed_base_first_axis' in profile:
                     source['source_fixed_base_first_axis']=profile['source_fixed_base_first_axis']
                 if 'source_display_step' in profile:
                     source['source_display_step']=profile['source_display_step']
+                if profile.get('initial_r0_lower'):
+                    source['source_initial_r0_lower']=True
                 completed=[dict(row,status='closed')]
                 if not periodic:
                     source['terminal_record']='terminal'
@@ -249,6 +252,7 @@ class ApproachRestartTests(unittest.TestCase):
                                      (previous,donor,step))
                     self.assertEqual(staged.get('source_display_step'),profile.get('source_display_step'))
                     self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
+                    self.assertEqual(staged.get('source_initial_r0_lower'),profile.get('initial_r0_lower'))
                     self.assertEqual(staged['display_step_offset'],0)
                     if periodic and donor!=previous:
                         completed[-1]['step']=step-1
@@ -265,6 +269,13 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.stage_independent_lane(data,row,request)
                     if 'source_fixed_base_first_axis' in source:
                         atlas.write(out/relative,dict(source,source_fixed_base_first_axis='lift'))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('initial_r0_lower'):
+                        atlas.write(out/relative,dict(source,source_initial_r0_lower=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,dict(source,slot_sha256='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
 
