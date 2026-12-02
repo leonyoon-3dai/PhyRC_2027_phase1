@@ -1,6 +1,6 @@
 # Codex 실행 인계
 
-최신 수집 기록은 PhyRC Dressing Atlas입니다. 12월 2일 G5의 105·106번은 GPT‑6.2 Sol Ultra를 사용했고 각각 신규 160전이에서 종료했습니다. G4는 71–78번이며 G5는 79번부터입니다. 좌우 시작점과 승계 결과는 campaign 원장을 따릅니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45와 당시 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [12월 2일 마감](docs/active/20261202-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
+최신 수집 기록은 PhyRC Dressing Atlas입니다. 12월 2일 G5의 107·108번은 조작과 독립 판독에 GPT‑6.2 Sol Ultra를 사용했고 각각 신규 240·212전이에서 종료했습니다. G4는 71–78번이며 G5는 79번부터입니다. 좌우 시작점과 승계 결과는 campaign 원장을 따릅니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45와 당시 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [12월 2일 마감](docs/active/20261202-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
 새 Brev 서버에서 이 저장소 주소만 전달받으면 관제실의 마감 기록과 클린 서버 절차를 먼저 읽는다. 이력이 없는 호스트는 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py`로 준비하고, 기존 수집 호스트는 수집 상태부터 확인한다. 개인 계정 인증이 필요할 때만 사용자에게 안내한다. 12월 2일 수집은 마감됐다. 다음 시연 후보는 검토용이며 새 수집은 사용자가 출발점과 방법을 승인한 뒤 시작한다. [관제실의 마감 기록](docs/active/atlas-mobile.ko.md) · [클린 서버 절차](docs/active/atlas-server.ko.md) · [정착·재사용 증거와 승격 기준](docs/active/20261130-atlas-review.ko.md#다음-수집의-스킬하네스-점검)
 
@@ -12,7 +12,7 @@
 |---|---|
 | 가장 최근 종료 전이, 출발점과 다음 시연 후보 | [12월 2일 Atlas 마감과 다음 시연 검토](docs/active/20261202-atlas-review.ko.md) |
 | 시연 33·34 동시 실행, 브라우저 주소 전달, 성능 점검 | [동시 실행 기록](docs/active/20261127-demo33-34-plan.ko.md) |
-| 시작점·목표·실행 여부 확인 | [12월 2일 다음 시연 후보](docs/active/20261202-atlas-review.ko.md#다음-시연-제안--사용자-검토용) · [새 서버 준비](docs/active/atlas-server.ko.md) |
+| 시작점·목표·실행 여부 확인 | [12월 3일 인계](docs/active/20261202-atlas-review.ko.md) · [새 서버 준비](docs/active/atlas-server.ko.md) |
 | Pilot 37–45 종료 결과와 당시 다음 시연 | [시연 37–45 결과](docs/gallery/README.md#시연-분석) · [당시 다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |
 | 움직임·의미 라벨·득점 판정 선택 | [실험 계획](docs/active/experiment.md) |
 | 클립 게시, HOLD, 웹 피드백, QC·데이터 내보내기 | [수집 절차](docs/active/collection.md) |

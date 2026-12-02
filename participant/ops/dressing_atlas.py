@@ -36,7 +36,7 @@ ATLAS = OUT / 'atlas'
 LIVE = OUT / 'atlas-live'
 LEDGER = ATLAS / 'campaign.json'
 PYTHON = ROOT / '.venv/bin/python'
-MODEL, EFFORT = 'gpt-6.2-astra', 'ultra'
+MODEL, EFFORT = SOL_MODEL, 'ultra'
 SIDES = ('left', 'right')
 PLANS = (
     ('R0 지지 · R1 바깥 밑단 재파지', 'R0 supports the right side. R1 adjusts to a separately visible outer yellow hem fold by the left hand, checks a short lift, and leads elbowward. Alternate sides once the supporting wrist is visibly retained.'),
@@ -318,8 +318,10 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             if (reused_start.get('status')!='closed' or reused_start.get('lane')!=row['lane']
                     or reused_start.get('branch_source')!=guided['reused_path']):
                 raise ValueError('The earlier approved orbit start must match both archived source records')
-        if guided.get('periodic_source') and terminal_slot['step']<guided['step']:
-            raise ValueError('The prior lane closed before its approved periodic slot')
+        if guided.get('periodic_source'):
+            donor_step=terminal_slot['step'] if donor is previous else donor.get('step')
+            if type(donor_step) is not int or donor_step<guided['step'] or donor.get('qc') is not True:
+                raise ValueError('The verified donor closed before its approved periodic slot')
     if approach:
         if retry:
             raise ValueError('An approved approach restart requires a new demonstration')
@@ -469,8 +471,6 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         if request.get('open_gripper_orbit') is True:
             child['open_gripper_orbit']=True
     child.update(continuation_method=method, parent_run_id=previous_id)
-    if r0_crown_continue or autonomous or (previous.get('model')==SOL_MODEL and previous.get('effort')==EFFORT):
-        child.update(model=SOL_MODEL,effort=EFFORT)
     if automatic:
         child.update(automatic_source_request=target_id,selection_basis='automatic_capped_terminal')
     else:
@@ -521,7 +521,8 @@ def fresh(side, demo, method, goal, attempt=1):
     return dict(lane=side, demo=demo, attempt=attempt, run_id=run_id(demo, attempt), method=method,
                 goal=goal, seed=seed, status='queued', reason=None,
                 method_version=VERSION,
-                started_at=None, updated_at=stamp(), model=MODEL, effort=EFFORT)
+                started_at=None, updated_at=stamp(), model=MODEL, effort=EFFORT,
+                review_model=MODEL, review_effort=EFFORT)
 
 
 def confirmed(row):
@@ -684,22 +685,20 @@ def launch(row, history, gpu):
                 cmd += ['--clockwise-left-shoulder']
             if row.get('open_gripper_orbit'):
                 cmd += ['--open-gripper-orbit']
-            sol_demos = os.environ.get('PHYRC_ATLAS_SOL_ULTRA_DEMOS', '').split(',')
-            if (str(row['demo']) in sol_demos or row.get('model')==SOL_MODEL or row.get('r0_crown_continue')
-                    or row.get('selection_basis')=='automatic_capped_terminal'):
-                cmd += ['--action-model', SOL_MODEL]
-                row.update(model=SOL_MODEL, effort=EFFORT)
+            cmd += ['--action-model', MODEL]
         else:
             cmd += ['--parent', str(OUT / row['source_report'])]
         (spec / 'task.txt').write_text(f"{row.get('source_kind', 'snapshot')} {row['source_run']} "
                                       f"at {row['source_checkpoint_step']}; {row['continuation_method']}.\n")
         env = dict(os.environ, PYTHONPATH='.:src/PhyRC_Sim')
+        env.setdefault('PHYRC_ATLAS_REVIEW_MODEL', MODEL)
         if row.get('r0_crown_continue') or row.get('r0_autonomous_review'):
             env['PHYRC_ATLAS_REVIEW_MODEL']=SOL_MODEL
         with (spec / 'client.log').open('xb') as log:
             child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                      stderr=subprocess.STDOUT, start_new_session=True)
-        row.update(pid=child.pid, started_at=stamp(), status='starting', updated_at=stamp())
+        row.update(pid=child.pid, started_at=stamp(), status='starting', updated_at=stamp(),
+                   model=MODEL, effort=EFFORT, review_model=env['PHYRC_ATLAS_REVIEW_MODEL'], review_effort=EFFORT)
         return child
     task = trial_prompt(row, history)
     (spec / 'task.txt').write_text(task)
@@ -732,7 +731,8 @@ def launch(row, history, gpu):
     with (spec / 'client.log').open('xb') as log:
         child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
-    row.update(pid=child.pid, started_at=stamp(), status='starting', updated_at=stamp())
+    row.update(pid=child.pid, started_at=stamp(), status='starting', updated_at=stamp(),
+               model=MODEL, effort=EFFORT, review_model=MODEL, review_effort=EFFORT)
     return child
 
 
@@ -914,6 +914,10 @@ def project_continuation(row):
                     info['plan']='R0 파지 유지 · R1이 파란 옷단에 접근하고 파지를 확인한 뒤 양쪽 착의'
                 elif row.get('source_guidance_phase')==branches.LEFT_FRONT_REGRASP_PHASE:
                     info['plan']='R1이 시계 방향으로 이동해 착용자 왼팔 앞 시야 확보 · 파란 옷단 파지 확인 후 왼쪽 어깨로 유도'
+                elif row.get('source_guidance_phase')==branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE:
+                    info['plan']='R0와 두 차체를 고정 · 열린 R1을 짧게 한 번 올린 뒤 같은 파란 주름과 패드 사이 거리 확인'
+                elif row.get('source_guidance_phase')==branches.BLUE_HEM_VIEW_CLEARANCE_PHASE:
+                    info['plan']='열린 R1을 고정 · R0의 노란 파지를 유지하며 짧게 움직여 왼팔과 R1 패드 사이 확인'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
                     motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
                     info['plan']=f'누적 {offset}전이에서 재개 · {motion}' if offset else motion
@@ -1415,7 +1419,7 @@ def continuation_ready(row, history=()):
 
 def read_analyst(data):
     report = read(ATLAS / 'analyst.json')
-    if not report or report.get('origin') != 'astra_ultra':
+    if not report:
         return None
     from participant.collection.atlas_analyst import validated_report
     return report if validated_report(OUT, report, data) else None
@@ -1597,7 +1601,7 @@ def start_window(data, rid, now=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--feedback', nargs=2, metavar=('LANE', 'DIRECTION'),
-                        help='Resume a held lane with public-camera guidance')
+                        help='Send public-camera guidance to a held lane or active hem-regrasp trial')
     migration = parser.add_mutually_exclusive_group()
     migration.add_argument('--lower-r0-arm', choices=SIDES, metavar='LANE',
                            help='Request a bounded R0 lift decrease at a held G5 frame')
@@ -1756,6 +1760,18 @@ def main():
             from participant.ops import atlas_visual_feedback
 
             report=read(OUT/'atlas-continuations'/row['run_id']/'report.json')
+            step=report.get('acknowledged_steps')
+            guidance_phase=report.get('source_guidance_phase',row.get('source_guidance_phase'))
+            if (args.feedback and guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
+                                                      branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE)
+                    and report.get('status')=='running' and type(step) is int and alive(row)):
+                try:
+                    frame=atlas_visual_feedback.frame_path(OUT,row['run_id'],step,'suffix')
+                    atlas_visual_feedback.record(OUT,row['run_id'],step,'suffix',direction.strip(),
+                                                 expected_frame_sha256=sha256(frame))
+                except (OSError,ValueError) as exc:
+                    parser.error(str(exc))
+                return
             hold=report.get('plan_hold') or {}
             if (report.get('activity')!='waiting_plan_review' or hold.get('status')!='waiting'
                     or hold.get('step')!=report.get('acknowledged_steps') or not hold.get('frame_sha256')

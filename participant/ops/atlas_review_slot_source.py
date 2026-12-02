@@ -7,7 +7,8 @@ import numpy as np
 
 from participant.collection import atlas_forearm_draw as forearm, named_actions
 from participant.collection.checkpoint import sha256
-from participant.ops import atlas_branch, atlas_branch_source as sources, atlas_restore_practice as practice
+from participant.ops import atlas_branch, atlas_branch_campaign as campaign, atlas_branch_source as sources
+from participant.ops import atlas_restore_practice as practice
 from participant.ops.atlas_recorded_terminal import CONTINUITY_DIR, matches_native_settle, supported_boundary
 
 
@@ -39,6 +40,10 @@ ONE_ANCHOR_HANDOFFS = {
                          'r0_approach_and_lower'),
     'atlas-demo0106-a01': ('atlas-demo0104-a01', 200, CONTINUITY_DIR/'atlas-demo0102-a02-for-0104-a01.json',
                          'r0_approach_and_lower'),
+    'atlas-demo0107-a01': ('atlas-demo0103-a01', 200, CONTINUITY_DIR/'atlas-demo0101-a02-for-0103-a01.json',
+                         'r0_approach_and_lower'),
+    'atlas-demo0108-a01': ('atlas-demo0104-a01', 200, CONTINUITY_DIR/'atlas-demo0102-a02-for-0104-a01.json',
+                         'r0_approach_and_lower'),
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -46,9 +51,15 @@ FIXED_BASE_HANDOFFS = {
     'atlas-demo0099-a01': ('f3529444dc8bdf6cb9abfed22f146e47dea5831e4c64c527e324ac072401e5e4', 'arm_extension', -1),
     'atlas-demo0100-a01': ('a52a0e73cc05b594546909e568a1513b10bd0111d938db1368d342ee6e8f4b73', 'wrist_yaw', 1),
 }
-LEFT_FRONT_SLOTS = {
-    'atlas-demo0105-a01': 'dbcddb9c01dac9f747b9b9a513e773c8b73602493a0c68162c4c61fef2b709ba',
-    'atlas-demo0106-a01': '5a9effd74f59281282a1c0d410dcd64e9ca36281ae2a22373b24cbb42b6e1525',
+HEM_HANDOFF_PHASES = {
+    'atlas-demo0105-a01': campaign.LEFT_FRONT_REGRASP_PHASE,
+    'atlas-demo0106-a01': campaign.LEFT_FRONT_REGRASP_PHASE,
+    'atlas-demo0107-a01': campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,
+    'atlas-demo0108-a01': campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE,
+}
+HEM_SLOT_HASHES = {
+    'atlas-demo0103-a01': 'dbcddb9c01dac9f747b9b9a513e773c8b73602493a0c68162c4c61fef2b709ba',
+    'atlas-demo0104-a01': '5a9effd74f59281282a1c0d410dcd64e9ca36281ae2a22373b24cbb42b6e1525',
 }
 REAR_RETRY_FRAME_SHA256 = 'fa9b18e8b7c63b9163774f7f873af87c0bdede6502ef26b6dc83cc4dc327abbe'
 REAR_RETRY_GROUND_MARKS = {
@@ -93,13 +104,13 @@ def _evidence(out, donor_run, step, target_run, lane):
     rear_guide = profile == 'r0_rear_guide'
     rear_orbit = target_run == REAR_ORBIT_TARGET
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
-    left_front = LEFT_FRONT_SLOTS.get(target_run)
-    motion_profile = rear_orbit or fixed_base is not None or left_front is not None
+    hem_phase = HEM_HANDOFF_PHASES.get(target_run)
+    motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None
     offset = report.get('display_step_offset', 0) if motion_profile else 0
     if motion_profile and (not one_anchor or offset != (44 if rear_orbit else 0) or cadence != 40
                             or report.get('r0_autonomous_review') is not True
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
-                            or left_front and report.get('source_guidance_phase') != 'r1_blue_hem_regrasp'):
+                            or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original reviewed run and displayed boundary')
     donor_profile = ('r0_approach_and_lower' if motion_profile else 'r0_left_shoulder_view' if rear_guide
                      else 'r0_continue_with_retreat' if shoulder_view else None)
@@ -125,8 +136,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Rear orbit requires the approved immutable periodic slot')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
-    if left_front and record.get('slot_sha256') != left_front:
-        raise ValueError('R1 left-front regrasp requires the approved immutable 200-transition slot')
+    if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
+        raise ValueError('Blue hem regrasp requires the approved immutable 200-transition slot')
     atlas_branch.review_slot_members(out, donor_run, sources.ORIGIN, record)
     actions_hash = sha256(actions_path)
     qc = practice.read(validation)
@@ -144,7 +155,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     review = action.get('independent_review') or {}
     review_action_bounds = (review.get('start_step'),review.get('action_end_step'))
     # The two original hem runs saved review span and clock before adding redundant action bounds.
-    original_hem_review = (left_front and review_action_bounds==(None,None)
+    original_hem_review = (hem_phase and review_action_bounds==(None,None)
                            and review.get('review_span')==[step-cadence,step]
                            and review.get('simulation_time_s')==record['simulation_time_s'])
     if (type(start) is not int or type(end) is not int or not 0 <= start < end < step
@@ -166,7 +177,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                              and decision.get('steps') == 2 and decision.get('purpose') == 'move'
                              and decision.get('command_basis') == 'bounded_public_geometry'
                              and review.get('review_span') == [36, 76])
-        elif fixed_base or left_front:
+        elif fixed_base or hem_phase:
             phase = 'r0_clockwise_rear_orbit'
             expected_boundary = (step-4, step-2)
             decision = action.get('decision') or {}
@@ -177,7 +188,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                              and review.get('review_span') == [step-40,step]
                              and review.get('fabric_slack') == 'slack'
                              and review.get('fabric_motion') == 'unchanged')
-            if left_front:
+            if hem_phase:
                 saved_command = (saved_command and decision.get('expected_grips')==[True,False]
                                  and review.get('support')=='anchor_only' and review.get('verified_grip') is False
                                  and review.get('capture_missed') is False and review.get('contact')=='visible'
@@ -203,7 +214,7 @@ def _evidence(out, donor_run, step, target_run, lane):
             saved_command = np.array_equal(applied, command)
         views = set(review.get('views', []))
         allowed_contacts = ('stable','uncertain') if fixed_base else ('stable',)
-        allowed_routes = ('clear','unclear') if fixed_base or left_front else ('clear',)
+        allowed_routes = ('clear','unclear') if fixed_base or hem_phase else ('clear',)
         if ((start, end) != expected_boundary or action.get('phase') != phase or not saved_command
                 or review.get('review_kind') != 'neck_dressing' or review.get('anchor_retained') is not True
                 or review.get('verified_support') is not False or review.get('contact_issue') not in allowed_contacts
@@ -247,7 +258,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                 if not np.array_equal(applied,expected_command):
                     raise ValueError('Left-front checkpoint differs from its original bounded R0 orbit command')
                 measured = neck._measured_clockwise_rear(report,before,after)
-            motion_key = 'r0_orbit_motion' if left_front else 'measured_motion'
+            motion_key = 'r0_orbit_motion' if hem_phase else 'measured_motion'
             if action.get(motion_key) != measured or not measured['verified_direction']:
                 raise ValueError('The checkpoint differs from its original measured R0 motion')
 
@@ -279,13 +290,13 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or not parent.get('source_r0_rear_geometry')
                       or parent['source_r0_rear_geometry'] != report.get('r0_rear_geometry')
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
-                      or left_front and parent.get('source_guidance_phase') != 'r1_blue_hem_regrasp'):
+                      or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original geometry and displayed review cadence')
     minima = {}
     for key, default in (('wrist_levels', dict.fromkeys(forearm.SIDES, 0)),
                          ('garment_entry_levels', dict.fromkeys(forearm.SIDES, 0)), ('forearm_positions', forearm.EMPTY)):
         minima[key] = dict(parent.get(key, default))
-        missing_level = 0 if left_front else -1
+        missing_level = 0 if hem_phase else -1
         if any(review.get(key, {}).get(side, missing_level) < level for side, level in minima[key].items()):
             raise ValueError('Periodic review lost an independently verified parent relationship')
     landmarks = parent.get('covered_white_stripes', {})
@@ -314,12 +325,12 @@ def _evidence(out, donor_run, step, target_run, lane):
     if shoulder_view:
         data['source_r0_motion'] = r0_motion
     if motion_profile:
-        phase = 'r1_left_front_regrasp' if left_front else 'r0_fixed_base_rear_arm' if fixed_base else 'r0_clockwise_rear_orbit'
+        phase = hem_phase or (campaign.FIXED_BASE_REAR_ARM_PHASE if fixed_base else campaign.REAR_ORBIT_PHASE)
         data.update(r0_autonomous_review=True,display_step_offset=0,source_guidance_phase=phase,
                     source_display_step=step+offset,source_r0_rear_geometry=parent['source_r0_rear_geometry'])
     if fixed_base:
         data.update(source_fixed_base_first_axis=fixed_base[1],source_fixed_base_first_sign=fixed_base[2])
-    if left_front:
+    if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':
         if record['frame_sha256'] != REAR_RETRY_FRAME_SHA256:

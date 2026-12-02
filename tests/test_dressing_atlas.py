@@ -13,7 +13,57 @@ def view(stage, covered=(), cameras=()):
     return dict(milestone=stage, covered=covered, views=cameras, evidence='관측됨')
 
 
+class ModelDefaultTests(unittest.TestCase):
+    def test_clean_server_launch_uses_sol_ultra_for_fresh_and_restored_runs(self):
+        for restored in (False, True):
+            with self.subTest(restored=restored), TemporaryDirectory() as temporary:
+                out = Path(temporary)
+                row = fresh('left', 107, 9, 'next_gate')
+                self.assertEqual((row['model'], row['effort']), ('gpt-6.2-sol', 'ultra'))
+                self.assertEqual((row['review_model'], row['review_effort']), ('gpt-6.2-sol', 'ultra'))
+                if restored:
+                    row.update(start_mode='checkpoint', branch_source='source.json', source_run='atlas-demo0103-a01',
+                               source_checkpoint_step=200, continuation_method='test',
+                               model='gpt-6.2-astra', review_model='gpt-6.2-astra')
+                with (patch.object(atlas, 'OUT', out), patch.object(atlas, 'ATLAS', out / 'atlas'),
+                      patch.dict(atlas.os.environ, {'PATH': '/usr/bin'}, clear=True),
+                      patch.object(atlas.subprocess, 'Popen') as popen):
+                    atlas.launch(row, [], 'test-gpu')
+                command = popen.call_args.args[0]
+                model_flag = '--action-model' if restored else '--model'
+                self.assertEqual(command[command.index(model_flag) + 1], 'gpt-6.2-sol')
+                if restored:
+                    self.assertEqual(popen.call_args.kwargs['env']['PHYRC_ATLAS_REVIEW_MODEL'], 'gpt-6.2-sol')
+                else:
+                    self.assertEqual(command[command.index('--effort') + 1], 'ultra')
+                self.assertEqual((row['model'], row['effort']), ('gpt-6.2-sol', 'ultra'))
+                self.assertEqual((row['review_model'], row['review_effort']), ('gpt-6.2-sol', 'ultra'))
+
+
 class LiveCrownFeedbackTests(unittest.TestCase):
+    def test_feedback_cli_records_coordinated_hem_while_running(self):
+        for phase in (atlas.branches.BLUE_HEM_REGRASP_PHASE,atlas.branches.LEFT_FRONT_REGRASP_PHASE,
+                      atlas.branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,atlas.branches.BLUE_HEM_VIEW_CLEARANCE_PHASE):
+            with self.subTest(phase=phase), TemporaryDirectory() as temporary:
+                out = Path(temporary)
+                rid = 'atlas-demo0107-a01'
+                ledger = out/'atlas'/'campaign.json'
+                report = out/'atlas-continuations'/rid/'report.json'
+                frame = report.parent/'frames'/'000024.jpg'
+                ledger.parent.mkdir()
+                frame.parent.mkdir(parents=True)
+                frame.write_bytes(b'current acknowledged frame')
+                atlas.write(ledger, {'lanes': [dict(lane='left',run_id=rid,start_mode='checkpoint',r0_crown_lead=True)]})
+                atlas.write(report, dict(status='running',activity='executing_action',acknowledged_steps=24,
+                                         source_guidance_phase=phase))
+                with (patch.object(atlas,'OUT',out),patch.object(atlas,'LEDGER',ledger),
+                      patch.object(atlas,'ATLAS',ledger.parent),patch.object(atlas,'LIVE',out/'live'),
+                      patch.object(atlas,'alive',return_value=True),patch.object(atlas_visual_feedback,'record') as record,
+                      patch('sys.argv',['dressing_atlas','--feedback','left','파란 주름 위쪽 간격을 확인'])):
+                    atlas.main()
+                record.assert_called_once_with(out,rid,24,'suffix','파란 주름 위쪽 간격을 확인',
+                                               expected_frame_sha256=atlas.sha256(frame))
+
     def test_feedback_cli_records_on_exact_active_hold(self):
         with TemporaryDirectory() as temporary:
             out = Path(temporary)
@@ -156,7 +206,7 @@ class ApproachRestartTests(unittest.TestCase):
                 reused='reused_run' in profile
                 periodic=profile.get('periodic_source',False)
                 same_terminal=not periodic and donor==previous
-                final_step=profile['step'] if same_terminal else max(220,profile['step']+16)
+                final_step=profile['step'] if same_terminal else 160 if periodic and donor!=previous else max(220,profile['step']+16)
                 old_slot=dict(saved=True,step=final_step,sha256=('b' if same_terminal else 'a')*64)
                 row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
                          status='waiting_peer',branch_round=branch_round,
@@ -177,9 +227,9 @@ class ApproachRestartTests(unittest.TestCase):
                 completed=[dict(row,status='closed')]
                 if not periodic:
                     source['terminal_record']='terminal'
-                    if not same_terminal:
-                        completed.append(dict(run_id=donor,lane=lane,status='closed',step=step,qc=True,
-                                              terminal_slot=dict(saved=True,step=step,sha256='b'*64)))
+                if donor!=previous:
+                    completed.append(dict(run_id=donor,lane=lane,status='closed',step=step,qc=True,
+                                          terminal_slot=dict(saved=True,step=step,sha256='b'*64)))
                 if reused:
                     source.update(source_reused_start=profile['reused_path'],
                                   source_reused_start_sha256='c'*64)
@@ -200,6 +250,11 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_display_step'),profile.get('source_display_step'))
                     self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
                     self.assertEqual(staged['display_step_offset'],0)
+                    if periodic and donor!=previous:
+                        completed[-1]['step']=step-1
+                        with self.assertRaisesRegex(ValueError,'verified donor closed before'):
+                            atlas.stage_independent_lane(data,row,request)
+                        completed[-1]['step']=step
                     if not periodic and donor!=previous:
                         atlas.write(out/relative,dict(source,source_run=previous))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):

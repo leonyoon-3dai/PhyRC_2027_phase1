@@ -1143,7 +1143,7 @@ def execute_trial(path, source, target, folder, room, *, metadata=None, on_updat
             if report.get('source_check', {}).get('verdict', 'retained') != 'retained':
                 report.update(status=report['source_check']['verdict'], reason='restored_contact_unconfirmed')
             if report['status'] == 'running':
-                actor = practice.make_actor(folder / 'actor')
+                actor = practice.make_actor(folder / 'actor', model=practice.DEFAULT_MODEL)
                 try:
                     report['status'] = run_decisions(folder, source, actor, sim, obs, report, actions, on_update=on_update)
                 finally:

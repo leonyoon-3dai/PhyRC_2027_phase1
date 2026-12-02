@@ -46,9 +46,10 @@ class CleanServerTests(unittest.TestCase):
             state_path = root/'output/atlas-clean-server/state.json'
             hold = atlas/'defer-launch'
             state = {'id':'test-restore','phase':'restored','revision':'d'*40,'runtime_ready':True}
-            clean.save(atlas/'campaign.json',{'collection_window':{'status':'drained'}})
+            clean.save(atlas/'campaign.json',{'collection_window':{'status':'drained'},
+                                               'lanes':[{'lane':'left','status':'waiting_peer'}]})
             clean.save(atlas/'drain.json',{'requested_at':'test'})
-            clean.save(root/'output/atlas-live/state.json',{'lanes':[{'lane':'left'}],'drained':True})
+            clean.save(root/'output/atlas-live/state.json',{'lanes':[{'lane':'left'}],'drained':False})
             clean.save(root/'.codex/auth.json',{})
             clean.save(hold,{'reason':'clean_restore_waiting_for_owner','restore_id':state['id']})
             calls = []

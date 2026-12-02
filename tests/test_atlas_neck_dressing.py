@@ -34,6 +34,92 @@ def crown_plan(purpose, steps=2):
     return decision
 
 
+class HemProbeTests(unittest.TestCase):
+    def run_probe(self, guidance, proposal, *, stop_step):
+        geometry = {'center_world_xy': [0., 0.], 'rear_world_xy': [0., .4]}
+        source = dict(display_step_offset=0, source_group='group', source_guidance_phase=guidance,
+                      source_r0_rear_geometry=geometry)
+        report = dict(display_step_offset=0, review_slots=[], acknowledged_steps=0)
+        sim = Mock(observation_step=0)
+        bases = np.array([[-1., 0., 0., 1., 0., 0., 0.], [.6, 0., 0., 1., 0., 0., 0.]])
+        pads = np.array([[.7, 0., 1.25, 1., 0., 0., 0.], [.4, -.08, 1., 1., 0., 0., 0.]])
+        joints = np.zeros((2, 13))
+        motions = []
+
+        def observe():
+            return dict(base_pose_world=bases.copy(), grasp_pose_base=pads.copy(),
+                        gripper_close_command=[True, False], joint_position=joints.copy(),
+                        simulation_time_s=.05 * sim.observation_step)
+
+        def dispatch(method, arguments):
+            self.assertEqual(method, 'act')
+            action = np.asarray(arguments['action'])
+            steps = arguments['steps']
+            if np.any(action):
+                motions.append((sim.observation_step, action))
+            bases[:, :2] += .05 * steps * action[:, :2]
+            arm = .05 * steps * action[1, 3:5]
+            joints[1, 3:5] += arm
+            pads[1, [2, 0]] += arm
+            sim.observation_step += steps
+            return dict(active=True, observation=observe())
+
+        def read_target(_folder, _reviewer, obs, **_options):
+            return dict(views=VIEWS, support='anchor_only', route='clear', r0_route='clear',
+                        anchor_retained=True, verified_grip=False, slack='slack', purpose='approach',
+                        contact='visible', target=hem.BLUE_HEM, simulation_time_s=obs['simulation_time_s'],
+                        evidence='The same fold and both routes are visible.', **proposal(sim.observation_step))
+
+        def check_window():
+            if sim.observation_step >= stop_step:
+                raise neck.practice.WindowClosed('operator stop')
+
+        sim.dispatch.side_effect = dispatch
+        with (TemporaryDirectory() as temporary,
+              patch.object(neck.practice, 'check_window', side_effect=check_window),
+              patch.object(neck.practice, 'wait_for_fresh'),
+              patch.object(neck.practice, 'make_actor', return_value=Mock()),
+              patch.object(hem, 'observe_target', side_effect=read_target),
+              patch.object(atlas_branch, 'capture_review_slot',
+                           side_effect=lambda _folder, _sim, step, _obs, _group: {'step': step}),
+              self.assertRaisesRegex(neck.practice.WindowClosed, 'operator stop')):
+            neck._run_coordinated_hem(Path(temporary), source, sim, observe(), report, [], None)
+
+        self.assertEqual(report['acknowledged_steps'], stop_step)
+        return motions
+
+    def test_fixed_base_probe_only_accepts_one_positive_r1_lift(self):
+        def propose(step):
+            if step == 0:
+                return dict(axis='arm_extension', sign=1)
+            return dict(axis='lift', sign=-1 if step == 40 else 1)
+
+        motions = self.run_probe('r1_fixed_base_blue_hem_probe', propose, stop_step=120)
+
+        self.assertEqual(len(motions), 1)
+        step, action = motions[0]
+        self.assertEqual(step, 80)
+        self.assertEqual(np.argwhere(action != 0).tolist(), [[1, named_actions.CHANNELS.index('lift')]])
+        self.assertGreater(action[1, named_actions.CHANNELS.index('lift')], 0.)
+
+    def test_clearance_probe_caps_r0_pulses_and_gates_r1_on_corridor_review(self):
+        for corridor_step in (None, 40):
+            with self.subTest(corridor_step=corridor_step):
+                def propose(step):
+                    return dict(axis='arm_extension', sign=1, r1_corridor_improved=(
+                        corridor_step is not None and step >= corridor_step))
+
+                motions = self.run_probe('r0_blue_hem_view_clearance', propose, stop_step=80)
+
+                r0_steps = [step for step, action in motions if np.any(action[0])]
+                r1_steps = [step for step, action in motions if np.any(action[1])]
+                self.assertEqual(r0_steps, [0, 4])
+                self.assertEqual(r1_steps, [] if corridor_step is None else [corridor_step])
+                for _, action in motions:
+                    self.assertFalse(np.any(action[0, 2:]))
+                    self.assertFalse(np.any(action[1, :3]))
+
+
 class CrownLeadTests(unittest.TestCase):
     def test_left_front_hem_waits_for_measured_view_and_current_face_review(self):
         from participant.ops import atlas_r1_left_arm_view as left_view
@@ -75,13 +161,13 @@ class CrownLeadTests(unittest.TestCase):
                         anchor_retained=True,verified_grip=False,slack='slack',simulation_time_s=.05*step,
                         evidence='Both grips and the relevant view were checked.')
 
-        def read_view(_folder,_reviewer,_obs,*,phase,previous_panel):
+        def read_view(_folder,_reviewer,_obs,*,phase,previous_panel,feedback_notes):
             step=sim.observation_step
             events.append(('view',step,phase,previous_panel.name if previous_panel else None))
             return dict(visual_evidence(step),reposition_phase=phase,
                         head_target=dict(kind='left_upper_arm',u=128 if step==20 else 230,v=130,usable=True))
 
-        def read_hem(_folder,_reviewer,_obs,*,phase,previous_panel):
+        def read_hem(_folder,_reviewer,_obs,*,phase,previous_panel,feedback_notes):
             step=sim.observation_step
             events.append(('hem',step,phase,previous_panel.name if previous_panel else None))
             return dict(visual_evidence(step),purpose='approach',contact='visible',target=hem.BLUE_HEM,
@@ -170,16 +256,20 @@ class CrownLeadTests(unittest.TestCase):
             sim.observation_step+=steps
             return dict(active=True,observation=observe())
 
-        def read_target(_folder,_reviewer,_obs,*,phase,previous_panel):
+        note = dict(id='a'*64, side='left_wrist', step=44, frame_sha256='b'*64,
+                    observation='The left wrist view may show that the fold slipped.')
+
+        def read_target(_folder,_reviewer,_obs,*,phase,previous_panel,feedback_notes):
             step=sim.observation_step
+            self.assertEqual(feedback_notes, [note] if step >= 48 else [])
             events.append(('review',step,phase,previous_panel.name if previous_panel else None))
-            purpose={0:'approach',40:'close',68:'pull',80:'hold'}[step]
-            contact={0:'visible',40:'between_open_pads',68:'held_blue_fold',80:'held_blue_fold'}[step]
+            purpose={0:'approach',40:'close',48:'hold',68:'pull',80:'hold'}[step]
+            contact={0:'visible',40:'between_open_pads',48:'outside_closed_pads',68:'held_blue_fold',80:'held_blue_fold'}[step]
             return dict(purpose=purpose,contact=contact,support='both' if grips[1] else 'anchor_only',
                         target=hem.BLUE_HEM,route='unsafe' if step==80 else 'clear',r0_route='blocked',
-                        anchor_retained=True,between_open_pads=step==40,verified_grip=grips[1],same_fold=grips[1],
+                        anchor_retained=True,between_open_pads=step==40,verified_grip=grips[1] and step!=48,same_fold=grips[1],
                         axis='arm_extension' if purpose in ('approach','pull') else 'none',
-                        sign=1 if purpose in ('approach','pull') else 0,slack='slack',capture_missed=False,
+                        sign=1 if purpose in ('approach','pull') else 0,slack='slack',capture_missed=step==48,
                         simulation_time_s=.05*step,views=VIEWS,evidence='The same blue fold stays in view.')
 
         def save(_folder,_sim,step,_obs,_group):
@@ -190,6 +280,7 @@ class CrownLeadTests(unittest.TestCase):
         sim.dispatch.side_effect=dispatch
         with (TemporaryDirectory() as temporary,patch.object(neck.practice,'check_window'),
               patch.object(neck.practice,'wait_for_fresh'),patch.object(neck.practice,'make_actor',return_value=Mock()),
+              patch.object(atlas_plan_hold,'live_frame_notes',side_effect=lambda folder, step, **cache: [note] if step >= 48 else []),
               patch.object(hem,'observe_target',side_effect=read_target),
               patch.object(atlas_branch,'capture_review_slot',side_effect=save)):
             result=neck._run_coordinated_hem(Path(temporary),source,sim,observe(),report,actions,None)
@@ -197,12 +288,14 @@ class CrownLeadTests(unittest.TestCase):
         self.assertEqual(result,'uncertain')
         self.assertEqual(events,[('review',0,hem.APPROACH,None),('save',40),
                                  ('review',40,hem.APPROACH,'000000.jpg'),('close',40),
+                                 ('review',48,hem.VERIFY,'000040.jpg'),
                                  ('review',68,hem.VERIFY,'000040.jpg'),('pull',68),('pull',72),('pull',76),
                                  ('save',80),('review',80,hem.PULL,'000040.jpg')])
         self.assertEqual(report['closure_reason'],'neck_dressing_review_hazard')
         self.assertEqual(report['review_slots'],[{'step':40},{'step':80}])
         self.assertEqual(report['r1_hem_capture_review']['settled_step']-report['r1_hem_close_step'],
                          hem.CLOSE_CAPTURE_STEPS)
+        self.assertEqual(report['last_live_feedback_review']['notes'],[note])
         periodic_reviews=[action['independent_review'] for action in actions if 'independent_review' in action]
         self.assertEqual([(review['start_step'],review['action_end_step'],review['settled_step'],
                            review['action_purpose']) for review in periodic_reviews],

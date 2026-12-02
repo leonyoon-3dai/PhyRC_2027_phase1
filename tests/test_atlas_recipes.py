@@ -160,15 +160,19 @@ class Recipes(unittest.TestCase):
                        dict(e, measured_displacement_m={}), dict(e, factor_robot='robot_1')):
             self.assertEqual(rr.stage_metrics(dict(source, factor_actions=[action]),d)['factor_actions'], 0)
 
-    def test_astra_only_accepted_on_valid_basis_and_training_rows(self):
+    def test_model_proposals_require_valid_provenance_basis_and_training_rows(self):
         data = cohort()
         ex.update_decisions(data, atlas.PROGRESS_ENDS)
         recent = rr.training(data['completed'])
-        digest = dict(status='ready', origin='astra_ultra', basis_block=0, hypothesis_id='opening_stagger',
+        digest = dict(status='ready', origin='sol_ultra', model='gpt-6.2-sol', effort='ultra',
+                      basis_block=0, hypothesis_id='opening_stagger',
                       evidence_run_ids=[recent[0]['run_id']])
         design = rr.pick_block(data,1,'elbows',digest)
-        self.assertEqual(design['selection'], 'independent_astra_analyst')
-        for wrong in (dict(digest,origin='deterministic_fallback'), dict(digest,basis_block=9),
+        self.assertEqual(design['selection'], 'independent_sol_analyst')
+        historical = dict(digest,origin='astra_ultra',model='gpt-6.2-astra')
+        self.assertEqual(rr.pick_block(data,1,'elbows',historical)['selection'], 'independent_astra_analyst')
+        for wrong in (dict(digest,origin='deterministic_fallback'), dict(digest,origin='astra_ultra'),
+                      dict(digest,effort='max'), dict(digest,basis_block=9),
                       dict(digest,evidence_run_ids=['heldout-only'])):
             self.assertEqual(rr.pick_block(data,1,'elbows',wrong)['selection'], 'measured_training_bottleneck')
 

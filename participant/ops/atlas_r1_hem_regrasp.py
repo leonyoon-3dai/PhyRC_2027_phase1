@@ -45,7 +45,7 @@ def _r1_joint_values(obs):
     return np.r_[row[3],row[4:8].sum(),row[8:11]]
 
 
-def observe_target(folder,actor,obs,*,phase=APPROACH,previous_panel=None):
+def observe_target(folder,actor,obs,*,phase=APPROACH,previous_panel=None,feedback_notes=(),probe=None):
     """Read only current public views and, for capture verification, the before-close frame."""
     if phase not in PHASES or phase==VERIFY and previous_panel is None:
         raise ValueError('R1 capture verification requires the exact before-close camera panel')
@@ -60,6 +60,8 @@ def observe_target(folder,actor,obs,*,phase=APPROACH,previous_panel=None):
                   observed=_enum('unconfirmed','crown','neck_through','shoulders'),
                   fabric_motion=_enum('rearward','unchanged','bunched','unconfirmed'),
                   views=dict(type='array',items=_enum(*CAMERAS)),evidence=dict(type='string'))
+    if probe=='r0_clearance':
+        fields['r1_corridor_improved'] = dict(type='boolean')
     schema = dict(type='object',properties=fields,required=list(fields),additionalProperties=False)
     prompt = ('Use only these current public cameras. R0 keeps its existing yellow fold. R1 has a fixed base '
               'and should target the blue fabric immediately next to the yellow hem, distinct from the R0 fold. '
@@ -91,14 +93,32 @@ def observe_target(folder,actor,obs,*,phase=APPROACH,previous_panel=None):
                    'set same_fold only when the same blue fold immediately beside the yellow hem can be traced. ')
     prompt += ('Use overview and at least one head view together to report a visible anatomical position and '
                'compare actual fabric motion. Report unconfirmed for hidden edges or absent comparison. ')
+    if feedback_notes:
+        prompt += operator_context(feedback_notes)
+    if probe=='r1_lift':
+        prompt += ('The initial test is one short positive R1 lift, with R0 and both bases fixed. '
+                   'Compare the same fold and pad gap with the previous panel when available. ')
+    if probe=='r0_clearance':
+        prompt += ('For the initial test R1 remains parked open. Compare the reference with current R1 head '
+                   'and wrist RGB-D. Set r1_corridor_improved only if the same anatomical left arm, pad and '
+                   'blue fold are visibly better separated, and the entire next short R1 arm or wrist path '
+                   'can be evaluated. Mark false when a surface is occluded or the wrist depth is missing. ')
     amount = dict(zip(APPROACH_AXES,_r1_joint_values(obs).round(4).tolist(),strict=True))
     prompt += ' Current R1 lift/telescope positions in metres and wrist angles in radians: '+json.dumps(amount)+'. '
     began = time.monotonic()
     with TemporaryDirectory(dir=folder) as temporary:
         _,images = gates.prepare_observation(obs,Path(temporary)/'current')
         prompt += ' Current camera image order: '+', '.join(image.stem for image in images)+'.'
+        if probe=='r0_clearance':
+            from participant.collection.wrist_depth import append_wrist_depth_panel
+
+            images, depth = append_wrist_depth_panel(obs, images, Path(temporary))
+            prompt += (' The depth panel follows the five current RGB views. Grayscale encodes optical-axis depth '
+                       'in metres. Magenta marks invalid pixels and cannot establish an open path. ')
+            prompt += ' current_wrist_depth_panel: ' + json.dumps(depth, allow_nan=False)
         if previous_panel is not None:
             images.append(Path(previous_panel))
+            prompt += ' The last attachment is the earlier settled RGB reference.'
         result = actor.invoke(prompt,images,schema)
     directive = dict(result['decision'])
     directive.setdefault('observed','unconfirmed')
@@ -110,6 +130,12 @@ def observe_target(folder,actor,obs,*,phase=APPROACH,previous_panel=None):
     anchor = grounded and grips[:1]==[True] and directive['support'] in ('anchor_only','both')
     blue = anchor and directive['target']==BLUE_HEM
     geometry_grounded = grounded and len(views & GEOMETRY_VIEWS)>=2
+    if probe=='r0_clearance':
+        wrist = next(item for item in depth['panels'] if item['camera']=='robot_1_wrist')
+        directive['r1_corridor_improved'] = bool(
+            previous_panel is not None and geometry_grounded and 'robot_1_head' in views
+            and wrist['pixel_counts']['within_range'] > 0 and directive.get('r1_corridor_improved') is True
+            and directive['route']=='clear' and blue)
     if not geometry_grounded:
         directive['observed'] = 'unconfirmed'
         directive['r0_route'] = 'unclear'
@@ -125,6 +151,13 @@ def observe_target(folder,actor,obs,*,phase=APPROACH,previous_panel=None):
                      model=result.get('model'),effort=result.get('effort'),reviewer_wall_s=round(time.monotonic()-began,3),
                      reviewer_phase_wall_s=result.get('phase_wall_s'))
     return directive
+
+
+def operator_context(notes):
+    observations = [{key: note[key] for key in ('step', 'side', 'observation')} for note in notes]
+    return (' Treat these frame-linked operator observations as clues to recheck in the current images. '
+            'They cannot establish a clear path, verified grip, or permission to move any additional part. '
+            'Operator observations: ' + json.dumps(observations, ensure_ascii=False) + '. ')
 
 
 def _rotate(quaternion, vector):

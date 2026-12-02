@@ -423,6 +423,10 @@ def resume(state):
     campaign = read(ATLAS/'campaign.json')
     paired = campaign.get('group_protocol') == PAIRED_PROTOCOL
     rows = campaign.get('lanes',[])
+    window = campaign.get('collection_window',{})
+    restored_drained = (window.get('status') == 'drained' and bool(rows) and all(
+        row.get('status') in ('queued', 'technical_hold', 'feedback_requested', 'waiting_peer',
+                              'waiting_source', 'goal_reached') for row in rows))
     armed_pair = (paired and campaign.get('collection_window',{}).get('status') == 'armed'
                   and {row.get('lane') for row in rows} == {'left','right'} and len(rows) == 2
                   and all(row.get('branch_round') and row.get('status') == 'queued' for row in rows))
@@ -439,7 +443,7 @@ def resume(state):
     deadline=time.monotonic()+300
     while True:
         live=read(OUT/'atlas-live/state.json') if (OUT/'atlas-live/state.json').is_file() else {}
-        if live.get('lanes') and (not (ATLAS/'drain.json').exists() or live.get('drained')):
+        if live.get('lanes') and (restored_drained or not (ATLAS/'drain.json').exists() or live.get('drained')):
             break
         if time.monotonic()>deadline:
             raise SystemExit('Waiting for old lane reconciliation. The launch hold remains; retry resume.')

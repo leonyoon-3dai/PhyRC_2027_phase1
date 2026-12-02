@@ -10,7 +10,7 @@ from participant.collection import atlas_skills
 from participant.collection.boundary import CONTRACT, validate_action
 from participant.ops import atlas_gate_practice as gates
 from participant.ops.atlas_overview_orbit import project_base_motion
-from participant.ops.atlas_r1_hem_regrasp import _clock, _enum, _left_direction, _rotate, _world_pad
+from participant.ops.atlas_r1_hem_regrasp import _clock, _enum, _left_direction, _rotate, _world_pad, operator_context
 from participant.ops import atlas_r1_side_view as side
 
 
@@ -36,7 +36,7 @@ def _object(**fields):
     return dict(type='object', properties=fields, required=list(fields), additionalProperties=False)
 
 
-def observe_reposition(folder, actor, obs, *, phase, previous_panel=None):
+def observe_reposition(folder, actor, obs, *, phase, previous_panel=None, feedback_notes=()):
     """Review the current R0 grip and R1 path using four public camera views."""
     if phase not in PHASES:
         raise ValueError('Unknown R1 left-arm view phase')
@@ -59,6 +59,8 @@ def observe_reposition(folder, actor, obs, *, phase, previous_panel=None):
     else:
         prompt += (' R1 proposes a small in-place chassis turn toward the marked left arm. Check that the '
                    'open fingertips and links can swing clear of the chair, wearer and held fold.')
+    if feedback_notes:
+        prompt += operator_context(feedback_notes)
     began = time.monotonic()
     with TemporaryDirectory(dir=folder) as temporary:
         _, public = gates.prepare_observation(obs, Path(temporary)/'current')

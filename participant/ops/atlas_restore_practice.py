@@ -18,7 +18,7 @@ from PIL import Image
 
 from participant.collection.atlas import CAMERAS, GATES
 from participant.collection.checkpoint import sha256, verify_checkpoint
-from participant.collection.codex_actor import Actor, DEFAULT_MODEL
+from participant.collection.codex_actor import Actor, SOL_MODEL
 from participant.collection.codex_client import Simulator
 from participant.collection.continuation import iter_action_chunks, load_replay_prefix
 from participant.collection.segment_frames import write_boundary
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'output'
 PRACTICE = OUT / 'atlas-practice'
 LANE = 'atlas-practice'
+DEFAULT_MODEL = SOL_MODEL
 RUN = re.compile(r'atlas-demo[0-9]{4,}-a[0-9]{2,}')
 POSE_FIELDS = ('base_pose_world', 'grasp_pose_base', 'gripper_close_command')
 # In metres. Two-centimetre drift is substantial at a garment edge. The camera
@@ -627,7 +628,7 @@ def verify(run, gate, *, historical=False, stabilize=False, training=None, direc
                   source_run=run, gate=gate, settled_step=step, opened_utc=now(),
                   public_source_review=evidence, source_kind=source_kind,
                   exact_physics_checkpoint=False, fresh_evaluation=False, evaluation_enabled=False,
-                  training_approval='unreviewed', model=DEFAULT_MODEL, effort='ultra', resources_before=headroom,
+                  training_approval='unreviewed', model=REVIEW_MODEL, effort='ultra', resources_before=headroom,
                   reused_probe_evidence=cached, limits=dict(max_reset_translation_m=MAX_RESTORE_DRIFT_M,
                   max_reset_rotation_deg=5, min_each_commanded_lift_m=MIN_PROBE_TRAVEL_M, min_cameras=3 if direct_captured else 2))
     report.pop('error', None)

@@ -145,6 +145,46 @@ class PlanHold(unittest.TestCase):
         self.assertEqual(self.sim.human_feedback, [True,True])
         self.assertEqual(self.sim.observation_step, 7)
 
+    def test_live_notes_follow_acknowledged_suffix_boundaries_and_replacements(self):
+        frames=self.folder/'frames'
+        for step in (1,2,3,4,5,6,8):
+            (frames/f'{step:06d}.jpg').write_bytes(f'suffix {step}'.encode())
+        prefix=self.folder/'prefix-frames'
+        prefix.mkdir()
+        (prefix/'000007.jpg').write_bytes(b'prefix frame')
+        other=self.out/'atlas-continuations/atlas-demo0048-a02/frames'
+        other.mkdir(parents=True)
+        (other/'000007.jpg').write_bytes(b'other run')
+
+        def record(step,observation,**kwargs):
+            return hold.feedback.record(self.out,self.folder.name,step,'suffix',observation,**kwargs)
+
+        with patch('participant.ops.atlas_visual_skills.refresh'):
+            first=record(1,'first')
+            replaced=record(2,'replace this note')
+            third=record(3,'third')
+            corrected=record(4,'correction',side='both',supersedes=replaced['id'])
+            record(5,'mismatched original image')
+            sixth=record(6,'sixth')
+            seventh=record(7,'seventh')
+            future=record(8,'future')
+            hold.feedback.record(self.out,self.folder.name,7,'prefix','wrong phase')
+            hold.feedback.record(self.out,other.parent.name,7,'suffix','wrong run')
+        (frames/'000005.jpg').write_bytes(b'replacement pixels')
+
+        checked, valid=set(),{}
+
+        def notes(step):
+            return hold.live_frame_notes(self.folder,step,checked=checked,valid=valid)
+
+        values=notes(4)
+        self.assertEqual([n['id'] for n in values],[first['id'],third['id'],corrected['id']])
+        self.assertEqual(values[-1],dict(id=corrected['id'],side='both',observation='correction',step=4,
+                                        frame_sha256=corrected['frame_sha256']))
+        self.assertNotIn(future['id'],checked)
+        self.assertEqual([n['id'] for n in notes(7)],[third['id'],corrected['id'],sixth['id'],seventh['id']])
+        self.assertEqual([n['id'] for n in notes(8)],[corrected['id'],sixth['id'],seventh['id'],future['id']])
+
     def test_drain_during_read_releases_without_another_action_or_another_review(self):
         allow_finish,exited=Event(),Event()
         def read():

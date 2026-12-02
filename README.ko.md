@@ -4,7 +4,7 @@
 
 [Collection notes](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#notes) · [Demo videos](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) · [Results and analysis](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#results)
 
-12월 2일에는 Atlas 105·106번을 각각 신규 160전이에서 종료했고 두 기록 모두 전수 QC를 통과했습니다. G4는 71–78번이며, G5는 79번부터 시작해 이번 검토에는 106번까지 포함합니다. 다음 시연은 마감 기록과 후보를 검토한 뒤 운영자가 시작점과 방법을 결정합니다. [12월 2일 마감과 다음 시연 후보](docs/active/20261202-atlas-review.ko.md) · [수집 기록](README.md#dressing-atlas-collection)
+[12월 2일 마감과 12월 3일 인계](docs/active/20261202-atlas-review.ko.md) · [Dressing Atlas 수집 기록](README.md#dressing-atlas-collection)
 
 ## 기존 시연 · PhyRC Dressing Pilot 45
 

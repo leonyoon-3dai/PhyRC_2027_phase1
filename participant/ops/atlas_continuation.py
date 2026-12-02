@@ -7,7 +7,7 @@ import time
 
 from participant.collection.atlas import CAMERAS, GATES, grounded_wrists, localized_wrist_schema
 from participant.collection.checkpoint import sha256
-from participant.collection.codex_actor import SOL_MODEL
+from participant.collection.codex_actor import DEFAULT_MODEL as ASTRA_MODEL, SOL_MODEL
 from participant.collection import atlas_wrist_micro as micro
 from participant.ops import atlas_branch_campaign, atlas_draw_counts
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
@@ -456,7 +456,7 @@ def main():
     parser.add_argument('--method')
     parser.add_argument('--branch-source',type=Path)
     parser.add_argument('--lane',choices=['left','right'])
-    parser.add_argument('--action-model', choices=[practice.DEFAULT_MODEL, SOL_MODEL])
+    parser.add_argument('--action-model', choices=[SOL_MODEL, ASTRA_MODEL])
     parser.add_argument('--operator-guidance')
     parser.add_argument('--align-grippers', action='store_true')
     parser.add_argument('--shoulder-sequence', action='store_true')
@@ -539,7 +539,7 @@ def main():
             if args.branch_source:
                 from participant.ops import atlas_branch
                 outcome=atlas_branch.run(folder,*selection,args.lane,lambda report:publish(folder,report),
-                                         action_model=args.action_model or (SOL_MODEL if args.r0_crown_continue or autonomous else practice.DEFAULT_MODEL),
+                                         action_model=args.action_model or practice.DEFAULT_MODEL,
                                          operator_guidance=args.operator_guidance, align_grippers=args.align_grippers,
                                          shoulder_sequence=args.shoulder_sequence,left_stripe=args.left_stripe,
                                          neck_dressing=args.neck_dressing,outward_side_regrasp=args.outward_side_regrasp,

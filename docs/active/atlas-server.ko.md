@@ -4,14 +4,15 @@ Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 �
 
 ## 12월 2일 마감 복원
 
-12월 2일 마감 리포트와 G4·G5의 정기 체크포인트 경로를 인식하는 최신 Git checkout을 사용합니다. 고정 데이터 revision에는 `drained` 원장, 105·106번의 160전이 종료 슬롯과 원본 HDF5, 각 40전이 정기 슬롯, 103·104번의 200전이 출발 원본이 들어 있습니다. 이 마감에는 새 시연의 예약과 레인별 시작점 승인이 없습니다. [12/2 리포트와 검토안](20261202-atlas-review.ko.md) · [최종 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/224068185ded3ca7e63be40564d23fca01aca1e8)
+최신 Git checkout에서 비공개 데이터셋 `main`을 복원합니다. 첫 복원에서 원격의 현재 SHA를 고정합니다. 12월 2일 저녁 마감의 확인 대상은 `drained` 원장과 107·108번의 240·212전이 종료 슬롯, HDF5, 40전이 정기 슬롯입니다. 다음 시연은 출발점과 방법을 승인한 뒤 배정합니다. [12월 2일 마감과 12월 3일 인계](20261202-atlas-review.ko.md#12월-2일-저녁-마감과-12월-3일-인계) · [비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/main)
 
 ```bash
-python3 participant/ops/atlas_clean_server.py restore --data-only --revision 224068185ded3ca7e63be40564d23fca01aca1e8
+python3 participant/ops/atlas_clean_server.py plan
+python3 participant/ops/atlas_clean_server.py restore --data-only
 python3 participant/ops/atlas_clean_server.py verify
 ```
 
-HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종료 원장과 두 시연의 해시·전이 수를 확인한 뒤 사용자 결정을 기다립니다. 실행 준비용 GPU와 터널을 나중에 구성할 때는 기존 비공개 Site에 새 원본을 연결합니다. 원장, 정기 슬롯, 백업은 Site와 독립적으로 복원할 수 있습니다. [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결)
+HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종료 원장과 두 시연의 해시·전이 수를 확인한 뒤 사용자 결정을 기다립니다. 실행 준비용 GPU와 터널을 나중에 구성할 때는 기존 비공개 Site에 새 원본을 연결합니다. 원장, 정기 슬롯, 백업은 Site와 독립적으로 복원할 수 있습니다. 105·106번은 15:58에 따로 마감한 1차 스냅샷에도 있습니다. [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결) · [1차 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/224068185ded3ca7e63be40564d23fca01aca1e8)
 
 ## 새 서버에서 실행
 
@@ -46,7 +47,7 @@ G3의 37·38번부터 실제 실행이 끝나면 마지막으로 확인한 로�
 
 전체 복원은 기존 `participant/ops/bootstrap.sh --install`로 NVIDIA/Docker 상태, 고정 Python 패키지, Codex CLI 0.166.0과 격리 actor 이미지, 공식 Isaac 빌드·자산 준비·스모크 테스트를 진행합니다. 스모크 테스트는 환경 점검용 물리 실행입니다. 새 dressing 시연은 `resume` 후부터 등록됩니다. Brev 이미지는 Ubuntu, NVIDIA 드라이버와 Container Toolkit, 동작하는 Docker, git, curl, xauth, flock, npm, ffmpeg/libx264를 갖춰야 합니다. 일반 Python 3와 venv를 사용할 수 있으면 uv가 없는 경우 로컬 도구 환경에 설치합니다. 필수 드라이버나 Docker 접근권한이 필요한 경우 아래 환경 가이드에서 해당 호스트 단계를 먼저 완료합니다. [공식 호스트 설치](../competition/SETUP.md) · [검증한 사양](atlas-environment.json)
 
-행동 모델과 독립 판독·오프라인 분석은 저장소의 **GPT‑6.2‑Astra ultra** 설정을 사용합니다. 개발용 Codex의 도구 목록과 별개로, 런타임이 쓰는 로봇 동작 예시·성공 및 실패 증거는 `output/atlas/skills.json`에 복원됩니다. 고정한 블록 조건과 카드 ID는 `campaign.json`, 다음 가설은 `analyst.json`과 `analyst/block-*.json`, 복원 연습 증거는 `output/atlas-practice/`에 있습니다. 새 Codex 세션은 저장소 `AGENTS.md`와 복원된 원장에서 다음 회차의 문맥을 얻습니다.
+클린 서버에서 로봇 조작, 독립 영상 판독, 오프라인 분석은 기본적으로 **GPT‑6.2 Sol Ultra**(`gpt-6.2-sol`, 추론 강도 `ultra`)를 사용합니다. 개발용 Codex의 도구 목록과 별개로, 런타임이 쓰는 로봇 동작 예시·성공 및 실패 증거는 `output/atlas/skills.json`에 복원됩니다. 고정한 블록 조건과 카드 ID는 `campaign.json`, 다음 가설은 `analyst.json`과 `analyst/block-*.json`, 복원 연습 증거는 `output/atlas-practice/`에 있습니다. 새 Codex 세션은 저장소 `AGENTS.md`와 복원된 원장에서 다음 회차의 문맥을 얻습니다.
 
 ## 사용자가 재개를 요청했을 때
 
@@ -64,11 +65,11 @@ python3 participant/ops/atlas_clean_server.py resume
 python3 participant/ops/atlas_clean_server.py connect
 ```
 
-관제실 원본·HTTPS 터널과 종료 갤러리 게시 서비스를 설치합니다. 갤러리 게시 자격이 없는 새 호스트에서는 소유자 서비스 토큰 입력을 요청합니다. 기존 개인 Site의 `PHYRC_ORIGIN_URL`과 `PHYRC_ORIGIN_KEY`를 새 호스트의 터널·키로 연결하고 비공개 배포하면 기존 휴대폰 주소에서 새 서버를 볼 수 있습니다. 사이트 소유자 권한이 필요한 이 단계는 HF 인증과 별도입니다. 시크릿 값은 서비스 비밀 관리 기능에서 입력합니다. [관제실 접속과 터널 전환](atlas-observatory.ko.md#클린-서버와-https-연결)
+관제실 원본·HTTPS 터널과 종료 갤러리 게시 서비스를 설치합니다. 갤러리 게시 자격이 없는 새 호스트에서는 소유자 서비스 토큰 입력을 요청합니다. 기존 개인 Site의 `PHYRC_ORIGIN`과 `PHYRC_ORIGIN_KEY`를 새 호스트의 터널·키로 연결하고 비공개 배포하면 기존 휴대폰 주소에서 새 서버를 볼 수 있습니다. 사이트 소유자 권한이 필요한 이 단계는 HF 인증과 별도입니다. 시크릿 값은 서비스 비밀 관리 기능에서 입력합니다. [관제실 접속과 터널 전환](atlas-observatory.ko.md#클린-서버와-https-연결)
 
 ## 중간 상태 복원 검증
 
-`phyrc-atlas-restore-practice.timer`는 2분마다 독립 카메라 검사를 통과해 저장된 중간 상태를 확인합니다. 검증할 후보가 여러 개면 가장 진전된 단계를 선택합니다. 전용 시뮬레이터에서 복원 후 90 제어 틱을 안정화하고, 원래 지지하던 손의 5스텝 리프트와 2스텝 이완을 실행합니다. GPT-6.2-Astra ultra가 원래 장면과 세 복원 장면에서 같은 접촉이 유지되는지 판독합니다. 기준 자세에서 병진 오차 20 mm 이내, 회전 오차 5도 이내, 파지 명령 일치, 시험할 집게마다 상향 변위 1 mm 이상, 두 카메라 이상의 지지 증거를 모두 확인할 때 `validated`로 기록합니다.
+`phyrc-atlas-restore-practice.timer`는 2분마다 독립 카메라 검사를 통과해 저장된 중간 상태를 확인합니다. 검증할 후보가 여러 개면 가장 진전된 단계를 선택합니다. 전용 시뮬레이터에서 복원 후 90 제어 틱을 안정화하고, 원래 지지하던 손의 5스텝 리프트와 2스텝 이완을 실행합니다. 기본 판독 모델은 GPT‑6.2 Sol Ultra이며, 원래 장면과 세 복원 장면에서 같은 접촉이 유지되는지 확인합니다. 기준 자세에서 병진 오차 20 mm 이내, 회전 오차 5도 이내, 파지 명령 일치, 시험할 집게마다 상향 변위 1 mm 이상, 두 카메라 이상의 지지 증거를 모두 확인할 때 `validated`로 기록합니다.
 
 결과와 원본·복원·리프트·이완의 5분할 JPEG는 `output/atlas-practice/<run>/<gate>-<step>/`에 남습니다. 각 상태의 검증 결과는 한 번 기록하고, 기술 오류에 한해 자동으로 두 번 더 시도합니다. 복원 연습은 좌우 새 시연의 점수·시드·학습 승인 통계에서 제외합니다. GPU 여유 메모리 16 GiB, 호스트 여유 메모리 18 GiB 또는 CPU 여유가 부족하면 다음 검사로 미룹니다.
 
@@ -78,7 +79,7 @@ python3 participant/ops/atlas_clean_server.py connect
 
 자동 작업은 복원된 원장의 `collection_window.deadline_at`과 `output/atlas/drain.json`을 시작 전과 매 물리 명령 전에 확인합니다. 창 종료나 드레인 이후에는 이미 전달한 명령의 응답까지 기록하고 `stopped_by_window`로 마감합니다. 모델 판독·QC·백업은 확보한 자료로 마칠 수 있습니다. 다음 날 수동 재생 명령을 실행할 때는 이전 수집 창의 종료 시각에 구애받지 않습니다.
 
-검증된 상태부터 GPT-6.2-Astra ultra가 다음 한 단계만 연습합니다. 두 카메라에서 기존 접촉을 확인한 뒤 2~5스텝 시험과 중립 2스텝을 실행합니다. 독립 검토기가 새 단계 유지에 동의하면 즉시 마감하며 접촉 시험은 최대 4개 결정·28전이입니다. 손 앞으로 먼 거리를 이송할 때만 최초 3회에 6~12스텝의 준비 이동을 허용하고 마지막 2~5스텝에서 검증합니다. 이 경우에도 전체 한도는 4개 결정·49전이입니다. 원래 7/105에서 파생된 130스텝 상태는 첫 연습에서 양쪽 리프트를 5스텝 실행하고 2스텝 안정화한 뒤 `opening_lifted`를 세 카메라에서 확인했습니다. 실제 동작은 `next-opening_lifted/actions.json`, 모든 카메라 프레임은 `frames/`, 전수 QC를 거친 RGB-D·행동 HDF5는 `rollout/`에 보관합니다. 연습에서 획득한 새 슬롯은 `earned-<gate>-<hash>/report.json`에서 별도로 독립 복원 검사를 통과해야 다음 단계 출발에 쓰입니다.
+검증된 상태부터 기본 조작 모델인 GPT‑6.2 Sol Ultra가 다음 한 단계만 연습합니다. 두 카메라에서 기존 접촉을 확인한 뒤 2~5스텝 시험과 중립 2스텝을 실행합니다. 독립 검토기가 새 단계 유지에 동의하면 즉시 마감하며 접촉 시험은 최대 4개 결정·28전이입니다. 손 앞으로 먼 거리를 이송할 때만 최초 3회에 6~12스텝의 준비 이동을 허용하고 마지막 2~5스텝에서 검증합니다. 이 경우에도 전체 한도는 4개 결정·49전이입니다. 원래 7/105에서 파생된 130스텝 상태는 첫 연습에서 양쪽 리프트를 5스텝 실행하고 2스텝 안정화한 뒤 `opening_lifted`를 세 카메라에서 확인했습니다. 실제 동작은 `next-opening_lifted/actions.json`, 모든 카메라 프레임은 `frames/`, 전수 QC를 거친 RGB-D·행동 HDF5는 `rollout/`에 보관합니다. 연습에서 획득한 새 슬롯은 `earned-<gate>-<hash>/report.json`에서 별도로 독립 복원 검사를 통과해야 다음 단계 출발에 쓰입니다.
 
 클린 서버에서 HF 복원과 초기 환경 설정 후 다음 명령으로 이 7전이를 같은 슬롯에서 다시 실행할 수 있습니다. 기존 기록과 분리된 `output/atlas-practice-replays/`에 실제 재생 프레임·종료 패드 오차를 남깁니다. 이미 연습 중이면 단일 실행 잠금으로 `practice_busy`가 표시됩니다.
 

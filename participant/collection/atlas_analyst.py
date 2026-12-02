@@ -12,9 +12,9 @@ import time
 
 from participant.collection.atlas import GATES, MILESTONES, wrist_side_status
 from participant.collection.atlas_skills import read_events
+from participant.ops.atlas_recipes import ANALYST_PROVENANCE, HYPOTHESES, has_analyst_provenance
 
-MODEL, EFFORT = 'gpt-6.2-astra', 'ultra'
-from participant.ops.atlas_recipes import HYPOTHESES
+ORIGIN, MODEL, EFFORT = ANALYST_PROVENANCE
 
 FACTORS = {key: ((spec[0], 'transport_support') if spec[0] == 'carried_to_hands' else (spec[0],))
            for key, spec in HYPOTHESES.items()}
@@ -163,7 +163,7 @@ def validated_report(output, result, campaign=None):
     output = Path(output)
     try:
         if (result.get('schema') != 'atlas-offline-analyst-v1' or result.get('status') != 'ready'
-                or result.get('origin') != 'astra_ultra' or (result.get('model'), result.get('effort')) != (MODEL, EFFORT)
+                or not has_analyst_provenance(result)
                 or result.get('model_attempted') is not True or type(result.get('basis_block')) is not int):
             return False
         factor = result['hypothesis_id']
@@ -240,7 +240,7 @@ def analyze(output, campaign, basis_block, *, timeout=105, model_call=infer):
             with tempfile.TemporaryDirectory(prefix='atlas-offline-analyst-') as tmp:
                 result,details = model_call(digest,images,output_schema(good,bad),timeout,Path(tmp)/'review')
                 proposal = validated(result,digest,good,bad)
-            origin='astra_ultra'
+            origin=ORIGIN
         except Exception as exc:
             details=dict(error_type=type(exc).__name__, reason=str(exc)[:240])
     else:

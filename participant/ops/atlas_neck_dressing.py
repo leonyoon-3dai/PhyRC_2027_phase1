@@ -12,6 +12,7 @@ from participant.collection import atlas_forearm_draw as forearm, atlas_skills, 
 from participant.collection.atlas import CAMERAS
 from participant.collection.boundary import validate_action
 from participant.collection.codex_actor import ActorError
+from participant.ops import atlas_branch_campaign as campaign
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
 
 
@@ -1645,13 +1646,17 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
 
 
 def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
-    from participant.ops import atlas_branch, atlas_r1_hem_regrasp as hem
+    from participant.ops import atlas_branch, atlas_plan_hold, atlas_r1_hem_regrasp as hem
 
     if source.get('display_step_offset') != 0 or report.get('display_step_offset') != 0:
         raise ValueError('The coordinated hem trials start at displayed transition zero')
     geometry = source['source_r0_rear_geometry']
     neutral = np.zeros((2,9),dtype=np.float32)
-    reposition = source.get('source_guidance_phase')=='r1_left_front_regrasp'
+    reposition = source.get('source_guidance_phase')==campaign.LEFT_FRONT_REGRASP_PHASE
+    probe = {campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE: 'r1_lift',
+             campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE: 'r0_clearance'}.get(source.get('source_guidance_phase'))
+    r0_probes = r1_probes = 0
+    r1_access = False
     view_phases = ()
     phase = hem.APPROACH
     if reposition:
@@ -1667,6 +1672,9 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
     directive = {}
     r0_due, r0_failed = False, 0
     remaining_yaw = None
+    feedback_checked, feedback_records = set(), {}
+    reviewed_feedback = ()
+    feedback_review = 0
     report.update(r0_rear_geometry=geometry,working_phase=phase,working_robot=1,
                   next_review_step=next_review,operator_working_baseline='both_elbows',
                   feedback_before_close=False,autonomous_active_transitions=0,autonomous_neutral_transitions=0)
@@ -1675,8 +1683,15 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
         practice.write(folder/'actions.json',actions)
         gates.write_report(folder,report,on_update)
 
-    def review(stage, reference, kind):
+    def current_notes(step):
+        return atlas_plan_hold.live_frame_notes(folder, step, checked=feedback_checked, valid=feedback_records)
+
+    def review(stage, reference, kind, notes=None):
+        nonlocal reviewed_feedback
         step = sim.observation_step
+        if notes is None:
+            notes = current_notes(step)
+        reviewed_feedback = tuple(note['id'] for note in notes)
         report.update(activity='independent_review',working_phase=stage,working_robot=1)
         publish()
         began = time.monotonic()
@@ -1684,7 +1699,8 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
         try:
             reviewer = practice.make_actor(folder/f'hem-{kind}-{step:06d}')
             observe = view.observe_reposition if stage in view_phases else hem.observe_target
-            result = observe(folder,reviewer,obs,phase=stage,previous_panel=reference)
+            options = {'probe': probe} if probe and stage == hem.APPROACH else {}
+            result = observe(folder,reviewer,obs,phase=stage,previous_panel=reference,feedback_notes=notes,**options)
         except (ActorError,TimeoutError,TimeoutExpired) as exc:
             report['last_autonomous_review_error'] = dict(step=step,error=str(exc))
             return {}
@@ -1700,6 +1716,9 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
                         source_support=retained,verified_support=retained,source_anchor_lost=lost,
                         contact_issue=issue,working_landmark=result.get('observed','unconfirmed'),
                         fabric_slack=result['slack'],reviewer_wall_s=round(time.monotonic()-began,3))
+        if notes:
+            evidence['operator_feedback_ids'] = list(reviewed_feedback)
+            report['last_live_feedback_review'] = dict(step=step, notes=notes)
         report['r1_hem_target_review'] = evidence
         if kind == 'periodic':
             item = actions[-1]
@@ -1722,6 +1741,13 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
     while True:
         practice.check_window()
         start = sim.observation_step
+        notes = current_notes(start)
+        if tuple(note['id'] for note in notes) != reviewed_feedback:
+            feedback_review += 1
+            reference = before_close if before_close is not None else folder/'frames'/f'{boundary:06d}.jpg'
+            directive = review(phase,reference,f'feedback-{feedback_review:04d}',notes)
+            if result := hazard(directive):
+                return result
         if reposition and phase==view.YAW:
             target = directive.get('head_target') or {}
             aligned = view.head_aligned(target)
@@ -1746,11 +1772,21 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
         r0 = None
         r0_route = directive.get('r0_route')
         last_orbit = report.get('last_r0_guidance_motion',source.get('source_guidance_motion',{}))
-        retain_prior_orbit = (phase in (hem.APPROACH,*view_phases) and r0_route=='unclear' and directive.get('slack')=='slack'
+        retain_prior_orbit = (not probe and phase in (hem.APPROACH,*view_phases) and r0_route=='unclear' and directive.get('slack')=='slack'
                              and directive.get('anchor_retained') and last_orbit.get('verified_direction') is True)
+        if probe=='r0_clearance' and r0_probes and directive.get('r1_corridor_improved') is True:
+            r1_access = True
+        r0_allowed = not probe or (probe=='r0_clearance' and phase==hem.APPROACH and not r1_access and r0_probes<2)
+        r1_close = not probe or (probe=='r1_lift' and bool(r1_probes)) or r1_access
+        r1_approach = (not probe or (probe=='r1_lift' and not r1_probes and directive.get('axis')=='lift'
+                                     and directive.get('sign')==1)
+                       or (probe=='r0_clearance' and r1_access and not r1_probes
+                           and directive.get('r1_corridor_improved') is True))
         docking = directive.get('contact')=='between_open_pads' or directive.get('purpose')=='close'
-        if (phase != hem.VERIFY and not docking and r0_failed < 2 and (r0_route=='clear' or retain_prior_orbit)
-                and directive.get('slack')!='taut' and directive.get('fabric_motion')!='bunched'):
+        slack_ok = (directive.get('slack') in ('slack', 'gently_straightened') if probe
+                    else directive.get('slack')!='taut')
+        if (r0_allowed and phase != hem.VERIFY and not docking and r0_failed < 2 and (r0_route=='clear' or retain_prior_orbit)
+                and slack_ok and directive.get('fabric_motion')!='bunched'):
             try:
                 r0 = _clockwise_rear_action(geometry,obs,alternate=retain_prior_orbit or bool(r0_failed))
             except ValueError as exc:
@@ -1766,13 +1802,13 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
                                                  angular_rate=rates['BASE_ANGULAR_RATE'],remaining_yaw_deg=remaining_yaw,
                                                  smaller=bool(view_state['failed_pulses']))
                         execute_phase = phase
-                elif phase==hem.APPROACH and directive.get('purpose')=='close':
+                elif phase==hem.APPROACH and r1_close and directive.get('purpose')=='close':
                     action,plan = hem.candidate(geometry,obs,hem.CLOSE,directive)
                     execute_phase = hem.CLOSE
                     close_step = start
                     before_close = folder/'frames'/f'{start:06d}.jpg'
                     verify_at = start+plan['minimum_capture_transitions']
-                elif (phase==hem.VERIFY and directive.get('capture_missed') and directive.get('route')=='clear'
+                elif (phase==hem.VERIFY and verify_at is None and directive.get('capture_missed') and directive.get('route')=='clear'
                       and abs(float(obs['simulation_time_s'])-directive['simulation_time_s'])<=1e-6):
                     action = neutral.copy()
                     action[1,8] = -1.
@@ -1781,7 +1817,8 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
                 elif phase==hem.PULL:
                     action,plan = hem.candidate(geometry,obs,phase,directive,r0_action=r0)
                     execute_phase = phase
-                elif phase==hem.APPROACH and (not r0_due or r0 is None) and directive.get('purpose')=='approach':
+                elif (phase==hem.APPROACH and r1_approach and (not r0_due or r0 is None)
+                      and directive.get('purpose')=='approach'):
                     action,plan = hem.candidate(geometry,obs,phase,directive)
                     execute_phase = phase
             except ValueError as exc:
@@ -1830,6 +1867,15 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
             publish()
             return 'lost' if not atlas_skills.closed_grips(obs)[0] else 'uncertain'
 
+        probe_review_due = False
+        if probe and np.any(action[0]):
+            r0_probes += 1
+            probe_review_due = True
+        if probe and plan['purpose']=='approach':
+            r1_probes += 1
+            probe_review_due = True
+        if probe:
+            report['initial_motion_probe'] = dict(profile=probe,r0_pulses=r0_probes,r1_pulses=r1_probes)
         if np.any(action[0]):
             orbit = _measured_clockwise_rear(report,before,obs)
             item['r0_orbit_motion'] = orbit
@@ -1875,9 +1921,10 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
             slot = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
             report['review_slots'].append(slot)
             item['review_slot'] = slot
-        if view_review_due or step==verify_at or periodic and (phase!=hem.VERIFY or verify_at is None):
-            reference = before_close if before_close is not None else folder/'frames'/f'{boundary:06d}.jpg'
-            kind = 'periodic' if periodic else 'left-arm-view' if view_review_due else 'capture'
+        if probe_review_due or view_review_due or step==verify_at or periodic and (phase!=hem.VERIFY or verify_at is None):
+            reference_step = start if probe_review_due else boundary
+            reference = before_close if before_close is not None else folder/'frames'/f'{reference_step:06d}.jpg'
+            kind = 'periodic' if periodic else 'initial-probe' if probe_review_due else 'left-arm-view' if view_review_due else 'capture'
             recent = review(phase,reference,kind)
             if result := hazard(recent):
                 return result
@@ -1956,7 +2003,9 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     if autonomous:
         if not (crown_guidance and crown_continue and not view_first and not verified_approach):
             raise ValueError('Autonomous guidance requires the resumed R0-only dressing profile')
-        if source.get('source_guidance_phase') in ('r1_blue_hem_regrasp','r1_left_front_regrasp'):
+        if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
+                                                   campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,
+                                                   campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE):
             return _run_coordinated_hem(folder,source,sim,obs,report,actions,on_update)
         return _run_autonomous_guidance(folder,source,sim,obs,report,actions,on_update)
     side_regrasp=report.get('outward_side_regrasp') is True

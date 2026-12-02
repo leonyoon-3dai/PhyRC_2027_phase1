@@ -24,31 +24,61 @@ def _check_stop(folder):
     practice.check_window()
 
 
-def _observations(folder,step,digest,checked,valid):
+def _collect_observations(folder,step,digest,checked,valid):
     # Registrations are content-addressed directories published via atomic rename. Skip unrelated images.
     for path in (practice.OUT/feedback.BASE).glob('*'):
         if not feedback.SHA.fullmatch(path.name) or path.name in checked:
             continue
-        checked.add(path.name)
         try:
             head=json.loads((path/'record.json').read_bytes())
-            if (head.get('run_id')!=folder.name or head.get('phase')!='suffix' or head.get('step')!=step
-                    or head.get('frame_sha256')!=digest):
+            same_run = isinstance(head,dict) and head.get('run_id')==folder.name and head.get('phase')=='suffix'
+            note_step = head.get('step') if same_run else None
+            if digest is None and type(note_step) is int and note_step>step:
+                continue  # The next acknowledged boundary can still make this frame eligible.
+            checked.add(path.name)
+            if type(note_step) is not int or not 0<=note_step<=step:
+                continue
+            if digest is not None and (note_step!=step or head.get('frame_sha256')!=digest):
                 continue
             row=feedback.validate_record(path)
+            if not isinstance(row.get('created_at'),str) or not row['created_at']:
+                continue
+            if digest is None:
+                frame=feedback.frame_path(practice.OUT,folder.name,note_step,'suffix')
+                if sha256(frame)!=row['frame_sha256']:
+                    continue
             valid[row['id']]=row
         except (OSError,ValueError,KeyError,TypeError):
+            checked.add(path.name)
             continue
+
+
+def _active_notes(rows):
+    replaced={row.get('supersedes') for row in rows}
+    active=sorted((row for row in rows if row['id'] not in replaced),key=lambda r:(r['created_at'],r['id']))
+    return active[-4:]
+
+
+def _observations(folder,step,digest,checked,valid):
+    _collect_observations(folder,step,digest,checked,valid)
     signature=hashlib.sha256(''.join(sorted(valid)).encode()).hexdigest()
-    replaced={row.get('supersedes') for row in valid.values()}
-    active=sorted((row for k,row in valid.items() if k not in replaced),key=lambda r:(r['created_at'],r['id']))
-    notes=[dict(id=r['id'],side=r['side'],observation=r['observation'][:1200]) for r in active[-4:]]
+    notes=[dict(id=r['id'],side=r['side'],observation=r['observation'][:1200]) for r in _active_notes(valid.values())]
     return signature,notes
 
 
 def frame_notes(folder, step):
     frame=feedback.frame_path(practice.OUT,folder.name,step,'suffix')
     return _observations(folder,step,sha256(frame),set(),{})[1]
+
+
+def live_frame_notes(folder,step,*,checked=None,valid=None):
+    """Read same-run suffix observations grounded at or before the acknowledged step."""
+    checked = set() if checked is None else checked
+    valid = {} if valid is None else valid
+    _collect_observations(folder,step,None,checked,valid)
+    eligible = [row for row in valid.values() if row['run_id']==folder.name and row['step']<=step]
+    return [dict(id=r['id'],side=r['side'],observation=r['observation'][:1200],step=r['step'],
+                 frame_sha256=r['frame_sha256']) for r in _active_notes(eligible)]
 
 
 def _review(folder,evaluate):

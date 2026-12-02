@@ -104,7 +104,7 @@ def reconstruct(*, derived=False):
                   source_kind='pilot2_stabilized_descendant' if derived else 'pilot2_historical_replay',
                   source_run=RUN, gate=GATE, settled_step=STEP, attempt=attempt, status='running',
                   exact_physics_checkpoint=False, fresh_evaluation=False, evaluation_enabled=False,
-                  training_approval='unreviewed', model=practice.DEFAULT_MODEL, effort='ultra',
+                  training_approval='unreviewed', model=practice.REVIEW_MODEL, effort='ultra',
                   opened_utc=practice.now(), resources_before=room, work_directory=work.relative_to(practice.OUT).as_posix())
     practice.write(path, report)
     try:

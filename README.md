@@ -41,7 +41,7 @@
 
 ## Dressing Atlas collection
 
-**December 2, 2026.** G4 covers Atlas 71–78. G5 starts at Atlas 79 and runs through Atlas 106 in this review. Atlas 105 and 106 each closed with 160 new transitions and passed full capture QC. R0 retained the same fold in both runs. R1 stayed open while the cloth and raised arm obscured the planned route. The next collection awaits operator review and approval. [December 2 closeout and proposed next trials (한국어)](docs/active/20261202-atlas-review.ko.md)
+**December 2, 2026.** G4 covers Atlas 71–78 and G5 covers Atlas 79–108 in this review. Atlas 107 and 108 closed with 240 and 212 new transitions respectively, both with full capture QC. GPT‑6.2 Sol Ultra handled manipulation and independent camera review. R0 retained the yellow fold in both runs, and R1 stayed open. The next starting point and approach await operator approval. [December 2 closeout and December 3 handoff (한국어)](docs/active/20261202-atlas-review.ko.md)
 
 G1 preserves Pilot 1–45. G2 contains Atlas runs completed before the December 1 paired restart, including the earlier fresh and checkpoint attempts. G3 covered Atlas 33–70 and numbered each pair by round and lane. In round 001, the left lane replayed Atlas 26 from reset through transition 239 and the right lane restored its transition 203 physics slot. New actions started at local step zero. Each lane kept its verified endpoint when both advanced. If only one advanced, both inherited that endpoint. If neither advanced, both retried their respective sources. [December 1 experiment log (한국어)](docs/active/20261201-atlas-review.ko.md)
 

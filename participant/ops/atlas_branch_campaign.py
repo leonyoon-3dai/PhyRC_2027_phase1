@@ -30,6 +30,8 @@ FIXED_BASE_REAR_ARM_PHASE = 'r0_fixed_base_rear_arm'
 REAR_ORBIT_PHASE = 'r0_clockwise_rear_orbit'
 BLUE_HEM_REGRASP_PHASE = 'r1_blue_hem_regrasp'
 LEFT_FRONT_REGRASP_PHASE = 'r1_left_front_regrasp'
+FIXED_BASE_BLUE_HEM_PROBE_PHASE = 'r1_fixed_base_blue_hem_probe'
+BLUE_HEM_VIEW_CLEARANCE_PHASE = 'r0_blue_hem_view_clearance'
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -63,6 +65,12 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0106-a01': dict(lane='right', previous='atlas-demo0104-a01', donor='atlas-demo0104-a01', step=200,
         path='atlas-branches/review-slots/atlas-demo0104-a01-step-000200-for-0106-a01.json',
         phase=LEFT_FRONT_REGRASP_PHASE, periodic_source=True, source_display_step=200),
+    'atlas-demo0107-a01': dict(lane='left', previous='atlas-demo0105-a01', donor='atlas-demo0103-a01', step=200,
+        path='atlas-branches/review-slots/atlas-demo0103-a01-step-000200-for-0107-a01.json',
+        phase=FIXED_BASE_BLUE_HEM_PROBE_PHASE, periodic_source=True, source_display_step=200),
+    'atlas-demo0108-a01': dict(lane='right', previous='atlas-demo0106-a01', donor='atlas-demo0104-a01', step=200,
+        path='atlas-branches/review-slots/atlas-demo0104-a01-step-000200-for-0108-a01.json',
+        phase=BLUE_HEM_VIEW_CLEARANCE_PHASE, periodic_source=True, source_display_step=200),
 }
 
 
