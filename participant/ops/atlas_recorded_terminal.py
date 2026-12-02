@@ -13,7 +13,7 @@ from participant.collection.codex_actor import SOL_MODEL
 
 from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.ops import atlas_branch_source as sources, atlas_restore_practice as practice
-from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_CONTINUOUS_LOWER_PAIR,
+from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_CONTINUOUS_LOWER_PAIR, R0_FASTER_ORBIT_PAIR,
                                                    R0_LOWER_PAIR, R0_LOWER_RETRY, R0_LOWER_RETRY_RUN,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, REAR_ORBIT_PHASE)
 
@@ -238,7 +238,7 @@ FINAL_HANDOFFS = {
                  f"operator-select-terminal-{target.removeprefix('atlas-demo')}.json",
                  Path(AUTONOMOUS_GUIDANCE_STARTS[profile['donor']]['path']), profile['step'])
         for target,profile in (R0_LOWER_PAIR | {R0_LOWER_RETRY_RUN: R0_LOWER_RETRY} | R0_CONTINUOUS_LOWER_PAIR
-                               | {R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE}).items()
+                               | {R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE} | R0_FASTER_ORBIT_PAIR).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1032,6 +1032,47 @@ def pending_rear_orbit_after_lower_boundary(report, actions, episode):
                 source_last_reviewed_step=40,source_orbit_dress_over_head=True)
 
 
+def checked_orbit_speed_boundary(report, actions, episode=None):
+    """Check the native 400-transition settled R0 anchor before changing pace."""
+    from participant.ops import atlas_branch
+
+    profile=next(item for item in R0_FASTER_ORBIT_PAIR.values() if item['donor']==report['run_id'])
+    step=profile['step']
+    slots=[item for item in report['review_slots'] if item.get('step')==step]
+    at_boundary=[item for item in actions if item.get('settled_step')==step and 'applied_action' in item]
+    if len(slots)!=1 or slots[0].get('slot_sha256')!=profile['slot_sha256'] or len(at_boundary)!=1:
+        raise ValueError('Missing the approved physical 400-transition orbit checkpoint')
+    slot,item=slots[0],at_boundary[0]
+    review=item.get('independent_review') or {}
+    motion=item.get('measured_motion') or {}
+    command=np.asarray(item.get('applied_action'))
+    start,end=item.get('start_step'),item.get('action_end_step')
+    if (item.get('review_slot')!=slot or type(start) is not int or type(end) is not int
+            or not 0<=start<end<step or item.get('phase')!=REAR_ORBIT_PHASE
+            or command.shape!=(2,9) or not np.isclose(np.linalg.norm(command[0,:2]),.05,rtol=0,atol=1e-6)
+            or np.any(command[0,2:]) or np.any(command[1])
+            or motion.get('alternate_tangent') is not True or motion.get('verified_direction') is not True
+            or review.get('review_kind')!='neck_dressing' or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or review.get('settled_step')!=step or review.get('review_span')!=[step-40,step]
+            or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
+            or review.get('route') not in ('clear','unclear') or review.get('contact_issue') in ('unsafe','slipped_wrist')
+            or not {'overview','robot_0_wrist'} <= set(review.get('views',()))):
+        raise ValueError('The first 400-transition orbit checkpoint lacks its retained R0 anchor review')
+    atlas_branch.review_slot_members(practice.OUT,report['run_id'],report['source_group'],slot)
+    if episode is not None and (not np.all(episode['next_obs/gripper_close_command'][start:step].reshape(-1,2)==[True,False])
+                                or not matches_native_settle(episode,item,start,end,step,expected_grips=(True,False))):
+        raise ValueError('The 400-transition orbit checkpoint differs from its native action and settling')
+    return slot,item
+
+
+def pending_faster_orbit_boundary(report, actions, episode):
+    slot,item=checked_orbit_speed_boundary(report,actions,episode)
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
+                display_step_offset=0,source_display_step=slot['step'],source_guidance_phase=REAR_ORBIT_PHASE,
+                source_last_reviewed_step=slot['step'],source_orbit_dress_over_head=True,source_orbit_speed_scale=1.10,
+                source_guidance_motion=dict(item['measured_motion'],phase=item['phase'],step=slot['step'],settled=True))
+
+
 def lower_reconstruction_evidence(out, profile):
     run=profile['previous']
     folder=out/'atlas-continuations'/run
@@ -1136,6 +1177,7 @@ def _continuity_evidence(out,run,*,selection=None):
     orbit_view=final_target in PENDING_ORBIT_VIEW_TARGETS
     blue_regrasp=final_target in PENDING_BLUE_REGRASP_TARGETS
     continuous_lower=R0_CONTINUOUS_LOWER_PAIR.get(final_target)
+    faster_orbit=R0_FASTER_ORBIT_PAIR.get(final_target)
     rear_orbit_after_lower=final_target==R0_REAR_ORBIT_RUN
     native_lower=continuous_lower and not continuous_lower.get('reconstruct_r0_lower')
     hem_lower=(R0_LOWER_RETRY if final_target==R0_LOWER_RETRY_RUN else R0_LOWER_PAIR.get(final_target)
@@ -1162,6 +1204,8 @@ def _continuity_evidence(out,run,*,selection=None):
         pending_check,phase,worker,profile=pending_continuous_lower_boundary,None,0,'r0_approach_and_lower'
     elif rear_orbit_after_lower:
         pending_check,phase,worker,profile=pending_rear_orbit_after_lower_boundary,'r0_arm_lower',0,'r0_approach_and_lower'
+    elif faster_orbit:
+        pending_check,phase,worker,profile=pending_faster_orbit_boundary,None,0,'r0_approach_and_lower'
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1227,7 +1271,7 @@ def _continuity_evidence(out,run,*,selection=None):
         raise ValueError('Automatic handoff requires the closed 200-transition cap and its exact same-lane parent')
     if pending_check and (report.get('activity')!='closed' or report.get('neck_dressing') is not True
                           or report.get(profile) is not True or report.get('working_robot')!=worker
-                          or not (pending_guidance or hem_lower or native_lower) and report.get('working_phase')!=phase
+                          or not (pending_guidance or hem_lower or native_lower or faster_orbit) and report.get('working_phase')!=phase
                           or pending_orbit and report.get('clockwise_left_shoulder') is not True
                           or report.get('verified_end_source')):
         raise ValueError('Pending cold review requires the exact closed neck dressing phase')
@@ -1249,6 +1293,9 @@ def _continuity_evidence(out,run,*,selection=None):
         if (closure!=('operator_feedback','continuous_r0_lower_operator_feedback') or report.get('error') is not None
                 or report.get('source_continuous_r0_lower') is not True or report.get('r0_crown_continue') is not True):
             raise ValueError('The R0 rear orbit requires the closed operator-feedback descent terminal')
+    elif faster_orbit:
+        if not controlled_stop or report.get('r0_crown_continue') is not True:
+            raise ValueError('The faster orbit requires the closed, drained 400-transition parent')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -1328,6 +1375,15 @@ def _continuity_evidence(out,run,*,selection=None):
                 or (report.get('terminal_slot') or {}).get('sha256')!=R0_REAR_ORBIT_SOURCE['slot_sha256']
                 or type(feedback_step) is not int or sha256(folder/'frames'/f'{feedback_step:06d}.jpg')!=feedback.get('frame_sha256')):
             raise ValueError('The orbit source differs from the approved left terminal, feedback or inherited geometry')
+    if faster_orbit and (
+            base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get('source_orbit_dress_over_head') is not True or not base.get('source_r0_rear_geometry')
+            or base.get('source_guidance_phase')!=REAR_ORBIT_PHASE or report.get('source_guidance_phase')!=REAR_ORBIT_PHASE
+            or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry') or report.get('review_every_transitions')!=40
+            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or (report.get('terminal_slot') or {}).get('sha256')!=faster_orbit['slot_sha256']):
+        raise ValueError('The faster orbit source differs from the selected 400 terminal or its inherited geometry')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -1335,6 +1391,8 @@ def _continuity_evidence(out,run,*,selection=None):
     data=_terminal_evidence(out,number,run,step,slot_hash,parent.as_posix(),parent_hash,continuity=True,request=request,
                             pending_check=pending_check)
     if rear_orbit_after_lower:
+        data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
+    if faster_orbit:
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
     if pending_wrist:
         if report['plan_hold'].get('frame_sha256')!=data['source_frame_sha256']:

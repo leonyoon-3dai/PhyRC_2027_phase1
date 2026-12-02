@@ -561,6 +561,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_reconstruct_r0_lower'] = selection['source_reconstruct_r0_lower'] = True
         if guided.get('orbit_dress_over_head'):
             child['source_orbit_dress_over_head'] = selection['source_orbit_dress_over_head'] = True
+        if 'orbit_speed_scale' in guided:
+            child['source_orbit_speed_scale'] = selection['source_orbit_speed_scale'] = guided['orbit_speed_scale']
     if operator_lower_retry:
         child['source_operator_r0_lower'] = selection['source_operator_r0_lower'] = True
     if same_source or operator_lower_retry:
@@ -644,7 +646,7 @@ def request_r0_lower_retry():
                                    approved_run_ids=approved,lane_requests={**hold.get('lane_requests',{}),profile['lane']:request}))
 
 
-def request_continuous_r0_lower_pair():
+def request_drained_pair(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
 
     data=read(LEDGER)
@@ -663,7 +665,7 @@ def request_continuous_r0_lower_pair():
     requests=dict(hold.get('lane_requests',{}))
     approved=list(hold.get('approved_run_ids',[]))
     verification=dict(data,operator_branch_sources=list(data.get('operator_branch_sources',[])))
-    for target,profile in branches.R0_CONTINUOUS_LOWER_PAIR.items():
+    for target,profile in profiles.items():
         lane=profile['lane']
         row=rows[lane]
         if row['run_id']!=profile['previous'] or row['status']!='waiting_peer' or branches.used_run_id(data,OUT,target):
@@ -671,7 +673,7 @@ def request_continuous_r0_lower_pair():
         source=select_final_terminal(target).relative_to(OUT).as_posix()
         request=dict(after_run=row['run_id'],run_id=target,source=source,method=row['continuation_method'],
                      r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,
-                     guidance='Operator requests continued small R0 descents and review every 40 transitions until feedback.')
+                     guidance=guidance)
         if stage_independent_lane(verification,row,request) is row:
             raise ValueError(f'{lane} cannot stage the approved successor')
         requests[lane]=request
@@ -682,6 +684,16 @@ def request_continuous_r0_lower_pair():
     if not next_window:
         write(request_path,dict(id=uuid.uuid4().hex,requested_at=stamp(),mode='until_feedback',
                                 duration_minutes=None,deadline_at=None,resume_from=window['id']))
+
+
+def request_continuous_r0_lower_pair():
+    request_drained_pair(branches.R0_CONTINUOUS_LOWER_PAIR,
+                         'Operator requests continued small R0 descents and review every 40 transitions until feedback.')
+
+
+def request_faster_r0_rear_orbit_pair():
+    request_drained_pair(branches.R0_FASTER_ORBIT_PAIR,
+                         'Continue the verified clockwise route at the approved slightly faster speed, with R1 open and the existing R0 grip.')
 
 
 def request_r0_rear_orbit_pair():
@@ -1840,6 +1852,8 @@ def main():
                            help='Stage the drained left/right pair for continued R0 lowering until intervention')
     migration.add_argument('--stage-r0-rear-orbit', action='store_true',
                            help='Start 113/114 clockwise from the selected closed descent boundaries')
+    migration.add_argument('--stage-faster-r0-rear-orbit', action='store_true',
+                           help='Stage 115/116 from each exact 400-transition terminal for the faster clockwise orbit')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1893,6 +1907,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'R0 rear orbit evidence is missing')
         print('Atlas 113/114 approved from the selected descent slots.')
+        return
+    if args.stage_faster_r0_rear_orbit:
+        try:
+            request_faster_r0_rear_orbit_pair()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The faster orbit terminal evidence is missing')
+        print('Atlas 115/116 staged from their respective 400 terminals. Resume the drained collection to launch.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

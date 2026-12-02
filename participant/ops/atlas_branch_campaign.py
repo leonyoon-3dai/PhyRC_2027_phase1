@@ -65,6 +65,16 @@ R0_REAR_ORBIT_RIGHT_SOURCE = dict(lane='right',previous='atlas-demo0112-a01',don
     path='atlas-branches/review-slots/atlas-demo0112-a01-step-000044-for-0114-a01.json',
     phase=REAR_ORBIT_PHASE,periodic_source=True,source_display_step=44,orbit_dress_over_head=True,
     slot_sha256='13a7093a612a1983d3d3b4a8d5166c26406abd928a89d64617f2f3a09683b8d6')
+R0_FASTER_ORBIT_PAIR = {
+    'atlas-demo0115-a01': dict(lane='left',previous='atlas-demo0113-a01',donor='atlas-demo0113-a01',step=400,
+        path='atlas-branches/continuity/atlas-demo0113-a01-for-0115-a01.json',
+        phase=REAR_ORBIT_PHASE,source_display_step=400,orbit_dress_over_head=True,orbit_speed_scale=1.10,
+        slot_sha256='2bda8e4589b51b5f02ce2a107a76d0b8a48ab1c0d9f12f27bbdc8e66b750f075'),
+    'atlas-demo0116-a01': dict(lane='right',previous='atlas-demo0114-a01',donor='atlas-demo0114-a01',step=400,
+        path='atlas-branches/continuity/atlas-demo0114-a01-for-0116-a01.json',
+        phase=REAR_ORBIT_PHASE,source_display_step=400,orbit_dress_over_head=True,orbit_speed_scale=1.10,
+        slot_sha256='21518975351a462e6561575374f454d6d652c97d928f9139c2d0a9103e534dcf'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -109,6 +119,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_CONTINUOUS_LOWER_PAIR,
     R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE,
     R0_REAR_ORBIT_RIGHT_RUN: R0_REAR_ORBIT_RIGHT_SOURCE,
+    **R0_FASTER_ORBIT_PAIR,
 }
 
 
@@ -176,6 +187,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_continuous_r0_lower') is True)!=(profile.get('continuous_r0_lower') is True)
             or (source.get('source_reconstruct_r0_lower') is True)!=(profile.get('reconstruct_r0_lower') is True)
             or (source.get('source_orbit_dress_over_head') is True)!=(profile.get('orbit_dress_over_head') is True)
+            or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')):

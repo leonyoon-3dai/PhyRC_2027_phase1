@@ -624,13 +624,15 @@ class CrownLeadTests(unittest.TestCase):
                     self.assertGreater(report['r0_fixed_base_total_drift']['r1_base_drift_mm'],0.)
 
     def test_clockwise_rear_orbit_recovers_weak_motion_and_reacts_only_at_review(self):
-        for first_slack in ('taut', 'unconfirmed'):
-            with self.subTest(first_slack=first_slack):
+        for first_slack, speed_scale in (('taut', 1.), ('unconfirmed', 1.), ('unconfirmed', 1.10)):
+            with self.subTest(first_slack=first_slack, speed_scale=speed_scale):
                 flags = dict(r0_crown_lead=True, r0_crown_continue=True, r0_approach_and_lower=True,
                              r0_autonomous_review=True, display_step_offset=0)
                 geometry = {'center_world_xy': [0., 0.], 'rear_world_xy': [0., .4]}
                 source = dict(flags, source_group='group', source_guidance_phase=neck.GUIDE_ORBIT,
                               source_r0_rear_geometry=geometry)
+                if speed_scale != 1.:
+                    source.update(source_orbit_dress_over_head=True, source_orbit_speed_scale=speed_scale)
                 report = dict(flags, max_transitions=None, review_every_transitions=40, save_review_slots=True,
                               acknowledged_steps=0, source_check={'anchor_retained': True, 'anchor_robot': 0})
                 sim = Mock(observation_step=0)
@@ -661,7 +663,10 @@ class CrownLeadTests(unittest.TestCase):
 
                 def review(_folder, previous, step, _item, grips, _phase, worker, **options):
                     self.assertEqual((grips, worker), ([True, False], 0))
-                    self.assertEqual(options, {'anchor_robot': 0, 'autonomous': True, 'clockwise_orbit': True})
+                    expected = {'anchor_robot': 0, 'autonomous': True, 'clockwise_orbit': True}
+                    if speed_scale != 1.:
+                        expected['over_head'] = True
+                    self.assertEqual(options, expected)
                     checks.append(('review', step, previous))
                     return dict(anchor_retained=True, source_anchor_lost=False, contact_issue='stable',
                                 route='unclear' if step==40 else 'blocked', fabric_motion='unchanged',
@@ -679,6 +684,8 @@ class CrownLeadTests(unittest.TestCase):
                 actor.invoke.assert_not_called()
                 hold.assert_not_called()
                 first, alternate = actions[:2]
+                self.assertAlmostEqual(np.linalg.norm(first['applied_action']), .075*speed_scale)
+                self.assertAlmostEqual(np.linalg.norm(alternate['applied_action']), .05*speed_scale)
                 self.assertFalse(first['measured_motion']['verified_direction'])
                 self.assertFalse(first['measured_motion']['alternate_tangent'])
                 self.assertTrue(alternate['measured_motion']['verified_direction'])
@@ -689,6 +696,28 @@ class CrownLeadTests(unittest.TestCase):
                 self.assertGreater(report['r0_clockwise_orbit_totals']['radial_change_mm'], 0.)
                 after_first_review = next(a for a in actions if a['start_step']==40)
                 self.assertEqual(after_first_review['phase'], neck.GUIDE_SETTLE if first_slack=='taut' else neck.GUIDE_ORBIT)
+
+    def test_faster_clockwise_resume_inherits_the_preceding_smaller_tangent(self):
+        flags = dict(r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,
+                     r0_autonomous_review=True,display_step_offset=0)
+        geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[0.,.4]}
+        source = dict(flags,source_group='group',source_guidance_phase=neck.GUIDE_ORBIT,
+                      source_r0_rear_geometry=geometry,source_orbit_dress_over_head=True,
+                      source_orbit_speed_scale=1.10,source_guidance_motion={'alternate_tangent':True})
+        report = dict(flags,max_transitions=None,review_every_transitions=40,save_review_slots=True,
+                      source_check={'anchor_retained':True,'anchor_robot':0})
+        obs = dict(base_pose_world=[[-1.,0.,0.,1.,0.,0.,0.],[1.,0.,0.,1.,0.,0.,0.]],
+                   gripper_close_command=[True,False])
+        sim = Mock(observation_step=0)
+        sim.dispatch.side_effect = neck.practice.WindowClosed('stop after inspecting first command')
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),self.assertRaises(neck.practice.WindowClosed)):
+            neck.run_decisions(Path(tmp),source,Mock(),sim,obs,report,[])
+
+        action = np.asarray(sim.dispatch.call_args.args[1]['action'])
+        previous = neck._clockwise_rear_action(geometry,obs,alternate=True)
+        np.testing.assert_allclose(action,previous*1.10,rtol=1e-6)
+        self.assertAlmostEqual(np.linalg.norm(action),.055)
 
     def test_autonomous_resume_measures_real_pulses_and_reviews_at_displayed_40s(self):
         for offset, phase, turn_hint, first_review in ((8, neck.GUIDE_LOWER, None, 'clear'),

@@ -1330,6 +1330,10 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     phase = source.get('source_guidance_phase') or source.get('source_r0_resume_phase')
     clockwise_orbit = phase == GUIDE_ORBIT
     over_head = clockwise_orbit and source.get('source_orbit_dress_over_head') is True
+    orbit_speed_scale = source.get('source_orbit_speed_scale', 1.)
+    if type(orbit_speed_scale) not in (float, int) or orbit_speed_scale not in (1., 1.10) or (
+            orbit_speed_scale != 1. and not over_head):
+        raise ValueError('Clockwise speed must match the approved overhead dressing profile')
     orbit_lift_pending = False
     r1_orbit_view = source.get('source_r1_orbit_view') is True
     continued_orbit = clockwise_orbit and (r1_orbit_view or source.get('target_run') in atlas_recorded_terminal.PENDING_ORBIT_RESUME_TARGETS)
@@ -1344,8 +1348,9 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     if turn_sign is not None and (type(turn_sign) is not int or turn_sign not in (-1, 1)):
         raise ValueError('The saved turn recovery has an invalid signed direction')
     turn_retried = turn_sign is not None
-    orbit_alternate = False
-    orbit_outward = False
+    inherited_orbit = source.get('source_guidance_motion') or {}
+    orbit_alternate = orbit_speed_scale != 1. and inherited_orbit.get('alternate_tangent') is True
+    orbit_outward = orbit_speed_scale != 1. and inherited_orbit.get('outward_correction') is True
     orbit_initial_settle = gates.SETTLE if continued_orbit and source.get('source_terminal_action_unsettled') is True else 0
     view_phase = R1_ORBIT_TRANSLATE if r1_orbit_view else None
     view_due = bool(view_phase)
@@ -1370,6 +1375,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     report.update(r0_rear_geometry=geometry,working_phase=phase,working_robot=0,next_review_step=review_step,
                   feedback_before_close=False,operator_working_baseline='both_elbows',autonomous_active_transitions=0,
                   autonomous_neutral_transitions=0,source_guidance_phase=phase)
+    if orbit_speed_scale != 1.:
+        report['source_orbit_speed_scale'] = orbit_speed_scale
     if 'source_guidance_motion' in source:
         report['source_guidance_motion'] = source['source_guidance_motion']
     if 'source_r1_parked' in source:
@@ -1442,6 +1449,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             count = min(orbit_initial_settle if initial_orbit_settle else 20,remaining)
             if initial_orbit_settle:
                 reason = '출발 직전 동작의 잔류 움직임이 가라앉도록 먼저 중립 전이를 적용합니다.'
+        if execute_phase == GUIDE_ORBIT and orbit_speed_scale != 1.:
+            action[0,:2] *= orbit_speed_scale
         if execute_phase == GUIDE_ORBIT and orbit_lift_pending:
             action[0,3] = .02
             count = min(count, 2)
@@ -1661,7 +1670,7 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                                       and evidence.get('fabric_slack')=='slack'
                                       and latest_orbit.get('verified_direction') is True
                                       and latest_orbit.get('settled_step',0)>boundary)
-                    if retained_slack:
+                    if retained_slack and orbit_speed_scale == 1.:
                         orbit_alternate = False
                         orbit_outward = False
                     else:

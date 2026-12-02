@@ -235,6 +235,8 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_reconstruct_r0_lower']=True
                 if profile.get('orbit_dress_over_head'):
                     source['source_orbit_dress_over_head']=True
+                if 'orbit_speed_scale' in profile:
+                    source['source_orbit_speed_scale']=profile['orbit_speed_scale']
                 completed=[dict(row,status='closed')]
                 if not periodic:
                     source['terminal_record']='terminal'
@@ -264,6 +266,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_continuous_r0_lower'),profile.get('continuous_r0_lower'))
                     self.assertEqual(staged.get('source_reconstruct_r0_lower'),profile.get('reconstruct_r0_lower'))
                     self.assertEqual(staged.get('source_orbit_dress_over_head'),profile.get('orbit_dress_over_head'))
+                    self.assertEqual(staged.get('source_orbit_speed_scale'),profile.get('orbit_speed_scale'))
                     self.assertEqual(staged['display_step_offset'],0)
                     if periodic and donor!=previous:
                         completed[-1]['step']=step-1
@@ -286,6 +289,11 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_initial_r0_lower=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if 'orbit_speed_scale' in profile:
+                        atlas.write(out/relative,dict(source,source_orbit_speed_scale=1.2))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('initial_r0_lower') or 'orbit_speed_scale' in profile:
                         atlas.write(out/relative,dict(source,slot_sha256='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
