@@ -991,7 +991,7 @@ def _dispatch(sim, action, count, report, item, *, settling):
 
 
 def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=None, autonomous=False,
-            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False):
+            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False):
     from participant.ops import atlas_branch, atlas_plan_hold
 
     fields = dict(support=_enum('both', 'anchor_only', 'lost', 'unclear'), views=_views(),
@@ -1031,6 +1031,10 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
                    'Report rearward or down_clear only for observed cloth movement, bunched if compaction worsens, '
                    'unchanged for a stable edge, and unconfirmed when occlusion prevents comparison. '
                    'A static grip or changed robot pose does not establish cloth movement.')
+    if lowering:
+        prompt += (' Compare the result of small downward R0 lift pulses. Note any new contact of the gripper, '
+                   'arm, or fabric with the wearer, visible snag or tension, and any shift of the held fold. '
+                   'Use blocked or unsafe for concrete visible evidence and unclear when a view is obscured.')
     if clockwise_orbit or fixed_base_arm:
         prompt += (' Compare visible folds, curvature and straightening between the same held fold and wearer. '
                    'Describe visible slack or tautness with the current wrist and geometry views. '
@@ -1647,7 +1651,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         publish(save_actions=True)
 
 
-def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish, *, operator_approved=False):
+def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish, *, operator_approved=False,
+                       replaying=False):
     """Lower the restored R0 once, then independently review the settled fold."""
     practice.check_window()
     steps = 2
@@ -1655,9 +1660,10 @@ def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish, *, ope
     if operator_approved:
         commands = {robot: dict.fromkeys(named_actions.CHANNELS, 0.) for robot in named_actions.ROBOTS}
         commands['robot_0']['lift'] = -ARM_LOWER_LIMIT
+        evidence = ('110번의 첫 하강 명령을 재현합니다.' if replaying else
+                    '운영자가 오버뷰에서 머리 위 공간을 확인하고 짧은 R0 하강을 승인했습니다.')
         decision = dict(purpose='adjust', worker=0, steps=steps, action=commands, views=['overview'],
-                        support='anchor_only', route='operator_approved',
-                        evidence='운영자가 오버뷰에서 머리 위 공간을 확인하고 짧은 R0 하강을 승인했습니다.')
+                        support='anchor_only', route='operator_approved', evidence=evidence)
         item.update(model=None, effort=None, operator_authorized=True)
         report['operator_r0_lower'] = True
     else:
@@ -1731,6 +1737,118 @@ def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish, *, ope
         return stop(proof['evidence'], lost=proof['source_anchor_lost'])
     publish()
     return obs, None
+
+
+def _run_repeated_arm_lower(folder, source, actor, sim, obs, report, actions, on_update):
+    """Continue the operator's bounded R0 descent until feedback or a visible obstruction."""
+    from participant.ops import atlas_branch, atlas_plan_hold
+
+    report.update(source_continuous_r0_lower=True, autonomous_active_transitions=0,
+                  autonomous_neutral_transitions=0, lower_review_origin=0)
+
+    def publish():
+        practice.write(folder/'actions.json',actions)
+        gates.write_report(folder,report,on_update)
+
+    if source.get('source_reconstruct_r0_lower') is True:
+        archived = source['source_reconstruction']
+        obs, result = _initial_arm_lower(folder,actor,sim,obs,report,actions,publish,operator_approved=True,replaying=True)
+        if result:
+            return result
+        step = sim.observation_step
+        drift = practice.pose_change(archived['reference_pose'],obs)
+        report['reconstructed_lower_pose_drift'] = drift
+        if step != archived['step'] or not practice.within_pose_limit(drift):
+            raise RuntimeError('Replayed descent did not match the recorded settled 110 boundary')
+        report.update(activity='independent_review', working_phase=ARM_LOWER_CHECK)
+        publish()
+        comparison = atlas_branch.review_neck_restore(
+            folder/'reconstructed-lower-reviewer',
+            [practice.OUT/archived['source_frame'], folder/'frames'/f'{step:06d}.jpg'],
+            open_gripper_orbit=False, notes=(), r0_crown_continue=True)
+        report['reconstructed_lower_comparison'] = comparison
+        if not comparison.get('anchor_retained'):
+            report.update(closure_reason='reconstructed_lower_anchor_unconfirmed', closure_evidence=comparison['evidence'])
+            publish()
+            return 'uncertain'
+        report.update(lower_review_origin=step, activity='saving_review_slot')
+        publish()
+        report['reconstructed_lower_slot'] = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
+
+    boundary = sim.observation_step
+    start_z = float(_r0_world_pad(obs)[2])
+    next_review = boundary + AUTONOMOUS_CADENCE
+    report.update(next_review_step=next_review, working_phase=ARM_LOWER, working_robot=0)
+    publish()
+    neutral = np.zeros((2,9),dtype=np.float32)
+    action = neutral.copy()
+    action[0,3] = -ARM_LOWER_LIMIT/2
+    steps = 2
+    action = validate_action(action,steps)
+    checked, valid = set(), {}
+
+    def finish_on_feedback(note):
+        report.update(closure_reason='continuous_r0_lower_operator_feedback', closure_evidence=note['observation'],
+                      operator_plan_feedback=note)
+        publish()
+        return 'operator_feedback'
+
+    def wait_on_contact(reason):
+        def accept_note():
+            note = report['plan_hold']['operator_feedback'][-1]
+            return dict(outcome='continue',evidence=note['observation'],cue=note)
+
+        reply = atlas_plan_hold.reassessment_hold(folder,report,sim,reason,accept_note,publish,operator_only=True)
+        return finish_on_feedback(reply['cue'])
+
+    while True:
+        practice.check_window()
+        step = sim.observation_step
+        notes = atlas_plan_hold.live_frame_notes(folder,step,checked=checked,valid=valid)
+        if notes:
+            return finish_on_feedback(notes[-1])
+        if atlas_skills.closed_grips(obs) != [True, False]:
+            return wait_on_contact('R0 또는 R1 그리퍼 상태가 바뀌어 하강을 멈췄습니다.')
+        item = dict(index=len(actions),start_step=step,phase=ARM_LOWER,model=None,effort=None,operator_authorized=True,
+                    decision=dict(worker=0,steps=steps,purpose='continuous_r0_lower'))
+        actions.append(item)
+        report.update(decision_count=len(actions), activity='executing_action', working_phase=ARM_LOWER)
+        publish()
+        before_z = float(_r0_world_pad(obs)[2])
+        obs, active = _dispatch(sim,action,steps,report,item,settling=False)
+        if not active:
+            raise RuntimeError('R0 pulse did not reach its native acknowledgement')
+        obs, active = _dispatch(sim,neutral,gates.SETTLE,report,item,settling=True)
+        if not active:
+            raise RuntimeError('R0 pulse did not reach its settled acknowledgement')
+        report['autonomous_active_transitions'] += steps
+        report['autonomous_neutral_transitions'] += gates.SETTLE
+        z = float(_r0_world_pad(obs)[2])
+        delta_mm = 1000*(z-before_z)
+        item['r0_pad_vertical_change_mm'] = round(delta_mm,3)
+        report['continued_r0_descent_mm'] = round(1000*(start_z-z),3)
+        step = sim.observation_step
+        periodic = step==next_review
+        if periodic:
+            report['activity'] = 'saving_review_slot'
+            publish()
+            slot = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
+            item['review_slot'] = slot
+            report['review_slots'].append(slot)
+        if periodic or not delta_mm < -.15:
+            report.update(activity='independent_review', working_phase=ARM_LOWER_CHECK)
+            publish()
+            proof = _review(folder,boundary,step,item,atlas_skills.closed_grips(obs),ARM_LOWER_CHECK,0,
+                            anchor_robot=0,lowering=True)
+            item['independent_review'] = report['last_review'] = proof
+            if periodic:
+                boundary, next_review = step, next_review+AUTONOMOUS_CADENCE
+                report['next_review_step'] = next_review
+            publish()
+            if (not proof['anchor_retained'] or proof['route'] in ('blocked','unsafe')
+                    or not delta_mm < -.15):
+                return wait_on_contact(proof['evidence'])
+        publish()
 
 
 def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update, *, actor=None):
@@ -2097,6 +2215,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     if autonomous:
         if not (crown_guidance and crown_continue and not view_first and not verified_approach):
             raise ValueError('Autonomous guidance requires the resumed R0-only dressing profile')
+        if source.get('source_continuous_r0_lower') is True:
+            return _run_repeated_arm_lower(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
                                                    campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,
                                                    campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE):

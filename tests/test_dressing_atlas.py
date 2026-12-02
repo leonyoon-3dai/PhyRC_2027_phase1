@@ -229,12 +229,16 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_display_step']=profile['source_display_step']
                 if profile.get('initial_r0_lower'):
                     source['source_initial_r0_lower']=True
+                if profile.get('continuous_r0_lower'):
+                    source['source_continuous_r0_lower']=True
+                if profile.get('reconstruct_r0_lower'):
+                    source['source_reconstruct_r0_lower']=True
                 completed=[dict(row,status='closed')]
                 if not periodic:
                     source['terminal_record']='terminal'
                 if donor!=previous:
                     completed.append(dict(run_id=donor,lane=lane,status='closed',step=step,qc=True,
-                                          terminal_slot=dict(saved=True,step=step,sha256='b'*64)))
+                                          terminal_slot=dict(saved=True,step=step,sha256=source_hash)))
                 if reused:
                     source.update(source_reused_start=profile['reused_path'],
                                   source_reused_start_sha256='c'*64)
@@ -255,6 +259,8 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_display_step'),profile.get('source_display_step'))
                     self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
                     self.assertEqual(staged.get('source_initial_r0_lower'),profile.get('initial_r0_lower'))
+                    self.assertEqual(staged.get('source_continuous_r0_lower'),profile.get('continuous_r0_lower'))
+                    self.assertEqual(staged.get('source_reconstruct_r0_lower'),profile.get('reconstruct_r0_lower'))
                     self.assertEqual(staged['display_step_offset'],0)
                     if periodic and donor!=previous:
                         completed[-1]['step']=step-1

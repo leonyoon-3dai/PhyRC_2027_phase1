@@ -70,7 +70,7 @@ CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:0
                                r'0097-a01-for-0101-a01|0098-a01-for-0102-a01|'
                                r'0101-a01-for-0101-a02|0102-a01-for-0102-a02|'
                                r'0101-a02-for-0103-a01|0102-a02-for-0104-a01|'
-                               r'0107-a01-for-0109-a0[12]|0108-a01-for-0110-a01|'
+                               r'0107-a01-for-0109-a0[12]|0108-a01-for-011[02]-a01|0109-a02-for-0111-a01|'
                                r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
 PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
@@ -134,7 +134,9 @@ TERMINAL_SELECTIONS = ('output/atlas-continuations/atlas-demo0050-a01/operator-s
                        'output/atlas-continuations/atlas-demo0102-a02/operator-select-terminal-0104-a01.json',
                        'output/atlas-continuations/atlas-demo0107-a01/operator-select-terminal-0109-a01.json',
                        'output/atlas-continuations/atlas-demo0107-a01/operator-select-terminal-0109-a02.json',
-                       'output/atlas-continuations/atlas-demo0108-a01/operator-select-terminal-0110-a01.json')
+                       'output/atlas-continuations/atlas-demo0108-a01/operator-select-terminal-0110-a01.json',
+                       'output/atlas-continuations/atlas-demo0109-a02/operator-select-terminal-0111-a01.json',
+                       'output/atlas-continuations/atlas-demo0108-a01/operator-select-terminal-0112-a01.json')
 ORBIT_SOURCE_97 = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json'
 ORBIT_REUSED_START = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'
 OPERATOR_REVIEW_96 = 'output/atlas-continuations/atlas-demo0096-a01/operator-review-000040.json'
@@ -241,7 +243,8 @@ def terminal_members(root, run_id, record):
 
 def periodic_review_members(root, report_path, report):
     slots=report.get('review_slots',[])
-    if not slots and report.get('save_review_slots') is not True:
+    reconstructed=report.get('reconstructed_lower_slot')
+    if not slots and not reconstructed and report.get('save_review_slots') is not True:
         return {}
     from participant.ops.atlas_branch import review_slot_members
 
@@ -249,21 +252,27 @@ def periodic_review_members(root, report_path, report):
     cadence=report.get('review_every_transitions')
     limit=report.get('max_transitions')
     offset=report.get('display_step_offset',0)
+    origin=report.get('lower_review_origin',0)
     if (not re.fullmatch(RUN,run_id) or report_path!=f'output/atlas-continuations/{run_id}/report.json'
             or type(cadence) is not int or cadence<=0 or (limit is not None and type(limit) is not int)
             or type(offset) is not int or offset<0
+            or type(origin) is not int or origin not in (0,4)
+            or origin and (offset or run_id!='atlas-demo0112-a01' or cadence!=40)
             or report.get('r0_autonomous_review') is True and cadence!=40
             or offset and report.get('r0_autonomous_review') is not True
             or report.get('save_review_slots') is not True):
         raise ValueError('Invalid periodic checkpoint schedule')
     end=report['acknowledged_steps'] if limit is None else min(report['acknowledged_steps'],limit-1)
-    expected=list(range(cadence-offset%cadence,end+1,cadence))
+    expected=list(range(origin+cadence-offset%cadence,end+1,cadence))
     capped=(limit is not None and report.get('status')=='budget_exhausted' and report.get('closure_reason')=='operator_transition_limit'
             and report.get('acknowledged_steps')==limit)
     if [slot['step'] for slot in slots]!=(expected if capped else expected[:len(slots)]):
         raise ValueError(f'Periodic checkpoint order differs: {run_id}')
+    if (reconstructed and (origin!=4 or reconstructed.get('step')!=4 or end<4)
+            or origin and end>origin and not reconstructed):
+        raise ValueError(f'Reconstructed descent checkpoint differs: {run_id}')
     members={}
-    for slot in slots:
+    for slot in ([reconstructed] if reconstructed else []) + slots:
         evidence=review_slot_members(root/'output',run_id,report['source_group'],slot)
         members.update({path.relative_to(root).as_posix():digest for path,digest in evidence.items()})
     return members
@@ -496,6 +505,16 @@ def verify_recorded_sources(root, files, ledger_path):
                              f'{folder}/rollout/audit.hdf5':selected['source_audit_sha256']})
         if 'source_actions_sha256' in selected:
             evidence[f'{folder}/actions.json'] = selected['source_actions_sha256']
+        if selected.get('source_reconstruct_r0_lower') is True:
+            reconstructed=selected['source_reconstruction']
+            original='output/atlas-continuations/atlas-demo0110-a01'
+            frame=f'{original}/frames/000004.jpg'
+            if reconstructed.get('run_id')!='atlas-demo0110-a01' or reconstructed.get('step')!=4 or 'output/'+reconstructed.get('source_frame','')!=frame:
+                raise ValueError('Reconstructed descent source differs from the recorded right boundary')
+            evidence.update({f'{original}/report.json':reconstructed['report_sha256'],
+                             f'{original}/actions.json':reconstructed['actions_sha256'],
+                             f'{original}/rollout/policy.hdf5':reconstructed['policy_sha256'],
+                             frame:reconstructed['frame_sha256']})
         if selected.get('operator_request'):
             request = 'output/' + selected['operator_request']
             if request != f'{folder}/operator-close.json' or request not in FINAL_REQUESTS:

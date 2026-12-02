@@ -35,6 +35,44 @@ def crown_plan(purpose, steps=2):
 
 
 class HemProbeTests(unittest.TestCase):
+    def test_repeated_lower_saves_at_40_and_stops_at_operator_feedback(self):
+        sim = Mock(observation_step=0)
+        bases = np.array([[0.,0.,0.,1.,0.,0.,0.], [1.,0.,0.,1.,0.,0.,0.]])
+        pads = np.array([[0.,0.,1.2,1.,0.,0.,0.], [0.,0.,1.,1.,0.,0.,0.]])
+        actions = []
+        report = dict(review_slots=[])
+
+        def observe():
+            return dict(base_pose_world=bases,grasp_pose_base=pads.copy(),gripper_close_command=[True,False],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(_method, args):
+            command = np.asarray(args['action'])
+            if np.any(command):
+                self.assertEqual(np.argwhere(command != 0).tolist(), [[0,3]])
+                self.assertAlmostEqual(command[0,3], -.02)
+            pads[0,2] += .05*args['steps']*command[0,3]
+            sim.observation_step += args['steps']
+            return dict(active=True,observation=observe())
+
+        def feedback(_folder, step, **_kwargs):
+            return [{'observation':'충분합니다'}] if step == 40 else []
+
+        sim.dispatch.side_effect = dispatch
+        with (TemporaryDirectory() as tmp, patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),
+              patch.object(atlas_plan_hold,'live_frame_notes',side_effect=feedback),
+              patch.object(atlas_branch,'capture_review_slot',return_value={'step':40}) as checkpoint,
+              patch.object(neck,'_review',return_value={'anchor_retained':True,'route':'clear'}) as review):
+            result = neck._run_repeated_arm_lower(Path(tmp),{'source_group':'g'},Mock(),sim,observe(),report,actions,None)
+
+        self.assertEqual(result,'operator_feedback')
+        self.assertEqual(len(actions),10)
+        self.assertEqual(sim.observation_step,40)
+        self.assertEqual(report['review_slots'],[{'step':40}])
+        self.assertEqual(review.call_args.args[1:3],(0,40))
+        checkpoint.assert_called_once()
+
     def run_probe(self, guidance, proposal, *, stop_step, initial_lower=False, operator_approved=False):
         geometry = {'center_world_xy': [0., 0.], 'rear_world_xy': [0., .4]}
         source = dict(display_step_offset=0, source_group='group', source_guidance_phase=guidance,

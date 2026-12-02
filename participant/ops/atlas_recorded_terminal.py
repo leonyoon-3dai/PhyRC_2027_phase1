@@ -13,7 +13,8 @@ from participant.collection.codex_actor import SOL_MODEL
 
 from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.ops import atlas_branch_source as sources, atlas_restore_practice as practice
-from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_LOWER_PAIR, R0_LOWER_RETRY,
+from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_CONTINUOUS_LOWER_PAIR,
+                                                   R0_LOWER_PAIR, R0_LOWER_RETRY,
                                                    R0_LOWER_RETRY_RUN)
 
 
@@ -236,7 +237,7 @@ FINAL_HANDOFFS = {
         target: (profile['donor'], int(profile['donor'].removeprefix('atlas-demo').split('-')[0]), Path(profile['path']).stem,
                  f"operator-select-terminal-{target.removeprefix('atlas-demo')}.json",
                  Path(AUTONOMOUS_GUIDANCE_STARTS[profile['donor']]['path']), profile['step'])
-        for target,profile in (R0_LOWER_PAIR | {R0_LOWER_RETRY_RUN: R0_LOWER_RETRY}).items()
+        for target,profile in (R0_LOWER_PAIR | {R0_LOWER_RETRY_RUN: R0_LOWER_RETRY} | R0_CONTINUOUS_LOWER_PAIR).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -966,6 +967,58 @@ def pending_hem_lower_boundary(report, actions, episode):
                 source_r0_rear_geometry=report['r0_rear_geometry'])
 
 
+def checked_initial_lower(report, actions, episode, *, require_clear):
+    first = actions[0] if isinstance(actions,list) and actions else {}
+    review = report.get('initial_r0_lower_review') or {}
+    motion = report.get('arm_lower_motion') or {}
+    expected=np.zeros((2,9),dtype=np.float32)
+    expected[0,3]=-.04
+    native=episode['actions'][:4].reshape(-1,2,9)
+    grips=episode['next_obs/gripper_close_command'][:4].reshape(-1,2)
+    if (len(native)!=4 or first.get('phase')!='r0_arm_lower'
+            or (first.get('start_step'),first.get('action_end_step'),first.get('neutral_steps'),first.get('settled_step'))!=(0,2,2,4)
+            or not np.array_equal(np.asarray(first.get('applied_action'),dtype=np.float32),expected)
+            or not np.all(native[:2]==expected) or np.any(native[2:]) or not np.all(grips==[True,False])
+            or motion.get('settled_step')!=4 or not (motion.get('r0_lift_change_mm',0)<0)
+            or first.get('independent_review')!=review or review.get('settled_step')!=4
+            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
+            or review.get('contact_issue') in ('unsafe','slipped_wrist')
+            or review.get('route') not in (('clear',) if require_clear else ('clear','unclear'))):
+        raise ValueError('The first four transitions do not prove the recorded R0 descent and retained grip')
+
+
+def pending_continuous_lower_boundary(report, actions, episode):
+    checked_initial_lower(report,actions,episode,require_clear=False)
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
+                display_step_offset=0,source_display_step=4,source_guidance_phase=report['source_guidance_phase'],
+                source_r0_rear_geometry=report['r0_rear_geometry'])
+
+
+def lower_reconstruction_evidence(out, profile):
+    run=profile['previous']
+    folder=out/'atlas-continuations'/run
+    report_path,actions_path=folder/'report.json',folder/'actions.json'
+    policy=folder/'rollout/policy.hdf5'
+    frame=folder/'frames/000004.jpg'
+    report=practice.read(report_path)
+    qc=practice.read(folder/'rollout/validation.json')
+    if (report.get('run_id')!=run or report.get('activity')!='closed' or not report.get('finished_utc')
+            or report.get('source_run')!=profile['donor'] or report.get('source_step')!=profile['step']
+            or report.get('source_slot_sha256')!=profile['slot_sha256']
+            or report.get('source_guidance_phase')!=profile['phase'] or report.get('source_initial_r0_lower') is not True
+            or report.get('capture_qc') is not True or qc.get('quality_passed') is not True
+            or report.get('actions_sha256')!=sha256(actions_path) or qc['sha256'].get(policy.name)!=sha256(policy)):
+        raise ValueError('The recorded right-lane lowering prefix is missing or changed')
+    with h5py.File(policy,'r') as h:
+        episode=h['data/demo_0']
+        checked_initial_lower(report,practice.read(actions_path),episode,require_clear=True)
+        pose=practice.recorded_pose({key:episode['next_obs'][key][3] for key in practice.POSE_FIELDS})
+    return dict(run_id=run,step=4,source_frame=frame.relative_to(out).as_posix(),reference_pose=pose,
+                frame_sha256=sha256(frame),actions_sha256=report['actions_sha256'],report_sha256=sha256(report_path),
+                policy_sha256=qc['sha256'][policy.name])
+
+
 def timeout_boundary(report, actions, episode, step):
     last=next((a for a in reversed(actions) if 'applied_action' in a and not a.get('held_without_motion')), {})
     recent=report.get('last_review') or {}
@@ -1045,7 +1098,10 @@ def _continuity_evidence(out,run,*,selection=None):
     orbit_resume=final_target in PENDING_ORBIT_RESUME_TARGETS
     orbit_view=final_target in PENDING_ORBIT_VIEW_TARGETS
     blue_regrasp=final_target in PENDING_BLUE_REGRASP_TARGETS
-    hem_lower=R0_LOWER_RETRY if final_target==R0_LOWER_RETRY_RUN else R0_LOWER_PAIR.get(final_target)
+    continuous_lower=R0_CONTINUOUS_LOWER_PAIR.get(final_target)
+    native_lower=continuous_lower and not continuous_lower.get('reconstruct_r0_lower')
+    hem_lower=(R0_LOWER_RETRY if final_target==R0_LOWER_RETRY_RUN else R0_LOWER_PAIR.get(final_target)
+               or (continuous_lower if not native_lower else None))
     pending_guided_orbit=final_target in PENDING_FIXED_BASE_TARGETS or orbit_resume or orbit_view or blue_regrasp
     pending_check=None
     if pending_retreat:
@@ -1064,6 +1120,8 @@ def _continuity_evidence(out,run,*,selection=None):
         pending_check,phase,worker,profile=(pending_guidance_terminal_boundary,None,0,'r0_approach_and_lower')
     elif pending_guided_orbit:
         pending_check,phase,worker,profile=pending_fixed_base_boundary,'r0_clockwise_rear_orbit',0,'r0_approach_and_lower'
+    elif native_lower:
+        pending_check,phase,worker,profile=pending_continuous_lower_boundary,None,0,'r0_approach_and_lower'
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1129,7 +1187,7 @@ def _continuity_evidence(out,run,*,selection=None):
         raise ValueError('Automatic handoff requires the closed 200-transition cap and its exact same-lane parent')
     if pending_check and (report.get('activity')!='closed' or report.get('neck_dressing') is not True
                           or report.get(profile) is not True or report.get('working_robot')!=worker
-                          or not (pending_guidance or hem_lower) and report.get('working_phase')!=phase
+                          or not (pending_guidance or hem_lower or native_lower) and report.get('working_phase')!=phase
                           or pending_orbit and report.get('clockwise_left_shoulder') is not True
                           or report.get('verified_end_source')):
         raise ValueError('Pending cold review requires the exact closed neck dressing phase')
@@ -1143,6 +1201,10 @@ def _continuity_evidence(out,run,*,selection=None):
     elif pending_lower:
         if not reviewed_timeout or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending arm-lower terminal requires the technical close after visual clearance')
+    elif native_lower:
+        if (closure!=('uncertain','initial_r0_lower_unconfirmed') or report.get('error') is not None
+                or report.get('operator_r0_lower') is not True or report.get('r0_crown_continue') is not True):
+            raise ValueError('Continued descent requires the exact prior operator descent terminal')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -1201,6 +1263,15 @@ def _continuity_evidence(out,run,*,selection=None):
             or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or (report.get('terminal_slot') or {}).get('sha256')!=hem_lower['slot_sha256']):
         raise ValueError('The selected hem terminal differs from its approved lane, model, geometry or physical slot')
+    if native_lower and (
+            base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get('source_operator_r0_lower') is not True or base.get('r0_autonomous_review') is not True
+            or report.get('source_guidance_phase')!=continuous_lower['phase'] or report.get('review_every_transitions')!=40
+            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or base.get('source_r0_rear_geometry')!=report.get('r0_rear_geometry')
+            or (report.get('terminal_slot') or {}).get('sha256')!=continuous_lower['slot_sha256']):
+        raise ValueError('The continued descent must retain the prior left terminal and lane settings')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -1307,6 +1378,10 @@ def _continuity_evidence(out,run,*,selection=None):
                     operator_selection_sha256=sha256(receipt_path) if frozen else None)
         if final_target==R0_LOWER_RETRY_RUN:
             data['source_operator_r0_lower']=True
+        if continuous_lower:
+            data['source_continuous_r0_lower']=True
+            if continuous_lower.get('reconstruct_r0_lower'):
+                data.update(source_reconstruct_r0_lower=True,source_reconstruction=lower_reconstruction_evidence(out,continuous_lower))
     if final_target==REAR_ORBIT_TARGET:
         prior_path=out/REAR_ORBIT_PRIOR
         prior=sources.read_source(prior_path)

@@ -61,6 +61,22 @@ class ContinuationEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'Periodic checkpoint order differs'):
                     backup.periodic_review_members(Path.cwd(),path,dict(report,review_slots=[{'step':41}]))
 
+    def test_reconstructed_descent_slot_is_separate_from_the_40_step_cadence(self):
+        from participant.ops import atlas_branch
+
+        run='atlas-demo0112-a01'
+        path=f'output/atlas-continuations/{run}/report.json'
+        report=dict(run_id=run,source_group='group',acknowledged_steps=84,review_every_transitions=40,
+                    lower_review_origin=4,r0_autonomous_review=True,save_review_slots=True,
+                    reconstructed_lower_slot={'step':4},review_slots=[{'step':44},{'step':84}])
+        with patch.object(atlas_branch,'review_slot_members',return_value={}) as members:
+            backup.periodic_review_members(Path.cwd(),path,report)
+            self.assertEqual([call.args[-1]['step'] for call in members.call_args_list],[4,44,84])
+        with self.assertRaisesRegex(ValueError,'Reconstructed descent checkpoint differs'):
+            backup.periodic_review_members(Path.cwd(),path,dict(report,reconstructed_lower_slot=None))
+        with self.assertRaisesRegex(ValueError,'Periodic checkpoint order differs'):
+            backup.periodic_review_members(Path.cwd(),path,dict(report,review_slots=[{'step':40}]))
+
     def test_step_40_operator_review_pins_both_exact_frames(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp)

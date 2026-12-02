@@ -555,6 +555,10 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         selection['prior_terminal_sha256']=terminal_slot['sha256']
         if guided.get('initial_r0_lower'):
             child['source_initial_r0_lower'] = selection['source_initial_r0_lower'] = True
+        if guided.get('continuous_r0_lower'):
+            child['source_continuous_r0_lower'] = selection['source_continuous_r0_lower'] = True
+        if guided.get('reconstruct_r0_lower'):
+            child['source_reconstruct_r0_lower'] = selection['source_reconstruct_r0_lower'] = True
     if operator_lower_retry:
         child['source_operator_r0_lower'] = selection['source_operator_r0_lower'] = True
     if same_source or operator_lower_retry:
@@ -636,6 +640,46 @@ def request_r0_lower_retry():
         approved.append(target)
     write(ATLAS/'defer-launch',dict(hold,reason=FEEDBACK_HOLD_REASON,independent_lanes=True,
                                    approved_run_ids=approved,lane_requests={**hold.get('lane_requests',{}),profile['lane']:request}))
+
+
+def request_continuous_r0_lower_pair():
+    from participant.ops.atlas_recorded_terminal import select_final_terminal
+
+    data=read(LEDGER)
+    window=data.get('collection_window',{})
+    if (not data.get('independent_lanes') or not DRAIN.exists() or not read(LIVE/'state.json').get('drained')
+            or window.get('status')!='drained' or window.get('mode')!='until_feedback'):
+        raise ValueError('Both lanes must finish draining the until-feedback collection')
+    hold=launch_hold() or {}
+    if hold and hold.get('reason')!=FEEDBACK_HOLD_REASON:
+        raise ValueError('The existing launch hold has a different purpose')
+    request_path=ATLAS/'window-request.json'
+    next_window=read(request_path)
+    if next_window and (next_window.get('resume_from')!=window['id'] or next_window.get('mode')!='until_feedback'):
+        raise ValueError('A different collection window is already pending')
+    rows={row['lane']:row for row in data['lanes']}
+    requests=dict(hold.get('lane_requests',{}))
+    approved=list(hold.get('approved_run_ids',[]))
+    verification=dict(data,operator_branch_sources=list(data.get('operator_branch_sources',[])))
+    for target,profile in branches.R0_CONTINUOUS_LOWER_PAIR.items():
+        lane=profile['lane']
+        row=rows[lane]
+        if row['run_id']!=profile['previous'] or row['status']!='waiting_peer' or branches.used_run_id(data,OUT,target):
+            raise ValueError(f'{lane} must be waiting at the exact prior closed run')
+        source=select_final_terminal(target).relative_to(OUT).as_posix()
+        request=dict(after_run=row['run_id'],run_id=target,source=source,method=row['continuation_method'],
+                     r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,
+                     guidance='Operator requests continued small R0 descents and review every 40 transitions until feedback.')
+        if stage_independent_lane(verification,row,request) is row:
+            raise ValueError(f'{lane} cannot stage the approved successor')
+        requests[lane]=request
+        if target not in approved:
+            approved.append(target)
+    write(ATLAS/'defer-launch',dict(hold,reason=FEEDBACK_HOLD_REASON,independent_lanes=True,
+                                   approved_run_ids=approved,lane_requests=requests))
+    if not next_window:
+        write(request_path,dict(id=uuid.uuid4().hex,requested_at=stamp(),mode='until_feedback',
+                                duration_minutes=None,deadline_at=None,resume_from=window['id']))
 
 
 def run_id(demo, attempt):
@@ -1051,7 +1095,12 @@ def project_continuation(row):
                     info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
                 elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
                     info['plan']='같은 천 파지를 유지하며 의자 바깥을 따라 시계 방향으로 착용자 등 뒤로 이동'
-                if row.get('source_initial_r0_lower'):
+                if row.get('source_continuous_r0_lower'):
+                    info['plan']='R0 짧은 하강 · 40전이마다 독립 판독 · 피드백 대기'
+                    descent=read(folder/'report.json').get('continued_r0_descent_mm')
+                    if type(descent) in (int,float):
+                        info['continued_r0_descent_mm']=descent
+                elif row.get('source_initial_r0_lower'):
                     info['plan']='같은 파지로 R0 높이를 소폭 낮추고 정착 확인 · '+info['plan']
             if state.get('neck_dressing_phase'):
                 info['neck_dressing_phase']=state['neck_dressing_phase']
@@ -1746,6 +1795,8 @@ def main():
                            help='Stage Atlas 109/110 from the exact 107/108 endpoints on a restored clean server')
     migration.add_argument('--stage-r0-lower-retry', action='store_true',
                            help='Approve Atlas 109-a02 from the same 107 terminal after the zero-motion prior attempt')
+    migration.add_argument('--stage-continuous-r0-lower', action='store_true',
+                           help='Stage the drained left/right pair for continued R0 lowering until intervention')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1785,6 +1836,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'Atlas 109 retry evidence is missing')
         print('Atlas 109-a02 operator retry requested.')
+        return
+    if args.stage_continuous_r0_lower:
+        try:
+            request_continuous_r0_lower_pair()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'Continued R0 lowering evidence is missing')
+        print('Atlas 111/112 staged for an until-feedback window. Resume the drained collection to launch.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
