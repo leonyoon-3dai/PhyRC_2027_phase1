@@ -991,7 +991,7 @@ def _dispatch(sim, action, count, report, item, *, settling):
 
 
 def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=None, autonomous=False,
-            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False):
+            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False,over_head=False):
     from participant.ops import atlas_branch, atlas_plan_hold
 
     fields = dict(support=_enum('both', 'anchor_only', 'lost', 'unclear'), views=_views(),
@@ -1005,6 +1005,8 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         fields['arm_recovery'] = _enum('small_reverse','none')
     if r1_orbit_view:
         fields['r1_head_view'] = _enum('grip_and_cloth','cloth_only','obstructed','unconfirmed')
+    if over_head:
+        fields['overhead_step'] = _enum('follow_arc','lift_once','head_through','unclear')
     continuing = autonomous or phase in (CROWN_CONTINUE, REAR_GUIDE, *ADJUSTMENT_PHASES, *CROWN_ROOM_PHASES, *GUIDE_PHASES)
     focus = ('check garment movement around the head and arms, visible clearance and changes in the drape. '
              if continuing else 'trace the actual V-neck, crown, neck and both shoulders. ')
@@ -1035,6 +1037,12 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         prompt += (' Compare the result of small downward R0 lift pulses. Note any new contact of the gripper, '
                    'arm, or fabric with the wearer, visible snag or tension, and any shift of the held fold. '
                    'Use blocked or unsafe for concrete visible evidence and unclear when a view is obscured.')
+    if over_head:
+        prompt += (' Trace the actual neckline while R0 guides it over the crown along its clockwise path toward '
+                   'the rear. Choose lift_once only if a short vertical lift of the held fold would help clear '
+                   'the crown, with visible slack, retained support and space above the fold and gripper. Choose '
+                   'head_through only if two geometry cameras show the head through the actual neckline. Choose '
+                   'follow_arc for a visible path around the crown and unclear when the route is obscured.')
     if clockwise_orbit or fixed_base_arm:
         prompt += (' Compare visible folds, curvature and straightening between the same held fold and wearer. '
                    'Describe visible slack or tautness with the current wrist and geometry views. '
@@ -1089,6 +1097,8 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         proof['arm_recovery'] = raw['arm_recovery'] if anchor and len(views & GEOMETRY_VIEWS)>=2 else 'none'
     if r1_orbit_view:
         proof['r1_head_view'] = raw['r1_head_view'] if grounded and 'robot_1_head' in views else 'unconfirmed'
+    if over_head:
+        proof['overhead_step'] = raw['overhead_step'] if grounded and len(views & GEOMETRY_VIEWS)>=2 else 'unclear'
     observed = raw['observed'] if grounded and len(views & GEOMETRY_VIEWS) >= 2 else 'unconfirmed'
     return dict(proof, review_kind='neck_dressing', model=result.get('model'), effort=result.get('effort'),
                 verdict='uncertain', gate='collar_at_crown',
@@ -1319,6 +1329,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     offset = report.get('display_step_offset')
     phase = source.get('source_guidance_phase') or source.get('source_r0_resume_phase')
     clockwise_orbit = phase == GUIDE_ORBIT
+    over_head = clockwise_orbit and source.get('source_orbit_dress_over_head') is True
+    orbit_lift_pending = False
     r1_orbit_view = source.get('source_r1_orbit_view') is True
     continued_orbit = clockwise_orbit and (r1_orbit_view or source.get('target_run') in atlas_recorded_terminal.PENDING_ORBIT_RESUME_TARGETS)
     fixed_base_arm = phase == GUIDE_FIXED_REAR
@@ -1430,6 +1442,11 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             count = min(orbit_initial_settle if initial_orbit_settle else 20,remaining)
             if initial_orbit_settle:
                 reason = '출발 직전 동작의 잔류 움직임이 가라앉도록 먼저 중립 전이를 적용합니다.'
+        if execute_phase == GUIDE_ORBIT and orbit_lift_pending:
+            action[0,3] = .02
+            count = min(count, 2)
+            orbit_lift_pending = False
+            reason = '영상에서 확인한 목둘레 여유를 따라 짧게 올리며 R0를 시계 방향으로 이동합니다.'
         if fixed_base_arm and (np.any(action[:,:3]) or np.any(action[1]) or action[0,-1]!=0
                                or np.count_nonzero(action)>1):
             raise RuntimeError('Fixed-base guidance must keep both bases, R1 and the grip commands zero')
@@ -1583,6 +1600,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 options['fixed_base_arm'] = True
             if r1_orbit_view:
                 options['r1_orbit_view'] = True
+            if over_head:
+                options['over_head'] = True
             evidence = _review(folder,boundary,review_step,item,[True,False],execute_phase,0,
                                anchor_robot=0,autonomous=True,**options)
         except (ActorError,TimeoutError,TimeoutExpired) as exc:
@@ -1623,11 +1642,20 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 fixed_stalled = False
             elif clockwise_orbit:
                 rear_angle = _clockwise_rear_angle(geometry,obs)
+                supported_route = evidence['anchor_retained'] and evidence['route']=='clear'
+                if (over_head and supported_route and evidence.get('overhead_step')=='head_through'
+                        and evidence.get('working_landmark') in ('neck_through','shoulders')):
+                    report.update(closure_reason='neck_through_visual',closure_evidence=evidence['evidence'])
+                    publish(save_actions=True)
+                    return 'neck_through_visual'
                 if (evidence.get('fabric_slack')=='taut' or evidence.get('fabric_motion')=='bunched'
                         or not 6.<rear_angle<=180.):
                     phase = GUIDE_SETTLE
+                    orbit_lift_pending = False
                 else:
                     phase = GUIDE_ORBIT
+                    orbit_lift_pending = (over_head and supported_route and evidence.get('overhead_step')=='lift_once'
+                                          and evidence.get('fabric_slack')=='slack')
                     latest_orbit = report.get('r0_guidance_motions',{}).get(GUIDE_ORBIT,{})
                     retained_slack = (continued_orbit and evidence['anchor_retained']
                                       and evidence.get('fabric_slack')=='slack'

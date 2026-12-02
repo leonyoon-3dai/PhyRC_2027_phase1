@@ -55,6 +55,16 @@ R0_CONTINUOUS_LOWER_PAIR = {
         path='atlas-branches/continuity/atlas-demo0108-a01-for-0112-a01.json',
         continuous_r0_lower=True,reconstruct_r0_lower=True),
 }
+R0_REAR_ORBIT_RUN = 'atlas-demo0113-a01'
+R0_REAR_ORBIT_SOURCE = dict(lane='left',previous='atlas-demo0111-a01',donor='atlas-demo0111-a01',step=68,
+    path='atlas-branches/continuity/atlas-demo0111-a01-for-0113-a01.json',phase=REAR_ORBIT_PHASE,source_display_step=68,
+    orbit_dress_over_head=True,
+    slot_sha256='c8dccda425b837214e210b0b2b11feff761001fe2120d0e8e6533d4e29c0e112')
+R0_REAR_ORBIT_RIGHT_RUN = 'atlas-demo0114-a01'
+R0_REAR_ORBIT_RIGHT_SOURCE = dict(lane='right',previous='atlas-demo0112-a01',donor='atlas-demo0112-a01',step=44,
+    path='atlas-branches/review-slots/atlas-demo0112-a01-step-000044-for-0114-a01.json',
+    phase=REAR_ORBIT_PHASE,periodic_source=True,source_display_step=44,orbit_dress_over_head=True,
+    slot_sha256='13a7093a612a1983d3d3b4a8d5166c26406abd928a89d64617f2f3a09683b8d6')
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -97,6 +107,8 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_LOWER_PAIR,
     R0_LOWER_RETRY_RUN: R0_LOWER_RETRY,
     **R0_CONTINUOUS_LOWER_PAIR,
+    R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE,
+    R0_REAR_ORBIT_RIGHT_RUN: R0_REAR_ORBIT_RIGHT_SOURCE,
 }
 
 
@@ -163,6 +175,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_operator_r0_lower') is True)!=(profile.get('operator_r0_lower') is True)
             or (source.get('source_continuous_r0_lower') is True)!=(profile.get('continuous_r0_lower') is True)
             or (source.get('source_reconstruct_r0_lower') is True)!=(profile.get('reconstruct_r0_lower') is True)
+            or (source.get('source_orbit_dress_over_head') is True)!=(profile.get('orbit_dress_over_head') is True)
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')):

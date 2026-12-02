@@ -233,6 +233,8 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_continuous_r0_lower']=True
                 if profile.get('reconstruct_r0_lower'):
                     source['source_reconstruct_r0_lower']=True
+                if profile.get('orbit_dress_over_head'):
+                    source['source_orbit_dress_over_head']=True
                 completed=[dict(row,status='closed')]
                 if not periodic:
                     source['terminal_record']='terminal'
@@ -261,6 +263,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_initial_r0_lower'),profile.get('initial_r0_lower'))
                     self.assertEqual(staged.get('source_continuous_r0_lower'),profile.get('continuous_r0_lower'))
                     self.assertEqual(staged.get('source_reconstruct_r0_lower'),profile.get('reconstruct_r0_lower'))
+                    self.assertEqual(staged.get('source_orbit_dress_over_head'),profile.get('orbit_dress_over_head'))
                     self.assertEqual(staged['display_step_offset'],0)
                     if periodic and donor!=previous:
                         completed[-1]['step']=step-1

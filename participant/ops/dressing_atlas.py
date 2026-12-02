@@ -559,6 +559,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_continuous_r0_lower'] = selection['source_continuous_r0_lower'] = True
         if guided.get('reconstruct_r0_lower'):
             child['source_reconstruct_r0_lower'] = selection['source_reconstruct_r0_lower'] = True
+        if guided.get('orbit_dress_over_head'):
+            child['source_orbit_dress_over_head'] = selection['source_orbit_dress_over_head'] = True
     if operator_lower_retry:
         child['source_operator_r0_lower'] = selection['source_operator_r0_lower'] = True
     if same_source or operator_lower_retry:
@@ -680,6 +682,45 @@ def request_continuous_r0_lower_pair():
     if not next_window:
         write(request_path,dict(id=uuid.uuid4().hex,requested_at=stamp(),mode='until_feedback',
                                 duration_minutes=None,deadline_at=None,resume_from=window['id']))
+
+
+def request_r0_rear_orbit_pair():
+    from participant.ops.atlas_recorded_terminal import select_final_terminal
+    from participant.ops.atlas_review_slot_source import freeze_periodic_source
+
+    data=read(LEDGER)
+    window=data.get('collection_window',{})
+    if (not data.get('independent_lanes') or DRAIN.exists() or window.get('status')!='running'
+            or window.get('mode')!='until_feedback'):
+        raise ValueError('The rear orbit requires the ongoing independent until-feedback collection')
+    profiles={branches.R0_REAR_ORBIT_RUN:branches.R0_REAR_ORBIT_SOURCE,
+              branches.R0_REAR_ORBIT_RIGHT_RUN:branches.R0_REAR_ORBIT_RIGHT_SOURCE}
+    rows={row['lane']:row for row in data['lanes']}
+    if any(rows[profile['lane']]['run_id']!=profile['previous'] or rows[profile['lane']]['status']!='waiting_peer'
+           or branches.used_run_id(data,OUT,target) for target,profile in profiles.items()):
+        raise ValueError('The left 111 and right 112 captures must be closed before the orbit is staged')
+    hold=launch_hold() or {}
+    if hold and hold.get('reason')!=FEEDBACK_HOLD_REASON:
+        raise ValueError('The existing launch hold has a different purpose')
+    requests=dict(hold.get('lane_requests',{}))
+    approved=list(hold.get('approved_run_ids',[]))
+    verification=dict(data,operator_branch_sources=list(data.get('operator_branch_sources',[])))
+    for target,profile in profiles.items():
+        lane=profile['lane']
+        row=rows[lane]
+        source=(freeze_periodic_source(OUT,profile['donor'],profile['step'],target) if profile.get('periodic_source')
+                else select_final_terminal(target))
+        request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
+                     method=row['continuation_method'],r0_crown_lead=True,r0_crown_continue=True,
+                     r0_approach_and_lower=True,r0_autonomous_review=True,
+                     guidance='Keep R1 open and retain the same R0 grip. Guide the neckline over the crown while moving clockwise behind the wearer.')
+        if stage_independent_lane(verification,row,request) is row:
+            raise ValueError(f'{lane} cannot stage the approved rear orbit')
+        requests[lane]=request
+        if target not in approved:
+            approved.append(target)
+    write(ATLAS/'defer-launch',dict(hold,reason=FEEDBACK_HOLD_REASON,independent_lanes=True,
+                                   approved_run_ids=approved,lane_requests=requests))
 
 
 def run_id(demo, attempt):
@@ -1797,6 +1838,8 @@ def main():
                            help='Approve Atlas 109-a02 from the same 107 terminal after the zero-motion prior attempt')
     migration.add_argument('--stage-continuous-r0-lower', action='store_true',
                            help='Stage the drained left/right pair for continued R0 lowering until intervention')
+    migration.add_argument('--stage-r0-rear-orbit', action='store_true',
+                           help='Start 113/114 clockwise from the selected closed descent boundaries')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1843,6 +1886,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'Continued R0 lowering evidence is missing')
         print('Atlas 111/112 staged for an until-feedback window. Resume the drained collection to launch.')
+        return
+    if args.stage_r0_rear_orbit:
+        try:
+            request_r0_rear_orbit_pair()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'R0 rear orbit evidence is missing')
+        print('Atlas 113/114 approved from the selected descent slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
