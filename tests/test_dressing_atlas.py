@@ -198,6 +198,8 @@ class ApproachRestartTests(unittest.TestCase):
         from participant.ops import atlas_branch_source
 
         for target, profile in atlas.branches.AUTONOMOUS_GUIDANCE_STARTS.items():
+            if profile.get('operator_r0_lower'):
+                continue
             with self.subTest(target=target), TemporaryDirectory() as temporary:
                 out=Path(temporary)
                 lane, previous, donor=(profile[key] for key in ('lane','previous','donor'))
@@ -278,6 +280,62 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,slot_sha256='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+
+    def test_operator_retry_keeps_109_attempt_history_and_uses_exact_107_slot(self):
+        from participant.ops import atlas_branch_source
+
+        with TemporaryDirectory() as temporary:
+            out=Path(temporary)
+            profile=atlas.branches.R0_LOWER_RETRY
+            target=atlas.branches.R0_LOWER_RETRY_RUN
+            previous=profile['previous']
+            prior=atlas.branches.R0_LOWER_PAIR[previous]
+            original=out/prior['path']
+            original.parent.mkdir(parents=True)
+            atlas.write(original,dict(target_run=previous,slot_sha256=profile['slot_sha256']))
+            original_hash=atlas.sha256(original)
+            attempt=out/'atlas-continuations'/previous
+            attempt.mkdir(parents=True)
+            actions=attempt/'actions.json'
+            report=attempt/'report.json'
+            stop=dict(phase='r0_arm_lower',start_step=0,decision=dict(purpose='stop'),held_without_motion='Blocked')
+            atlas.write(actions,[stop])
+            atlas.write(report,dict(run_id=previous,activity='closed',finished_utc='2026-12-02T22:54:28+00:00',
+                status='uncertain',closure_reason='initial_r0_lower_unconfirmed',physical_started=True,
+                acknowledged_steps=0,source_run=profile['donor'],source_step=profile['step'],
+                source_identity_sha256=original_hash,source_slot_sha256=profile['slot_sha256'],
+                source_check=dict(verdict='anchor_retained'),decision_count=1,actions_sha256=atlas.sha256(actions)))
+            source=out/profile['path']
+            atlas.write(source,dict(kind='recorded_terminal',source_run=profile['donor'],source_step=profile['step'],
+                slot_observation_step=profile['step'],source_gate='both_elbows',target_run=target,branch_lane='left',
+                anchor_robot=0,slot_sha256=profile['slot_sha256'],terminal_record='terminal',r0_crown_continue=True,
+                r0_approach_and_lower=True,r0_autonomous_review=True,source_guidance_phase=profile['phase'],
+                source_display_step=profile['source_display_step'],source_initial_r0_lower=True,source_operator_r0_lower=True))
+            slot=dict(saved=True,step=profile['step'],sha256=profile['slot_sha256'])
+            row=dict(fresh('left',109,9,'next_gate'),status='waiting_peer',branch_round=39,step=0,qc=False,
+                     physical_started=True,branch_source=prior['path'],source_identity_sha256=original_hash,
+                     continuation_method='trace_cuff_edge')
+            closed=dict(row,status='closed')
+            donor=dict(run_id=profile['donor'],lane='left',status='closed',step=profile['step'],qc=True,terminal_slot=slot)
+            right=dict(run_id='atlas-demo0110-a01',lane='right',status='running')
+            data=dict(lanes=[row,right],completed=[donor,closed])
+            request=dict(after_run=previous,run_id=target,source=profile['path'],retry=True,method='trace_cuff_edge',
+                         r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True)
+            with (patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read),
+                  patch.object(atlas.terminal,'archive_record',return_value=slot)):
+                with self.assertRaisesRegex(ValueError,'preserve the approved left-lane method'):
+                    atlas.stage_independent_lane(data,row,dict(request,method='protect_seated_side'))
+                staged=atlas.stage_independent_lane(data,row,request)
+                self.assertEqual((staged['run_id'],staged['parent_run_id'],staged['source_run'],staged['source_checkpoint_step']),
+                                 (target,previous,profile['donor'],240))
+                self.assertTrue(staged['source_operator_r0_lower'])
+                self.assertEqual(data['lanes'],[row,right])
+                self.assertEqual(data['completed'],[donor,closed])
+                self.assertEqual(data['operator_branch_sources'][-1]['retry_report_sha256'],atlas.sha256(report))
+                atlas.write(actions,[dict(stop,applied_action=[[0]*9]*2)])
+                atlas.write(report,dict(atlas.read(report),actions_sha256=atlas.sha256(actions)))
+                with self.assertRaisesRegex(ValueError,'exact closed, zero-motion'):
+                    atlas.stage_independent_lane(data,row,request)
 
 
 class AutomaticContinuationTests(unittest.TestCase):
