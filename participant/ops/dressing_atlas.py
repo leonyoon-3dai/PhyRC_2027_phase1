@@ -741,8 +741,11 @@ def request_r0_rear_orbit_pair():
                              'Keep R1 open and retain the same R0 grip. Guide the neckline over the crown while moving clockwise behind the wearer.')
 
 
-def request_continuous_r0_retraction():
-    request_live_guided_runs({branches.R0_CONTINUOUS_RETRACT_RUN:branches.R0_CONTINUOUS_RETRACT_SOURCE},
+def request_continuous_r0_retraction(lane='left'):
+    profiles={run:profile for run,profile in branches.R0_CONTINUOUS_RETRACT_SOURCES.items() if profile['lane']==lane}
+    if not profiles:
+        raise ValueError('The retraction approval requires a known lane')
+    request_live_guided_runs(profiles,
                              'Retain the same R0 grip. Retract the R0 arm slightly and review settled motion every 40 transitions until feedback.')
 
 
@@ -1872,6 +1875,8 @@ def main():
                            help='Stage 115/116 from each exact 400-transition terminal for the faster clockwise orbit')
     migration.add_argument('--stage-continuous-r0-retraction', action='store_true',
                            help='Stage Atlas 117 from the left Atlas 115 reviewed 40-transition slot')
+    migration.add_argument('--stage-right-r0-retraction', action='store_true',
+                           help='Stage Atlas 118 from the right Atlas 116 reviewed 200-transition slot')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1933,12 +1938,14 @@ def main():
             parser.error(str(exc) or 'The faster orbit terminal evidence is missing')
         print('Atlas 115/116 staged from their respective 400 terminals. Resume the drained collection to launch.')
         return
-    if args.stage_continuous_r0_retraction:
+    if args.stage_continuous_r0_retraction or args.stage_right_r0_retraction:
+        lane='right' if args.stage_right_r0_retraction else 'left'
         try:
-            request_continuous_r0_retraction()
+            request_continuous_r0_retraction(lane)
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
-            parser.error(str(exc) or 'The left retraction source evidence is missing')
-        print('Atlas 117 approved from the Atlas 115 40-transition slot. The right lane remains live.')
+            parser.error(str(exc) or f'The {lane} retraction source evidence is missing')
+        print('Atlas 118 approved from the Atlas 116 200-transition slot. The left lane remains live.' if lane=='right' else
+              'Atlas 117 approved from the Atlas 115 40-transition slot. The right lane remains live.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

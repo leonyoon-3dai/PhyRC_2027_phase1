@@ -47,8 +47,8 @@ ONE_ANCHOR_HANDOFFS = {
                          'r0_approach_and_lower'),
     campaign.R0_REAR_ORBIT_RIGHT_RUN: ('atlas-demo0112-a01',44,CONTINUITY_DIR/'atlas-demo0108-a01-for-0112-a01.json',
                                       'r0_approach_and_lower'),
-    campaign.R0_CONTINUOUS_RETRACT_RUN: ('atlas-demo0115-a01',40,CONTINUITY_DIR/'atlas-demo0113-a01-for-0115-a01.json',
-                                        'r0_approach_and_lower'),
+    **{target:(profile['donor'],profile['step'],Path(campaign.R0_FASTER_ORBIT_PAIR[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R0_CONTINUOUS_RETRACT_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -109,7 +109,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     rear_guide = profile == 'r0_rear_guide'
     rear_orbit = target_run == REAR_ORBIT_TARGET
     descent_orbit = target_run == campaign.R0_REAR_ORBIT_RIGHT_RUN
-    retraction = target_run == campaign.R0_CONTINUOUS_RETRACT_RUN
+    retraction = campaign.R0_CONTINUOUS_RETRACT_SOURCES.get(target_run)
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
     hem_phase = HEM_HANDOFF_PHASES.get(target_run)
     motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_orbit or retraction
@@ -150,8 +150,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Rear orbit requires the approved immutable periodic slot')
     if descent_orbit and record.get('slot_sha256')!=campaign.R0_REAR_ORBIT_RIGHT_SOURCE['slot_sha256']:
         raise ValueError('Rear orbit requires the verified first 40-transition descent slot')
-    if retraction and record.get('slot_sha256')!=campaign.R0_CONTINUOUS_RETRACT_SOURCE['slot_sha256']:
-        raise ValueError('R0 retraction requires the native reviewed 40-transition orbit slot')
+    if retraction and record.get('slot_sha256')!=retraction['slot_sha256']:
+        raise ValueError('R0 retraction requires the selected native reviewed orbit slot')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
     if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
@@ -195,7 +195,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                            and decision.get('worker')==0 and decision.get('steps')==2 and decision.get('purpose')=='move'
                            and motion.get('alternate_tangent') is True and motion.get('verified_direction') is True
                            and review.get('model')==SOL_MODEL and review.get('effort')=='ultra'
-                           and review.get('review_span')==[0,step])
+                           and review.get('review_span')==[step-cadence,step])
         elif descent_orbit:
             phase = 'r0_arm_lower'
             expected_boundary = (step-4,step-2)

@@ -80,6 +80,13 @@ R0_CONTINUOUS_RETRACT_SOURCE = dict(lane='left',previous='atlas-demo0115-a01',do
     path='atlas-branches/review-slots/atlas-demo0115-a01-step-000040-for-0117-a01.json',
     phase=REAR_ORBIT_PHASE,periodic_source=True,source_display_step=40,continuous_r0_retract=True,
     slot_sha256='cc413b26eb837b53d778d00ac5f4ae10550d82000e277936921ca329f1d864a1')
+R0_CONTINUOUS_RETRACT_RIGHT_RUN = 'atlas-demo0118-a01'
+R0_CONTINUOUS_RETRACT_RIGHT_SOURCE = dict(lane='right',previous='atlas-demo0116-a01',donor='atlas-demo0116-a01',step=200,
+    path='atlas-branches/review-slots/atlas-demo0116-a01-step-000200-for-0118-a01.json',
+    phase=REAR_ORBIT_PHASE,periodic_source=True,source_display_step=200,continuous_r0_retract=True,
+    slot_sha256='ac5c4a91792a0f0730f4a01987a7d3000adee613d70de7546850f2c4027b2d48')
+R0_CONTINUOUS_RETRACT_SOURCES = {R0_CONTINUOUS_RETRACT_RUN:R0_CONTINUOUS_RETRACT_SOURCE,
+                                 R0_CONTINUOUS_RETRACT_RIGHT_RUN:R0_CONTINUOUS_RETRACT_RIGHT_SOURCE}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -125,7 +132,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE,
     R0_REAR_ORBIT_RIGHT_RUN: R0_REAR_ORBIT_RIGHT_SOURCE,
     **R0_FASTER_ORBIT_PAIR,
-    R0_CONTINUOUS_RETRACT_RUN: R0_CONTINUOUS_RETRACT_SOURCE,
+    **R0_CONTINUOUS_RETRACT_SOURCES,
 }
 
 
