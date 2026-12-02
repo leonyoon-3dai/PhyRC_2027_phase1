@@ -749,6 +749,14 @@ def request_continuous_r0_retraction(lane='left'):
                              'Retain the same R0 grip. Retract the R0 arm slightly and review settled motion every 40 transitions until feedback.')
 
 
+def request_resumed_r0_orbit(lanes=('left',)):
+    profiles={run:source for run,source in branches.R0_RESUMED_ORBIT_SOURCES.items() if source['lane'] in lanes}
+    if not profiles:
+        raise ValueError('The resumed orbit approval requires a known lane')
+    request_live_guided_runs(profiles,
+                             'Retain the same R0 grip and open R1. Resume the established clockwise path behind the wearer and guide the neckline over the crown.')
+
+
 def run_id(demo, attempt):
     return f'atlas-demo{demo:04d}-a{attempt:02d}'
 
@@ -1877,6 +1885,12 @@ def main():
                            help='Stage Atlas 117 from the left Atlas 115 reviewed 40-transition slot')
     migration.add_argument('--stage-right-r0-retraction', action='store_true',
                            help='Stage Atlas 118 from the right Atlas 116 reviewed 200-transition slot')
+    migration.add_argument('--stage-resumed-r0-orbit', action='store_true',
+                           help='Stage Atlas 119 clockwise from the exact left Atlas 117 retraction terminal')
+    migration.add_argument('--stage-resumed-right-r0-orbit', action='store_true',
+                           help='Stage Atlas 120 clockwise from the exact right Atlas 118 retraction terminal')
+    migration.add_argument('--stage-resumed-r0-orbit-pair', action='store_true',
+                           help='Stage Atlas 119/120 from their exact retraction terminals')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1946,6 +1960,15 @@ def main():
             parser.error(str(exc) or f'The {lane} retraction source evidence is missing')
         print('Atlas 118 approved from the Atlas 116 200-transition slot. The left lane remains live.' if lane=='right' else
               'Atlas 117 approved from the Atlas 115 40-transition slot. The right lane remains live.')
+        return
+    if args.stage_resumed_r0_orbit or args.stage_resumed_right_r0_orbit or args.stage_resumed_r0_orbit_pair:
+        lanes=SIDES if args.stage_resumed_r0_orbit_pair else ('right',) if args.stage_resumed_right_r0_orbit else ('left',)
+        try:
+            request_resumed_r0_orbit(lanes)
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The resumed orbit source evidence is missing')
+        approved=', '.join(run for run,source in branches.R0_RESUMED_ORBIT_SOURCES.items() if source['lane'] in lanes)
+        print(f'{approved} approved from exact retraction terminals.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

@@ -71,7 +71,7 @@ CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:0
                                r'0101-a01-for-0101-a02|0102-a01-for-0102-a02|'
                                r'0101-a02-for-0103-a01|0102-a02-for-0104-a01|'
                                r'0107-a01-for-0109-a0[12]|0108-a01-for-011[02]-a01|0109-a02-for-0111-a01|0111-a01-for-0113-a01|'
-                               r'0113-a01-for-0115-a01|0114-a01-for-0116-a01|'
+                               r'0113-a01-for-0115-a01|0114-a01-for-0116-a01|0117-a01-for-0119-a01|0118-a01-for-0120-a01|'
                                r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
 PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
@@ -140,7 +140,9 @@ TERMINAL_SELECTIONS = ('output/atlas-continuations/atlas-demo0050-a01/operator-s
                        'output/atlas-continuations/atlas-demo0108-a01/operator-select-terminal-0112-a01.json',
                        'output/atlas-continuations/atlas-demo0111-a01/operator-select-terminal-0113-a01.json',
                        'output/atlas-continuations/atlas-demo0113-a01/operator-select-terminal-0115-a01.json',
-                       'output/atlas-continuations/atlas-demo0114-a01/operator-select-terminal-0116-a01.json')
+                       'output/atlas-continuations/atlas-demo0114-a01/operator-select-terminal-0116-a01.json',
+                       'output/atlas-continuations/atlas-demo0117-a01/operator-select-terminal-0119-a01.json',
+                       'output/atlas-continuations/atlas-demo0118-a01/operator-select-terminal-0120-a01.json')
 ORBIT_SOURCE_97 = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json'
 ORBIT_REUSED_START = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'
 OPERATOR_REVIEW_96 = 'output/atlas-continuations/atlas-demo0096-a01/operator-review-000040.json'
