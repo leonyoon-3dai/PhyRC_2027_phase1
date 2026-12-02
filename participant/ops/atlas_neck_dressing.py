@@ -991,7 +991,8 @@ def _dispatch(sim, action, count, report, item, *, settling):
 
 
 def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=None, autonomous=False,
-            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False,over_head=False):
+            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False,over_head=False,
+            retracting=False):
     from participant.ops import atlas_branch, atlas_plan_hold
 
     fields = dict(support=_enum('both', 'anchor_only', 'lost', 'unclear'), views=_views(),
@@ -1037,6 +1038,10 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         prompt += (' Compare the result of small downward R0 lift pulses. Note any new contact of the gripper, '
                    'arm, or fabric with the wearer, visible snag or tension, and any shift of the held fold. '
                    'Use blocked or unsafe for concrete visible evidence and unclear when a view is obscured.')
+    if retracting:
+        prompt += (' Compare short R0 arm-extension retractions with the bases, lift, wrists and grippers fixed. '
+                   'Look for a retained fold, new cloth tension, snagging or contact with the wearer. '
+                   'Use blocked or unsafe for visible obstruction, contact or slipping and unclear for occlusion.')
     if over_head:
         prompt += (' Trace the actual neckline while R0 guides it over the crown along its clockwise path toward '
                    'the rear. Choose lift_once only if a short vertical lift of the held fold would help clear '
@@ -1776,12 +1781,21 @@ def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish, *, ope
     return obs, None
 
 
-def _run_repeated_arm_lower(folder, source, actor, sim, obs, report, actions, on_update):
-    """Continue the operator's bounded R0 descent until feedback or a visible obstruction."""
+def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_update):
+    """Apply bounded single-axis R0 pulses and review their settled checkpoints."""
     from participant.ops import atlas_branch, atlas_plan_hold
 
-    report.update(source_continuous_r0_lower=True, autonomous_active_transitions=0,
-                  autonomous_neutral_transitions=0, lower_review_origin=0)
+    retracting = source.get('source_continuous_r0_retract') is True
+    phase = GUIDE_RETRACT if retracting else ARM_LOWER
+    review_phase = GUIDE_RETRACT if retracting else ARM_LOWER_CHECK
+    purpose = 'continuous_r0_retract' if retracting else 'continuous_r0_lower'
+    total_field = 'continued_r0_retraction_mm' if retracting else 'continued_r0_descent_mm'
+    threshold = .10 if retracting else .15
+    report.update(autonomous_active_transitions=0, autonomous_neutral_transitions=0)
+    if retracting:
+        report['source_continuous_r0_retract'] = True
+    else:
+        report.update(source_continuous_r0_lower=True, lower_review_origin=0)
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -1812,20 +1826,25 @@ def _run_repeated_arm_lower(folder, source, actor, sim, obs, report, actions, on
         publish()
         report['reconstructed_lower_slot'] = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
 
+    def position(observation):
+        if retracting:
+            return float(np.asarray(observation['joint_position']).reshape(2,13)[0,4:8].sum())
+        return float(_r0_world_pad(observation)[2])
+
     boundary = sim.observation_step
-    start_z = float(_r0_world_pad(obs)[2])
+    initial_position = position(obs)
     next_review = boundary + AUTONOMOUS_CADENCE
-    report.update(next_review_step=next_review, working_phase=ARM_LOWER, working_robot=0)
+    report.update(next_review_step=next_review, working_phase=phase, working_robot=0)
     publish()
     neutral = np.zeros((2,9),dtype=np.float32)
     action = neutral.copy()
-    action[0,3] = -ARM_LOWER_LIMIT/2
+    action[0,4 if retracting else 3] = -.02 if retracting else -ARM_LOWER_LIMIT/2
     steps = 2
     action = validate_action(action,steps)
     checked, valid = set(), {}
 
     def finish_on_feedback(note):
-        report.update(closure_reason='continuous_r0_lower_operator_feedback', closure_evidence=note['observation'],
+        report.update(closure_reason=f'{purpose}_operator_feedback', closure_evidence=note['observation'],
                       operator_plan_feedback=note)
         publish()
         return 'operator_feedback'
@@ -1845,13 +1864,15 @@ def _run_repeated_arm_lower(folder, source, actor, sim, obs, report, actions, on
         if notes:
             return finish_on_feedback(notes[-1])
         if atlas_skills.closed_grips(obs) != [True, False]:
-            return wait_on_contact('R0 또는 R1 그리퍼 상태가 바뀌어 하강을 멈췄습니다.')
-        item = dict(index=len(actions),start_step=step,phase=ARM_LOWER,model=None,effort=None,operator_authorized=True,
-                    decision=dict(worker=0,steps=steps,purpose='continuous_r0_lower'))
+            return wait_on_contact('R0 또는 R1 그리퍼 상태가 바뀌어 동작을 멈췄습니다.')
+        before_position = position(obs)
+        if retracting and before_position <= .004:
+            return wait_on_contact('R0 팔의 남은 수축 범위가 작아 정착 자세에서 멈췄습니다.')
+        item = dict(index=len(actions),start_step=step,phase=phase,model=None,effort=None,operator_authorized=True,
+                    decision=dict(worker=0,steps=steps,purpose=purpose))
         actions.append(item)
-        report.update(decision_count=len(actions), activity='executing_action', working_phase=ARM_LOWER)
+        report.update(decision_count=len(actions), activity='executing_action', working_phase=phase)
         publish()
-        before_z = float(_r0_world_pad(obs)[2])
         obs, active = _dispatch(sim,action,steps,report,item,settling=False)
         if not active:
             raise RuntimeError('R0 pulse did not reach its native acknowledgement')
@@ -1860,10 +1881,11 @@ def _run_repeated_arm_lower(folder, source, actor, sim, obs, report, actions, on
             raise RuntimeError('R0 pulse did not reach its settled acknowledgement')
         report['autonomous_active_transitions'] += steps
         report['autonomous_neutral_transitions'] += gates.SETTLE
-        z = float(_r0_world_pad(obs)[2])
-        delta_mm = 1000*(z-before_z)
-        item['r0_pad_vertical_change_mm'] = round(delta_mm,3)
-        report['continued_r0_descent_mm'] = round(1000*(start_z-z),3)
+        settled_position = position(obs)
+        delta_mm = 1000*(settled_position-before_position)
+        field = 'r0_telescope_change_mm' if retracting else 'r0_pad_vertical_change_mm'
+        item[field] = round(delta_mm,3)
+        report[total_field] = round(1000*(initial_position-settled_position),3)
         step = sim.observation_step
         periodic = step==next_review
         if periodic:
@@ -1872,18 +1894,19 @@ def _run_repeated_arm_lower(folder, source, actor, sim, obs, report, actions, on
             slot = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
             item['review_slot'] = slot
             report['review_slots'].append(slot)
-        if periodic or not delta_mm < -.15:
-            report.update(activity='independent_review', working_phase=ARM_LOWER_CHECK)
+        if periodic or not delta_mm < -threshold:
+            report.update(activity='independent_review', working_phase=review_phase)
             publish()
-            proof = _review(folder,boundary,step,item,atlas_skills.closed_grips(obs),ARM_LOWER_CHECK,0,
-                            anchor_robot=0,lowering=True)
+            review_options = {'retracting':True} if retracting else {'lowering':True}
+            proof = _review(folder,boundary,step,item,atlas_skills.closed_grips(obs),review_phase,0,
+                            anchor_robot=0,**review_options)
             item['independent_review'] = report['last_review'] = proof
             if periodic:
                 boundary, next_review = step, next_review+AUTONOMOUS_CADENCE
                 report['next_review_step'] = next_review
             publish()
             if (not proof['anchor_retained'] or proof['route'] in ('blocked','unsafe')
-                    or not delta_mm < -.15):
+                    or not delta_mm < -threshold):
                 return wait_on_contact(proof['evidence'])
         publish()
 
@@ -2252,8 +2275,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     if autonomous:
         if not (crown_guidance and crown_continue and not view_first and not verified_approach):
             raise ValueError('Autonomous guidance requires the resumed R0-only dressing profile')
-        if source.get('source_continuous_r0_lower') is True:
-            return _run_repeated_arm_lower(folder,source,actor,sim,obs,report,actions,on_update)
+        if source.get('source_continuous_r0_lower') is True or source.get('source_continuous_r0_retract') is True:
+            return _run_repeated_r0_axis(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
                                                    campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,
                                                    campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE):

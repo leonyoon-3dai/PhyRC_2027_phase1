@@ -43,7 +43,8 @@ class ModelDefaultTests(unittest.TestCase):
 class LiveCrownFeedbackTests(unittest.TestCase):
     def test_feedback_cli_records_coordinated_hem_while_running(self):
         for phase in (atlas.branches.BLUE_HEM_REGRASP_PHASE,atlas.branches.LEFT_FRONT_REGRASP_PHASE,
-                      atlas.branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,atlas.branches.BLUE_HEM_VIEW_CLEARANCE_PHASE):
+                      atlas.branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,atlas.branches.BLUE_HEM_VIEW_CLEARANCE_PHASE,
+                      atlas.branches.REAR_ORBIT_PHASE):
             with self.subTest(phase=phase), TemporaryDirectory() as temporary:
                 out = Path(temporary)
                 rid = 'atlas-demo0107-a01'
@@ -55,7 +56,8 @@ class LiveCrownFeedbackTests(unittest.TestCase):
                 frame.write_bytes(b'current acknowledged frame')
                 atlas.write(ledger, {'lanes': [dict(lane='left',run_id=rid,start_mode='checkpoint',r0_crown_lead=True)]})
                 atlas.write(report, dict(status='running',activity='executing_action',acknowledged_steps=24,
-                                         source_guidance_phase=phase))
+                                         source_guidance_phase=phase,
+                                         source_continuous_r0_retract=phase==atlas.branches.REAR_ORBIT_PHASE))
                 with (patch.object(atlas,'OUT',out),patch.object(atlas,'LEDGER',ledger),
                       patch.object(atlas,'ATLAS',ledger.parent),patch.object(atlas,'LIVE',out/'live'),
                       patch.object(atlas,'alive',return_value=True),patch.object(atlas_visual_feedback,'record') as record,
@@ -231,6 +233,8 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_initial_r0_lower']=True
                 if profile.get('continuous_r0_lower'):
                     source['source_continuous_r0_lower']=True
+                if profile.get('continuous_r0_retract'):
+                    source['source_continuous_r0_retract']=True
                 if profile.get('reconstruct_r0_lower'):
                     source['source_reconstruct_r0_lower']=True
                 if profile.get('orbit_dress_over_head'):
@@ -264,6 +268,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
                     self.assertEqual(staged.get('source_initial_r0_lower'),profile.get('initial_r0_lower'))
                     self.assertEqual(staged.get('source_continuous_r0_lower'),profile.get('continuous_r0_lower'))
+                    self.assertEqual(staged.get('source_continuous_r0_retract'),profile.get('continuous_r0_retract'))
                     self.assertEqual(staged.get('source_reconstruct_r0_lower'),profile.get('reconstruct_r0_lower'))
                     self.assertEqual(staged.get('source_orbit_dress_over_head'),profile.get('orbit_dress_over_head'))
                     self.assertEqual(staged.get('source_orbit_speed_scale'),profile.get('orbit_speed_scale'))
@@ -291,6 +296,10 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                     if 'orbit_speed_scale' in profile:
                         atlas.write(out/relative,dict(source,source_orbit_speed_scale=1.2))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('continuous_r0_retract'):
+                        atlas.write(out/relative,dict(source,source_continuous_r0_retract=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('initial_r0_lower') or 'orbit_speed_scale' in profile:

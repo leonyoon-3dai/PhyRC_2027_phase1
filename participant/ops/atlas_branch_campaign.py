@@ -75,6 +75,11 @@ R0_FASTER_ORBIT_PAIR = {
         phase=REAR_ORBIT_PHASE,source_display_step=400,orbit_dress_over_head=True,orbit_speed_scale=1.10,
         slot_sha256='21518975351a462e6561575374f454d6d652c97d928f9139c2d0a9103e534dcf'),
 }
+R0_CONTINUOUS_RETRACT_RUN = 'atlas-demo0117-a01'
+R0_CONTINUOUS_RETRACT_SOURCE = dict(lane='left',previous='atlas-demo0115-a01',donor='atlas-demo0115-a01',step=40,
+    path='atlas-branches/review-slots/atlas-demo0115-a01-step-000040-for-0117-a01.json',
+    phase=REAR_ORBIT_PHASE,periodic_source=True,source_display_step=40,continuous_r0_retract=True,
+    slot_sha256='cc413b26eb837b53d778d00ac5f4ae10550d82000e277936921ca329f1d864a1')
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -120,6 +125,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE,
     R0_REAR_ORBIT_RIGHT_RUN: R0_REAR_ORBIT_RIGHT_SOURCE,
     **R0_FASTER_ORBIT_PAIR,
+    R0_CONTINUOUS_RETRACT_RUN: R0_CONTINUOUS_RETRACT_SOURCE,
 }
 
 
@@ -185,6 +191,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_initial_r0_lower') is True)!=(profile.get('initial_r0_lower') is True)
             or (source.get('source_operator_r0_lower') is True)!=(profile.get('operator_r0_lower') is True)
             or (source.get('source_continuous_r0_lower') is True)!=(profile.get('continuous_r0_lower') is True)
+            or (source.get('source_continuous_r0_retract') is True)!=(profile.get('continuous_r0_retract') is True)
             or (source.get('source_reconstruct_r0_lower') is True)!=(profile.get('reconstruct_r0_lower') is True)
             or (source.get('source_orbit_dress_over_head') is True)!=(profile.get('orbit_dress_over_head') is True)
             or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')

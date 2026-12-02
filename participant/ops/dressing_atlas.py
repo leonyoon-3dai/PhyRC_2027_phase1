@@ -557,6 +557,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_initial_r0_lower'] = selection['source_initial_r0_lower'] = True
         if guided.get('continuous_r0_lower'):
             child['source_continuous_r0_lower'] = selection['source_continuous_r0_lower'] = True
+        if guided.get('continuous_r0_retract'):
+            child['source_continuous_r0_retract'] = selection['source_continuous_r0_retract'] = True
         if guided.get('reconstruct_r0_lower'):
             child['source_reconstruct_r0_lower'] = selection['source_reconstruct_r0_lower'] = True
         if guided.get('orbit_dress_over_head'):
@@ -696,7 +698,7 @@ def request_faster_r0_rear_orbit_pair():
                          'Continue the verified clockwise route at the approved slightly faster speed, with R1 open and the existing R0 grip.')
 
 
-def request_r0_rear_orbit_pair():
+def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
 
@@ -704,13 +706,11 @@ def request_r0_rear_orbit_pair():
     window=data.get('collection_window',{})
     if (not data.get('independent_lanes') or DRAIN.exists() or window.get('status')!='running'
             or window.get('mode')!='until_feedback'):
-        raise ValueError('The rear orbit requires the ongoing independent until-feedback collection')
-    profiles={branches.R0_REAR_ORBIT_RUN:branches.R0_REAR_ORBIT_SOURCE,
-              branches.R0_REAR_ORBIT_RIGHT_RUN:branches.R0_REAR_ORBIT_RIGHT_SOURCE}
+        raise ValueError('Guided continuation requires the ongoing independent until-feedback collection')
     rows={row['lane']:row for row in data['lanes']}
     if any(rows[profile['lane']]['run_id']!=profile['previous'] or rows[profile['lane']]['status']!='waiting_peer'
            or branches.used_run_id(data,OUT,target) for target,profile in profiles.items()):
-        raise ValueError('The left 111 and right 112 captures must be closed before the orbit is staged')
+        raise ValueError('Each selected lane must be waiting at its exact prior closed capture')
     hold=launch_hold() or {}
     if hold and hold.get('reason')!=FEEDBACK_HOLD_REASON:
         raise ValueError('The existing launch hold has a different purpose')
@@ -725,14 +725,25 @@ def request_r0_rear_orbit_pair():
         request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
                      method=row['continuation_method'],r0_crown_lead=True,r0_crown_continue=True,
                      r0_approach_and_lower=True,r0_autonomous_review=True,
-                     guidance='Keep R1 open and retain the same R0 grip. Guide the neckline over the crown while moving clockwise behind the wearer.')
+                     guidance=guidance)
         if stage_independent_lane(verification,row,request) is row:
-            raise ValueError(f'{lane} cannot stage the approved rear orbit')
+            raise ValueError(f'{lane} cannot stage the approved motion')
         requests[lane]=request
         if target not in approved:
             approved.append(target)
     write(ATLAS/'defer-launch',dict(hold,reason=FEEDBACK_HOLD_REASON,independent_lanes=True,
                                    approved_run_ids=approved,lane_requests=requests))
+
+
+def request_r0_rear_orbit_pair():
+    request_live_guided_runs({branches.R0_REAR_ORBIT_RUN:branches.R0_REAR_ORBIT_SOURCE,
+                              branches.R0_REAR_ORBIT_RIGHT_RUN:branches.R0_REAR_ORBIT_RIGHT_SOURCE},
+                             'Keep R1 open and retain the same R0 grip. Guide the neckline over the crown while moving clockwise behind the wearer.')
+
+
+def request_continuous_r0_retraction():
+    request_live_guided_runs({branches.R0_CONTINUOUS_RETRACT_RUN:branches.R0_CONTINUOUS_RETRACT_SOURCE},
+                             'Retain the same R0 grip. Retract the R0 arm slightly and review settled motion every 40 transitions until feedback.')
 
 
 def run_id(demo, attempt):
@@ -1148,7 +1159,12 @@ def project_continuation(row):
                     info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
                 elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
                     info['plan']='같은 천 파지를 유지하며 의자 바깥을 따라 시계 방향으로 착용자 등 뒤로 이동'
-                if row.get('source_continuous_r0_lower'):
+                if row.get('source_continuous_r0_retract'):
+                    info['plan']='R0 팔 짧은 후퇴 · 40전이마다 독립 판독 · 피드백 대기'
+                    retraction=read(folder/'report.json').get('continued_r0_retraction_mm')
+                    if type(retraction) in (int,float):
+                        info['continued_r0_retraction_mm']=retraction
+                elif row.get('source_continuous_r0_lower'):
                     info['plan']='R0 짧은 하강 · 40전이마다 독립 판독 · 피드백 대기'
                     descent=read(folder/'report.json').get('continued_r0_descent_mm')
                     if type(descent) in (int,float):
@@ -1854,6 +1870,8 @@ def main():
                            help='Start 113/114 clockwise from the selected closed descent boundaries')
     migration.add_argument('--stage-faster-r0-rear-orbit', action='store_true',
                            help='Stage 115/116 from each exact 400-transition terminal for the faster clockwise orbit')
+    migration.add_argument('--stage-continuous-r0-retraction', action='store_true',
+                           help='Stage Atlas 117 from the left Atlas 115 reviewed 40-transition slot')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1914,6 +1932,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The faster orbit terminal evidence is missing')
         print('Atlas 115/116 staged from their respective 400 terminals. Resume the drained collection to launch.')
+        return
+    if args.stage_continuous_r0_retraction:
+        try:
+            request_continuous_r0_retraction()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The left retraction source evidence is missing')
+        print('Atlas 117 approved from the Atlas 115 40-transition slot. The right lane remains live.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
@@ -2044,8 +2069,9 @@ def main():
             report=read(OUT/'atlas-continuations'/row['run_id']/'report.json')
             step=report.get('acknowledged_steps')
             guidance_phase=report.get('source_guidance_phase',row.get('source_guidance_phase'))
-            if (args.feedback and guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
-                                                      branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE)
+            if (args.feedback and (report.get('source_continuous_r0_retract') is True
+                    or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
+                                          branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):
                 try:
                     frame=atlas_visual_feedback.frame_path(OUT,row['run_id'],step,'suffix')

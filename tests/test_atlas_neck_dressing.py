@@ -35,6 +35,38 @@ def crown_plan(purpose, steps=2):
 
 
 class HemProbeTests(unittest.TestCase):
+    def test_retraction_moves_only_r0_telescope_and_records_its_shortening(self):
+        sim = Mock(observation_step=0)
+        joints = np.zeros((2,13))
+        joints[0,4:8] = .05
+        actions = []
+        report = dict(review_slots=[])
+
+        def observe():
+            return dict(joint_position=joints.copy(),gripper_close_command=[True,False],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(_method,args):
+            action = np.asarray(args['action'])
+            if np.any(action):
+                self.assertEqual(np.argwhere(action != 0).tolist(),[[0,4]])
+                self.assertAlmostEqual(action[0,4],-.02)
+            joints[0,4] += .05*args['steps']*action[0,4]
+            sim.observation_step += args['steps']
+            return dict(active=True,observation=observe())
+
+        sim.dispatch.side_effect = dispatch
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),
+              patch.object(atlas_plan_hold,'live_frame_notes',side_effect=[[],[{'observation':'충분합니다'}]])):
+            result = neck._run_repeated_r0_axis(Path(tmp),{'source_continuous_r0_retract':True},Mock(),sim,
+                                                observe(),report,actions,None)
+
+        self.assertEqual(result,'operator_feedback')
+        self.assertEqual(sim.observation_step,4)
+        self.assertEqual(report['continued_r0_retraction_mm'],2.)
+        self.assertEqual(actions[0]['phase'],neck.GUIDE_RETRACT)
+
     def test_repeated_lower_saves_at_40_and_stops_at_operator_feedback(self):
         sim = Mock(observation_step=0)
         bases = np.array([[0.,0.,0.,1.,0.,0.,0.], [1.,0.,0.,1.,0.,0.,0.]])
@@ -64,7 +96,7 @@ class HemProbeTests(unittest.TestCase):
               patch.object(atlas_plan_hold,'live_frame_notes',side_effect=feedback),
               patch.object(atlas_branch,'capture_review_slot',return_value={'step':40}) as checkpoint,
               patch.object(neck,'_review',return_value={'anchor_retained':True,'route':'clear'}) as review):
-            result = neck._run_repeated_arm_lower(Path(tmp),{'source_group':'g'},Mock(),sim,observe(),report,actions,None)
+            result = neck._run_repeated_r0_axis(Path(tmp),{'source_group':'g'},Mock(),sim,observe(),report,actions,None)
 
         self.assertEqual(result,'operator_feedback')
         self.assertEqual(len(actions),10)
