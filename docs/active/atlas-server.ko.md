@@ -4,10 +4,10 @@ Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 �
 
 ## 12월 2일 마감 복원
 
-12월 2일 마감 리포트와 G4·G5의 정기 체크포인트 경로를 인식하는 최신 Git checkout을 사용합니다. 고정 데이터 revision에는 `drained` 원장, 105·106번의 160전이 종료 슬롯과 원본 HDF5, 각 40전이 정기 슬롯, 103·104번의 200전이 출발 원본이 들어 있습니다. 이 마감에는 새 시연의 예약과 레인별 시작점 승인이 없습니다. [12/2 리포트와 검토안](20261202-atlas-review.ko.md) · [고정 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d313f66c6c1b88d2add00cc0bb42f368b50da361)
+12월 2일 마감 리포트와 G4·G5의 정기 체크포인트 경로를 인식하는 최신 Git checkout을 사용합니다. 고정 데이터 revision에는 `drained` 원장, 105·106번의 160전이 종료 슬롯과 원본 HDF5, 각 40전이 정기 슬롯, 103·104번의 200전이 출발 원본이 들어 있습니다. 이 마감에는 새 시연의 예약과 레인별 시작점 승인이 없습니다. [12/2 리포트와 검토안](20261202-atlas-review.ko.md) · [최종 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/224068185ded3ca7e63be40564d23fca01aca1e8)
 
 ```bash
-python3 participant/ops/atlas_clean_server.py restore --data-only --revision d313f66c6c1b88d2add00cc0bb42f368b50da361
+python3 participant/ops/atlas_clean_server.py restore --data-only --revision 224068185ded3ca7e63be40564d23fca01aca1e8
 python3 participant/ops/atlas_clean_server.py verify
 ```
 

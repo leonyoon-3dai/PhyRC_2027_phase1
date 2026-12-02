@@ -11,7 +11,7 @@
 
 두 시연은 15:57:20에 종료 요청을 받아 마지막 판독을 마쳤다. 관제 원장은 15:58:05에 `drained`로 전환됐다. 103번은 200전이에서 끝났다. 종료 요청 시 104번은 이미 240전이에 있었으므로 240전이에서 끝냈으며, 106번은 따로 남아 있던 **104번의 200전이 정기 슬롯**에서 시작했다. 105번은 103번의 같은 200전이 정기 슬롯에서 시작했다. 다음 시연 예약과 승계 출발점은 운영자 선택을 기다린다. [105번 종료 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0105-a01) · [106번 종료 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0106-a01)
 
-마감 원장, 움직임 기록, 5시야 프레임, 전이별 `policy.hdf5`·`audit.hdf5`, 판독·관측·스킬 카드와 출발·정기·종료 슬롯은 비공개 데이터셋의 고정 revision `d313f66c6c1b88d2add00cc0bb42f368b50da361`에 보관했다. 새 호스트는 최신 저장소 코드와 이 revision을 조합해 복원하고 마감 상태를 확인한다. [12/2 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d313f66c6c1b88d2add00cc0bb42f368b50da361) · [복원 실행 절차](atlas-server.ko.md#12월-2일-마감-복원)
+마감 원장, 움직임 기록, 5시야 프레임, 전이별 `policy.hdf5`·`audit.hdf5`, 판독·관측·스킬 카드와 출발·정기·종료 슬롯을 비공개 데이터셋에 보관했다. 물리 마감 revision `d313f66c6c1b88d2add00cc0bb42f368b50da361`에서 주요 파일 53개를 다시 내려받아 크기와 SHA-256을 대조했다. 최종 인계 revision `224068185ded3ca7e63be40564d23fca01aca1e8`에는 같은 마감 자료와 최신 복원 코드를 포함해 9,418개 항목이 있다. 새 호스트에서는 이 최종 revision을 사용한다. [최종 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/224068185ded3ca7e63be40564d23fca01aca1e8) · [복원 실행 절차](atlas-server.ko.md#12월-2일-마감-복원)
 
 | 슬롯 | SHA-256 |
 |---|---|
