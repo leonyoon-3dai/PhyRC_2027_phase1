@@ -17,13 +17,15 @@ class Parked:
     def __init__(self):
         self.key=None
         self.calls=[]
+        self.human_feedback=[]
 
     def dispatch(self,op,args):
         self.calls.append(op)
         if op=='hold' and self.key is None:
             self.key=args['hold_id']
-        elif op=='resume' and self.key==args['hold_id'] and args['human_feedback'] is False:
+        elif op=='resume' and self.key==args['hold_id']:
             self.key=None
+            self.human_feedback.append(args['human_feedback'])
         else:
             raise AssertionError('Unexpected native command')
         return dict(active=True,held=self.key is not None,hold_id=args['hold_id'])
@@ -117,6 +119,31 @@ class PlanHold(unittest.TestCase):
         state=self.report['plan_hold']
         self.assertEqual((state['wake_reason'],len(sleeps)),('new_feedback',2))
         self.assertEqual([n['observation'] for n in state['operator_feedback']],['new independent cue'])
+
+    def test_operator_only_waits_for_exact_feedback_and_resumes_same_capture(self):
+        sleeps=[]
+
+        def record_feedback(delay):
+            sleeps.append(delay)
+            self.assertEqual(self.report['activity'], 'waiting_plan_review')
+            self.assertIsNone(self.report['plan_hold']['retry_after_s'])
+            self.assertEqual(self.sim.calls[-1], 'hold')
+            hold.feedback.record(self.out,self.folder.name,7,'suffix',f'direction {len(sleeps)}')
+
+        def read():
+            self.assertEqual(self.sim.observation_step, 7)
+            self.assertEqual(self.report['plan_hold']['operator_feedback'][-1]['observation'],
+                             f'direction {len(sleeps)}')
+            return review('continue')
+
+        with patch.object(hold.time,'sleep',record_feedback),patch('participant.ops.atlas_visual_skills.refresh'):
+            for _ in range(2):
+                self.run_hold(read,operator_only=True)
+
+        self.assertEqual(len(sleeps), 2)
+        self.assertEqual(self.sim.calls, ['hold','resume']*2)
+        self.assertEqual(self.sim.human_feedback, [True,True])
+        self.assertEqual(self.sim.observation_step, 7)
 
     def test_drain_during_read_releases_without_another_action_or_another_review(self):
         allow_finish,exited=Event(),Event()

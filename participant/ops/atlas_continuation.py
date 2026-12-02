@@ -7,8 +7,9 @@ import time
 
 from participant.collection.atlas import CAMERAS, GATES, grounded_wrists, localized_wrist_schema
 from participant.collection.checkpoint import sha256
+from participant.collection.codex_actor import SOL_MODEL
 from participant.collection import atlas_wrist_micro as micro
-from participant.ops import atlas_draw_counts
+from participant.ops import atlas_branch_campaign, atlas_draw_counts
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
 
 CONTINUATIONS = practice.OUT / 'atlas-continuations'
@@ -325,17 +326,20 @@ def publish(folder, report):
     closed = bool(report.get('finished_utc'))
     step = report.get('acknowledged_steps', 0)
     diagnostic = report.get('last_review') or report.get('source_check')
-    stage = report['target'] if outcome == 'retained' else None
+    if report.get('activity') in ('plan_reassessment','waiting_plan_review','plan_review_finished'):
+        diagnostic = report.get('last_plan_review') or diagnostic
+    stage = report['target'] if outcome == 'retained' and not report.get('neck_dressing') else None
     if not stage and (report.get('source_check') or {}).get('verdict') == 'retained':
         stage = report['source_gate']
     status = ('error' if outcome == 'error' else 'closed') if closed else outcome
     state = dict(run_id=folder.name, status=status, activity=report.get('activity', 'initializing'),
                  started_at=report.get('opened_utc'), updated_at=practice.now(), step=step,
+                 activity_since=report.get('activity_since'),
                  source_run=report['source_run'], source_gate=report['source_gate'],
                  source_checkpoint_step=report['checkpoint_step'], source_slot_sha256=report['source_slot_sha256'],
                  source_report=report['parent_report'], target_gate=report['target'], verified_stage=stage,
                  method=report['method'], diagnostic=diagnostic, latest_verdict=(diagnostic or {}).get('verdict'),
-                 actor_calls=report.get('decision_count', 0), physical_started=report.get('physical_started', False),
+                 actor_calls=report.get('actor_calls', report.get('decision_count', 0)), physical_started=report.get('physical_started', False),
                  source_transitions=[0, step], qc=bool(step and report.get('capture_qc') is True),
                  fresh_evaluation=False, evaluation_enabled=False,
                  reason=('technical_error' if outcome=='error' else outcome) if closed else None)
@@ -343,6 +347,39 @@ def publish(folder, report):
         state.update(branch_lane=report['branch_lane'],source_kind=report['source_kind'],prefix_target=report['prefix_steps'],
                      source_identity_sha256=report['source_identity_sha256'],verified_end_source=report.get('verified_end_source'),
                      end_validation=report.get('end_validation'))
+        if report.get('neck_dressing'):
+            state.update(neck_dressing=True,operator_start_gate=report.get('operator_start_gate'),
+                         neck_dressing_phase=report.get('working_phase'),working_robot=report.get('working_robot'))
+            if report.get('r0_autonomous_review'):
+                state.update(r0_autonomous_review=True,display_step_offset=report['display_step_offset'],
+                             display_step=report['display_step_offset']+step,
+                             review_every_transitions=report['review_every_transitions'],
+                             next_review_display_step=report['display_step_offset']+report['next_review_step'])
+            for field in ('source_display_step','source_fixed_base_first_axis','source_r1_orbit_view'):
+                if field in report:
+                    state[field]=report[field]
+            if report.get('r0_crown_lead'):
+                state['r0_crown_lead']=True
+            if report.get('r0_crown_continue'):
+                state['r0_crown_continue']=True
+            if report.get('r0_continue_with_retreat'):
+                state['r0_continue_with_retreat']=True
+            if report.get('r0_left_shoulder_view'):
+                state['r0_left_shoulder_view']=True
+            if report.get('r0_rear_guide'):
+                state['r0_rear_guide']=True
+            if report.get('r0_wrist_probe'):
+                state['r0_wrist_probe']=True
+            if report.get('r0_arm_lower'):
+                state['r0_arm_lower']=True
+            if report.get('r0_approach_and_lower'):
+                state['r0_approach_and_lower']=True
+            for flag in atlas_branch_campaign.APPROACH_PROFILE_FLAGS:
+                if report.get(flag) is True:
+                    state[flag]=True
+        state.update(review_model=report.get('review_model'), review_effort=report.get('review_effort'),
+                     last_actor_wall_s=report.get('last_actor_wall_s'), last_dispatch_wall_s=report.get('last_dispatch_wall_s'),
+                     last_reviewer_wall_s=(diagnostic or {}).get('reviewer_wall_s'), ended_at=report.get('finished_utc'))
         draw_policy=(report.get('draw_summary') or {}).get('window_action')
         if draw_policy in ('physical_evidence','independent_reassessment'):
             state['draw_plan_review']=draw_policy
@@ -419,7 +456,64 @@ def main():
     parser.add_argument('--method')
     parser.add_argument('--branch-source',type=Path)
     parser.add_argument('--lane',choices=['left','right'])
+    parser.add_argument('--action-model', choices=[practice.DEFAULT_MODEL, SOL_MODEL])
+    parser.add_argument('--operator-guidance')
+    parser.add_argument('--align-grippers', action='store_true')
+    parser.add_argument('--shoulder-sequence', action='store_true')
+    parser.add_argument('--left-stripe', type=int)
+    parser.add_argument('--neck-dressing', action='store_true')
+    parser.add_argument('--r0-crown-lead', action='store_true')
+    parser.add_argument('--r0-crown-continue', action='store_true')
+    parser.add_argument('--r0-continue-with-retreat', action='store_true')
+    parser.add_argument('--r0-left-shoulder-view', action='store_true')
+    parser.add_argument('--r0-rear-guide', action='store_true')
+    parser.add_argument('--r0-wrist-probe', action='store_true')
+    parser.add_argument('--r0-arm-lower', action='store_true')
+    parser.add_argument('--r0-approach-and-lower', action='store_true')
+    parser.add_argument('--r0-autonomous-review', action='store_true')
+    for flag in atlas_branch_campaign.APPROACH_PROFILE_FLAGS:
+        parser.add_argument('--'+flag.replace('_','-'), action='store_true')
+    parser.add_argument('--outward-side-regrasp', action='store_true')
+    parser.add_argument('--clockwise-left-shoulder', action='store_true')
+    parser.add_argument('--open-gripper-orbit', action='store_true')
     args = parser.parse_args()
+    if args.outward_side_regrasp and not args.neck_dressing:
+        parser.error('--outward-side-regrasp requires --neck-dressing')
+    if args.clockwise_left_shoulder and not args.outward_side_regrasp:
+        parser.error('--clockwise-left-shoulder requires --outward-side-regrasp')
+    if args.open_gripper_orbit and not args.clockwise_left_shoulder:
+        parser.error('--open-gripper-orbit requires --clockwise-left-shoulder')
+    if args.r0_crown_lead and (not args.neck_dressing or args.align_grippers or args.shoulder_sequence
+                              or args.outward_side_regrasp or args.clockwise_left_shoulder or args.open_gripper_orbit):
+        parser.error('--r0-crown-lead requires --neck-dressing and its own movement profile')
+    if args.r0_crown_continue and (not args.r0_crown_lead or args.action_model not in (None,SOL_MODEL)
+                                   or practice.REVIEW_MODEL!=SOL_MODEL):
+        parser.error('--r0-crown-continue requires --r0-crown-lead and both actors on Sol Ultra')
+    if args.r0_continue_with_retreat and not args.r0_crown_continue:
+        parser.error('--r0-continue-with-retreat requires --r0-crown-continue')
+    if args.r0_left_shoulder_view and (not args.r0_crown_continue or args.r0_continue_with_retreat):
+        parser.error('--r0-left-shoulder-view requires its own --r0-crown-continue profile')
+    if args.r0_rear_guide and (not args.r0_crown_continue or args.r0_continue_with_retreat or args.r0_left_shoulder_view):
+        parser.error('--r0-rear-guide requires its own --r0-crown-continue profile')
+    if args.r0_wrist_probe and (not args.r0_crown_continue or args.r0_continue_with_retreat
+                               or args.r0_left_shoulder_view or args.r0_rear_guide):
+        parser.error('--r0-wrist-probe requires its own --r0-crown-continue profile')
+    if args.r0_arm_lower and (not args.r0_crown_continue or any((args.r0_continue_with_retreat,
+            args.r0_left_shoulder_view,args.r0_rear_guide,args.r0_wrist_probe))):
+        parser.error('--r0-arm-lower requires its own --r0-crown-continue profile')
+    if args.r0_approach_and_lower and (not args.r0_crown_continue or any((args.r0_continue_with_retreat,
+            args.r0_left_shoulder_view,args.r0_rear_guide,args.r0_wrist_probe,args.r0_arm_lower))):
+        parser.error('--r0-approach-and-lower requires its own --r0-crown-continue profile')
+    try:
+        atlas_branch_campaign.approach_profile(args.run_id,args.lane,args.r0_approach_and_lower,vars(args))
+        autonomous=atlas_branch_campaign.autonomous_review(args.run_id,args.r0_crown_lead,
+                                                           args.r0_approach_and_lower,args.r0_autonomous_review)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if autonomous and (args.action_model not in (None,SOL_MODEL) or practice.REVIEW_MODEL!=SOL_MODEL):
+        parser.error('40-transition review requires its approved G5 profile and both actors on Sol Ultra')
+    if args.left_stripe is not None and (not args.shoulder_sequence or args.left_stripe < 1):
+        parser.error('--left-stripe requires a positive ordinal and --shoulder-sequence')
     folder = args.output.resolve()
     if not practice.RUN.fullmatch(args.run_id) or folder != CONTINUATIONS / args.run_id:
         parser.error('output must be the canonical continuation run directory')
@@ -427,6 +521,8 @@ def main():
         if args.parent or not args.lane or not args.method:
             parser.error('paired branch needs --lane, --branch-source and --method')
         selection=(args.branch_source.absolute(),args.method)
+    elif args.action_model or args.operator_guidance or args.align_grippers or args.shoulder_sequence or args.neck_dressing:
+        parser.error('Action model and operator guidance require --branch-source')
     elif args.lane or bool(args.parent) != bool(args.method):
         parser.error('--parent and --method specify one frozen trial together')
     else:
@@ -442,7 +538,21 @@ def main():
         try:
             if args.branch_source:
                 from participant.ops import atlas_branch
-                outcome=atlas_branch.run(folder,*selection,args.lane,lambda report:publish(folder,report))
+                outcome=atlas_branch.run(folder,*selection,args.lane,lambda report:publish(folder,report),
+                                         action_model=args.action_model or (SOL_MODEL if args.r0_crown_continue or autonomous else practice.DEFAULT_MODEL),
+                                         operator_guidance=args.operator_guidance, align_grippers=args.align_grippers,
+                                         shoulder_sequence=args.shoulder_sequence,left_stripe=args.left_stripe,
+                                         neck_dressing=args.neck_dressing,outward_side_regrasp=args.outward_side_regrasp,
+                                         clockwise_left_shoulder=args.clockwise_left_shoulder,
+                                         open_gripper_orbit=args.open_gripper_orbit,r0_crown_lead=args.r0_crown_lead,
+                                         r0_crown_continue=args.r0_crown_continue,
+                                         r0_continue_with_retreat=args.r0_continue_with_retreat,
+                                         r0_left_shoulder_view=args.r0_left_shoulder_view,r0_rear_guide=args.r0_rear_guide,
+                                         r0_wrist_probe=args.r0_wrist_probe,r0_arm_lower=args.r0_arm_lower,
+                                         r0_approach_and_lower=args.r0_approach_and_lower,
+                                         r0_autonomous_review=args.r0_autonomous_review,
+                                         r0_verified_approach=args.r0_verified_approach,
+                                         r1_view_before_r0_approach=args.r1_view_before_r0_approach)
             else:
                 outcome = run(folder, *selection)
         except Exception:

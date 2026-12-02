@@ -16,9 +16,19 @@ LAYOUT = ('[0:v]split=3[o][r][s];'
           '[o]crop=256:276:128:0,pad=256:552:0:138:color=0x121821[base];'
           '[s]crop=120:20:0:0[step];[base][step]overlay=4:416[left];'
           '[r]crop=512:552:0:276[right];[left][right]hstack[out]')
+FIRST_WIDE_OVERVIEW_DEMO = 58
+WIDE_OVERVIEW_SIZE = (1024, 552)
+WIDE_OVERVIEW_LAYOUT = (
+    '[0:v]split=4[o][r][l][s];'
+    '[o]crop=256:256:128:20,scale=512:512:flags=lanczos,setsar=1,'
+    'pad=512:552:0:20:color=0x121821[overview];'
+    '[l]crop=256:20:128:0[label];[overview][label]overlay=0:0[titled];'
+    '[s]crop=120:20:0:0[step];[titled][step]overlay=4:532[left];'
+    '[r]crop=512:552:0:276,setsar=1[right];[left][right]hstack[out]'
+)
 
 
-def encode_frames(frames, first, last, target, *, appendable=False):
+def encode_frames(frames, first, last, target, *, appendable=False, layout=LAYOUT):
     if any(not (frames / f'{step:06d}.jpg').is_file() for step in range(first, last+1)):
         raise FileNotFoundError('Incomplete five-camera frame sequence')
     # Replay updates append independently encoded ranges. No B-frames keeps DTS and
@@ -27,7 +37,7 @@ def encode_frames(frames, first, last, target, *, appendable=False):
     subprocess.run(['nice', '-n', '5', 'ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-xerror',
                     '-framerate', '20', '-start_number', str(first), '-threads', '2',
                     '-i', str(frames / '%06d.jpg'), '-frames:v', str(last-first+1),
-                    '-filter_complex_threads', '1', '-filter_complex', LAYOUT, '-map', '[out]',
+                    '-filter_complex_threads', '1', '-filter_complex', layout, '-map', '[out]',
                     '-an', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '16',
                     *options, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(target)],
                    check=True, timeout=90)
@@ -35,12 +45,16 @@ def encode_frames(frames, first, last, target, *, appendable=False):
 
 def replay(output, run, step):
     """Serve an immutable, contiguous prefix. The origin serializes cache writers."""
-    if not re.fullmatch(r'atlas-demo[0-9]{4,}-a[0-9]{2,}', run) or step < 0:
+    match = re.fullmatch(r'atlas-demo([0-9]{4,})-a[0-9]{2,}', run)
+    if not match or step < 0:
         raise KeyError(run)
+    wide_overview = int(match[1]) >= FIRST_WIDE_OVERVIEW_DEMO
+    layout = WIDE_OVERVIEW_LAYOUT if wide_overview else LAYOUT
     cache = output / 'atlas-replay'
     cache.mkdir(exist_ok=True)
     directory = cache / run
-    target = directory / f'{step}.mp4'
+    # Keep the enlarged display independent of existing clips and their concat blocks.
+    target = directory / (f'overview-{step}.mp4' if wide_overview else f'{step}.mp4')
     if target.is_file():
         return target
     state = json.loads((output / 'atlas-live/state.json').read_bytes())
@@ -66,12 +80,12 @@ def replay(output, run, step):
         # second only once; the last partial second can still grow.
         for first in range(0, step+1, 20):
             last = min(first+19, step)
-            block = directory / f'block-{first}.mp4'
+            block = directory / (f'overview-block-{first}.mp4' if wide_overview else f'block-{first}.mp4')
             part = folder / f'part-{first}.mp4'
             if last == first+19 and block.is_file():
                 os.link(block, part)
             else:
-                encode_frames(frames, first, last, part, appendable=True)
+                encode_frames(frames, first, last, part, appendable=True, layout=layout)
                 if last == first+19:
                     os.link(part, block)
             parts.append(part)
@@ -87,14 +101,16 @@ def replay(output, run, step):
             parts[0].replace(target)
     # Keep recent ranges available to browsers which have opened them; an older
     # range requested later can be rebuilt from its original frames.
-    previous = [p for p in directory.glob('[0-9]*.mp4') if p != target]
-    for old in sorted(previous, key=lambda p: int(p.stem), reverse=True)[2:]:
+    prefix = 'overview-' if wide_overview else ''
+    previous = [p for p in directory.glob(f'{prefix}[0-9]*.mp4') if p != target]
+    for old in sorted(previous, key=lambda p: int(p.stem.removeprefix(prefix)), reverse=True)[2:]:
         old.unlink()
     return target
 
 
 def export(run):
-    if not re.fullmatch(r'atlas-demo[0-9]+-a[0-9]+', run):
+    match = re.fullmatch(r'atlas-demo([0-9]+)-a[0-9]+', run)
+    if not match:
         raise ValueError('Invalid Atlas run')
     trace = ROOT / 'output/operator-traces' / run
     capture = ROOT / 'output/collections' / run
@@ -111,7 +127,8 @@ def export(run):
     video = PUBLIC / (run + '.mp4')
     if not video.exists():
         tmp = video.with_suffix('.part.mp4')
-        encode_frames(frames, 0, last, tmp)
+        layout = WIDE_OVERVIEW_LAYOUT if int(match[1]) >= FIRST_WIDE_OVERVIEW_DEMO else LAYOUT
+        encode_frames(frames, 0, last, tmp, layout=layout)
         tmp.replace(video)
     gif = PUBLIC / (run + '.gif')
     if not gif.exists():

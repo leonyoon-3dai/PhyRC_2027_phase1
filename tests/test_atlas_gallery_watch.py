@@ -152,6 +152,30 @@ class GalleryWatchTest(unittest.TestCase):
         self.assertNotIn('garment_entry_levels',cards[35])
         self.assertNotIn('garment_entry_states',cards[35])
 
+    def test_g4_preserves_periodic_lineage_and_joint_diagnosis_in_gallery(self):
+        row = self.row(72, lane='right', group_id='G4', branch_round=20, display_id='G4-001-R',
+                       start_mode='checkpoint', source_kind='recorded_terminal', periodic_source=True,
+                       source_run='atlas-demo0070-a01', source_checkpoint_step=100,
+                       garment_entry_levels={'left_wrist': 1, 'right_wrist': 0})
+        self.assertTrue(self.sync([row]))
+        card = self.site.doc['demos'][0]['attempts'][0]
+        self.assertEqual((card['group_id'], card['display_id'], card['branch_round']), ('G4', 'G4-001-R', 20))
+        self.assertIn('70번 주기 저장 슬롯 · 운영자 지정', card['start'])
+        self.assertTrue(card['periodic_source'])
+        self.assertEqual(card['garment_entry_levels'], row['garment_entry_levels'])
+
+    def test_g5_preserves_group_identity_and_pinned_periodic_origin_in_gallery(self):
+        row=self.row(79,lane='left',group_id='G5',branch_round=24,display_id='G5-001-L',
+                     start_mode='checkpoint',source_kind='recorded_terminal',periodic_source=True,
+                     source_run='atlas-demo0069-a01',source_checkpoint_step=100,
+                     garment_entry_levels={'left_wrist':1,'right_wrist':0})
+        self.assertTrue(self.sync([row]))
+        card=self.site.doc['demos'][0]['attempts'][0]
+        self.assertEqual((card['group_id'],card['display_id'],card['branch_round']),('G5','G5-001-L',24))
+        self.assertIn('69번 주기 저장 슬롯 · 운영자 지정',card['start'])
+        self.assertEqual(card['garment_entry_levels'],row['garment_entry_levels'])
+        self.assertFalse(card['end_source_promoted'])
+
     def test_named_white_stripe_is_published_only_from_new_independent_fields(self):
         row = self.row(47, group_id='G3', branch_round=8, display_id='G3-008-L', start_mode='checkpoint')
         old = self.row(45, group_id='G3', branch_round=7, display_id='G3-007-L', start_mode='checkpoint')

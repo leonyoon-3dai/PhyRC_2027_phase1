@@ -15,6 +15,7 @@ POLL_SECONDS=2
 FIRST_WAIT_SECONDS=120
 MAX_WAIT_SECONDS=600
 HISTORY_LIMIT=8
+ARM_LOWER_FEEDBACK='R0 팔 높이 낮추기'
 
 
 def _check_stop(folder):
@@ -45,6 +46,11 @@ def _observations(folder,step,digest,checked,valid):
     return signature,notes
 
 
+def frame_notes(folder, step):
+    frame=feedback.frame_path(practice.OUT,folder.name,step,'suffix')
+    return _observations(folder,step,sha256(frame),set(),{})[1]
+
+
 def _review(folder,evaluate):
     # The review can spend up to its configured inference timeout in a subprocess. It has no simulator
     # access. Let its bounded cleanup finish even if the single physics controller has already drained.
@@ -73,7 +79,7 @@ def _review(folder,evaluate):
     return result
 
 
-def reassessment_hold(folder,report,sim,cause,evaluate,publish,*,defer_first=False):
+def reassessment_hold(folder,report,sim,cause,evaluate,publish,*,defer_first=False,operator_only=False):
     """Return the resolved review; park on unresolved evidence until a new note, timed review or drain.
 
     evaluate() must only read the frozen images and may finish its bounded cleanup after a drain.
@@ -94,12 +100,14 @@ def reassessment_hold(folder,report,sim,cause,evaluate,publish,*,defer_first=Fal
     key=f'plan-{step:06d}-{sequence:04d}'
     state=dict(hold_id=key,sequence=sequence,step=step,frame_sha256=digest,cause=str(cause)[:500],
                attempts=attempt,outcome='unresolved')
+    if operator_only:
+        state['evidence']=str(cause)[:1200]
     checked=set()
     valid={}
     signature,notes=_observations(folder,step,digest,checked,valid)
     last_signature=previous.get('feedback_signature',signature) if same else signature
-    wait=defer_first and signature==last_signature
-    wake='new_feedback' if defer_first and not wait else 'initial'
+    wait=(not notes or same and signature==last_signature) if operator_only else defer_first and signature==last_signature
+    wake='new_feedback' if (defer_first or operator_only) and not wait else 'initial'
     held=False
 
     def publish_state(status,activity,**updates):
@@ -116,15 +124,16 @@ def reassessment_hold(folder,report,sim,cause,evaluate,publish,*,defer_first=Fal
             _check_stop(folder)
             if wait:
                 delay=min(MAX_WAIT_SECONDS,FIRST_WAIT_SECONDS*2**min(max(attempt-1,0),8))
-                deadline=time.monotonic()+delay
-                publish_state('waiting','waiting_plan_review',retry_after_s=delay)
+                feedback_only=operator_only or report.get('fast_elbow_review') is True
+                deadline=None if feedback_only else time.monotonic()+delay
+                publish_state('waiting','waiting_plan_review',retry_after_s=None if feedback_only else delay)
                 while True:
                     _check_stop(folder)
                     signature,notes=_observations(folder,step,digest,checked,valid)
                     if signature!=last_signature:
                         wake='new_feedback'
                         break
-                    remaining=deadline-time.monotonic()
+                    remaining=deadline-time.monotonic() if deadline is not None else POLL_SECONDS
                     if remaining<=0:
                         wake='scheduled'
                         break
@@ -166,7 +175,8 @@ def reassessment_hold(folder,report,sim,cause,evaluate,publish,*,defer_first=Fal
             # context closes the original held episode on FINISH/transport shutdown without a motion command.
             original=sys.exc_info()[1]
             try:
-                reply=sim.dispatch('resume',dict(hold_id=key,human_feedback=False))
+                used_feedback=operator_only and state['outcome']=='continue'
+                reply=sim.dispatch('resume',dict(hold_id=key,human_feedback=used_feedback))
                 if (reply.get('held') is not False or reply.get('active') is not True or
                         reply.get('hold_id')!=key or sim.observation_step!=step):
                     raise RuntimeError('Native plan hold release differed from its boundary')

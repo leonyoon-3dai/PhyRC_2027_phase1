@@ -1,5 +1,7 @@
 # 관제실
 
+**12월 2일 15:58 KST에 수집을 마감했습니다.** 105·106번 모두 160전이까지 기록했고 종료 슬롯과 전수 QC를 확인했습니다. R0의 노란 접힘은 유지됐고 R1의 재파지와 목 통과는 확인되지 않았습니다. 클린 서버에서는 마감 상태를 복원한 뒤 다음 계획에 대한 사용자 결정을 기다립니다. [12/2 리포트와 제안](20261202-atlas-review.ko.md) · [관제실 마감 화면](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/closeout-20261202.html) · [105번 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0105-a01) · [106번 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0106-a01)
+
 12월 1일 15:54 KST에 두 시연이 마감됐습니다. 왼쪽 47번은 62전이, 오른쪽 48번은 74전이의 종료 슬롯을 저장했습니다. 새 서버에서는 49번이 47번의 62전이, 50번이 48번의 74전이에서 복원 대기합니다. [12/1 마감 기록](20261201-atlas-review.ko.md) · [47번 종료 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0047-a03) · [48번 종료 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0048-a02)
 
 [![11/30 실험 내용 정리](../assets/atlas-1130-review.svg)](20261130-atlas-review.ko.md)
@@ -20,7 +22,11 @@
 
 47·48번에서는 당김과 모델 판단 횟수를 통계로만 기록합니다. 다음 동작이 거절되면 자세를 유지하고 같은 시연에서 새 동작을 계획합니다. 같은 밑단이 팔꿈치 쪽으로 전진하면 당김을 이어갑니다. 위험이나 정체를 판독 중인 화면에는 **이 장면 관측**으로 해당 전이의 피드백을 남길 수 있습니다. [12월 1일 실험 기록](20261201-atlas-review.ko.md)
 
-## 세 그룹의 시연 찾기
+## 그룹별 시연 찾기
+
+G4는 상체 착의로 전환한 71–78번이며, G5는 R0가 목둘레를 유도한 79번부터입니다. 12월 2일 마감까지 G5는 106번을 기록했습니다. [G4 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G4) · [G5 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G5) · [12/2 그룹별 기록](20261202-atlas-review.ko.md#오늘-바뀐-전략과-결과)
+
+### 세 그룹의 시연 찾기
 
 | 그룹 | 화면 번호와 시작점 | 기록 |
 | --- | --- | --- |

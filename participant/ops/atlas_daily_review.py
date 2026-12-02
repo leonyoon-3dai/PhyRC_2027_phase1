@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from participant.ops.atlas_gallery import ENTRY_LABELS, METHODS, REASONS, RUN_ID, forearm_motion, garment_entry, stripe_label, white_stripes
 from participant.ops import atlas_terminal_record as terminal
 from participant.ops import atlas_draw_counts as draw_counts
-from participant.ops.atlas_groups import PILOT2_RUN, identify, technical_only
+from participant.ops.atlas_groups import PAIRED_GROUPS, PILOT2_RUN, identify, technical_only
 from participant.ops.atlas_recipes import HYPOTHESES, assignment_label
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -376,7 +376,7 @@ def refresh(root, day):
                 generated.append(rendered)
                 demo = int(RUN_ID.fullmatch(r['run_id'])[1])
                 group = identify({**r,'demo':demo})['group_id']
-                name = group + (' 왼쪽' if r['lane']=='left' else ' 오른쪽') if group == 'G3' else 'G2'
+                name = group + (' 왼쪽' if r['lane']=='left' else ' 오른쪽') if group in PAIRED_GROUPS else 'G2'
                 continuation = r.get('start_mode') == 'checkpoint'
                 name = name + (' 복원' if continuation else ' 새 테이블') if group == 'G2' else name
                 groups.setdefault((name,continuation), []).append((r['run_id'],steps,score))

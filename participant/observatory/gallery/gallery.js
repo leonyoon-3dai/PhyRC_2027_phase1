@@ -7,19 +7,18 @@ let shown = 0;
 let playing = null;
 const requested = new URLSearchParams(location.search).get('group');
 const prior = requested === 'G3-F' || requested === 'G3-C';
-const filter = prior ? 'G2' : ['G2', 'G3', 'G3-L', 'G3-R'].includes(requested) ? requested : 'all';
-const groupFilter = filter.startsWith('G3') ? 'G3' : filter;
-document.querySelector('[data-group="' + groupFilter + '"]').setAttribute('aria-current', 'page');
-document.querySelector('.modes').hidden = groupFilter !== 'G3';
+const filter = prior ? 'G2' : /^(G2|G[3-5](-[LR])?)$/.test(requested) ? requested : 'all';
+const [groupFilter, sideFilter] = filter.split('-');
+const pairedFilter = AtlasGroups.isPaired({group:groupFilter});
+document.querySelector('[data-group="' + groupFilter + '"]')?.setAttribute('aria-current', 'page');
+for (const nav of document.querySelectorAll('.modes')) nav.hidden = groupFilter !== nav.dataset.groupModes;
 document.querySelector('[data-mode="' + filter + '"]')?.setAttribute('aria-current', 'page');
-document.querySelector('.offline-download').hidden = groupFilter === 'G3';
+document.querySelector('.offline-download').hidden = pairedFilter;
 
 function matches(record) {
   const info = AtlasGroups.identify(record);
   if (filter === 'all') return true;
-  if (filter === 'G3-L') return info.group === 'G3' && info.lane === 'left';
-  if (filter === 'G3-R') return info.group === 'G3' && info.lane === 'right';
-  return info.group === filter;
+  return info.group === groupFilter && (!sideFilter || info.lane === (sideFilter === 'L' ? 'left' : 'right'));
 }
 
 function element(tag, className, text) {
@@ -287,7 +286,7 @@ async function loadCatalog() {
   }
   document.querySelector('#count').textContent = demos.length + '개 시연 · 시연 번호 내림차순';
   notice.hidden = demos.length > 0;
-  if (!demos.length) notice.textContent = groupFilter === 'G3' ? '아직 종료된 G3 좌우 비교 시연이 없습니다.' : '이 그룹에 등록된 종료 시연이 없습니다.';
+  if (!demos.length) notice.textContent = pairedFilter ? `아직 종료된 ${groupFilter} 좌우 비교 시연이 없습니다.` : '이 그룹에 등록된 종료 시연이 없습니다.';
   renderThrough(Math.max(pageSize, demos.findIndex(demo => demo.number === oldestShown) + 1));
   if (!loaded) revealHash();
   else if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - top);

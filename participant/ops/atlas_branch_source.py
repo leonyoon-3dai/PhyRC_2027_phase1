@@ -102,6 +102,9 @@ def read_source(path):
     if path.parent==originals:
         if path!=original_sources()[data['kind']]:
             raise ValueError('Unrecognized original branch source')
+    elif path.parent==out/'atlas-branches/review-slots':
+        from participant.ops import atlas_review_slot_source
+        atlas_review_slot_source.validate(path,data)
     elif data['kind']=='recorded_terminal':
         from participant.ops import atlas_recorded_terminal
         atlas_recorded_terminal.validate(path,data)

@@ -72,7 +72,10 @@ def activate(campaign, *, started_run_ids=()):
 
 
 PAIRED_PROTOCOL = 'g3-paired-verified-branches-v1'
+PAIRED_GROUPS = ('G3', 'G4', 'G5')
 FIRST_PAIR = 33
+FIRST_G4_PAIR = 71
+FIRST_G5_PAIR = 79
 
 
 def identify(row):
@@ -86,7 +89,14 @@ def identify(row):
     branch_round, lane_index = divmod(demo - FIRST_PAIR, 2)
     if side != ('left', 'right')[lane_index] or row.get('branch_round', branch_round + 1) != branch_round + 1:
         raise ValueError('Conflicting paired branch identity')
-    return dict(group_id='G3', display_id=f'G3-{branch_round + 1:03}-{side[0].upper()}',
+    if demo >= FIRST_G5_PAIR:
+        group, first_demo = 'G5', FIRST_G5_PAIR
+    elif demo >= FIRST_G4_PAIR:
+        group, first_demo = 'G4', FIRST_G4_PAIR
+    else:
+        group, first_demo = 'G3', FIRST_PAIR
+    display_round = (demo - first_demo) // 2 + 1
+    return dict(group_id=group, display_id=f'{group}-{display_round:03}-{side[0].upper()}',
                 start_mode='checkpoint', bridge=False)
 
 

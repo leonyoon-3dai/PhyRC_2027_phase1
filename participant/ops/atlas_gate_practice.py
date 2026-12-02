@@ -15,7 +15,7 @@ import numpy as np
 from participant.collection import atlas_presentation, atlas_skills, atlas_wrist_micro as micro, named_actions
 from participant.collection import atlas_forearm_draw as forearm
 from participant.collection.atlas import CAMERAS, GATES, MILESTONES, blinded_probe
-from participant.collection.boundary import validate_action
+from participant.collection.boundary import CONTRACT, validate_action
 from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.collection.codex_client import prepare_observation
 from participant.collection.validate_capture import validate_capture
@@ -334,6 +334,9 @@ def dressed_review(folder, start, immediate, settled, duration):
 
 
 def write_report(folder, report, on_update=None):
+    if report.get('timed_activity') != report.get('activity'):
+        report['timed_activity'] = report['activity']
+        report['activity_since'] = practice.now()
     practice.write(folder / 'report.json', report)
     if on_update is not None:
         on_update(report)
@@ -361,6 +364,90 @@ def wait_for_same_frame_plan(folder,report,sim,obs,step,since,planned_at,on_upda
     return reply
 
 
+ALIGN_GRIPPER = 'align_gripper'
+SHOULDER_SEQUENCE = {
+    'left_wrist': ['Pull the supported garment toward the wearer’s left shoulder.'],
+    'right_wrist': ['Nudge the working gripper slightly toward the visible right arm ahead.',
+                    'Pull the supported garment toward the wearer’s right shoulder.'],
+}
+
+
+def active_motion_stages(report, completed_side=None):
+    stages_by_side = {}
+    for side, stages in report.get('shoulder_pending', {}).items():
+        remaining = stages[1:] if side == completed_side else stages
+        if remaining:
+            stages_by_side[side] = remaining[0]
+    return stages_by_side
+
+
+def blocked_draw_direction(review, before, moved, settled, max_steps):
+    """Confirm a full joint draw command made neither target motion nor fabric progress."""
+    attempted = review['applied_draw']
+    axis = attempted['axis']
+    if (axis not in ('arm_extension', 'lift') or attempted['steps'] != max_steps
+            or abs(attempted['amount']) < .12 - 1e-7 or attempted['measured']
+            or review.get('forearm_advance') or review.get('physical_gain') or review.get('target_attained')):
+        return None
+    columns = CONTRACT['controller_target_columns']
+    column = columns.index('arm' if axis == 'arm_extension' else axis)
+    robot = attempted['robot']
+    values = [np.asarray(o.get('controller_target'), dtype=float) for o in (before, moved, settled)]
+    if any(value.shape != (2, len(columns)) for value in values):
+        return None
+    targets = [float(value[robot, column]) for value in values]
+    if not np.isfinite(targets).all() or len(set(targets)) != 1:
+        return None
+    return dict(side=review.get('action_side'), robot=robot, axis=axis,
+                sign=int(np.sign(attempted['amount'])), unchanged_controller_target=targets[0],
+                travel_m=attempted['travel_m'], step=review.get('settled_step'))
+
+
+def continue_last_draw(items, boundary, evidence, grips, *, within_batch=False):
+    if not evidence or not evidence.get('verified_support') or evidence.get('contact_issue') in ('unsafe','slipped_wrist') or grips != [True, True]:
+        return None
+    previous = next((item for item in reversed(items) if item.get('settled_step') == boundary
+                     and item.get('applied_action') is not None), None)
+    if not previous:
+        return None
+    decision = previous.get('decision') or {}
+    proof = previous.get('independent_review') or (evidence if within_batch and previous.get('review_deferred_until') else {})
+    side = decision.get('side')
+    command = np.asarray(previous['applied_action'])
+    indexes = np.argwhere(command != 0)
+    if (decision.get('purpose') != forearm.PURPOSE or side not in micro.SIDES or indexes.shape != (1,2)
+            or not proof.get('verified_support') or proof.get('contact_issue') in ('unsafe','slipped_wrist')
+            or proof.get('edge_change') == 'regressed' or evidence.get('edge_change') == 'regressed'
+            or not forearm.measured(command, previous.get('measured_motion') or {})):
+        return None
+    robot, channel = map(int, indexes[0])
+    axis = named_actions.CHANNELS[channel]
+    if axis not in forearm.AXES:
+        return None
+    sign = 1 if command[robot,channel] > 0 else -1
+    goal=previous.get('draw_goal','elbow')
+    if not within_batch and (goal=='shoulder' or evidence.get('next_draw_goal')=='shoulder'):
+        line=evidence.get('forearm_evidence',{}).get(side,{})
+        if (goal!='shoulder' or evidence.get('next_draw_goal')!='shoulder' or side not in evidence.get('draw_sides',())
+                or (line.get('working_robot'),line.get('draw_axis'),line.get('draw_sign'))!=(robot,axis,sign)):
+            return None
+    cue = dict(evidence, draw_sides=[side], direction_basis='last_measured_supported_motion',
+               forearm_evidence={**evidence.get('forearm_evidence', {}), side:dict(working_robot=robot,draw_axis=axis,draw_sign=sign)})
+    if 'draw_goal' in previous or 'next_draw_goal' in evidence:
+        cue['next_draw_goal']=goal
+    command = {name:{channel:0.0 for channel in named_actions.CHANNELS} for name in named_actions.ROBOTS}
+    command[named_actions.ROBOTS[robot]][axis] = 0.06*sign
+    return cue, dict(continue_=True, purpose=forearm.PURPOSE, side=side, steps=1, proof_robot=robot,
+                     source_contact='retained', prediction='기존 방향으로 한 전이 후 정착하며 양쪽 천 지지를 유지합니다.',
+                     views=evidence['views'], action=command)
+
+
+def batched_draw_steps(remaining, settle_steps):
+    """End with one-step draws when two full draws would cross the review boundary."""
+    short_cycle=1+settle_steps
+    return 1 if remaining in (short_cycle,2*short_cycle) else 2
+
+
 def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update=None):
     frames, gate, target = folder / 'frames', source['gate'], report['target']
     method = report.get('method')
@@ -371,11 +458,17 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     last_evidence = report.get('source_check') if wrist_micro else None
     previous_side = None
     previous_draw = source.get('last_draw_side')
-    draw_prompted = False
+    draw_prompted = bool(report.get('operator_guidance'))
     extended_draw=False
     same_frame_since=None
-    last_reassessment_step=None
-    recheck=None
+    repeat_enabled=draw_enabled and report.get('continue_last_draw')
+    review_every=report.get('review_every_transitions') if repeat_enabled else None
+    transition_limit=report.get('max_transitions') if report.get('branch_source') else None
+    batch_start=0
+    donor_actions=practice.read(practice.OUT/'atlas-continuations'/source['source_run']/'actions.json') if repeat_enabled else []
+    wait_for_direction=draw_enabled and report.get('fast_elbow_review') and not (last_evidence or {}).get('draw_sides')
+    last_reassessment_step=sim.observation_step if wait_for_direction else None
+    recheck='no_visually_supported_path' if wait_for_direction else None
     if draw_enabled:
         report['draw_summary']=draw=dict(proposed=0,applied=0,settled=0,decline_replans=0,
             minimum_draw_transitions=forearm.MIN_DRAW_WINDOW_TRANSITIONS,active_draw_transitions=0,
@@ -389,6 +482,50 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             break
         practice.check_window()
         start = sim.observation_step
+        batch_step_count=batched_draw_steps(batch_start+review_every-start,settle_steps) if review_every else None
+        active_budget = None if transition_limit is None else transition_limit-start-settle_steps
+        if active_budget is not None and active_budget < (batch_step_count or 1):
+            report['closure_reason']='operator_transition_limit'
+            return 'budget_exhausted'
+        fallback = None
+        within_batch=bool(review_every and start>batch_start)
+        restore_mode=(last_evidence or {}).get('restore_direction_mode') if repeat_enabled and not start else None
+        if restore_mode and not last_evidence.get('draw_sides'):
+            report['closure_reason']='restore_no_confirmed_direction'
+            return 'uncertain'
+        fallback_allowed = recheck in (None,'no_visually_supported_path','possible_visual_plateau')
+        last_held_fallback=bool(actions and actions[-1].get('start_step')==start
+                                and actions[-1].get('decision_origin')=='prior_verified_direction')
+        repeat_requested=bool(within_batch or recheck or rejection or not (last_evidence or {}).get('draw_sides'))
+        if restore_mode:
+            repeat_requested=restore_mode=='measured'
+            if repeat_requested:
+                from participant.ops import atlas_plan_hold
+                repeat_requested=not atlas_plan_hold.frame_notes(folder,0)
+        if repeat_enabled and fallback_allowed and not last_held_fallback and repeat_requested:
+            fallback = continue_last_draw(actions if start else donor_actions, start if start else source['source_step'],
+                                          last_evidence, atlas_skills.closed_grips(obs),within_batch=within_batch)
+            if restore_mode=='measured' and fallback:
+                cue,command=fallback
+                side=command['side']
+                actual=cue['forearm_evidence'][side]
+                verified=last_evidence['forearm_evidence'][side]
+                fields=('working_robot','draw_axis','draw_sign')
+                if side not in last_evidence['draw_sides'] or any(actual[k]!=verified[k] for k in fields):
+                    fallback=None
+            if fallback:
+                last_evidence, _ = fallback
+                recheck = rejection = None
+            elif within_batch or recheck or rejection or not (last_evidence or {}).get('draw_sides'):
+                report['closure_reason']='no_supported_measured_direction'
+                return 'uncertain'
+        if repeat_enabled and last_held_fallback and rejection:
+            report['closure_reason']='previous_direction_command_rejected'
+            return 'uncertain'
+        alignment = report.get('alignment_pending', ())
+        if alignment and not (set(alignment) & set((last_evidence or {}).get('draw_sides', ()))):
+            report['closure_reason'] = 'gripper_alignment_no_safe_path'
+            return 'uncertain'
         if draw_enabled:
             if recheck:
                 from participant.ops import atlas_branch, atlas_plan_hold
@@ -415,74 +552,116 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                 obs=wait_for_same_frame_plan(folder,report,sim,obs,start,same_frame_since,planned_at,on_update)
             planned_at=time.monotonic()
         example_ids = []
-        report['activity'] = 'model_request'
-        write_report(folder, report, on_update)
-        with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            payload, images = prepare_observation(obs, Path(tmp) / 'current')
-            if index == 0:
-                if report.get('source_reference_frame'):
-                    images.append(practice.OUT/report['source_reference_frame'])
-                else:
-                    reference_dir = (practice.OUT / report['parent_report']).parent if report.get('parent_report') else folder.parent
-                    images.append(reference_dir / 'restored.jpg')
-            prompt = guidance + '\nCURRENT public observation: ' + json.dumps(payload, ensure_ascii=False)
-            if last_evidence:
-                prompt += '\nPrevious motion test in this episode: ' + json.dumps(last_evidence, ensure_ascii=False)
-            if wrist_micro:
-                prompt += '\nLast physical insertion side: ' + str(previous_side)
-                if rejection:
-                    prompt += '\nPrevious request was held without moving: ' + rejection
-            begun = time.monotonic()
-            schema = deepcopy(SCHEMA)
-            schema['properties']['steps']['maximum'] = action_limit(target, index)
-            if wrist_micro:
-                schema['properties'].update(micro.ACTION_FIELDS)
-                if draw_enabled:
-                    schema['properties']['purpose']={'type':'string',
-                        'enum':[*micro.ACTION_FIELDS['purpose']['enum'],forearm.PURPOSE]}
-                    prompt+='\n'+forearm.GUIDE+' Previous elbowward draw side: '+str(previous_draw)
-                    prompt+=f'. Current maximum draw steps: {forearm.EXTENDED_STEPS if extended_draw else 2}.'
-                    prompt+=(f' This lane has completed {draw["draw_window_transitions"]} of the requested minimum '
-                             f'{draw["minimum_draw_transitions"]} eligible physical transitions '
-                             f'({draw["active_draw_transitions"]} draw + {draw["draw_settle_transitions"]} immediate settle). '
-                             'Use the current supported direction to draw until this window is met, and keep going '
-                             'while the edge advances. If a tested direction only tightened slack, predict a concrete '
-                             'different supported test from the present cameras. Decline a motion whose safety '
-                             'or direction you cannot establish. If a supported path is visible, replan from '
-                             'that same physical state. Compare the before, action and settled evidence for '
-                             'a changed signed path when the actual edge stagnates.')
-                schema['required'].extend(micro.ACTION_FIELDS)
-                schema['properties']['steps'].update(minimum=1, maximum=micro.MAX_STEPS)
-                if draw_enabled and extended_draw:
-                    schema['properties']['steps']['maximum']=forearm.EXTENDED_STEPS
-                for robot_schema in schema['properties']['action']['properties'].values():
-                    for channel, field in robot_schema['properties'].items():
-                        if channel == 'gripper':
-                            field.update(minimum=0)
-                        else:
-                            field.update(minimum=-micro.LIMIT, maximum=micro.LIMIT)
-            if method == ANCHORED_RIGHT_CUFF:
-                robots = schema['properties']['action']['properties']
-                for field in robots['robot_1']['properties'].values():
-                    field.update(minimum=0, maximum=0)
-                robots['robot_0']['properties']['gripper']['minimum'] = 0
-            if report.get('branch_source'):
-                from participant.ops import atlas_visual_skills
-                examples, example_images, example_ids = atlas_visual_skills.context(
-                    practice.OUT,folder.name,report.get('source_run'),target,limit=min(2,16-len(images)),image_offset=len(images))
-                if examples:
-                    prompt += '\n' + examples
-                    images.extend(example_images)
-                    report['visual_skill_ids'] = example_ids
-            decision = actor.invoke(prompt, images, schema)['decision']
-            actor_s = round(time.monotonic() - begun, 3)
-        item = dict(index=index, start_step=start, model=practice.DEFAULT_MODEL, effort='ultra',
-                    actor_wall_s=actor_s, decision=decision)
+        if fallback:
+            decision = fallback[1]
+            decision['continue'] = decision.pop('continue_')
+            if review_every:
+                decision['steps']=batch_step_count
+            result, actor_s = {'model':None,'effort':None}, 0.0
+        else:
+            report['activity'] = 'model_request'
+            write_report(folder, report, on_update)
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                payload, images = prepare_observation(obs, Path(tmp) / 'current')
+                if index == 0:
+                    if report.get('source_reference_frame'):
+                        images.append(practice.OUT/report['source_reference_frame'])
+                    else:
+                        reference_dir = (practice.OUT / report['parent_report']).parent if report.get('parent_report') else folder.parent
+                        images.append(reference_dir / 'restored.jpg')
+                prompt = guidance + '\nCURRENT public observation: ' + json.dumps(payload, ensure_ascii=False)
+                if last_evidence:
+                    prompt += '\nPrevious motion test in this episode: ' + json.dumps(last_evidence, ensure_ascii=False)
+                if report.get('fast_elbow_review'):
+                    from participant.ops.atlas_plan_hold import frame_notes
+                    if notes := frame_notes(folder,start):
+                        prompt += '\nFrame-linked operator sightings to check against the current cameras: '+json.dumps(notes,ensure_ascii=False)
+                if wrist_micro:
+                    prompt += '\nLast physical insertion side: ' + str(previous_side)
+                    if rejection:
+                        prompt += '\nPrevious request was held without moving: ' + rejection
+                begun = time.monotonic()
+                schema = deepcopy(SCHEMA)
+                schema['properties']['steps']['maximum'] = action_limit(target, index)
+                if wrist_micro:
+                    schema['properties'].update(micro.ACTION_FIELDS)
+                    if draw_enabled:
+                        schema['properties']['purpose']={'type':'string',
+                            'enum':[*micro.ACTION_FIELDS['purpose']['enum'],forearm.PURPOSE]}
+                        prompt+='\n'+forearm.GUIDE+' Previous elbowward draw side: '+str(previous_draw)
+                        prompt+=f'. Current maximum draw steps: {forearm.EXTENDED_STEPS if extended_draw else 2}.'
+                        prompt+=(f' This lane has completed {draw["draw_window_transitions"]} of the requested minimum '
+                                 f'{draw["minimum_draw_transitions"]} eligible physical transitions '
+                                 f'({draw["active_draw_transitions"]} draw + {draw["draw_settle_transitions"]} immediate settle). '
+                                 'Use the current supported direction to draw until this window is met, and keep going '
+                                 'while the edge advances. If a tested direction only tightened slack, predict a concrete '
+                                 'different supported test from the present cameras. Decline a motion whose safety '
+                                 'or direction you cannot establish. If a supported path is visible, replan from '
+                                 'that same physical state. Compare the before, action and settled evidence for '
+                                 'a changed signed path when the actual edge stagnates.')
+                        if alignment:
+                            schema['properties']['purpose']['enum'] = [ALIGN_GRIPPER, 'observe']
+                            prompt += ('\nFIRST align the grippers to their own wearer arms. Remaining sides: '
+                                       + ', '.join(alignment) + '. Ignore the ordinary draw instruction in this stage. '
+                                       'Use align_gripper for exactly one step with one independently reviewed '
+                                       'signed translation up to 0.06 on the working robot. Keep both jaws closed '
+                                       'and the other robot stationary. Do not start elbowward drawing yet.')
+                        elif (last_evidence or {}).get('next_draw_goal')=='shoulder':
+                            prompt += (' Follow the independently accepted shoulderward line for this batch. '
+                                       'The command purpose draw_elbowward also encodes this bounded proximal draw. '
+                                       'Use the reviewed robot, signed axis and stationary opposite pad.')
+                            if stages := active_motion_stages(report):
+                                prompt += (' Apply these active movement goals instead of generic alignment: '
+                                           + json.dumps(stages, ensure_ascii=False) + ' Follow only the current goal for that side.')
+                    schema['required'].extend(micro.ACTION_FIELDS)
+                    schema['properties']['steps'].update(minimum=1, maximum=micro.MAX_STEPS)
+                    if draw_enabled and extended_draw:
+                        schema['properties']['steps']['maximum']=forearm.EXTENDED_STEPS
+                    for robot_schema in schema['properties']['action']['properties'].values():
+                        for channel, field in robot_schema['properties'].items():
+                            if channel == 'gripper':
+                                field.update(minimum=0)
+                            else:
+                                field.update(minimum=-micro.LIMIT, maximum=micro.LIMIT)
+                if method == ANCHORED_RIGHT_CUFF:
+                    robots = schema['properties']['action']['properties']
+                    for field in robots['robot_1']['properties'].values():
+                        field.update(minimum=0, maximum=0)
+                    robots['robot_0']['properties']['gripper']['minimum'] = 0
+                if report.get('branch_source'):
+                    from participant.ops import atlas_visual_skills
+                    examples, example_images, example_ids = atlas_visual_skills.context(
+                        practice.OUT,folder.name,report.get('source_run'),target,limit=min(2,16-len(images)),image_offset=len(images))
+                    if examples:
+                        prompt += '\n' + examples
+                        images.extend(example_images)
+                        report['visual_skill_ids'] = example_ids
+                if review_every:
+                    schema['properties']['steps'].update(minimum=batch_step_count,maximum=batch_step_count)
+                    schema['properties']['purpose']={'type':'string','enum':[forearm.PURPOSE,'observe']}
+                    prompt += f' Use exactly {batch_step_count} active transitions on the reviewed line, or decline with continue=false.'
+                if active_budget is not None:
+                    schema['properties']['steps']['maximum']=min(schema['properties']['steps']['maximum'],active_budget)
+                result = actor.invoke(prompt, images, schema)
+                decision = result['decision']
+                actor_s = round(time.monotonic() - begun, 3)
+        if not fallback:
+            report['last_actor_wall_s'] = actor_s
+        item = dict(index=index, start_step=start, model=result.get('model', practice.DEFAULT_MODEL),
+                    effort=result.get('effort', 'ultra'),
+                    actor_wall_s=None if fallback else actor_s, decision=decision)
+        if fallback:
+            item['decision_origin']='prior_verified_direction'
+        draw_goal='elbow'
+        if report.get('anatomical_draw_review') and decision.get('purpose')==forearm.PURPOSE:
+            draw_goal=(last_evidence or {}).get('next_draw_goal') or 'elbow'
+            item['draw_goal']=draw_goal
         if example_ids:
             item['visual_skill_ids'] = example_ids
         actions.append(item)
         practice.write(folder / 'actions.json', actions)
         report['decision_count'] = len(actions)
+        report['actor_calls'] = sum(item.get('model') is not None for item in actions)
         if wrist_micro:
             draw_command=draw_enabled and decision['continue'] and decision['purpose']==forearm.PURPOSE
             if draw_command:
@@ -503,7 +682,9 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                 return 'uncertain'
             try:
                 afforded=(last_evidence or {}).get('draw_sides')
-                if (draw_enabled and afforded and decision['continue'] and
+                if review_every and decision['continue'] and decision['purpose']!=forearm.PURPOSE:
+                    raise ValueError('This interval is reserved for a short elbowward draw; no observation-only padding')
+                if (draw_enabled and not alignment and afforded and decision['continue'] and
                         decision['purpose'] in ('observe','recover') and not draw_prompted):
                     draw_prompted=True
                     raise ValueError('The current independent views identify an elbowward test on '+
@@ -516,6 +697,9 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                     raise ValueError('This exact stationary geometry was already inspected. Use an independently '
                                      'safe draw or changed recovery, or explicitly decline; no repeated neutral padding.')
                 if not decision['continue']:
+                    if alignment:
+                        report['closure_reason'] = 'gripper_alignment_declined'
+                        return 'uncertain'
                     if draw_enabled:
                         draw['decline_replans']+=1
                         item['held_without_motion']=decision.get('reason') or 'No proposed safe next motion'
@@ -540,9 +724,15 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                 if not decision['prediction'].strip() or len(set(decision['views']) & set(CAMERAS)) < 2:
                     raise ValueError('Identify two current cameras and predict the settled result')
                 action = validate_action(named_actions.pack(decision['action']), decision['steps'])
-                micro.validate(action,decision['steps'],purpose=decision['purpose'],side=decision['side'],
-                               cue=last_evidence or {},previous_side=previous_draw if decision['purpose']==forearm.PURPOSE else previous_side,
-                               closed_grips=atlas_skills.closed_grips(obs),draw_enabled=draw_enabled,extended_draw=extended_draw)
+                if decision['purpose'] == ALIGN_GRIPPER:
+                    if decision['side'] not in alignment or decision['steps'] != 1 or np.max(np.abs(action)) > .0600001:
+                        raise ValueError('Align one pending arm using one reviewed axis in one transition up to 0.06')
+                    forearm.validate(action, 1, decision['side'], last_evidence or {}, None,
+                                     atlas_skills.closed_grips(obs), False)
+                else:
+                    micro.validate(action,decision['steps'],purpose=decision['purpose'],side=decision['side'],
+                                   cue=last_evidence or {},previous_side=previous_draw if decision['purpose']==forearm.PURPOSE else previous_side,
+                                   closed_grips=atlas_skills.closed_grips(obs),draw_enabled=draw_enabled,extended_draw=extended_draw)
                 if report.get('branch_source'):
                     from participant.ops import atlas_branch
                     prior=[t for h in report.get('prior_same_source_trials',[]) for t in h['tests']]
@@ -564,14 +754,22 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             action = checked_action(decision, target, index, method)
         if action is None:
             return 'lost' if decision['source_contact'] == 'lost' else 'uncertain'
+        if active_budget is not None and decision['steps'] > active_budget:
+            raise RuntimeError('proposed action plus neutral settling exceeds the transition limit')
+        if review_every and (decision['steps']!=batch_step_count
+                             or start+decision['steps']+settle_steps>batch_start+review_every):
+            raise RuntimeError('proposed action plus neutral settling exceeds the scheduled review boundary')
         before = obs
+        draw_step_limit = forearm.EXTENDED_STEPS if extended_draw else 2
         report['activity'] = 'executing_action'
         write_report(folder, report, on_update)
         immediate = start
         while immediate < start + decision['steps']:
             count = min(MAX_ACTION_STEPS, start + decision['steps'] - immediate)
             practice.wait_for_fresh(report)
+            dispatched = time.monotonic()
             result = sim.dispatch('act', {'action': action.tolist(), 'steps': count})
+            report['last_dispatch_wall_s'] = round(time.monotonic() - dispatched, 3)
             if report.get('branch_source'):
                 report.update(acknowledged_steps=sim.observation_step,
                               acknowledged_simulation_time_s=float(result['observation']['simulation_time_s']))
@@ -591,7 +789,9 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         while settled < immediate + settle_steps:
             practice.wait_for_fresh(report)
             count = min(MAX_ACTION_STEPS, immediate + settle_steps - settled)
+            dispatched = time.monotonic()
             result = sim.dispatch('act', {'action': np.zeros((2, 9)).tolist(), 'steps': count})
+            report['last_dispatch_wall_s'] = round(time.monotonic() - dispatched, 3)
             if report.get('branch_source'):
                 report.update(acknowledged_steps=sim.observation_step,
                               acknowledged_simulation_time_s=float(result['observation']['simulation_time_s']))
@@ -622,15 +822,38 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                     phase='transport_setup' if decision['steps'] > MAX_ACTION_STEPS else 'gate_test',
                     motion_qualified=bool(qualified))
         report['acknowledged_steps'] = settled
+        if review_every and settled < batch_start+review_every:
+            item['review_deferred_until']=batch_start+review_every
+            if not forearm.measured(action,physical) or atlas_skills.closed_grips(obs)!=[True,True]:
+                practice.write(folder/'actions.json',actions)
+                report['closure_reason']='batch_motion_or_grip_check_failed'
+                return 'uncertain'
+            practice.write(folder/'actions.json',actions)
+            write_report(folder,report,on_update)
+            continue
         practice.write(folder / 'actions.json', actions)
         write_report(folder, report, on_update)
         if decision['steps'] > MAX_ACTION_STEPS:
             review = dict(verdict='uncertain', views=[], evidence='긴 준비 이송 완료. 현재 시야로 2–5스텝 확인 동작을 선택하십시오.')
         elif report.get('branch_source'):
             from participant.ops import atlas_branch
+            if (review_every and report.get('save_review_slots')
+                    and (transition_limit is None or settled<transition_limit)):
+                report['activity']='saving_review_slot'
+                write_report(folder,report,on_update)
+                slot=atlas_branch.capture_review_slot(folder,sim,settled,obs,report['source_group'])
+                report.setdefault('review_slots',[]).append(slot)
+                item['review_slot']=slot
+                practice.write(folder/'actions.json',actions)
             report['activity']='independent_review'
             write_report(folder,report,on_update)
-            review=atlas_branch.interval(folder,source,report,decision,start,immediate,settled,action,physical)
+            if review_every:
+                review=atlas_branch.interval(folder,source,report,decision,start,immediate,settled,action,physical,
+                                             comparison_start=batch_start,draw_goal=draw_goal)
+                batch_start=settled
+                report['next_review_step']=None if settled==transition_limit else settled+review_every
+            else:
+                review=atlas_branch.interval(folder,source,report,decision,start,immediate,settled,action,physical)
         elif target == DRESSED:
             report['activity'] = 'independent_review'
             write_report(folder, report, on_update)
@@ -665,6 +888,35 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         item['independent_review'] = last_evidence = review
         report['last_review'] = review
         practice.write(folder / 'actions.json', actions)
+        if decision.get('purpose') == ALIGN_GRIPPER:
+            side = decision['side']
+            travel = forearm.working_travel(action, physical)
+            supported = (review.get('verified_support') and not review.get('source_anchor_lost')
+                         and review.get('contact_issue') not in ('unsafe', 'slipped_wrist')
+                         and atlas_skills.closed_grips(obs) == [True, True])
+            alignment_record = dict(side=side, settled_step=settled, travel_m=travel, support_retained=bool(supported))
+            if stage := active_motion_stages(report).get(side):
+                alignment_record['operator_motion_stage'] = stage
+            report.setdefault('alignment_attempts', []).append(alignment_record)
+            if not supported:
+                report['closure_reason'] = 'gripper_alignment_support_unconfirmed'
+                return 'uncertain'
+            if not forearm.measured(action, physical):
+                current_axis = tuple(np.argwhere(action != 0)[0])
+                edge = review.get('forearm_evidence', {}).get(side, {})
+                same_line = (edge.get('working_robot') == current_axis[0]
+                             and edge.get('draw_axis') == named_actions.CHANNELS[current_axis[1]]
+                             and edge.get('draw_sign') == np.sign(action[current_axis]))
+                if same_line:
+                    last_evidence = dict(review, draw_sides=[s for s in review.get('draw_sides', ()) if s != side])
+            else:
+                shoulder_stages = report.get('shoulder_pending', {}).get(side)
+                if shoulder_stages:
+                    shoulder_stages.pop(0)
+                if not shoulder_stages:
+                    report['alignment_pending'].remove(side)
+                draw_prompted = False
+            write_report(folder, report, on_update)
         if draw_enabled and decision['purpose']==forearm.PURPOSE:
             side=review['forearm_evidence'][decision['side']]
             draw_motion=forearm.measured(action,physical)
@@ -684,7 +936,23 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             robot,axis=np.argwhere(action!=0)[0]
             review['applied_draw']=dict(robot=int(robot),axis=named_actions.CHANNELS[axis],amount=float(action[robot,axis]),
                 steps=immediate-start,travel_m=forearm.working_travel(action,physical),measured=draw_motion)
-            if not draw_motion and decision['side'] in review.get('draw_sides',()):
+            if report.get('anatomical_draw_review'):
+                review['applied_draw']['goal']=draw_goal
+            blocked = blocked_draw_direction(review, before, moved, obs, draw_step_limit)
+            if blocked:
+                item['blocked_draw_direction'] = blocked
+                blocked_axis = blocked['robot'], blocked['axis'], blocked['sign']
+                alternatives = []
+                for alternative in review.get('draw_sides', ()):
+                    edge = review['forearm_evidence'][alternative]
+                    if (edge['working_robot'], edge['draw_axis'], edge['draw_sign']) != blocked_axis:
+                        alternatives.append(alternative)
+                last_evidence = dict(review, draw_sides=alternatives, blocked_draw_direction=blocked)
+                if not (alternatives or review.get('safe_next_sides') or review.get('candidate_sides')):
+                    practice.write(folder/'actions.json',actions)
+                    report.update(closure_reason='mechanical_limit_no_alternative', mechanical_limit=blocked)
+                    return 'mechanical_limit_no_alternative'
+            elif not draw_motion and decision['side'] in review.get('draw_sides',()):
                 review['draw_adjustment']=('The working pad/base moved less than 0.2 mm; the same draped edge and '
                     'opposite support stayed in place and the reviewer still sees a signed clear path. Inspect '
                     'current clearance and increase the magnitude on its reviewed axis within 0.12, or use both '

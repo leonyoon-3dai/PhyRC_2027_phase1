@@ -1,0 +1,2436 @@
+"""Supported regrasp and V-neck positioning from a reviewed slot."""
+
+import json
+from pathlib import Path
+from subprocess import TimeoutExpired
+from tempfile import TemporaryDirectory
+import time
+
+import numpy as np
+
+from participant.collection import atlas_forearm_draw as forearm, atlas_skills, named_actions
+from participant.collection.atlas import CAMERAS
+from participant.collection.boundary import validate_action
+from participant.collection.codex_actor import ActorError
+from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
+
+
+CADENCE = 50
+AUTONOMOUS_CADENCE = 40
+VELOCITY_LIMIT = .12
+GRASP_TEST_LIMIT = .06
+BASE_AXES = named_actions.CHANNELS[:2]
+GEOMETRY_VIEWS = frozenset(('overview', 'robot_0_head', 'robot_1_head'))
+LANDMARK_PHASES = ('crown', 'neck_through', 'shoulders')
+ORBIT_PHASES = ('left_shoulder_orbit','left_shoulder_extra')
+CROWN_HANDOFF = 'r0_release_lift'
+CROWN_CONTINUE = 'r0_crown_continue'
+CROWN_RETREAT = 'r0_guide_r1_retreat'
+CROWN_SHOULDER = 'r0_guide_r1_left_view'
+REAR_GUIDE = 'r0_guide_over_rear'
+WRIST_PROBE = 'r0_wrist_probe'
+WRIST_CHECK = 'r0_wrist_probe_check'
+ARM_LOWER = 'r0_arm_lower'
+ARM_LOWER_CHECK = 'r0_arm_lower_check'
+ARM_LOWER_LIMIT = .04
+ADJUSTMENT_PHASES = (WRIST_PROBE, WRIST_CHECK, ARM_LOWER, ARM_LOWER_CHECK)
+GUIDE_APPROACH = 'r0_approach_wearer'
+GUIDE_TURN = 'r0_turn_arm_toward_rear'
+GUIDE_LOWER = 'r0_lower_arm_and_wrist'
+GUIDE_PHASES = (GUIDE_APPROACH, GUIDE_TURN, GUIDE_LOWER)
+GUIDE_ORBIT = 'r0_clockwise_rear_orbit'
+GUIDE_FIXED_REAR = 'r0_fixed_base_rear_arm'
+GUIDE_RETRACT = 'r0_retract_toward_rear'
+GUIDE_SETTLE = 'r0_autonomous_neutral'
+R1_ORBIT_TRANSLATE = 'r1_orbit_view_translate'
+R1_ORBIT_YAW = 'r1_orbit_view_yaw'
+R1_ORBIT_PHASES = (R1_ORBIT_TRANSLATE,R1_ORBIT_YAW)
+R1_VIEW_PAD_CLEARANCE_M = .30
+R1_VIEW_GRIP_SEPARATION_M = .25
+CROWN_ROOM_PHASES = (CROWN_RETREAT, CROWN_SHOULDER)
+CROWN_LEAD_INSTRUCTIONS = {
+    CROWN_HANDOFF: ('R0 already holds the yellow body hem. Verify cloth between its pads, slack for R1 to release, '
+                    'and simultaneous clearance from the head, arms and chair in overview and a head camera. '
+                    'Choose handoff to send all three commands in the same short pulse: keep the R0 jaw command zero '
+                    'and lift R0 upward, open the R1 jaw with -1, and translate R1 away from the wearer on one base '
+                    'axis. Only choose a listed outward sign when the actual wearer is visibly clear of that path. '
+                    'Keep all remaining channels zero and landmark=false.'),
+    CROWN_CONTINUE: ('Continue directly from the last settled lift with the same R0 hem grip. Use the visible '
+                     'position and movement of the fabric against the wearer’s head, arms and shoulders to guide it '
+                     'upward and over the head, then down toward the shoulders when the head is clear. If the previous '
+                     'direction still has room and a different maneuver is not clearly needed, repeat its signed axis. '
+                     'Start with a small positive R0 lift. Choose stop only for a visible support loss, dangerous '
+                     'tension, or unavailable safe movement, and identify the specific obstruction. Choose confirm '
+                     'only if the head and both hands emerge, each hand through its own sleeve, and the shirt has '
+                     'settled around both shoulders.'),
+    CROWN_RETREAT: ('While R0 continues guiding the garment with its existing grip, use one bounded outward '
+                    'R1 base translation in the same move to make room around the wearer. R1 is already open. '
+                    'Set exactly one of R1 base_forward or base_left nonzero and the other to zero. '
+                    'Keep both gripper commands zero and both bases unrotated; no R1 arm or wrist changes. '
+                    'Check clearance of both motions from the wearer, the chair, and the moving fabric. The R1 '
+                    'wrist and body should finish clear of the garment and the route R0 needs around the head. '
+                    'After at least one measured retreat, choose park_r1 with landmark=true only when the current '
+                    'overview and head views show that clearance. With park_r1 keep the entire R1 row zero and '
+                    'use the same short R0 move. Otherwise choose move with both R0 motion and R1 retreat. '
+                    'Choose stop for lost support or an unsafe route and name what obstructs it.'),
+    CROWN_SHOULDER: ('While R0 continues its existing grip and the last safe garment motion, move the already '
+                      'open R1 base around the wearer toward the outside of their anatomical left shoulder. '
+                      'Advance clockwise along the side with a little outward clearance from the wearer. For R1 '
+                      'use the signed base_forward/base_left components with combined magnitude at most 0.12. '
+                      'Keep both grippers unchanged, R1 arms and wrists parked, and both bases unrotated. '
+                      'Check the work path from the head, arms, fabric and chair in the overview and both heads. '
+                      'After measured lateral motion, choose park_r1 with landmark=true only if the actual '
+                      'wearer-left shoulder or the side next to it is clearly visible in robot_1_head and the '
+                      'open R1 is out of the R0 work path. Set the whole R1 row to zero, and keep moving R0. '
+                      'Keep moving with both rows if R1 still needs to clear the view. Stop only if support is '
+                      'lost or the safe route is unavailable; describe the actual obstruction.'),
+    'crown': ('Keep the original R0 grip and guide the actual blue V-neck opening above and past the crown. '
+              'Trace the collar seam in overview and a head camera. Use a small movement of the R0 arm or wrist '
+              'that advances the collar without catching the face, head or arms. Confirm when that same opening '
+              'is visibly above and past the crown.'),
+    'neck_through': ('Keep the original R0 grip. Ease the same V-neck opening down so the head and neck emerge '
+                     'and the chest stays inside. Confirm when head and neck are visibly through the actual collar.'),
+    'shoulders': ('Guide the hem down with R0 and settle the garment over both shoulders. Confirm when the head '
+                  'and neck remain out of the V-neck, both hands and wrists emerge from separate sleeves, and the '
+                  'V-neck faces forward. Record the visible obstruction if you cannot safely make further progress.'),
+}
+STAGE_INSTRUCTIONS = {
+    'orbit_release': ('Keep R0 completely still and visibly supporting its cloth. Open only the R1 jaw at '
+                      'its current pose, with no other motion. Check clearance for opening the jaw in place '
+                      'and set landmark=true if that local opening is clear. Shoulder visibility and the '
+                      'subsequent base path are checked after the jaw opens.'),
+    'left_shoulder_orbit': ('R1 is the working robot, with R0 completely stationary and both grips held. '
+                            'In the fixed overview trace the wearer/chair center. Move R1 clockwise around the '
+                            'wearer toward the anatomical left flank with slack and clearance from the head, arm '
+                            'and chair. Use only one short base translation. Confirm only when the actual wearer-left '
+                            'shoulder is clearly identifiable in the overview and R1 head view and side access '
+                            'is clear. The blue garment or gripper housing does not identify the shoulder. '
+                            'Use landmark=true for a verified clockwise move or a visible left shoulder on confirm.'),
+    'left_shoulder_extra': ('The actual left shoulder has been identified. With R1 still open and R0 supporting '
+                            'cloth and parked, take one more short base-only move on the same clockwise line '
+                            'to make room for the side regrasp. Keep the shoulder and free side visible.'),
+    'base_retreat': ('Keep both jaws closed and the other robot completely still. Inspect the wearer, chair and '
+                     'hem slack. Move the working base a single small step along a suggested outward translation '
+                     'only if it visibly increases room beside the wearer, with no arm, wrist, yaw or jaw motion. '
+                     'Cite two geometry views and the anchor wrist; set landmark=true only if these views confirm '
+                     'the outward direction, clearance and retained slack.'),
+    'release': 'Open only the working jaw. First show the other closed pad visibly supporting the existing fold.',
+    'position': ('While the working jaw is open, approach its own point just to its side of the center of the '
+                 'yellow hem. The other working target is on the opposite side of the same center. Move one '
+                 'short axis at a time. Close only when the intended yellow edge is visibly between the pads.'),
+    'test_grasp': ('Perform a short confirmation translation on one base or arm axis up to 0.06, '
+                   'with both grippers closed and the anchor stationary. Choose a clear line that gently '
+                   'tests whether the working pad carries its intended near-center hem fold. No rotation.'),
+    'confirm_grasp': ('Compare the last attached reference panel, from before the test pull, with the current '
+                      'settled camera views. Confirm only if the same distinct near-center hem fold followed '
+                      'the working pad, remained in its closed pads and the stationary anchor still bears '
+                      'its cloth. A closed command or proximity alone is insufficient.'),
+    'crown': ('Keep both new grips closed. Trace the opening bounded by the actual V-neck seam. Use one '
+              'working robot at a time to guide it over the crown with visible space from the head, face, '
+              'and chair. Confirm when that same opening is visibly above and past the crown.'),
+    'neck_through': ('Keep both new grips closed. Guide the verified V-neck opening down around the neck '
+                     'in short, clear motions. Confirm only when the head is visibly through the same collar.'),
+    'shoulders': ('With the head through the same V-neck and both grips closed, settle the garment over '
+                  'both shoulders without covering the face or changing openings. Confirm when both '
+                  'shoulders bear the cloth and the V-neck stays on the front.'),
+}
+
+
+def _schema(fields):
+    return {'type': 'object', 'additionalProperties': False, 'properties': fields, 'required': list(fields)}
+
+
+def _enum(*choices):
+    return {'type': 'string', 'enum': list(choices)}
+
+
+def _views():
+    return {'type': 'array', 'items': _enum(*CAMERAS)}
+
+
+def _outward_unit(poses, robot):
+    axis=poses[robot,:2]-poses[1-robot,:2]
+    length=np.linalg.norm(axis)
+    if not np.isfinite(length) or length<=.001:
+        raise ValueError('Public base poses do not establish two distinct sides')
+    return axis/length
+
+
+def outward_base_directions(obs, robot):
+    poses=np.asarray(obs['base_pose_world'],dtype=float)
+    if poses.shape!=(2,7) or not np.isfinite(poses).all() or robot not in (0,1):
+        raise ValueError('Invalid public base pose for the outward retreat')
+    quat=poses[robot,3:]
+    norm=np.linalg.norm(quat)
+    if norm<=.001:
+        raise ValueError('Invalid public base orientation')
+    w,x,y,z=quat/norm
+    horizontal=np.asarray(((1-2*(y*y+z*z),2*(x*y+w*z)),
+                           (2*(x*y-w*z),1-2*(x*x+z*z))))
+    projection=horizontal @ _outward_unit(poses,robot)
+    return {axis:int(np.sign(value)) for axis,value in zip(BASE_AXES,projection,strict=True) if abs(value)>=.25}
+
+
+def _shoulder_velocity_hint(geometry, obs):
+    from participant.ops.atlas_overview_orbit import project_base_motion
+
+    basis = [project_base_motion(geometry, obs, 1, direction) for direction in ((1,0),(0,1))]
+    tangent = np.array([item['clockwise_projection'] + .25*item['radial_projection'] for item in basis])
+    velocity = .10*tangent/np.linalg.norm(tangent)
+    return dict(zip(BASE_AXES, velocity.round(3).tolist(), strict=True))
+
+
+def _check_shoulder_motion(report, decision, obs, action):
+    from participant.ops.atlas_overview_orbit import orbit_geometry, project_base_motion
+
+    geometry = report.get('r1_shoulder_geometry')
+    if geometry is None:
+        marks = decision['overview_ground_marks']
+        bases = [(marks[name]['u'],marks[name]['v']) for name in ('robot_0','robot_1')]
+        if bases[1][0] >= bases[0][0]:
+            raise ValueError('The initial left-side camera geometry requires R1 to the left of R0')
+        wearer = (marks['wearer']['u'],marks['wearer']['v'])
+        geometry = report['r1_shoulder_geometry'] = orbit_geometry(obs, bases, wearer)
+    projection = project_base_motion(geometry, obs, 1, action[1,:2])
+    if projection['clockwise_projection'] < .45 or projection['radial_projection'] < -1e-6:
+        raise ValueError('Choose a clockwise left-side step with non-inward clearance around the wearer')
+    return projection
+
+
+def _rear_directions(geometry, obs):
+    center = np.asarray(geometry['center_world_xy'],dtype=float)
+    rear = np.asarray(geometry['rear_world_xy'],dtype=float)-center
+    radial = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0,:2]-center
+    rear /= np.linalg.norm(rear)
+    radial /= np.linalg.norm(radial)
+    tangent = np.array([radial[1],-radial[0]])
+    return rear, float(tangent @ rear)
+
+
+def _rear_velocity_hint(geometry, obs):
+    from participant.ops.atlas_overview_orbit import project_base_motion
+
+    _, alignment = _rear_directions(geometry,obs)
+    if abs(alignment) < .10:
+        return {}
+    sign = np.sign(alignment)
+    basis = [project_base_motion(geometry,obs,0,direction) for direction in ((1,0),(0,1))]
+    local = np.array([sign*p['clockwise_projection'] + .16*p['radial_projection'] for p in basis])
+    velocity = .09*local/np.linalg.norm(local)
+    return dict(zip(BASE_AXES,velocity.round(3).tolist(),strict=True))
+
+
+def _fit_rear_geometry(obs, marks):
+    from participant.ops.atlas_overview_orbit import orbit_geometry
+
+    bases = [(marks[name]['u'],marks[name]['v']) for name in ('robot_0','robot_1')]
+    if bases[1][0] >= bases[0][0]:
+        raise ValueError('The initial camera geometry requires R1 to the left of R0')
+    wearer = (marks['wearer']['u'],marks['wearer']['v'])
+    rear = (marks['chair_rear']['u'],marks['chair_rear']['v'])
+    return orbit_geometry(obs,bases,wearer,rear_pixel=rear)
+
+
+def _rear_motion_geometry(report, decision, obs, action):
+    from participant.ops.atlas_overview_orbit import project_base_motion
+
+    geometry = report.get('r0_rear_geometry')
+    if geometry is None:
+        geometry = report['r0_rear_geometry'] = _fit_rear_geometry(obs,decision['overview_ground_marks'])
+    rear, tangent_alignment = _rear_directions(geometry,obs)
+    result = project_base_motion(geometry,obs,0,action[0,:2])
+    motion = np.asarray(result['motion_world_xy'])
+    rear_projection = float(motion @ rear / np.linalg.norm(motion))
+    if (abs(tangent_alignment) < .10 or np.sign(tangent_alignment)*result['clockwise_projection'] < .50
+            or result['radial_projection'] < -1e-6 or rear_projection <= 0):
+        raise ValueError('The R0 base step must go around the chair toward its rear with outward clearance')
+    return dict(result,rear_projection=rear_projection)
+
+
+def _r0_world_pad(obs):
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0]
+    local = np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7)[0,:3]
+    q = base[3:]/np.linalg.norm(base[3:])
+    rotated = local + 2*np.cross(q[1:],np.cross(q[1:],local)+q[0]*local)
+    return base[:3]+rotated
+
+
+def _measured_rear_motion(report, before, after):
+    geometry = report['r0_rear_geometry']
+    center = np.asarray(geometry['center_world_xy'],dtype=float)
+    rear, _ = _rear_directions(geometry,before)
+    start = np.asarray(before['base_pose_world'],dtype=float).reshape(2,7)[0,:2]-center
+    end = np.asarray(after['base_pose_world'],dtype=float).reshape(2,7)[0,:2]-center
+    pad = (_r0_world_pad(after)-_r0_world_pad(before))*1000
+    return dict(rear_gain_mm=round(float((end-start) @ rear)*1000,3),
+                radial_change_mm=round(float(np.linalg.norm(end)-np.linalg.norm(start))*1000,3),
+                r0_pad_change_world_mm=pad.round(3).tolist())
+
+
+def _plan_wrist_probe(folder, actor, obs, phase, steps, report, previous):
+    compare = phase in (WRIST_CHECK, ARM_LOWER_CHECK)
+    arm_lower = phase in (ARM_LOWER, ARM_LOWER_CHECK)
+    choices = ('advance','stop') if compare else ('adjust','stop')
+    fields = dict(purpose=_enum(*choices), worker={'type':'integer','minimum':0,'maximum':0},
+                  steps={'type':'integer','minimum':steps,'maximum':steps}, action={},views=_views(),
+                  support=_enum('anchor_only','lost','unclear'),route=_enum('clear','blocked','unclear'),
+                  evidence={'type':'string'})
+    schema = named_actions.response_schema(_schema(fields))
+    for robot in named_actions.ROBOTS:
+        for axis, prop in schema['properties']['action']['properties'][robot]['properties'].items():
+            low = high = 0
+            if phase == ARM_LOWER and robot == 'robot_0' and axis == 'lift':
+                low = -ARM_LOWER_LIMIT
+            elif phase == WRIST_PROBE and robot == 'robot_0' and axis in ('wrist_yaw','wrist_pitch'):
+                low, high = -GRASP_TEST_LIMIT, GRASP_TEST_LIMIT
+            prop.update(minimum=low, maximum=high)
+    prompt = ('R1 remains open and stationary. R0 keeps the same yellow fabric fold in its pads. '
+              'Use robot_0_wrist, overview and one head view for the held fold, fabric edge, head and arm clearance. ')
+    if phase == ARM_LOWER_CHECK:
+        drop = report['arm_lower_motion']['r0_pad_change_world_mm'][2]
+        prompt += ('The last attachment is the view before lowering the arm. '
+                   f'The measured change in world gripper height is {drop:+.2f} mm. Compare the settled views. '
+                   'Choose advance if the original fold remains supported and the current head, arms and chair '
+                   'leave a clear route for the next clothing movement. Use stop for cloth tension, contact, '
+                   'support loss or an unclear route. The garment opening may be obscured. Keep all commands zero.')
+    elif phase == ARM_LOWER:
+        prompt += ('The operator asks to lower the whole R0 arm slightly. Choose adjust with one small negative '
+                   f'R0 lift of at most {ARM_LOWER_LIMIT}, for exactly {steps} active transitions. Keep the wrist '
+                   'angles, arm extension, both bases and both jaws fixed. Check the clear downward path from the '
+                   'gripper and cloth to the wearer head and arms. Choose stop with all channels zero if that '
+                   'downward path is blocked or the current cloth support cannot be verified.')
+    elif compare:
+        prompt += ('The last attachment is the before image. Compare it with the current settled views. '
+                   'Choose advance only when the same fabric edge visibly follows toward the rear of the crown, '
+                   'while the held fold and arm coverage are retained and the route is clear. Choose stop if the '
+                   'cloth bunches, stays at the same place, moves the wrong way, or if the change cannot be judged. '
+                   'A changed wrist angle by itself is not fabric progress. Keep all commands zero.')
+    else:
+        prompt += ('Choose one small R0 wrist pitch or yaw change to steer the held fabric toward the back of the '
+                   'crown. Keep the base, lift, arm extension and both jaws steady. Choose adjust with exactly one '
+                   f'signed wrist axis at most {GRASP_TEST_LIMIT} and {steps} active transitions, followed by settling. '
+                   'Choose stop with all channels zero if the wrist path lacks clearance or support is uncertain.')
+    prompt += ' Name the visible reason in a short Korean sentence. ' + named_actions.NAMED_DESCRIPTION
+    if previous:
+        prompt += '\nPrevious observation: ' + previous
+    if feedback := report.get('operator_plan_feedback'):
+        prompt += '\nLatest operator direction: ' + feedback['observation']
+    with TemporaryDirectory(dir=folder) as temporary:
+        public, images = gates.prepare_observation(obs,Path(temporary)/'current')
+        if compare:
+            motion = 'arm_lower_motion' if arm_lower else 'wrist_probe_motion'
+            images.append(folder/report[motion]['frame'])
+        return actor.invoke(prompt+'\nCurrent public observation: '+json.dumps(public,ensure_ascii=False),images,schema)
+
+
+def _checked_wrist_probe(decision, phase, grips, steps):
+    action = validate_action(named_actions.pack(decision['action']),decision['steps'])
+    kind = decision['purpose']
+    if type(decision['worker']) is not int or decision['worker'] != 0 or decision['steps'] != steps:
+        raise ValueError('The wrist probe requires R0 at the exact action boundary')
+    if kind == 'stop' and not np.any(action):
+        return action
+    views = set(decision['views'])
+    if (grips != [True,False] or decision['support'] != 'anchor_only' or decision['route'] != 'clear'
+            or not {'overview','robot_0_wrist'} <= views or not views <= set(CAMERAS)
+            or len(views & GEOMETRY_VIEWS) < 2 or not decision['evidence'].strip()):
+        raise ValueError('The wrist probe requires the existing R0 fold, open R1 and a clear camera-grounded route')
+    wrist = action[0,5:7]
+    if (phase == WRIST_PROBE and kind == 'adjust' and np.count_nonzero(action) == 1
+            and 0 < np.max(np.abs(wrist)) <= GRASP_TEST_LIMIT+1e-7):
+        return action
+    if (phase == ARM_LOWER and kind == 'adjust' and np.count_nonzero(action) == 1
+            and 0 < -action[0,3] <= ARM_LOWER_LIMIT+1e-7):
+        return action
+    if phase in (WRIST_CHECK, ARM_LOWER_CHECK) and kind == 'advance' and not np.any(action):
+        return action
+    raise ValueError('Use one bounded R0 adjustment axis and zero motion for the comparison')
+
+
+def _r0_guidance_candidate(geometry, obs, phase):
+    from participant.ops.atlas_overview_orbit import project_base_motion
+
+    action = np.zeros((2,9))
+    if phase == GUIDE_APPROACH:
+        radial = np.array([project_base_motion(geometry,obs,0,v)['radial_projection'] for v in ((1,0),(0,1))])
+        action[0,:2] = -.045*radial/np.linalg.norm(radial)
+    elif phase == GUIDE_TURN:
+        rear, _ = _rear_directions(geometry,obs)
+        base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0,:2]
+        x,y = _r0_world_pad(obs)[:2]-base
+        rear_per_radian = float(np.array([-y,x]) @ rear)
+        if abs(rear_per_radian) < .05:
+            raise ValueError('The public R0 pose does not give a useful rearward direction for a small turn')
+        action[0,2] = .02*np.sign(rear_per_radian)
+    elif phase == GUIDE_LOWER:
+        action[0,3] = -.03
+        action[0,6] = .025
+    else:
+        raise ValueError('Unknown R0 guide movement')
+    return action
+
+
+def _plan_r0_guidance(folder, actor, obs, phase, steps, report, previous):
+    action = _r0_guidance_candidate(report['r0_rear_geometry'],obs,phase)
+    verification_images = []
+    if phase == GUIDE_APPROACH and report.get('r0_verified_approach') is True:
+        from participant.ops import atlas_verified_approach
+
+        action, proof, verification_images = atlas_verified_approach.load(folder,report,obs,action,steps)
+        report['verified_approach_evidence'] = proof
+    fields = dict(purpose=_enum('move','stop','confirm') if phase == GUIDE_LOWER else _enum('move','stop'),
+                  views=_views(),support=_enum('anchor_only','lost','unclear'),
+                  route=_enum('clear','blocked','unclear'),evidence={'type':'string'})
+    commands = {robot:dict(zip(named_actions.CHANNELS,row.tolist(),strict=True))
+                for robot,row in zip(named_actions.ROBOTS,action,strict=True)}
+    instruction = {
+        GUIDE_APPROACH:'a very short R0 base translation toward the seated wearer. Check the R0 mast, extended arm, '
+                       'held cloth and gripper path against the chair, head and arms before permitting it.',
+        GUIDE_TURN:'a tiny turn of the R0 base in place that sweeps the extended arm toward the wearer rear. Check '
+                   'the swept path of the arm, cloth and gripper against the head, arms, chair and parked R1.',
+        GUIDE_LOWER:'a small R0 lift descent with a slight downward wrist pitch. Check that the held fold and '
+                    'fabric have room below and that the motion feeds cloth around the head without catching.',
+    }[phase]
+    prompt = ('Review current public views before allowing '+instruction+' R1 is open and stationary. '
+              'R0 keeps the existing yellow fold. Use R0 wrist, overview and a head view. Choose move only '
+              'with visible cloth support and a clear route; choose stop for a specific obstruction, '
+              'unsafe tension, uncertain clearance or lost support. Do not generate a different command. '
+              'Answer with brief Korean evidence and the actual camera names. Candidate R0 normalized velocities: '
+              + json.dumps({k:round(v,4) for k,v in commands['robot_0'].items() if v})
+              + f'. Each of the {steps} active transitions lasts 0.05 simulation seconds, then the robot settles. '
+                'The command values are dimensionless fractions of the actuator rates. Assess the short swept '
+                'path of this pulse independently of whether the whole neck or opening is visible.')
+    metadata = folder / 'rollout' / 'run_metadata.json'
+    if metadata.is_file():
+        rates = practice.read(metadata)['public_interface']['action_scales']
+        duration_s = .05*steps
+        if phase == GUIDE_APPROACH:
+            travel_mm = 1000*np.linalg.norm(action[0,:2])*rates['BASE_LINEAR_RATE']*duration_s
+            prompt += f' Nominal base translation for this pulse is {travel_mm:.2f} mm.'
+        elif phase == GUIDE_TURN:
+            yaw_deg = np.degrees(abs(action[0,2])*rates['BASE_ANGULAR_RATE']*duration_s)
+            prompt += f' Nominal in-place base rotation is {yaw_deg:.3f} degrees.'
+        else:
+            lift_mm = 1000*abs(action[0,3])*rates['LIFT_RATE']*duration_s
+            pitch_deg = np.degrees(abs(action[0,6])*rates['WRIST_RATE']*duration_s)
+            prompt += f' Nominal lift descent is {lift_mm:.2f} mm with {pitch_deg:.3f} degrees of wrist pitch.'
+    before = (report.get('last_r0_guidance_motion') or {})
+    if phase == GUIDE_LOWER:
+        prompt += (' Confirm only if the face and neck emerge and both arms are in separate sleeves with the cloth '
+                   'settled at the shoulders. The shirt opening may be obscured during intermediate progress.')
+    if phase == GUIDE_LOWER and before.get('phase') == GUIDE_LOWER:
+        prompt += (' The last attached panel is before the last lowering. Continue only if the same visible fabric '
+                   'moves usefully with safe slack; stop for repeated lowering that only bunches the cloth.')
+    if previous:
+        prompt += '\nPrevious observation: '+previous
+    if note := report.get('operator_plan_feedback'):
+        prompt += '\nLatest operator direction: '+note['observation']
+    if verification_images:
+        pulse = report['verified_approach_evidence']
+        prompt += (
+            ' The FIRST five images are the current five public camera views. The LAST three panels show the '
+            'same-source isolated trial in this order: before the pulse, immediately after the exact two-transition '
+            'pulse, and after two neutral settling transitions. The current and test reset poses were matched. '
+            f'The test measured {-pulse["trial_radial_change_mm"]:.2f} mm toward the wearer. '
+            'Treat these panels as direct evidence of the response to this exact short pulse. If they show the '
+            'same retained yellow fold and no visible snag, compression, or slip, and the current views show '
+            'no new obstruction or contact, choose move with route=clear for this single pulse. Do not demand '
+            'a view of every part of the head under the garment. Use only current evidence for other movements.'
+        )
+    with TemporaryDirectory(dir=folder) as temporary:
+        _, images = gates.prepare_observation(obs,Path(temporary)/'current')
+        images.extend(verification_images)
+        if phase == GUIDE_LOWER and before.get('phase') == GUIDE_LOWER:
+            images.append(folder/before['frame'])
+        result = actor.invoke(prompt,images,_schema(fields))
+    decision = result['decision']
+    if decision['purpose'] != 'move':
+        commands = {r:dict.fromkeys(named_actions.CHANNELS,0.) for r in named_actions.ROBOTS}
+    decision = dict(decision, action=commands,worker=0,steps=steps,
+                    landmark=decision['purpose']=='confirm',command_basis='bounded_public_geometry')
+    return dict(result,decision=decision)
+
+
+def _checked_r0_guidance(report, decision, obs, phase, grips, steps):
+    action = validate_action(named_actions.pack(decision['action']),decision['steps'])
+    if type(decision['worker']) is not int or decision['worker'] != 0 or decision['steps'] != steps:
+        raise ValueError('R0 guidance requires the exact action boundary')
+    if decision['purpose']=='stop' and not np.any(action):
+        return action
+    views = set(decision['views'])
+    if (grips != [True,False] or decision['support'] != 'anchor_only' or decision['route'] != 'clear'
+            or not {'overview','robot_0_wrist'} <= views or not views <= set(CAMERAS)
+            or len(views & GEOMETRY_VIEWS) < 2 or not decision['evidence'].strip()):
+        raise ValueError('R0 guidance requires the original fold, open R1 and current camera clearance')
+    if phase==GUIDE_LOWER and decision['purpose']=='confirm' and not np.any(action):
+        return action
+    if phase == GUIDE_APPROACH and report.get('r0_verified_approach') is True:
+        expected = np.asarray(report['verified_approach_evidence']['command'],dtype=np.float32)
+    else:
+        expected = _r0_guidance_candidate(report['r0_rear_geometry'],obs,phase)
+    if decision['purpose']=='move' and np.allclose(action,expected,rtol=1e-6,atol=1e-8):
+        return action
+    raise ValueError('R0 guidance requires its bounded phase command')
+
+
+def _measure_r0_guidance(report, phase, obs, settled):
+    geometry = report['r0_rear_geometry']
+    motion = _measured_rear_motion(report,obs,settled)
+    if phase == GUIDE_APPROACH:
+        verified = motion['radial_change_mm'] < -.15
+    elif phase == GUIDE_TURN:
+        rear,_ = _rear_directions(geometry,obs)
+        pad_rear = float(np.asarray(motion['r0_pad_change_world_mm'][:2]) @ rear)
+        motion['r0_pad_rear_gain_mm'] = round(pad_rear,3)
+        verified = pad_rear > .15
+    else:
+        before,after = (np.asarray(v['joint_position']).reshape(2,13)[0] for v in (obs,settled))
+        lift_mm = float((after[3]-before[3])*1000)
+        rotation = atlas_skills.measured_rotation(obs,settled)['grasp_pose_base'][0]
+        motion.update(r0_lift_change_mm=round(lift_mm,3),r0_pad_rotation_deg=round(float(np.degrees(rotation)),3))
+        verified = lift_mm < -.15 and motion['r0_pad_change_world_mm'][2] < -.15 and motion['r0_pad_rotation_deg'] > .05
+    return dict(motion,verified_direction=verified)
+
+
+def _plan_rear_guide(folder, actor, obs, steps, report, previous):
+    moved = bool(report.get('r0_rear_moves'))
+    geometry = report.get('r0_rear_geometry')
+    kinds = ('move','adjust','confirm','stop') if moved else ('move','stop')
+    fields = dict(purpose=_enum(*kinds),worker={'type':'integer','minimum':0,'maximum':0},
+                  steps={'type':'integer','minimum':steps,'maximum':steps},action={},views=_views(),
+                  support=_enum('anchor_only','lost','unclear'),route=_enum('clear','blocked','unclear'),
+                  landmark={'type':'boolean'},evidence={'type':'string'},prediction={'type':'string'})
+    if geometry is None:
+        point = _schema({key:{'type':'integer','minimum':0,'maximum':255} for key in ('u','v')})
+        fields['overview_ground_marks'] = _schema(dict(robot_0=point,robot_1=point,wearer=point,chair_rear=point))
+    schema = named_actions.response_schema(_schema(fields))
+    for robot in named_actions.ROBOTS:
+        for axis, prop in schema['properties']['action']['properties'][robot]['properties'].items():
+            bound = 0.
+            if robot == 'robot_0' and axis in named_actions.CHANNELS[:2]:
+                bound = VELOCITY_LIMIT
+            elif robot == 'robot_0' and axis in named_actions.CHANNELS[3:-1]:
+                bound = GRASP_TEST_LIMIT
+            prop.update(minimum=-bound,maximum=bound)
+
+    prompt = (f'G5 R0 rear guide, local step {report["acknowledged_steps"]}. R1 stays completely stationary '
+              'with its jaw open. Verify in R0 wrist that the original yellow-hem fold stays between the closed '
+              'R0 pads. Keep both gripper channels zero. In overview and a useful head view inspect the actual '
+              'chair back, rear floor corridor, wearer head and arms, R1 and the R0 arm reach. Take a small sideways '
+              'R0 base step around the outside of the chair toward the wearer rear, with no base yaw and no motion '
+              'of R1. Combined R0 planar velocity magnitude is at most 0.12. Aim to move the held fabric above and '
+              'across the crown, then behind the head. Compare same-fold movement and retained cloth on each arm. '
+              'On the first move keep arm and wrist steady. After measured rear progress, use at most one small '
+              'R0 arm or wrist axis for compensation, alone as adjust or with move. Donor lift and extension targets '
+              'were already near maximum. Use current height first and judge the fabric position, clearance and '
+              'support. When the fabric reaches the far side of the head, use a small downward adjustment if clear. '
+              'If a garment opening is obscured, use visible fabric-to-head motion and available clearance. '
+              'Confirm completion only when the face and neck emerge and both arms are in separate sleeves with '
+              'the cloth settled at the shoulders. Stop only for a real obstruction, slip, unsafe tension or loss '
+              'of a clear route; name the actual issue. Cite overview, robot_0_wrist and at least one head view. '
+              f'Use exactly {steps} active transitions and expect two neutral settling transitions. Confirm and stop '
+              'are stationary. Give concise Korean evidence and prediction. ' + named_actions.NAMED_DESCRIPTION)
+    if geometry is None:
+        prompt += ('\nOn the 256 by 256 overview image 0, mark the two chassis footprint centers, the wearer floor '
+                   'projection under the pelvis, and the floor point just behind the chair back in the anatomical '
+                   'rear direction. Use floor coordinates. R0 is on the right of R1 in this image.')
+    elif hint := _rear_velocity_hint(geometry,obs):
+        prompt += ('\nNumerical R0 base candidate toward the marked rear with slightly outward clearance: '
+                   + json.dumps(hint) + '. Use it only when the current view supports its path.')
+    if previous:
+        prompt += '\nRecent observation: ' + previous
+    if guidance := report.get('operator_guidance'):
+        prompt += '\nOperator direction: ' + guidance
+    if note := report.get('operator_plan_feedback'):
+        prompt += '\nLatest operator feedback for this frame: ' + note['observation']
+    with TemporaryDirectory(dir=folder) as temporary:
+        public, images = gates.prepare_observation(obs,Path(temporary)/'current')
+        return actor.invoke(prompt+'\nCurrent public observation: '+json.dumps(public,ensure_ascii=False),images,schema)
+
+
+def _checked_rear_guide(report, decision, obs, grips, steps):
+    action = validate_action(named_actions.pack(decision['action']),decision['steps'])
+    kind = decision['purpose']
+    if (type(decision['worker']) is not int or decision['worker'] != 0 or decision['steps'] != steps
+            or np.any(action[1]) or action[0,2] != 0 or action[0,-1] != 0):
+        raise ValueError('Rear guidance keeps R1, R0 base yaw and both jaws unchanged')
+    if kind == 'stop' and not np.any(action):
+        return action, None
+    views = set(decision['views'])
+    if (grips != [True,False] or decision['support'] != 'anchor_only' or decision['route'] != 'clear'
+            or not {'overview','robot_0_wrist'} <= views or not views <= set(CAMERAS)
+            or len(views & GEOMETRY_VIEWS) < 2 or not decision['evidence'].strip()):
+        raise ValueError('Rear guidance requires the original R0 grip and a clear camera-grounded rear route')
+    moved = bool(report.get('r0_rear_moves'))
+    arm = action[0,3:-1]
+    count = np.count_nonzero(arm)
+    if count > int(moved) or np.max(np.abs(arm)) > GRASP_TEST_LIMIT+1e-7:
+        raise ValueError('Rear guidance starts with a steady arm and permits one small corrective arm axis afterward')
+    base_speed = np.linalg.norm(action[0,:2])
+    if kind == 'move' and 0 < base_speed <= VELOCITY_LIMIT+1e-7:
+        return action, _rear_motion_geometry(report,decision,obs,action)
+    if moved and base_speed == 0:
+        if kind == 'adjust' and count == 1 or kind == 'confirm' and decision['landmark'] is True and count == 0:
+            return action, None
+    raise ValueError('Rear guidance requires a bounded base step, a clear single-axis adjustment or completion')
+
+
+def _plan_crown_lead(folder, actor, obs, phase, steps, report, previous):
+    handoff = phase == CROWN_HANDOFF
+    room = phase in CROWN_ROOM_PHASES
+    shoulder = phase == CROWN_SHOULDER
+    continuing = phase == CROWN_CONTINUE or room
+    verify_lift = phase == 'crown' and 'crown_handoff_verified' not in report
+    if handoff:
+        choices = ('handoff', 'stop')
+    elif room:
+        moved = report.get('r1_shoulder_moves') if shoulder else report.get('r1_retreat_pulses')
+        choices = ('move', 'park_r1', 'stop') if moved else ('move', 'stop')
+    else:
+        choices = ('move', 'confirm', 'stop')
+    fields = dict(
+        purpose=_enum(*choices), worker={'type':'integer','minimum':0,'maximum':0},
+        steps={'type':'integer','minimum':steps,'maximum':steps}, action={}, views=_views(),
+        support=_enum('both','anchor_only','lost','unclear'), route=_enum('clear','blocked','unclear'),
+        landmark={'type':'boolean'}, evidence={'type':'string'}, prediction={'type':'string'})
+    if not continuing:
+        fields['collar_followed'] = {'type':'boolean'}
+    if shoulder and not report.get('r1_shoulder_geometry'):
+        point = _schema({key:{'type':'integer','minimum':0,'maximum':255} for key in ('u','v')})
+        fields['overview_ground_marks'] = _schema(dict(robot_0=point, robot_1=point, wearer=point))
+    schema = named_actions.response_schema(_schema(fields))
+    outward = outward_base_directions(obs, 1) if phase in (CROWN_HANDOFF, CROWN_RETREAT) else {}
+    for index, robot in enumerate(named_actions.ROBOTS):
+        channels = schema['properties']['action']['properties'][robot]['properties']
+        for axis, channel in channels.items():
+            low = high = 0
+            if handoff and index == 0 and axis == 'lift':
+                high = VELOCITY_LIMIT
+            elif handoff and index == 1 and axis == 'gripper':
+                low = -1
+            elif (handoff or room) and index == 1 and axis in outward:
+                value = outward[axis]*VELOCITY_LIMIT
+                low, high = min(0, value), max(0, value)
+            elif shoulder and index == 1 and axis in BASE_AXES:
+                low, high = -VELOCITY_LIMIT, VELOCITY_LIMIT
+            elif not handoff and index == 0 and axis in named_actions.CHANNELS[3:-1]:
+                low, high = -VELOCITY_LIMIT, VELOCITY_LIMIT
+            channel.update(minimum=low, maximum=high)
+
+    instruction = CROWN_LEAD_INSTRUCTIONS[phase]
+    if shoulder:
+        instruction += (' Cite both wrists, the overview and both head cameras. Keep the R0 base parked '
+                        'and use exactly one R0 arm or wrist axis with support=anchor_only. The working direction '
+                        'is around the floor projection of the wearer, not directly toward the wearer.')
+        motion = report['source_r0_motion']
+        instruction += f' The donor R0 axis was {motion["axis"]} {float(motion["amount"]):+.3f}.'
+        geometry = report.get('r1_shoulder_geometry')
+        if geometry:
+            guess = _shoulder_velocity_hint(geometry, obs)
+            instruction += (f' The measured clockwise motion totals {report.get("r1_shoulder_clockwise_mm",0):.1f} mm. '
+                            'A public-pose clockwise and slightly outward R1 command is '+json.dumps(guess)+
+                            '. Use it only if the actual path is clear in the cameras.')
+        else:
+            instruction += (' In the 256 by 256 overview (image 0), mark each chassis footprint center and '
+                            'the wearer center projected onto the floor below the pelvis by the chair. '
+                            'Use the chassis floor centers, not the arms or top housings. R1 starts on image left.')
+    elif handoff or room:
+        instruction += (' The candidate outward robot_1 base signs from current localization are '
+                        + json.dumps(outward) + '. Cite both wrists, overview and at least one head camera.')
+        if room:
+            instruction += (' Keep the R0 base parked and use exactly one R0 arm or wrist axis. Begin with '
+                            'the existing positive R0 lift if its path is clear. Report support=anchor_only '
+                            'only when the same cloth stays between the R0 pads. Measured signed R1 outward '
+                            f'travel since this run started is {report.get("r1_retreat_mm",0):.1f} mm.')
+    else:
+        instruction += (' R1 stays parked and open with all channels zero. Keep the R0 base parked, preserve '
+                        'its existing grip with gripper zero, and use exactly one R0 arm or wrist axis per move. '
+                        'Cite robot_0_wrist, overview and at least one head view. Report support=anchor_only when '
+                        'the same cloth is physically supported in the R0 pads.')
+    if verify_lift:
+        instruction += (' The last attached image shows the settled start just before release and lift. Set '
+                        'collar_followed=true only if comparison shows the actual blue collar moved toward the '
+                        'crown, the same fold stayed in the R0 pads, and cloth stayed on both arms. If cloth '
+                        'bunched or only the yellow hem moved, stop and describe the observation.')
+    elif not continuing:
+        instruction += ' Set collar_followed=false when the initial comparison is not requested.'
+    focus = ('Check cloth grip and clearance. Continue safely when the shape of an opening is obscured.' if continuing
+             else 'The yellow trim is the shirt body hem. Track the blue V-neck as the head opening.')
+    prompt = (f'G5 R0 crown lead, step {report["acknowledged_steps"]}, stage {phase}. ' + focus + ' Use only '
+              'current public geometry and actual cloth support. The official demonstration informs the role '
+              'handoff; local camera evidence determines the maneuver. '
+              + instruction + f' Use exactly {steps} physical transitions followed by two neutral transitions. '
+              f'Limit each moving velocity to {VELOCITY_LIMIT}. Confirm or stop uses all zero channels and '
+              'does not advance simulation. Use landmark=true only for visible completion or verified R1 parking. '
+              'Give concise Korean evidence and prediction.\n' + named_actions.NAMED_DESCRIPTION)
+    if previous:
+        prompt += '\nPrevious observation: ' + previous
+    if report.get('operator_guidance'):
+        prompt += '\nOperator guidance to check in current images: ' + report['operator_guidance']
+    if report.get('operator_plan_feedback'):
+        prompt += '\nLatest operator feedback for this run: ' + report['operator_plan_feedback']['observation']
+    with TemporaryDirectory(dir=folder) as temporary:
+        public, images = gates.prepare_observation(obs, Path(temporary) / 'current')
+        if verify_lift:
+            images.append(folder / 'frames' / '000000.jpg')
+        return actor.invoke(prompt + '\nCurrent public observation: ' + json.dumps(public, ensure_ascii=False),
+                            images, schema)
+
+
+def _checked_crown_lead(decision, phase, grips, steps, outward, *, verify_lift=False, retreat_moved=False):
+    action = validate_action(named_actions.pack(decision['action']), decision['steps'])
+    kind = decision['purpose']
+    if type(decision['worker']) is not int or decision['worker'] != 0 or decision['steps'] != steps:
+        raise ValueError('G5 requires the R0 lead and the exact action boundary')
+    if kind == 'stop' and not np.any(action):
+        return action
+    views = set(decision['views'])
+    if (not {'overview','robot_0_wrist'} <= views or not views <= set(CAMERAS)
+            or len(views & GEOMETRY_VIEWS) < 2 or decision['route'] != 'clear'
+            or not decision['evidence'].strip()):
+        raise ValueError('G5 requires the R0 support view and two clear geometry views')
+    if phase == CROWN_HANDOFF:
+        base_axis = np.flatnonzero(action[1,:2])
+        if (kind == 'handoff' and grips == [True,True] and decision['support'] == 'both'
+                and 'robot_1_wrist' in views and 0 < action[0,3] <= VELOCITY_LIMIT+1e-7
+                and np.count_nonzero(action[0]) == 1 and action[1,-1] == -1
+                and not np.any(action[1,2:-1]) and len(base_axis) == 1):
+            axis = int(base_axis[0])
+            if 0 < action[1,axis]*outward.get(BASE_AXES[axis],0) <= VELOCITY_LIMIT+1e-7:
+                return action
+        raise ValueError('G5 handoff requires bounded R0 lift, R1 opening and a signed outward base pulse')
+    if (grips != [True,False] or decision['support'] != 'anchor_only'
+            or np.any(action[0,:3]) or action[0,-1] != 0):
+        raise ValueError('G5 crown motion requires the existing R0 grip and open R1')
+    arm_motion = (np.count_nonzero(action[0,3:-1]) == 1
+                  and np.max(np.abs(action[0,3:-1])) <= VELOCITY_LIMIT+1e-7)
+    if phase in CROWN_ROOM_PHASES:
+        required = {'robot_1_wrist','robot_0_head','robot_1_head'} if phase == CROWN_SHOULDER else {'robot_1_wrist'}
+        if (required <= views and arm_motion and kind == 'park_r1'
+                and retreat_moved and decision['landmark'] is True and not np.any(action[1])):
+            return action
+        base_axis = np.flatnonzero(action[1,:2])
+        if required <= views and arm_motion and kind == 'move' and not np.any(action[1,2:]):
+            if phase == CROWN_SHOULDER and 0 < np.linalg.norm(action[1,:2]) <= VELOCITY_LIMIT+1e-7:
+                return action
+            if phase == CROWN_RETREAT and len(base_axis) == 1:
+                axis = int(base_axis[0])
+                if 0 < action[1,axis]*outward.get(BASE_AXES[axis],0) <= VELOCITY_LIMIT+1e-7:
+                    return action
+        raise ValueError('G5 clearance needs simultaneous R0 motion and an open R1 outward move, or verified parking')
+    if np.any(action[1]):
+        raise ValueError('R1 must stay parked once it clears the R0 route')
+    if verify_lift and decision['collar_followed'] is not True:
+        raise ValueError('The collar following the initial lift is unconfirmed')
+    if kind == 'confirm' and decision['landmark'] is True and not np.any(action):
+        return action
+    if kind == 'move' and arm_motion:
+        return action
+    raise ValueError('G5 requires a bounded single R0 arm axis or a verified stationary landmark')
+
+
+def _plan(folder, actor, obs, phase, worker, steps, report, previous, grasp_test_start, *, retreat_start=None):
+    choices = {
+        'orbit_release': ('release',),
+        'base_retreat': ('move',),
+        'left_shoulder_orbit': ('move','confirm') if report.get('left_shoulder_moves') else ('move',),
+        'left_shoulder_extra': ('move',),
+        'release': ('release',),
+        'position': ('move', 'close'),
+        'test_grasp': ('move',),
+        'confirm_grasp': ('confirm',),
+    }.get(phase, ('move', 'confirm'))
+    schema = named_actions.response_schema(_schema(dict(
+        purpose=_enum(*choices, 'stop'), worker={'type': 'integer', 'minimum': 0, 'maximum': 1},
+        steps={'type': 'integer', 'minimum': steps, 'maximum': steps}, action={}, views=_views(),
+        support=_enum('both', 'anchor_only', 'lost', 'unclear'),
+        route=_enum('clear', 'blocked', 'unclear'), landmark={'type': 'boolean'},
+        evidence={'type': 'string'}, prediction={'type': 'string'})))
+    if worker is not None:
+        schema['properties']['worker'].update(minimum=worker, maximum=worker)
+    side_regrasp=report.get('outward_side_regrasp') is True
+    open_orbit=report.get('open_gripper_orbit') is True
+    orbit=phase in ORBIT_PHASES
+    fixed_direction=report.get('source_orbit_command') if orbit and open_orbit else None
+    if side_regrasp:
+        directions=outward_base_directions(obs,worker) if phase=='base_retreat' else {}
+        for index,robot in enumerate(named_actions.ROBOTS):
+            channels=schema['properties']['action']['properties'][robot]['properties']
+            for axis in named_actions.CHANNELS:
+                if orbit and index==worker and axis in BASE_AXES:
+                    if fixed_direction:
+                        sign=fixed_direction['sign'] if fixed_direction['axis']==axis else 0
+                        channels[axis].update(minimum=min(0,sign*VELOCITY_LIMIT),maximum=max(0,sign*VELOCITY_LIMIT))
+                    else:
+                        channels[axis].update(minimum=-VELOCITY_LIMIT,maximum=VELOCITY_LIMIT)
+                elif orbit or phase=='base_retreat' or axis in named_actions.CHANNELS[:3]:
+                    sign=directions.get(axis,0) if index==worker else 0
+                    channels[axis].update(minimum=min(0,sign*VELOCITY_LIMIT),maximum=max(0,sign*VELOCITY_LIMIT))
+    if orbit and not report.get('left_shoulder_orbit_geometry'):
+        point=_schema({key:{'type':'integer','minimum':0,'maximum':255} for key in ('u','v')})
+        marks=_schema(dict(robot_0=point,robot_1=point,wearer=point))
+        schema['properties']['overview_ground_marks']=marks
+        schema['required'].append('overview_ground_marks')
+    velocity_limit = GRASP_TEST_LIMIT if phase == 'test_grasp' else VELOCITY_LIMIT
+    stage=STAGE_INSTRUCTIONS[phase]
+    if open_orbit and phase=='left_shoulder_orbit':
+        stage=stage.replace('both grips held','R0 visibly holding the cloth while R1 stays open')
+    if phase=='orbit_release' and (report.get('source_check') or {}).get('verdict')=='anchor_retained':
+        stage+=(' The independent restore check verified the R0 anchor and found R1 may be empty. '
+                'It is valid to report anchor_only at this opening step, even if the R1 jaw command is still closed.')
+    prompt = (
+        f'G4 current step {report["acknowledged_steps"]}, stage {phase}. The operator observed cloth '
+        'at both elbows in the donor images. Treat that as the plan starting point and inspect current '
+        'geometry. Use wrist cameras to prove cloth held between pads and overview/head cameras for the '
+        'yellow hem center, true V-neck seam and clearance. Always name the anchor wrist camera and a '
+        'geometry camera. Cite both wrist views when closing, testing or confirming a new grip. From the crown '
+        'stage onward use two geometry views. Describe the visible anchor, working pad and landmark '
+        'briefly. Choose support=anchor_only only while the working jaw is open. Stop if any required '
+        'support or clearance is unconfirmed. '
+        + stage
+        + f' The action reserves exactly {steps} physical transitions then two neutral transitions. '
+          'For release and close use only the working gripper at -1 or +1. For move use exactly one '
+        + f'working velocity axis up to {velocity_limit} magnitude and gripper zero. All channels on the other '
+          'robot are zero. For confirm or stop echo the reserved count and set both rows to zero. '
+          'Those decisions do not advance the simulator. Set landmark=true for close only '
+          'if the pad straddles its intended cloth edge, and for confirm only if the stage is visually '
+          'established in the current frame. Give Korean evidence and a brief prediction. '
+        + (f' Working robot is robot_{worker}, on the wearer {"left" if worker else "right"}.'
+           if worker is not None else ' Choose one working robot and keep the other stationary.')
+        + '\n' + named_actions.NAMED_DESCRIPTION)
+    if previous:
+        prompt += '\nPrevious settled observation or prediction: ' + previous
+    if orbit:
+        prompt += ('\nThe overview is camera image 0. For clockwise movement, use the radial line from the wearer '
+                   'to the working base in this image and move tangentially clockwise without closing the gap. '
+                   'Name overview and robot_1_head. On the first move, mark u,v pixels in this 256-by-256 overview '
+                   'for the floor projection of each robot chassis center and the wearer center under the pelvis at '
+                   'the chair, estimated from its visible supports. Mark the floor projection of the chassis '
+                   'center, not its top or the arm. Pixel origin is upper left. R1 starts on the screen left '
+                   'of R0 in these saved views. Check the identity of each chassis before marking it.')
+        if report.get('left_shoulder_orbit_geometry'):
+            options=_clockwise_axis_options(report['left_shoulder_orbit_geometry'],obs)
+            if fixed_direction:
+                options=[direction for direction in options if direction==fixed_direction]
+            prompt += (' Previously measured ground center in world XY meters: '+
+                       json.dumps(report['left_shoulder_orbit_geometry']['center_world_xy'])+
+                       '. The signed base candidates that pass the current public geometry check are '+
+                       json.dumps(options)+'. Choose only a camera-supported candidate with slack and clearance.')
+        if open_orbit:
+            prompt += (' R1 remains open with zero gripper command; confirm cloth in the parked R0 pads. '
+                       'Follow the recorded signed axis. Do not apply a hand or arm motion while orbiting.')
+    elif side_regrasp and phase=='base_retreat':
+        prompt += '\nCandidate robot-local outward signs from the public pose: '+json.dumps(directions)
+    elif side_regrasp:
+        prompt += '\nKeep the base parked. Use only the arm, wrist and gripper from this side.'
+        if phase=='release':
+            prompt += (' Compare the attached before-retreat panel with the current views. Cite two geometry views '
+                       'and set landmark=true only if the retreat gave room for a side approach and the anchor is still holding.')
+    if report.get('operator_guidance'):
+        prompt += '\nOperator guidance to check in the current images: ' + report['operator_guidance']
+    with TemporaryDirectory(dir=folder) as temporary:
+        public, images = gates.prepare_observation(obs, Path(temporary) / 'current')
+        if phase == 'confirm_grasp':
+            images.append(folder / 'frames' / f'{grasp_test_start:06d}.jpg')
+        elif phase=='release' and side_regrasp and retreat_start is not None:
+            images.append(folder/'frames'/f'{retreat_start:06d}.jpg')
+        return actor.invoke(prompt + '\nCurrent public observation: ' + json.dumps(public, ensure_ascii=False),
+                            images, schema)
+
+
+def _checked_plan(decision, phase, worker, grips, steps, *, side_regrasp=False, retreat_directions=None,
+                  open_orbit=False,initial_anchor_only=False):
+    action = validate_action(named_actions.pack(decision['action']), decision['steps'])
+    robot, kind = decision['worker'], decision['purpose']
+    if type(robot) is not int or robot not in (0, 1) or (worker is not None and robot != worker):
+        raise ValueError('Unexpected working robot')
+    if decision['steps'] != steps or np.any(action[1-robot]):
+        raise ValueError('Decision changed the requested boundary or moved the anchor robot')
+    if kind == 'stop' and not np.any(action):
+        return action
+    views = set(decision['views'])
+    if (not views <= set(CAMERAS) or not views & GEOMETRY_VIEWS or f'robot_{1-robot}_wrist' not in views
+            or phase in LANDMARK_PHASES and len(views & GEOMETRY_VIEWS) < 2
+            or not grips[1-robot] or not decision['evidence'].strip()):
+        raise ValueError('Current anchor needs wrist and geometry evidence')
+    expected_support = 'both' if grips[robot] else 'anchor_only'
+    supported=(decision['support']==expected_support or phase=='orbit_release' and open_orbit
+               and initial_anchor_only and decision['support']=='anchor_only')
+    if not supported or decision['route'] != 'clear':
+        raise ValueError('Current support or clearance is unconfirmed')
+    if side_regrasp and phase not in ('base_retreat',*ORBIT_PHASES) and np.any(action[:,:3]):
+        raise ValueError('The bases must stay parked after the outward retreat')
+    if phase=='orbit_release':
+        if (open_orbit and robot==1 and kind=='release' and all(grips) and decision['landmark'] is True
+                and np.count_nonzero(action[robot])==1 and action[robot,-1]==-1):
+            return action
+        raise ValueError('Opening before the orbit needs both grips closed and a stationary supported R0')
+    if phase in ORBIT_PHASES:
+        active=np.flatnonzero(action[robot])
+        expected_grips=[True,False] if open_orbit else [True,True]
+        if (not side_regrasp or robot!=1 or list(grips)!=expected_grips or not {'overview','robot_1_head'}<=views
+                or decision['landmark'] is not True):
+            raise ValueError('Left orbit needs the designated grip state, overview and left head evidence')
+        if kind=='confirm' and phase=='left_shoulder_orbit' and not np.any(action):
+            return action
+        if (kind=='move' and len(active)==1 and active[0]<len(BASE_AXES)
+                and abs(action[robot,active[0]])<=VELOCITY_LIMIT+1e-7):
+            return action
+        raise ValueError('Clockwise orbit requires one bounded base axis and parked arms and jaws')
+    if phase=='base_retreat':
+        active=np.flatnonzero(action[robot])
+        if (side_regrasp and kind=='move' and all(grips) and len(views & GEOMETRY_VIEWS)>=2
+                and decision['landmark'] is True and len(active)==1 and active[0]<len(BASE_AXES)):
+            channel=active[0]
+            sign=(retreat_directions or {}).get(BASE_AXES[channel],0)
+            if 0<sign*float(action[robot,channel])<=VELOCITY_LIMIT+1e-7:
+                return action
+        raise ValueError('Retreat needs a verified outward axis, two geometry views and both grips closed')
+    if kind == 'release' and phase == 'release' and grips[robot] and action[robot, -1] == -1:
+        if not np.any(action[robot, :-1]) and (
+                not side_regrasp or decision['landmark'] is True and len(views & GEOMETRY_VIEWS)>=2):
+            return action
+    elif kind == 'close' and phase == 'position' and not grips[robot] and action[robot, -1] == 1:
+        if decision['landmark'] is True and f'robot_{robot}_wrist' in views and not np.any(action[robot, :-1]):
+            return action
+    elif kind == 'move' and phase == 'test_grasp' and grips[robot]:
+        axes = np.flatnonzero(action[robot])
+        if (len(axes) == 1 and named_actions.CHANNELS[axes[0]] in forearm.AXES
+                and abs(action[robot, axes[0]]) <= GRASP_TEST_LIMIT + 1e-7 and f'robot_{robot}_wrist' in views):
+            return action
+    elif kind == 'move' and (phase == 'position' and not grips[robot] or phase in LANDMARK_PHASES and grips[robot]):
+        if (action[robot, -1] == 0 and np.count_nonzero(action[robot, :-1]) == 1
+                and np.max(np.abs(action[robot, :-1])) <= VELOCITY_LIMIT + 1e-7):
+            return action
+    elif kind == 'confirm' and (phase == 'confirm_grasp' or phase in LANDMARK_PHASES):
+        if (grips[robot] and decision['landmark'] is True and not np.any(action)
+                and (phase != 'confirm_grasp' or f'robot_{robot}_wrist' in views)):
+            return action
+    raise ValueError('Decision did not establish the required stage or command')
+
+
+def _record_clearance(report, item, obs):
+    decision=item['decision']
+    robot=decision['worker']
+    step=item['start_step']
+    record=dict(robot=robot,phase=item['phase'],step=step,frame=f'frames/{step:06d}.jpg',
+                observed_at=practice.now(),views=decision['views'],route=decision['route'],
+                evidence=decision['evidence'],grippers_closed=atlas_skills.closed_grips(obs),
+                working_base_xy_m=np.asarray(obs['base_pose_world'])[robot,:2].tolist())
+    report.setdefault('clearance_checks',[]).append(record)
+    item['clearance_check']=record
+    return record
+
+
+def _orbit_command(report, decision, obs, action):
+    from participant.ops.atlas_overview_orbit import evaluate_orbit_motion, orbit_geometry
+
+    geometry=report.get('left_shoulder_orbit_geometry')
+    if geometry is None:
+        marks=decision['overview_ground_marks']
+        bases=[tuple(marks[name][key] for key in ('u','v')) for name in ('robot_0','robot_1')]
+        if bases[1][0]>=bases[0][0]:
+            raise ValueError('The initial overview must identify R1 on the screen left of the stationary robot')
+        wearer=tuple(marks['wearer'][key] for key in ('u','v'))
+        geometry=report['left_shoulder_orbit_geometry']=orbit_geometry(obs,bases,wearer)
+    if report.get('open_gripper_orbit'):
+        index=int(np.flatnonzero(action[1,:2])[0])
+        signed_axis=dict(axis=BASE_AXES[index],sign=int(np.sign(action[1,index])))
+        if signed_axis!=report['source_orbit_command']:
+            raise ValueError('Open-gripper orbit requires the inherited signed base axis')
+    return evaluate_orbit_motion(geometry,obs,1,action)
+
+
+def _clockwise_axis_options(geometry,obs):
+    from participant.ops.atlas_overview_orbit import evaluate_orbit_motion
+
+    candidates=[]
+    for index,axis in enumerate(BASE_AXES):
+        for sign in (-1,1):
+            action=np.zeros((2,9))
+            action[1,index]=.06*sign
+            try:
+                evaluate_orbit_motion(geometry,obs,1,action)
+            except ValueError:
+                continue
+            candidates.append(dict(axis=axis,sign=sign))
+    return candidates
+
+
+def _observed_orbit(geometry, before, after):
+    center=np.asarray(geometry['center_world_xy'],dtype=float)
+    first=np.asarray(before['base_pose_world'],dtype=float)[1,:2]-center
+    last=np.asarray(after['base_pose_world'],dtype=float)[1,:2]-center
+    cross=first[0]*last[1]-first[1]*last[0]
+    radial_mm=1000*(np.linalg.norm(last)-np.linalg.norm(first))
+    angle=np.arctan2(-cross,float(first @ last))
+    clockwise_mm=angle*np.linalg.norm(first)*1000
+    return dict(clockwise_travel_mm=round(float(clockwise_mm),3),clockwise_angle_deg=round(float(np.degrees(angle)),4),
+                radial_change_mm=round(float(radial_mm),3),
+                direction_reference='public_overview_ground_and_robot_base_poses')
+
+
+def _dispatch(sim, action, count, report, item, *, settling):
+    start = sim.observation_step
+    practice.wait_for_fresh(report)
+    began = time.monotonic()
+    result = sim.dispatch('act', {'action': action.tolist(), 'steps': count})
+    report['last_dispatch_wall_s'] = round(time.monotonic() - began, 3)
+    ack = sim.observation_step
+    obs = result['observation']
+    if start < ack <= start + count:
+        report.update(acknowledged_steps=ack, acknowledged_simulation_time_s=float(obs['simulation_time_s']))
+        if settling:
+            item['neutral_steps'] = ack - start
+            item['settled_step' if ack == start + count else 'settle_ack_step'] = ack
+        else:
+            item.update(applied_action=action.tolist(), action_end_step=ack)
+    return obs, bool(result.get('active') and ack == start + count)
+
+
+def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=None, autonomous=False,
+            clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False):
+    from participant.ops import atlas_branch, atlas_plan_hold
+
+    fields = dict(support=_enum('both', 'anchor_only', 'lost', 'unclear'), views=_views(),
+                  route=_enum('clear', 'blocked', 'unsafe', 'unclear'),
+                  observed=_enum('unconfirmed', 'crown', 'neck_through', 'shoulders'), evidence={'type': 'string'})
+    if autonomous:
+        fields['fabric_motion'] = _enum('rearward', 'down_clear', 'unchanged', 'bunched', 'unconfirmed')
+    if clockwise_orbit or fixed_base_arm:
+        fields['fabric_slack'] = _enum('slack', 'gently_straightened', 'taut', 'unconfirmed')
+    if fixed_base_arm:
+        fields['arm_recovery'] = _enum('small_reverse','none')
+    if r1_orbit_view:
+        fields['r1_head_view'] = _enum('grip_and_cloth','cloth_only','obstructed','unconfirmed')
+    continuing = autonomous or phase in (CROWN_CONTINUE, REAR_GUIDE, *ADJUSTMENT_PHASES, *CROWN_ROOM_PHASES, *GUIDE_PHASES)
+    focus = ('check garment movement around the head and arms, visible clearance and changes in the drape. '
+             if continuing else 'trace the actual V-neck, crown, neck and both shoulders. ')
+    prompt = (
+        f'Compare earlier settled step {previous} and the current settled step {step}, in that order. '
+        f'The working stage is {phase}.' + (f' The working pad is robot_{worker}.' if worker is not None else '')
+        + ' Use wrist cameras to establish real cloth support in closed pads and overview/head cameras to '
+        + focus + 'Verify what the CURRENT images '
+          'show. A working jaw can intentionally be open during regrasp; only report anchor_only if the '
+          'other pad still visibly bears the cloth. Mark unsafe for slip risk, unsafe tension or '
+          'collision, and blocked for a visible obstruction to the current route. Name the wrist '
+          'camera for each supported pad and at least one geometry camera. Use two geometry views '
+          'to report an anatomical landmark. Give Korean evidence. Do not infer support from a closed command or infer anatomy from '
+          'the working stage name. No official placement or milestone is being awarded by this check.')
+    if anchor_robot == 0:
+        r1_role = 'changing its camera angle between R0 motions' if r1_orbit_view else (
+            'making room beside the wearer' if phase in CROWN_ROOM_PHASES else 'parked')
+        prompt += (f' In G5, R1 is intentionally open and {r1_role}. R0 leads while holding the same yellow hem. '
+                   'Report anchor_only if the R0 pads still visibly support cloth.')
+        if not continuing:
+            prompt += ' Judge collar motion independently of the yellow body hem.'
+    if autonomous:
+        prompt += (' Compare the same visible fabric edge against the crown and arms across the two endpoints. '
+                   'Report rearward or down_clear only for observed cloth movement, bunched if compaction worsens, '
+                   'unchanged for a stable edge, and unconfirmed when occlusion prevents comparison. '
+                   'A static grip or changed robot pose does not establish cloth movement.')
+    if clockwise_orbit or fixed_base_arm:
+        prompt += (' Compare visible folds, curvature and straightening between the same held fold and wearer. '
+                   'Describe visible slack or tautness with the current wrist and geometry views. '
+                   'Report unconfirmed when occluded. Do not infer grip force, contact load or garment stiffness. '
+                   'Treat an occluded route as unclear and reserve blocked or unsafe for a visible obstruction, '
+                   'slip or collision.')
+        if clockwise_orbit:
+            prompt += ' Check fabric following independently of the R0 base motion.'
+        else:
+            prompt += (' Both bases were commanded stationary. Distinguish visible fabric movement toward the '
+                       'wearer rear from a changed wrist angle or arm reach.')
+            if recent := item.get('fixed_arm_review_recent_motion'):
+                prompt += (' The last rearward arm pulse used '+json.dumps(recent)+'. Report small_reverse only '
+                           'when the same grip is retained, the cloth visibly bunched or became taut, and a much '
+                           'smaller reverse pulse on this exact axis has visible room to ease the fold safely. '
+                           'Otherwise report arm_recovery=none.')
+            else:
+                prompt += ' With no prior rearward arm pulse, report arm_recovery=none.'
+    if r1_orbit_view:
+        prompt += (' Compare the actual robot_1_head panels for whether the held yellow fold and the R0 pads '
+                   'are both visible. Use grip_and_cloth only if both are visible in the current R1 head image, '
+                   'cloth_only if the pads are cropped or occluded, and obstructed if further R1 aiming visibly '
+                   'risks bringing its open gripper or links into the scene. Judge the R0 motion route separately.')
+    panels = [folder / 'frames' / f'{n:06d}.jpg' for n in (previous, step)]
+    began = time.monotonic()
+    result = atlas_branch._fast_visual_call(folder / f'branch-review-{step:06d}', panels, prompt, fields,
+                                           atlas_plan_hold.frame_notes(folder, step))
+    raw = result['decision']
+    views = set(raw['views'])
+    wrists = {f'robot_{r}_wrist' for r in (0, 1) if grips[r]}
+    grounded = bool(views <= set(CAMERAS) and views & GEOMETRY_VIEWS and raw['evidence'].strip())
+    if clockwise_orbit or fixed_base_arm:
+        if raw['route'] in ('blocked','unsafe') and not (grounded and len(views & GEOMETRY_VIEWS)>=2):
+            raw = dict(raw,route='unclear')
+        if raw['support']=='lost' and not (grounded and 'robot_0_wrist' in views):
+            raw = dict(raw,support='unclear')
+    both = grounded and grips == [True, True] and wrists <= views and raw['support'] == 'both'
+    anchor_robot = 1-worker if anchor_robot is None and worker is not None else anchor_robot
+    anchor = (grounded and anchor_robot is not None and grips[anchor_robot] and not grips[1-anchor_robot]
+              and f'robot_{anchor_robot}_wrist' in views and raw['support'] == 'anchor_only')
+    support = ('lost' if raw['support'] == 'lost' else 'unsafe' if raw['route'] == 'unsafe'
+               else 'retained' if both and raw['route'] == 'clear' else 'unclear')
+    proof = atlas_branch._fast_review_proof(dict(raw, support=support), test_side=None,
+                                           elapsed=time.monotonic()-began, timing=result.get('phase_wall_s'))
+    if continuing and anchor and raw['route'] == 'clear':
+        proof['contact_issue'] = 'stable'
+    if autonomous:
+        proof['fabric_motion'] = raw['fabric_motion'] if grounded and len(views & GEOMETRY_VIEWS)>=2 else 'unconfirmed'
+    if clockwise_orbit or fixed_base_arm:
+        proof['fabric_slack'] = raw['fabric_slack'] if anchor and len(views & GEOMETRY_VIEWS)>=2 else 'unconfirmed'
+    if fixed_base_arm:
+        proof['arm_recovery'] = raw['arm_recovery'] if anchor and len(views & GEOMETRY_VIEWS)>=2 else 'none'
+    if r1_orbit_view:
+        proof['r1_head_view'] = raw['r1_head_view'] if grounded and 'robot_1_head' in views else 'unconfirmed'
+    observed = raw['observed'] if grounded and len(views & GEOMETRY_VIEWS) >= 2 else 'unconfirmed'
+    return dict(proof, review_kind='neck_dressing', verdict='uncertain', gate='collar_at_crown',
+                settled_step=step, start_step=item['start_step'], action_end_step=item['action_end_step'],
+                action_purpose=item['decision']['purpose'], review_span=[previous, step],
+                working_landmark=observed, anchor_retained=anchor or both, route=raw['route'],
+                source_anchor_lost=raw['support'] == 'lost', physical_gain=False, forearm_advance=False,
+                branch_advance=False)
+
+
+def _clockwise_rear_angle(geometry, obs):
+    rear,_ = _rear_directions(geometry,obs)
+    radial = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0,:2]-geometry['center_world_xy']
+    return float(np.degrees(np.arctan2(radial[1]*rear[0]-radial[0]*rear[1],float(radial @ rear))))
+
+
+def _clockwise_rear_action(geometry, obs, *, alternate=False, outward_correction=False):
+    from participant.ops.atlas_overview_orbit import project_base_motion
+
+    rear_angle = _clockwise_rear_angle(geometry,obs)
+    if not np.isfinite(rear_angle) or not 6.<rear_angle<=180.:
+        raise ValueError('No further clockwise motion toward the marked rear is supported by the public pose')
+    basis = [project_base_motion(geometry,obs,0,axis) for axis in ((1,0),(0,1))]
+    outward = .08 if alternate else .16
+    speed = .05 if alternate else .075
+    if outward_correction:
+        outward,speed = .38,.05
+    velocity = np.array([p['clockwise_projection']+outward*p['radial_projection'] for p in basis])
+    action = np.zeros((2,9),dtype=np.float32)
+    action[0,:2] = speed*velocity/np.linalg.norm(velocity)
+    motion = project_base_motion(geometry,obs,0,action[0,:2])
+    rear,_ = _rear_directions(geometry,obs)
+    if (motion['clockwise_projection']<.70 or motion['radial_projection'] < -1e-6
+            or np.asarray(motion['motion_world_xy']) @ rear <= 0.):
+        raise ValueError('The clockwise base command does not preserve clearance while approaching the rear')
+    return action
+
+
+def _measured_clockwise_rear(report, before, after):
+    geometry = report['r0_rear_geometry']
+    center = np.asarray(geometry['center_world_xy'])
+    start,end = (np.asarray(obs['base_pose_world']).reshape(2,7)[0,:2]-center for obs in (before,after))
+    arc = np.arctan2(start[1]*end[0]-start[0]*end[1],float(start @ end))
+    travel = float(1000*arc*np.linalg.norm(start))
+    motion = _measured_rear_motion(report,before,after)
+    rear,_ = _rear_directions(geometry,before)
+    pad_gain = float(np.asarray(motion['r0_pad_change_world_mm'][:2]) @ rear)
+    return dict(motion,clockwise_travel_mm=round(travel,3),clockwise_angle_deg=round(float(np.degrees(arc)),4),
+                r0_pad_rear_gain_mm=round(pad_gain,3),remaining_clockwise_rear_deg=round(_clockwise_rear_angle(geometry,after),3),
+                verified_direction=travel>.15 and motion['radial_change_mm']>=-.25 and motion['rear_gain_mm']>.10)
+
+
+def _r1_view_heading(obs):
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1]
+    forward = _rotated_public_vector(base[3:],np.array([1.,0.,0.]))[:2]
+    target = _r0_world_pad(obs)[:2]-base[:2]
+    if not np.isfinite(target).all() or np.linalg.norm(target)<.1:
+        raise ValueError('Public poses do not define a distinct R1-to-R0 grip bearing')
+    return float(np.arctan2(forward[0]*target[1]-forward[1]*target[0],float(forward @ target)))
+
+
+def _r1_view_clearance(geometry, obs, yaw=0.):
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1]
+    local = np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7)[1,:3]
+    pivot_to_pad = _rotated_public_vector(base[3:],local)
+    center = np.asarray(geometry['center_world_xy'],dtype=float)
+    target = _r0_world_pad(obs)
+    if (not np.isfinite(yaw) or not np.isfinite(np.r_[base[:3],pivot_to_pad,center,target]).all()):
+        raise ValueError('Public poses do not define finite R1 pad clearance')
+    wearer_gap,grip_gap = float('inf'),float('inf')
+    for angle in (0.,yaw/2,yaw):
+        c,s = np.cos(angle),np.sin(angle)
+        vector = np.array((c*pivot_to_pad[0]-s*pivot_to_pad[1],s*pivot_to_pad[0]+c*pivot_to_pad[1],pivot_to_pad[2]))
+        pad = base[:3]+vector
+        wearer_gap = min(wearer_gap,float(np.linalg.norm(pad[:2]-center)))
+        grip_gap = min(grip_gap,float(np.linalg.norm(pad-target)))
+    return wearer_gap,grip_gap
+
+
+def _r1_view_action(geometry, obs, phase, steps, angular_rate):
+    from participant.ops import atlas_r1_side_view
+
+    heading = _r1_view_heading(obs)
+    if phase == R1_ORBIT_TRANSLATE:
+        wearer_gap,grip_gap = _r1_view_clearance(geometry,obs)
+        if wearer_gap<R1_VIEW_PAD_CLEARANCE_M or grip_gap<R1_VIEW_GRIP_SEPARATION_M:
+            raise ValueError('Current R1 pad clearance is insufficient for a camera shift')
+        action = atlas_r1_side_view._translation_action(geometry,obs)
+        return action,dict(heading_error_deg=round(float(np.degrees(heading)),3))
+    arm = np.asarray(obs['joint_position'],dtype=float).reshape(2,13)[1,4:8]
+    if not np.isfinite(arm).all() or abs(arm.sum())>.05:
+        raise ValueError('An extended R1 arm cannot safely sweep toward the held fold')
+    if abs(heading)<=np.deg2rad(26.):
+        raise ValueError('The public horizontal grip bearing is already within the head-view target')
+    if not np.isfinite(angular_rate) or angular_rate<=0:
+        raise ValueError('The public R1 yaw rate is invalid')
+    for speed in (.10,.05):
+        command = speed*np.sign(heading)
+        clearance = _r1_view_clearance(geometry,obs,.05*steps*angular_rate*command)
+        if clearance[0]>=R1_VIEW_PAD_CLEARANCE_M and clearance[1]>=R1_VIEW_GRIP_SEPARATION_M:
+            action = np.zeros((2,9),dtype=np.float32)
+            action[1,2] = command
+            return action,dict(heading_error_deg=round(float(np.degrees(heading)),3),yaw_sign=int(np.sign(heading)),
+                               predicted_wearer_clearance_m=round(clearance[0],4),
+                               predicted_grip_separation_m=round(clearance[1],4))
+    raise ValueError('Further R1 yaw does not preserve public wearer and held-grip clearance')
+
+
+def _measure_r1_orbit_view(geometry, before, after, phase, planned):
+    from participant.ops import atlas_r1_side_view
+
+    side_phase = atlas_r1_side_view.TRANSLATE if phase==R1_ORBIT_TRANSLATE else atlas_r1_side_view.YAW
+    motion = atlas_r1_side_view.measure_motion({'r1_side_view_geometry':geometry},before,after,side_phase,planned)
+    current = float(np.degrees(_r1_view_heading(after)))
+    improvement = abs(float(np.degrees(_r1_view_heading(before))))-abs(current)
+    wearer_gap,grip_gap = _r1_view_clearance(geometry,after)
+    clear = wearer_gap>=R1_VIEW_PAD_CLEARANCE_M and grip_gap>=R1_VIEW_GRIP_SEPARATION_M
+    motion.update(heading_error_deg=round(current,3),heading_improvement_deg=round(improvement,3),
+                  measured_wearer_clearance_m=round(wearer_gap,4),measured_grip_separation_m=round(grip_gap,4),
+                  verified_direction=motion['verified_direction'] and clear and
+                  (phase==R1_ORBIT_TRANSLATE or improvement>.05))
+    return motion
+
+
+FIXED_ARM_CHANNELS = {'arm_extension':4,'wrist_yaw':5}
+
+
+def _rotated_public_vector(quaternion, vector):
+    q = np.asarray(quaternion,dtype=float)
+    length = np.linalg.norm(q)
+    if not np.isfinite(length) or length < .001:
+        raise ValueError('Invalid public robot quaternion')
+    q = q/length
+    return vector + 2*np.cross(q[1:],np.cross(q[1:],vector)+q[0]*vector)
+
+
+def _fixed_rear_arm_action(geometry, obs, axis, *, smaller=False, relief_sign=None):
+    """Choose signed small arm axes using only present public poses and joint positions."""
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0]
+    grasp = np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7)[0]
+    joints = np.asarray(obs['joint_position'],dtype=float).reshape(2,13)[0]
+    rear,_ = _rear_directions(geometry,obs)
+    forward = _rotated_public_vector(base[3:],np.array([1.,0.,0.]))
+    up = _rotated_public_vector(base[3:],np.array([0.,0.,1.]))
+    tool_axis = _rotated_public_vector(base[3:],_rotated_public_vector(grasp[3:],np.array([1.,0.,0.])))
+    tangent = np.cross(up,tool_axis)
+    along = float(forward[:2] @ rear)
+    wrist = float(tangent[:2] @ rear)
+    extension = float(joints[4:8].sum())
+    if not np.isfinite([along,wrist,extension,joints[8]]).all():
+        raise ValueError('Current public arm pose is invalid for fixed-base guidance')
+    channel = FIXED_ARM_CHANNELS[axis]
+    projection = along if axis=='arm_extension' else wrist
+    if relief_sign is None and abs(projection)<=.15:
+        raise ValueError('No fixed-base arm axis has a supported rear projection')
+    sign = int(np.sign(projection)) if relief_sign is None else relief_sign
+    if axis=='arm_extension' and not (extension>.004 if sign<0 else extension<.516):
+        raise ValueError('The telescope has insufficient public joint travel for this pulse')
+    action = np.zeros((2,9),dtype=np.float32)
+    amount = .012 if relief_sign is not None else .014 if smaller else .022
+    action[0,channel] = amount*sign
+    return action,dict(axis=axis,normalized_velocity=round(amount*sign,4),rear_projection=round(projection*sign,4),
+                       extension_m=round(extension,5),wrist_yaw_deg=round(float(np.degrees(joints[8])),4),
+                       mode='clearance_relief' if relief_sign is not None else 'rearward')
+
+
+def _fixed_base_drift(before, after):
+    measured = atlas_skills.measured_motion(before,after)['base_pose_world']
+    rotations = atlas_skills.measured_rotation(before,after)['base_pose_world']
+    return dict(**{f'r{robot}_base_drift_mm':round(float(1000*np.linalg.norm(measured[robot])),3)
+                   for robot in (0,1)},
+                **{f'r{robot}_base_rotation_deg':round(float(np.degrees(rotations[robot])),4) for robot in (0,1)})
+
+
+def _measure_fixed_rear_arm(report, before, after, action):
+    geometry = report['r0_rear_geometry']
+    motion = _measured_rear_motion(report,before,after)
+    rear,_ = _rear_directions(geometry,before)
+    first,last = (np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7)[0,:3] for obs in (before,after))
+    base = np.asarray(before['base_pose_world'],dtype=float).reshape(2,7)[0]
+    arm_delta = _rotated_public_vector(base[3:],last-first)*1000
+    arm_gain = float(arm_delta[:2] @ rear)
+    world_gain = float(np.asarray(motion['r0_pad_change_world_mm'][:2]) @ rear)
+    joints = (np.asarray(obs['joint_position']).reshape(2,13)[0] for obs in (before,after))
+    j0,j1 = joints
+    telescope_mm = float((j1[4:8]-j0[4:8]).sum()*1000)
+    wrist_deg = float(np.degrees(j1[8]-j0[8]))
+    response = {'arm_extension':bool(telescope_mm*np.sign(action[0,4])>.10),
+                'wrist_yaw':bool(wrist_deg*np.sign(action[0,5])>.05)}
+    drift = _fixed_base_drift(before,after)
+    bases_settled = max(drift['r0_base_drift_mm'],drift['r1_base_drift_mm'])<2.5 and max(
+        drift['r0_base_rotation_deg'],drift['r1_base_rotation_deg'])<.25
+    return dict(motion,**drift,r0_pad_rear_gain_mm=round(world_gain,3),r0_arm_only_rear_gain_mm=round(arm_gain,3),
+                r0_telescope_change_mm=round(telescope_mm,3),r0_wrist_yaw_change_deg=round(wrist_deg,4),
+                joint_response=response,bases_settled=bases_settled,verified_direction=bases_settled and world_gain>.15 and arm_gain>.10
+                and any(response.values()))
+
+
+def _autonomous_guide_action(geometry, obs, phase, turn_sign, *, alternate_orbit=False):
+    if phase == GUIDE_ORBIT:
+        return _clockwise_rear_action(geometry,obs,alternate=alternate_orbit)
+    if phase == GUIDE_TURN and turn_sign is not None:
+        action = np.zeros((2, 9), dtype=np.float32)
+        action[0, 2] = .015*turn_sign
+        return action
+    if phase == GUIDE_RETRACT:
+        from participant.ops.atlas_overview_orbit import project_base_motion
+
+        projection = project_base_motion(geometry, obs, 0, (-1, 0))
+        rear, _ = _rear_directions(geometry, obs)
+        direction = np.asarray(projection['motion_world_xy'])
+        if projection['radial_projection'] < .20 or direction @ rear <= .15:
+            raise ValueError('Public pose does not support retraction away from the wearer and toward the rear')
+        action = np.zeros((2, 9), dtype=np.float32)
+        action[0, 4] = -.025
+        return action
+    action = _r0_guidance_candidate(geometry, obs, phase).astype(np.float32)
+    if phase == GUIDE_LOWER:
+        action[0, 3] = -.024
+        action[0, 6] = .02
+    return action
+
+
+def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_update):
+    """Execute bounded, measured motions and invoke the reviewer only at the display cadence."""
+    from participant.ops import atlas_branch, atlas_recorded_terminal
+
+    offset = report.get('display_step_offset')
+    phase = source.get('source_guidance_phase') or source.get('source_r0_resume_phase')
+    clockwise_orbit = phase == GUIDE_ORBIT
+    r1_orbit_view = source.get('source_r1_orbit_view') is True
+    continued_orbit = clockwise_orbit and (r1_orbit_view or source.get('target_run') in atlas_recorded_terminal.PENDING_ORBIT_RESUME_TARGETS)
+    fixed_base_arm = phase == GUIDE_FIXED_REAR
+    if (type(offset) is not int or offset < 0 or offset != source.get('display_step_offset')
+            or phase not in (*GUIDE_PHASES,GUIDE_ORBIT,GUIDE_FIXED_REAR) or source.get('r0_autonomous_review') is not True
+            or r1_orbit_view and not clockwise_orbit):
+        raise ValueError('Autonomous guidance requires its validated source phase and displayed offset')
+    geometry = source['source_r0_rear_geometry']
+    review_step = AUTONOMOUS_CADENCE-offset % AUTONOMOUS_CADENCE
+    turn_sign = source.get('source_r0_resume_turn_sign')
+    if turn_sign is not None and (type(turn_sign) is not int or turn_sign not in (-1, 1)):
+        raise ValueError('The saved turn recovery has an invalid signed direction')
+    turn_retried = turn_sign is not None
+    orbit_alternate = False
+    orbit_outward = False
+    orbit_initial_settle = gates.SETTLE if continued_orbit and source.get('source_terminal_action_unsettled') is True else 0
+    view_phase = R1_ORBIT_TRANSLATE if r1_orbit_view else None
+    view_due = bool(view_phase)
+    view_state = dict(status='positioning',translation_attempts=0,yaw_attempts=0,clockwise_travel_mm=0.,total_yaw_deg=0.)
+    view_yaw_rate = 2.86
+    metadata = folder/'rollout/run_metadata.json'
+    if r1_orbit_view and metadata.is_file():
+        view_yaw_rate = practice.read(metadata)['public_interface']['action_scales']['BASE_ANGULAR_RATE']
+    fixed_axis = source.get('source_fixed_base_first_axis')
+    fixed_first_sign = source.get('source_fixed_base_first_sign')
+    if fixed_base_arm and (fixed_axis not in FIXED_ARM_CHANNELS or (fixed_first_sign is not None and (
+            type(fixed_first_sign) is not int or fixed_first_sign not in (-1,1)))):
+        raise ValueError('Fixed-base guidance requires its approved first arm axis and valid direction')
+    fixed_origin = obs
+    fixed_recent = None
+    fixed_relief_sign = None
+    fixed_smaller = False
+    fixed_stalled = False
+    boundary = 0
+    neutral = np.zeros((2, 9), dtype=np.float32)
+    reason = '승인된 출발 자세에서 작은 동작과 실제 변위를 확인합니다.'
+    report.update(r0_rear_geometry=geometry,working_phase=phase,working_robot=0,next_review_step=review_step,
+                  feedback_before_close=False,operator_working_baseline='both_elbows',autonomous_active_transitions=0,
+                  autonomous_neutral_transitions=0,source_guidance_phase=phase)
+    if 'source_guidance_motion' in source:
+        report['source_guidance_motion'] = source['source_guidance_motion']
+    if 'source_r1_parked' in source:
+        report['r1_parked'] = source['source_r1_parked']
+    if r1_orbit_view:
+        report.update(source_r1_orbit_view=True,r1_orbit_view=view_state,working_phase=view_phase,working_robot=1)
+    if fixed_base_arm:
+        report['source_fixed_base_first_axis'] = fixed_axis
+        if fixed_first_sign is not None:
+            report['source_fixed_base_first_sign'] = fixed_first_sign
+
+    def publish(*, save_actions=False):
+        if save_actions:
+            practice.write(folder/'actions.json',actions)
+        gates.write_report(folder,report,on_update)
+
+    def park_view(reason):
+        nonlocal view_phase
+        view_phase = None
+        view_state.update(status='parked',parked_step=sim.observation_step,park_reason=reason)
+        report['r1_parked'] = dict(step=sim.observation_step,evidence=reason)
+
+    while True:
+        practice.check_window()
+        if atlas_skills.closed_grips(obs) != [True,False]:
+            report.update(closure_reason='neck_dressing_gripper_ack_mismatch',closure_evidence=reason)
+            publish(save_actions=True)
+            return 'lost' if atlas_skills.closed_grips(obs)[:1] != [True] else 'uncertain'
+        start = sim.observation_step
+        remaining = review_step-start
+        if remaining < gates.SETTLE+1:
+            phase = GUIDE_SETTLE
+            reason = '정확한 정착 판독 경계까지 중립 명령으로 유지합니다.'
+        initial_orbit_settle = orbit_initial_settle>0
+        execute_phase = GUIDE_SETTLE if initial_orbit_settle else (
+            view_phase if view_phase and view_due and phase==GUIDE_ORBIT else phase)
+        viewing = execute_phase in R1_ORBIT_PHASES
+        used_orbit_alternate = orbit_alternate
+        used_orbit_outward = orbit_outward
+        fixed_plan = None
+        view_plan = None
+        if execute_phase != GUIDE_SETTLE:
+            count = gates.batched_draw_steps(remaining,gates.SETTLE)
+            try:
+                if viewing:
+                    action,view_plan = _r1_view_action(geometry,obs,execute_phase,count,view_yaw_rate)
+                elif execute_phase == GUIDE_FIXED_REAR:
+                    action,fixed_plan = _fixed_rear_arm_action(geometry,obs,fixed_axis,smaller=fixed_smaller,
+                                                              relief_sign=fixed_relief_sign)
+                    if (boundary==0 and fixed_first_sign is not None
+                            and np.sign(action[0,FIXED_ARM_CHANNELS[fixed_axis]])!=fixed_first_sign):
+                        raise ValueError('The measured pose no longer supports the approved first sign')
+                elif execute_phase == GUIDE_ORBIT and used_orbit_outward:
+                    action = _clockwise_rear_action(geometry,obs,outward_correction=True)
+                else:
+                    action = _autonomous_guide_action(geometry,obs,execute_phase,turn_sign,alternate_orbit=used_orbit_alternate)
+            except ValueError as exc:
+                if viewing:
+                    park_view(str(exc))
+                    reason = '안전한 시야 변경 범위에서 R1을 정차하고 R0를 이어갑니다.'
+                    continue
+                phase = GUIDE_LOWER if execute_phase in (GUIDE_APPROACH,GUIDE_TURN) else GUIDE_SETTLE
+                if fixed_base_arm:
+                    fixed_stalled = True
+                    fixed_relief_sign = None
+                reason = '현재 공개 자세에서 그 방향을 확인할 수 없어 더 작은 대체 동작으로 전환합니다.'
+                continue
+        else:
+            action = neutral
+            count = min(orbit_initial_settle if initial_orbit_settle else 20,remaining)
+            if initial_orbit_settle:
+                reason = '출발 직전 동작의 잔류 움직임이 가라앉도록 먼저 중립 전이를 적용합니다.'
+        if fixed_base_arm and (np.any(action[:,:3]) or np.any(action[1]) or action[0,-1]!=0
+                               or np.count_nonzero(action)>1):
+            raise RuntimeError('Fixed-base guidance must keep both bases, R1 and the grip commands zero')
+        if viewing and (np.any(action[0]) or np.any(action[1,3:])):
+            raise RuntimeError('R1 viewing changes only its base while R0 and both grips stay commanded still')
+        moving = bool(np.any(action))
+        item = dict(index=len(actions),start_step=start,phase=execute_phase,model=None,effort=None,
+                    decision=dict(worker=1 if viewing else 0,purpose='move' if moving else 'settle',steps=count,
+                                  evidence=reason,command_basis='bounded_public_geometry'))
+        actions.append(item)
+        if fixed_plan is not None:
+            item['fixed_arm_plan'] = fixed_plan
+        if view_plan is not None:
+            item['r1_orbit_view_plan'] = view_plan
+        report.update(decision_count=len(actions),working_phase=execute_phase,activity='executing_action',
+                      working_robot=1 if viewing else 0,autonomous_recovery=reason)
+        publish(save_actions=True)
+        before = obs
+        moved, active = _dispatch(sim,action,count,report,item,settling=False)
+        if not active:
+            raise RuntimeError('Autonomous action boundary differs from its native acknowledgement')
+        if moving:
+            report['autonomous_active_transitions'] += count
+            obs,active = _dispatch(sim,neutral,gates.SETTLE,report,item,settling=True)
+            if not active:
+                raise RuntimeError('Autonomous settling boundary differs from its native acknowledgement')
+            report['autonomous_neutral_transitions'] += gates.SETTLE
+        else:
+            obs = moved
+            item.update(neutral_steps=count,settled_step=sim.observation_step)
+            report['autonomous_neutral_transitions'] += count
+        if atlas_skills.closed_grips(moved) != [True,False] or atlas_skills.closed_grips(obs) != [True,False]:
+            report.update(closure_reason='neck_dressing_gripper_ack_mismatch',
+                          closure_evidence='동작 뒤 R0 닫힘과 R1 열림이 유지되지 않았습니다.')
+            publish(save_actions=True)
+            return 'lost' if atlas_skills.closed_grips(obs)[:1] != [True] else 'uncertain'
+
+        if fixed_base_arm:
+            report['r0_fixed_base_total_drift'] = _fixed_base_drift(fixed_origin,obs)
+            if not moving:
+                item['measured_motion'] = _fixed_base_drift(before,obs)
+        if initial_orbit_settle:
+            orbit_initial_settle -= count
+            item['measured_motion'] = _fixed_base_drift(before,obs)
+            report['orbit_initial_settle'] = dict(step=sim.observation_step,**item['measured_motion'])
+            reason = '중립 정착을 확인한 뒤 시계 방향으로 짧게 이동합니다.'
+        if viewing:
+            motion = _measure_r1_orbit_view(geometry,before,obs,execute_phase,view_plan)
+            item['measured_motion'] = motion
+            view_state['heading_error_deg'] = motion['heading_error_deg']
+            view_state['last_motion'] = dict(motion,phase=execute_phase,settled_step=sim.observation_step)
+            view_due = False
+            if execute_phase==R1_ORBIT_TRANSLATE:
+                view_state['translation_attempts'] += 1
+                view_state['clockwise_travel_mm'] = round(view_state['clockwise_travel_mm']+motion['clockwise_travel_mm'],3)
+                if not motion['verified_direction']:
+                    park_view('R1 이동 뒤 시계 방향과 간격을 확인하지 못했습니다.')
+                elif view_state['clockwise_travel_mm']>=8. or view_state['translation_attempts']>=3:
+                    view_phase = R1_ORBIT_YAW
+                    view_state['status'] = 'aiming'
+            else:
+                view_state['yaw_attempts'] += 1
+                view_state['total_yaw_deg'] = round(view_state['total_yaw_deg']+abs(motion['r1_yaw_deg']),3)
+                if not motion['verified_direction']:
+                    park_view('R1 회전 후 시선 개선과 간격을 확인하지 못했습니다.')
+                elif abs(motion['heading_error_deg'])<=26. or view_state['yaw_attempts']>=16:
+                    park_view('현재 간격을 지키며 가능한 범위에서 시야를 조정했습니다.')
+            reason = 'R1을 정차한 채 R0의 시계 방향 유도를 이어갑니다.'
+        elif moving:
+            if execute_phase == GUIDE_FIXED_REAR:
+                motion = _measure_fixed_rear_arm(report,before,obs,action)
+                if fixed_relief_sign is not None:
+                    motion['verified_clearance_relief_response'] = motion['bases_settled'] and motion['joint_response'][fixed_axis]
+                    fixed_relief_sign = None
+                    phase = GUIDE_SETTLE
+                else:
+                    fixed_recent = dict(axis=fixed_plan['axis'],normalized_velocity=fixed_plan['normalized_velocity'])
+                    if not motion['verified_direction']:
+                        if fixed_smaller or not motion['bases_settled']:
+                            fixed_stalled = True
+                            phase = GUIDE_SETTLE
+                        else:
+                            fixed_smaller = True
+                            reason = '뒤쪽 손끝 변위가 작아 같은 축을 더 작게 한 번 확인합니다.'
+                    else:
+                        fixed_stalled = False
+            elif execute_phase == GUIDE_ORBIT:
+                view_due = r1_orbit_view
+                motion = _measured_clockwise_rear(report,before,obs)
+                if not motion['verified_direction']:
+                    if continued_orbit and motion['radial_change_mm']<-.25 and not used_orbit_outward:
+                        orbit_outward = True
+                        reason = '실제 베이스 간격이 줄어 바깥 성분을 더한 짧은 시계 방향 동작으로 보정합니다.'
+                    elif used_orbit_alternate or used_orbit_outward:
+                        phase = GUIDE_SETTLE
+                    else:
+                        orbit_alternate = True
+                        reason = '시계 방향 실제 변위가 작아 더 짧고 접선에 가까운 동작을 한 번 확인합니다.'
+                totals = report.setdefault('r0_clockwise_orbit_totals',dict(clockwise_travel_mm=0.,clockwise_angle_deg=0.,
+                                                                          radial_change_mm=0.,rear_gain_mm=0.))
+                if continued_orbit:
+                    totals.setdefault('r0_pad_rear_gain_mm',0.)
+                for key in totals:
+                    totals[key] = round(totals[key]+motion[key],4)
+                motion['alternate_tangent'] = used_orbit_alternate
+                if continued_orbit:
+                    motion['outward_correction'] = used_orbit_outward
+            elif execute_phase == GUIDE_RETRACT:
+                motion = _measured_rear_motion(report,before,obs)
+                rear,_ = _rear_directions(geometry,before)
+                gain = float(np.asarray(motion['r0_pad_change_world_mm'][:2]) @ rear)
+                motion.update(r0_pad_rear_gain_mm=round(gain,3),verified_direction=gain>.15)
+                if not motion['verified_direction']:
+                    phase = GUIDE_SETTLE
+            else:
+                motion = _measure_r0_guidance(report,execute_phase,before,obs)
+                if execute_phase == GUIDE_APPROACH:
+                    phase = GUIDE_TURN
+                elif execute_phase == GUIDE_TURN:
+                    if motion['verified_direction'] or turn_retried:
+                        phase = GUIDE_LOWER
+                    else:
+                        turn_sign = -int(np.sign(action[0,2]))
+                        turn_retried = True
+                        reason = '측정된 손끝 이동이 뒤쪽 방향과 달라 한 번만 작은 반대 회전을 사용합니다.'
+                elif execute_phase == GUIDE_LOWER:
+                    if not motion['verified_direction']:
+                        phase = GUIDE_RETRACT
+            item['measured_motion'] = motion
+            report['last_r0_guidance_motion'] = dict(motion,phase=execute_phase,settled_step=sim.observation_step)
+            report.setdefault('r0_guidance_motions',{})[execute_phase] = report['last_r0_guidance_motion']
+            if phase != execute_phase:
+                reason = ('작은 동작 후 측정된 변위에 따라 다음 단계로 진행합니다.' if motion['verified_direction']
+                          else '요청 방향의 변위가 확인되지 않아 다른 작은 동작이나 중립 유지를 사용합니다.')
+        publish(save_actions=True)
+        if sim.observation_step != review_step:
+            continue
+
+        report['activity'] = 'saving_review_slot'
+        publish()
+        slot = atlas_branch.capture_review_slot(folder,sim,review_step,obs,source['source_group'])
+        report.setdefault('review_slots',[]).append(slot)
+        item['review_slot'] = slot
+        report['activity'] = 'independent_review'
+        if fixed_recent is not None:
+            item['fixed_arm_review_recent_motion'] = fixed_recent
+        publish(save_actions=True)
+        try:
+            options = {'clockwise_orbit':True} if clockwise_orbit else {}
+            if fixed_base_arm:
+                options['fixed_base_arm'] = True
+            if r1_orbit_view:
+                options['r1_orbit_view'] = True
+            evidence = _review(folder,boundary,review_step,item,[True,False],execute_phase,0,
+                               anchor_robot=0,autonomous=True,**options)
+        except (ActorError,TimeoutError,TimeoutExpired) as exc:
+            report['last_autonomous_review_error'] = dict(step=review_step,error=str(exc))
+            phase = GUIDE_ORBIT if clockwise_orbit else GUIDE_RETRACT
+            orbit_alternate = clockwise_orbit
+            reason = '독립 판독 응답을 받지 못해 현재 공개 자세에서 더 작은 바깥·뒤쪽 동작을 확인합니다.'
+            if fixed_base_arm:
+                phase = GUIDE_FIXED_REAR
+                fixed_smaller = True
+                if fixed_stalled:
+                    fixed_axis = 'wrist_yaw' if fixed_axis=='arm_extension' else 'arm_extension'
+        else:
+            item['independent_review'] = report['last_review'] = evidence
+            if r1_orbit_view:
+                view_state['last_reviewed_view'] = evidence.get('r1_head_view','unconfirmed')
+                if view_phase and view_state['last_reviewed_view'] in ('grip_and_cloth','obstructed'):
+                    park_view(evidence['evidence'])
+            if evidence['source_anchor_lost'] or evidence['contact_issue']=='unsafe' or evidence['route']=='blocked':
+                report.update(closure_reason='neck_dressing_review_hazard',closure_evidence=evidence['evidence'])
+                publish(save_actions=True)
+                return 'lost' if evidence['source_anchor_lost'] else 'uncertain'
+            if fixed_base_arm:
+                adverse = evidence.get('fabric_slack')=='taut' or evidence.get('fabric_motion')=='bunched'
+                if adverse:
+                    phase = GUIDE_SETTLE
+                    if (fixed_recent and evidence.get('arm_recovery')=='small_reverse'
+                            and evidence['anchor_retained'] and evidence['route']=='clear'):
+                        fixed_axis = fixed_recent['axis']
+                        fixed_relief_sign = -int(np.sign(fixed_recent['normalized_velocity']))
+                        phase = GUIDE_FIXED_REAR
+                else:
+                    phase = GUIDE_FIXED_REAR
+                    fixed_smaller = (evidence['route']!='clear' or not evidence['anchor_retained']
+                                     or evidence.get('fabric_slack')!='slack')
+                    if fixed_stalled:
+                        fixed_axis = 'wrist_yaw' if fixed_axis=='arm_extension' else 'arm_extension'
+                fixed_stalled = False
+            elif clockwise_orbit:
+                rear_angle = _clockwise_rear_angle(geometry,obs)
+                if (evidence.get('fabric_slack')=='taut' or evidence.get('fabric_motion')=='bunched'
+                        or not 6.<rear_angle<=180.):
+                    phase = GUIDE_SETTLE
+                else:
+                    phase = GUIDE_ORBIT
+                    latest_orbit = report.get('r0_guidance_motions',{}).get(GUIDE_ORBIT,{})
+                    retained_slack = (continued_orbit and evidence['anchor_retained']
+                                      and evidence.get('fabric_slack')=='slack'
+                                      and latest_orbit.get('verified_direction') is True
+                                      and latest_orbit.get('settled_step',0)>boundary)
+                    if retained_slack:
+                        orbit_alternate = False
+                        orbit_outward = False
+                    else:
+                        orbit_alternate = (orbit_alternate or evidence['route']!='clear' or not evidence['anchor_retained']
+                                           or evidence.get('fabric_slack')=='gently_straightened')
+            elif (evidence['anchor_retained'] and evidence['route']=='clear'
+                    and evidence.get('fabric_motion') in ('rearward','down_clear')):
+                phase = GUIDE_LOWER
+            else:
+                phase = GUIDE_RETRACT
+            reason = evidence['evidence']
+        boundary = review_step
+        review_step += AUTONOMOUS_CADENCE
+        report['next_review_step'] = review_step
+        publish(save_actions=True)
+
+
+def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update):
+    from participant.ops import atlas_branch, atlas_r1_hem_regrasp as hem
+
+    if source.get('display_step_offset') != 0 or report.get('display_step_offset') != 0:
+        raise ValueError('The coordinated hem trials start at displayed transition zero')
+    geometry = source['source_r0_rear_geometry']
+    neutral = np.zeros((2,9),dtype=np.float32)
+    reposition = source.get('source_guidance_phase')=='r1_left_front_regrasp'
+    view_phases = ()
+    phase = hem.APPROACH
+    if reposition:
+        from participant.ops import atlas_r1_left_arm_view as view
+
+        view_phases = (view.TRANSLATE,view.YAW)
+        rates = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
+        phase = view.TRANSLATE
+        view_state = dict(clockwise_travel_mm=0.,yaw_deg=0.,yaw_travel_deg=0.,verified_pulses=0,failed_pulses=0)
+        report['r1_left_arm_view'] = view_state
+    boundary, next_review = 0, AUTONOMOUS_CADENCE
+    close_step, before_close, verify_at = None, None, None
+    directive = {}
+    r0_due, r0_failed = False, 0
+    remaining_yaw = None
+    report.update(r0_rear_geometry=geometry,working_phase=phase,working_robot=1,
+                  next_review_step=next_review,operator_working_baseline='both_elbows',
+                  feedback_before_close=False,autonomous_active_transitions=0,autonomous_neutral_transitions=0)
+
+    def publish():
+        practice.write(folder/'actions.json',actions)
+        gates.write_report(folder,report,on_update)
+
+    def review(stage, reference, kind):
+        step = sim.observation_step
+        report.update(activity='independent_review',working_phase=stage,working_robot=1)
+        publish()
+        began = time.monotonic()
+        reviewer = None
+        try:
+            reviewer = practice.make_actor(folder/f'hem-{kind}-{step:06d}')
+            observe = view.observe_reposition if stage in view_phases else hem.observe_target
+            result = observe(folder,reviewer,obs,phase=stage,previous_panel=reference)
+        except (ActorError,TimeoutError,TimeoutExpired) as exc:
+            report['last_autonomous_review_error'] = dict(step=step,error=str(exc))
+            return {}
+        finally:
+            if reviewer is not None:
+                reviewer.close()
+        valid_views = set(result['views'])
+        lost = result['support']=='lost' and 'robot_0_wrist' in valid_views
+        unsafe = 'unsafe' in (result['route'],result.get('r0_route')) and len(valid_views & GEOMETRY_VIEWS)>=2
+        retained = result['verified_grip']
+        issue = 'unsafe' if unsafe else 'slipped_wrist' if lost else 'stable' if result['anchor_retained'] else 'uncertain'
+        evidence = dict(result,review_kind='neck_dressing',settled_step=step,review_span=[boundary,step],
+                        source_support=retained,verified_support=retained,source_anchor_lost=lost,
+                        contact_issue=issue,working_landmark=result.get('observed','unconfirmed'),
+                        fabric_slack=result['slack'],reviewer_wall_s=round(time.monotonic()-began,3))
+        report['r1_hem_target_review'] = evidence
+        if kind == 'periodic':
+            item = actions[-1]
+            evidence.update(start_step=item['start_step'],action_end_step=item['action_end_step'],
+                            action_purpose=item['decision']['purpose'])
+            actions[-1]['independent_review'] = evidence
+            report['last_review'] = evidence
+        return evidence
+
+    def hazard(evidence):
+        if evidence.get('source_anchor_lost') or evidence.get('contact_issue')=='unsafe':
+            report.update(closure_reason='neck_dressing_review_hazard',closure_evidence=evidence['evidence'])
+            publish()
+            return 'lost' if evidence['source_anchor_lost'] else 'uncertain'
+        return None
+
+    directive = review(phase,None,'target')
+    if result := hazard(directive):
+        return result
+    while True:
+        practice.check_window()
+        start = sim.observation_step
+        if reposition and phase==view.YAW:
+            target = directive.get('head_target') or {}
+            aligned = view.head_aligned(target)
+            limited = (target.get('usable') is True and (view_state.get('yaw_clearance_limited')
+                       or view_state['yaw_travel_deg']>=28.))
+            if aligned or limited:
+                view_state['front_view_step' if aligned else 'parked_for_yaw_clearance_step'] = start
+                view_state['head_target'] = target
+                phase = hem.APPROACH
+                directive = review(phase,folder/'frames'/f'{boundary:06d}.jpg','left-arm-approach')
+                if result := hazard(directive):
+                    return result
+        grips = atlas_skills.closed_grips(obs)
+        if not grips[0] or grips[1] != (phase in (hem.VERIFY,hem.PULL)):
+            report.update(closure_reason='neck_dressing_gripper_ack_mismatch',
+                          closure_evidence='집게 상태가 마지막 동작 기록과 일치하지 않습니다.')
+            publish()
+            return 'lost' if not grips[0] else 'uncertain'
+        remaining = next_review-start
+        if verify_at is not None:
+            remaining = min(remaining,verify_at-start)
+        r0 = None
+        r0_route = directive.get('r0_route')
+        last_orbit = report.get('last_r0_guidance_motion',source.get('source_guidance_motion',{}))
+        retain_prior_orbit = (phase in (hem.APPROACH,*view_phases) and r0_route=='unclear' and directive.get('slack')=='slack'
+                             and directive.get('anchor_retained') and last_orbit.get('verified_direction') is True)
+        docking = directive.get('contact')=='between_open_pads' or directive.get('purpose')=='close'
+        if (phase != hem.VERIFY and not docking and r0_failed < 2 and (r0_route=='clear' or retain_prior_orbit)
+                and directive.get('slack')!='taut' and directive.get('fabric_motion')!='bunched'):
+            try:
+                r0 = _clockwise_rear_action(geometry,obs,alternate=retain_prior_orbit or bool(r0_failed))
+            except ValueError as exc:
+                report['r0_hem_motion_limit'] = str(exc)
+        action, execute_phase = neutral, GUIDE_SETTLE
+        plan = dict(purpose='settle',expected_grips=grips)
+        if remaining > gates.SETTLE:
+            try:
+                if phase in view_phases and directive and view_state['failed_pulses']<2:
+                    if phase!=view.YAW or view_state['yaw_travel_deg']<28.:
+                        action,plan = view.allow(geometry,obs,phase,gates.batched_draw_steps(remaining,gates.SETTLE),
+                                                 directive,linear_rate=rates['BASE_LINEAR_RATE'],
+                                                 angular_rate=rates['BASE_ANGULAR_RATE'],remaining_yaw_deg=remaining_yaw,
+                                                 smaller=bool(view_state['failed_pulses']))
+                        execute_phase = phase
+                elif phase==hem.APPROACH and directive.get('purpose')=='close':
+                    action,plan = hem.candidate(geometry,obs,hem.CLOSE,directive)
+                    execute_phase = hem.CLOSE
+                    close_step = start
+                    before_close = folder/'frames'/f'{start:06d}.jpg'
+                    verify_at = start+plan['minimum_capture_transitions']
+                elif (phase==hem.VERIFY and directive.get('capture_missed') and directive.get('route')=='clear'
+                      and abs(float(obs['simulation_time_s'])-directive['simulation_time_s'])<=1e-6):
+                    action = neutral.copy()
+                    action[1,8] = -1.
+                    plan = dict(purpose='reopen',expected_grips=[True,False])
+                    execute_phase = hem.VERIFY
+                elif phase==hem.PULL:
+                    action,plan = hem.candidate(geometry,obs,phase,directive,r0_action=r0)
+                    execute_phase = phase
+                elif phase==hem.APPROACH and (not r0_due or r0 is None) and directive.get('purpose')=='approach':
+                    action,plan = hem.candidate(geometry,obs,phase,directive)
+                    execute_phase = phase
+            except ValueError as exc:
+                report['r1_hem_motion_limit'] = str(exc)
+                if (phase in view_phases and phase==view.YAW and isinstance(exc,view.MotionClearanceError)
+                        and (directive.get('head_target') or {}).get('usable') is True):
+                    view_state['yaw_clearance_limited'] = True
+                    continue
+            if execute_phase==GUIDE_SETTLE and phase in (hem.APPROACH,*view_phases) and r0 is not None:
+                if retain_prior_orbit:
+                    action,execute_phase = r0,GUIDE_ORBIT
+                    plan = dict(purpose='continue_measured_orbit',expected_grips=[True,False])
+                else:
+                    try:
+                        action,plan = hem.candidate(geometry,obs,hem.APPROACH,directive,r0_action=r0)
+                        execute_phase = GUIDE_ORBIT
+                    except ValueError as exc:
+                        report['r0_hem_motion_limit'] = str(exc)
+        if execute_phase==GUIDE_SETTLE and phase==hem.VERIFY:
+            execute_phase = hem.VERIFY
+        moving = bool(np.any(action))
+        count = gates.batched_draw_steps(remaining,gates.SETTLE) if moving else min(4,remaining)
+        if count <= 0:
+            raise RuntimeError('Coordinated hem action has an invalid transition boundary')
+        item = dict(index=len(actions),start_step=start,phase=execute_phase,model=None,effort=None,
+                    decision=dict(worker=0 if execute_phase==GUIDE_ORBIT else 1,steps=count,**plan))
+        actions.append(item)
+        report.update(decision_count=len(actions),activity='executing_action',working_phase=execute_phase,
+                      working_robot=item['decision']['worker'])
+        publish()
+        before = obs
+        obs,active = _dispatch(sim,action,count,report,item,settling=False)
+        if not active:
+            raise RuntimeError('Coordinated hem action did not reach its native acknowledgement')
+        if moving:
+            obs,active = _dispatch(sim,neutral,gates.SETTLE,report,item,settling=True)
+            if not active:
+                raise RuntimeError('Coordinated hem settling did not reach its native acknowledgement')
+            report['autonomous_active_transitions'] += count
+            report['autonomous_neutral_transitions'] += gates.SETTLE
+        else:
+            item.update(neutral_steps=count,settled_step=sim.observation_step)
+            report['autonomous_neutral_transitions'] += count
+        if atlas_skills.closed_grips(obs) != plan['expected_grips']:
+            report.update(closure_reason='neck_dressing_gripper_ack_mismatch',closure_evidence='동작 뒤 집게 상태가 다릅니다.')
+            publish()
+            return 'lost' if not atlas_skills.closed_grips(obs)[0] else 'uncertain'
+
+        if np.any(action[0]):
+            orbit = _measured_clockwise_rear(report,before,obs)
+            item['r0_orbit_motion'] = orbit
+            report['last_r0_guidance_motion'] = dict(orbit,phase=GUIDE_ORBIT,settled_step=sim.observation_step)
+            r0_failed = 0 if orbit['verified_direction'] else r0_failed+1
+            r0_due = False
+        view_review_due = False
+        if execute_phase in view_phases:
+            motion = view.measure(geometry,before,obs,execute_phase,plan)
+            view_state['last_motion'] = item['r1_left_arm_view_motion'] = dict(
+                motion,phase=execute_phase,settled_step=sim.observation_step)
+            verified = motion['verified_direction']
+            view_state['failed_pulses'] = 0 if verified else view_state['failed_pulses']+1
+            if verified:
+                view_state['verified_pulses'] += 1
+                if phase==view.TRANSLATE:
+                    view_state['clockwise_travel_mm'] = round(view_state['clockwise_travel_mm']+motion['clockwise_travel_mm'],3)
+                    if view_state['clockwise_travel_mm']>=view.TRANSLATION_TARGET_MM:
+                        phase, view_review_due = view.YAW, True
+                else:
+                    remaining_yaw = motion['remaining_yaw_deg']
+                    yaw = plan['remaining_yaw_deg']-remaining_yaw
+                    view_state['yaw_deg'] = round(view_state['yaw_deg']+yaw,3)
+                    view_state['yaw_travel_deg'] = round(view_state['yaw_travel_deg']+abs(yaw),3)
+                    view_review_due = abs(remaining_yaw)<=1.5
+        elif np.any(action[1]):
+            motion = hem.measure(geometry,before,obs,execute_phase,plan)
+            report['last_r1_hem_motion'] = item['measured_motion'] = dict(motion,phase=execute_phase,settled_step=sim.observation_step)
+            if plan['purpose']=='approach':
+                r0_due = True
+            if plan['purpose']=='pull' and not motion['verified_direction']:
+                directive = dict(directive,purpose='hold')
+        if execute_phase == hem.CLOSE:
+            phase, directive = hem.VERIFY, {}
+            report['r1_hem_close_step'] = close_step
+        elif plan['purpose']=='reopen':
+            phase, directive, before_close = hem.APPROACH, {}, None
+        step = sim.observation_step
+        periodic = step==next_review
+        if periodic:
+            report['activity'] = 'saving_review_slot'
+            publish()
+            slot = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
+            report['review_slots'].append(slot)
+            item['review_slot'] = slot
+        if view_review_due or step==verify_at or periodic and (phase!=hem.VERIFY or verify_at is None):
+            reference = before_close if before_close is not None else folder/'frames'/f'{boundary:06d}.jpg'
+            kind = 'periodic' if periodic else 'left-arm-view' if view_review_due else 'capture'
+            recent = review(phase,reference,kind)
+            if result := hazard(recent):
+                return result
+            directive = recent
+            if phase in view_phases:
+                remaining_yaw = None
+                view_state['failed_pulses'] = 0
+            if phase==hem.VERIFY:
+                verify_at = None
+                report['r1_hem_capture_review'] = recent
+                if recent.get('verified_grip'):
+                    phase = hem.PULL
+            if periodic:
+                r0_failed = 0
+        elif periodic:
+            # The closed jaws are still settling. Record the scheduled view without using it to load R1.
+            recent = review(hem.VERIFY,before_close,'periodic')
+            if result := hazard(recent):
+                return result
+        if periodic:
+            boundary, next_review = step, next_review+AUTONOMOUS_CADENCE
+            report['next_review_step'] = next_review
+        report['r1_hem_phase'] = phase
+        publish()
+
+
+def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update=None):
+    """Run supported maneuvers and save/review each scheduled settled boundary."""
+    from participant.ops import atlas_branch, atlas_r1_side_view
+
+    autonomous = report.get('r0_autonomous_review') is True
+    cadence = AUTONOMOUS_CADENCE if autonomous else CADENCE
+    if (sim.observation_step != 0 or report.get('max_transitions') is not None
+            or report.get('review_every_transitions') != cadence or report.get('save_review_slots') is not True):
+        raise ValueError('Neck dressing requires an uncapped local-zero run with the approved checkpoint cadence')
+    source_check=report.get('source_check') or {}
+    crown_lead = report.get('r0_crown_lead') is True
+    crown_continue = report.get('r0_crown_continue') is True
+    crown_retreat = report.get('r0_continue_with_retreat') is True
+    crown_shoulder = report.get('r0_left_shoulder_view') is True
+    crown_rear = report.get('r0_rear_guide') is True
+    crown_wrist = report.get('r0_wrist_probe') is True
+    crown_lower = report.get('r0_arm_lower') is True
+    crown_guidance = report.get('r0_approach_and_lower') is True
+    view_first = report.get('r1_view_before_r0_approach') is True
+    verified_approach = report.get('r0_verified_approach') is True
+    if crown_retreat and not (crown_continue and source.get('r0_continue_with_retreat') is True):
+        raise ValueError('Simultaneous R1 retreat requires the approved G5 continuation checkpoint')
+    if crown_shoulder and not (crown_continue and not crown_retreat and source.get('r0_left_shoulder_view') is True):
+        raise ValueError('The R1 left shoulder view requires the approved G5 continuation checkpoint')
+    if crown_rear and not (crown_continue and not crown_shoulder and not crown_retreat
+                           and source.get('r0_rear_guide') is True):
+        raise ValueError('The R0 rear guide requires the approved G5 continuation checkpoint')
+    if crown_wrist and not (crown_continue and not (crown_shoulder or crown_retreat or crown_rear)
+                             and source.get('r0_wrist_probe') is True):
+        raise ValueError('The R0 wrist probe requires the approved G5 terminal continuation checkpoint')
+    if crown_lower and not (crown_continue and not (crown_shoulder or crown_retreat or crown_rear or crown_wrist)
+                            and source.get('r0_arm_lower') is True):
+        raise ValueError('Lowering the R0 arm requires the approved G5 terminal continuation checkpoint')
+    if crown_guidance and not (crown_continue and not any((crown_shoulder,crown_retreat,crown_rear,crown_wrist,crown_lower))
+                                and source.get('r0_approach_and_lower') is True):
+        raise ValueError('R0 guidance requires the approved G5 terminal continuation checkpoint')
+    if view_first and not (crown_guidance and not verified_approach and source.get('target_run') == 'atlas-demo0096-a01'):
+        raise ValueError('The R1 view-first sequence requires the approved 96 profile')
+    if verified_approach and not (crown_guidance and source.get('target_run') == 'atlas-demo0095-a01'):
+        raise ValueError('The matching approach trial requires the approved 95 profile')
+    open_orbit=report.get('open_gripper_orbit') is True
+    initial_anchor_only=(open_orbit and source_check.get('anchor_retained') is True
+                         and source_check.get('anchor_robot')==0 and not source_check.get('verified_support'))
+    if crown_continue:
+        if not (crown_lead and source.get('r0_crown_continue') is True and atlas_skills.closed_grips(obs) == [True, False]
+                and source_check.get('anchor_retained') is True and source_check.get('anchor_robot') == 0):
+            raise ValueError('G5 continuation requires the saved open R1 and the independently restored R0 support')
+    elif atlas_skills.closed_grips(obs) != [True, True] or not (source_check.get('verified_support') or initial_anchor_only):
+        raise ValueError('Neck dressing requires the reviewed starting support for this maneuver')
+    if autonomous:
+        if not (crown_guidance and crown_continue and not view_first and not verified_approach):
+            raise ValueError('Autonomous guidance requires the resumed R0-only dressing profile')
+        if source.get('source_guidance_phase') in ('r1_blue_hem_regrasp','r1_left_front_regrasp'):
+            return _run_coordinated_hem(folder,source,sim,obs,report,actions,on_update)
+        return _run_autonomous_guidance(folder,source,sim,obs,report,actions,on_update)
+    side_regrasp=report.get('outward_side_regrasp') is True
+    opening_phase='base_retreat' if side_regrasp else 'release'
+    if crown_lead:
+        if side_regrasp or open_orbit or report.get('clockwise_left_shoulder'):
+            raise ValueError('G5 crown lead cannot inherit G4 orbit or regrasp')
+        if view_first:
+            phase = atlas_r1_side_view.TRANSLATE
+        elif crown_guidance:
+            phase = GUIDE_APPROACH
+        elif crown_lower:
+            phase = ARM_LOWER
+        elif crown_wrist:
+            phase = WRIST_PROBE
+        elif crown_rear:
+            phase = REAR_GUIDE
+        elif crown_shoulder:
+            phase = CROWN_SHOULDER
+        elif crown_retreat:
+            phase = CROWN_RETREAT
+        else:
+            phase = CROWN_CONTINUE if crown_continue else CROWN_HANDOFF
+        report['feedback_before_close'] = True
+    elif open_orbit:
+        inherited_axis=source.get('source_orbit_command') or {}
+        inherited_geometry=source.get('source_orbit_geometry')
+        if (not inherited_geometry or inherited_axis.get('axis') not in BASE_AXES
+                or inherited_axis.get('sign') not in (-1,1)):
+            raise ValueError('The open-gripper orbit requires the validated source direction and public geometry')
+        report.update(left_shoulder_orbit_geometry=inherited_geometry,source_orbit_command=inherited_axis)
+        phase='orbit_release'
+    else:
+        phase='left_shoulder_orbit' if report.get('clockwise_left_shoulder') else opening_phase
+    workers = [0] if crown_lead else [1, 0]
+    completed = []
+    grasp_test_start = None
+    retreat_start=None
+    orbit_start=None
+    orbit_replanned_at=None
+    room_replanned_at=None
+    resume_after_lower = REAR_GUIDE if crown_lower else None
+    boundary = 0
+    previous = 'The last settled R0 action raised its current grip with a positive lift axis.' if crown_continue else ''
+    if crown_rear:
+        previous = 'R0 is already high and extended. Change the garment path with a short rearward base move.'
+        if marks := source.get('source_rear_ground_marks'):
+            try:
+                report['r0_rear_geometry'] = _fit_rear_geometry(obs,marks)
+                report['r0_rear_geometry']['basis'] = 'source_overview_marks_refit_on_restored_depth'
+            except ValueError as exc:
+                report['rear_mark_refit'] = str(exc)
+    if crown_wrist:
+        report['r0_rear_geometry'] = source['source_r0_rear_geometry']
+        previous = 'The donor carried the held fold at almost constant height. Test one wrist angle after the cold support check.'
+    if crown_lower:
+        report['r0_rear_geometry'] = source['source_r0_rear_geometry']
+        previous = 'Keep the attained wrist angle. Start with a small lowering of the whole R0 arm.'
+    if crown_guidance:
+        report['r0_rear_geometry'] = source['source_r0_rear_geometry']
+        previous = 'R0 retained the same fold after a small descent at the donor boundary.'
+    if view_first:
+        report['r1_side_view_geometry'] = source['source_r0_rear_geometry']
+        previous = 'R1 is open and parked. Hold all R0 targets while R1 finds a usable side view.'
+    if crown_shoulder:
+        motion = source['source_r0_motion']
+        report['source_r0_motion'] = motion
+        previous = f'The last settled donor R0 motion was {motion["axis"]} {float(motion["amount"]):+.3f}. Continue that direction when clear.'
+    neutral = np.zeros((2, 9), dtype=np.float32)
+    report.update(working_phase=phase, working_robot=1 if view_first else workers[0], regrasped_robots=completed,
+                  next_review_step=CADENCE, operator_working_baseline='both_elbows')
+
+    def publish(*, save_actions=False):
+        if save_actions:
+            practice.write(folder / 'actions.json', actions)
+        gates.write_report(folder, report, on_update)
+
+    def wait_for_feedback(cause):
+        from participant.ops import atlas_plan_hold
+
+        def accept_note():
+            note = report['plan_hold']['operator_feedback'][-1]
+            return dict(outcome='continue', evidence=note['observation'], cue=note)
+
+        reply = atlas_plan_hold.reassessment_hold(folder, report, sim, cause, accept_note,
+                                                 lambda: publish(save_actions=True), operator_only=True)
+        report['operator_plan_feedback'] = dict(step=sim.observation_step, **reply['cue'])
+        if crown_continue and reply['cue']['observation'].strip().casefold() == atlas_plan_hold.ARM_LOWER_FEEDBACK.casefold():
+            report['pending_arm_lower'] = dict(step=sim.observation_step,feedback_id=reply['cue']['id'])
+        return cause
+
+    while True:
+        practice.check_window()
+        start = sim.observation_step
+        worker = 1 if phase in atlas_r1_side_view.PHASES else workers[0] if workers else None
+        grips = atlas_skills.closed_grips(obs)
+        if grips == [True,False] and (requested := report.pop('pending_arm_lower',None)):
+            if phase not in (ARM_LOWER, ARM_LOWER_CHECK):
+                resume_after_lower = REAR_GUIDE if phase in (WRIST_PROBE, WRIST_CHECK) else phase
+            phase = ARM_LOWER
+            report['operator_arm_lower'] = requested
+        grip_ok = (grips == [True, phase == CROWN_HANDOFF] if crown_lead else
+                   len(grips) == 2 and (all(grips) if worker is None else grips[1-worker]))
+        if not grip_ok:
+            if crown_lead:
+                previous = wait_for_feedback('예상한 그리퍼 상태와 현재 상태가 달라 정착 자세에서 멈췄습니다.')
+                continue
+            report['closure_reason'] = 'neck_dressing_anchor_lost'
+            return 'lost'
+        steps = gates.batched_draw_steps(boundary + CADENCE - start, gates.SETTLE)
+        report.update(activity='model_request', working_phase=phase, working_robot=worker)
+        publish()
+        began = time.monotonic()
+        try:
+            if phase in atlas_r1_side_view.PHASES:
+                result = atlas_r1_side_view.plan(folder,actor,obs,phase,steps,report,previous)
+            elif phase in GUIDE_PHASES:
+                result = _plan_r0_guidance(folder,actor,obs,phase,steps,report,previous)
+            elif phase in ADJUSTMENT_PHASES:
+                result = _plan_wrist_probe(folder,actor,obs,phase,steps,report,previous)
+            elif phase == REAR_GUIDE:
+                result = _plan_rear_guide(folder,actor,obs,steps,report,previous)
+            elif crown_lead:
+                result = _plan_crown_lead(folder, actor, obs, phase, steps, report, previous)
+            else:
+                result = _plan(folder, actor, obs, phase, worker, steps, report, previous, grasp_test_start,
+                               retreat_start=retreat_start)
+        except ActorError as exc:
+            if not crown_continue or 'inference timed out' not in str(exc):
+                raise
+            report['actor_timeouts'] = report.get('actor_timeouts',0)+1
+            previous = wait_for_feedback('다음 동작 요청이 제한시간을 넘겼습니다. 같은 자세와 기록에서 피드백을 기다립니다.')
+            continue
+        except ValueError as exc:
+            if phase not in (*GUIDE_PHASES,*atlas_r1_side_view.PHASES):
+                raise
+            previous = wait_for_feedback(f'현재 자세에서 요청하신 방향을 확인하지 못했습니다. {exc}')
+            continue
+        decision = result['decision']
+        elapsed = round(time.monotonic() - began, 3)
+        item = dict(index=len(actions), start_step=start, decision=decision, phase=phase,
+                    model=result.get('model', report.get('model')), effort=result.get('effort', 'ultra'),
+                    actor_wall_s=elapsed)
+        actions.append(item)
+        report.update(decision_count=len(actions), actor_calls=report.get('actor_calls', 0)+1,
+                      last_actor_wall_s=elapsed)
+        clearance=None
+        if crown_lead or (side_regrasp and (phase in ('base_retreat','orbit_release','release',*ORBIT_PHASES)
+                                          or decision['route']!='clear')):
+            clearance=_record_clearance(report,item,obs)
+        verify_lift = crown_lead and phase == 'crown' and 'crown_handoff_verified' not in report
+        try:
+            if phase in atlas_r1_side_view.PHASES:
+                action, side_plan = atlas_r1_side_view.checked_plan(report,decision,obs,phase,grips,steps)
+                if side_plan is not None:
+                    clearance['planned_r1_side_view'] = side_plan
+            elif phase in GUIDE_PHASES:
+                action = _checked_r0_guidance(report,decision,obs,phase,grips,steps)
+            elif phase in ADJUSTMENT_PHASES:
+                action = _checked_wrist_probe(decision,phase,grips,steps)
+            elif phase == REAR_GUIDE:
+                action, rear_plan = _checked_rear_guide(report,decision,obs,grips,steps)
+                if rear_plan is not None:
+                    clearance['planned_rear_motion'] = rear_plan
+            elif crown_lead:
+                outward = outward_base_directions(obs, 1) if phase in (CROWN_HANDOFF, CROWN_RETREAT) else {}
+                room_moved = report.get('r1_shoulder_moves') if phase == CROWN_SHOULDER else report.get('r1_retreat_pulses')
+                action = _checked_crown_lead(decision, phase, grips, steps, outward,
+                                             verify_lift=verify_lift, retreat_moved=bool(room_moved))
+                if verify_lift and decision['purpose'] != 'stop':
+                    report['crown_handoff_verified'] = dict(step=start, views=decision['views'],
+                                                            evidence=decision['evidence'])
+            else:
+                retreat_directions=outward_base_directions(obs,worker) if phase=='base_retreat' else None
+                action = _checked_plan(decision,phase,worker,grips,steps,side_regrasp=side_regrasp,
+                                       retreat_directions=retreat_directions,open_orbit=open_orbit,
+                                       initial_anchor_only=initial_anchor_only)
+            if phase in ORBIT_PHASES and decision['purpose']=='move':
+                clearance['planned_orbit']=_orbit_command(report,decision,obs,action)
+            elif phase == CROWN_SHOULDER and decision['purpose']=='move':
+                clearance['planned_shoulder_view_motion'] = _check_shoulder_motion(report, decision, obs, action)
+            elif phase=='left_shoulder_orbit' and decision['purpose']=='confirm' and orbit_start is None:
+                raise ValueError('Confirm the shoulder after one measured clockwise movement')
+        except (KeyError, TypeError, ValueError) as exc:
+            item['held_without_motion'] = str(exc)
+            if clearance is not None:
+                clearance.update(outcome='rejected',reason=str(exc))
+            if (phase in (*CROWN_ROOM_PHASES, REAR_GUIDE, *ADJUSTMENT_PHASES)
+                    and room_replanned_at != start and decision.get('route') == 'clear'
+                    and decision.get('support') == 'anchor_only'):
+                room_replanned_at = start
+                previous = decision['evidence'] + ' The command was rejected before motion: ' + str(exc)
+                if phase == CROWN_RETREAT:
+                    previous += '. Choose only one signed R1 base axis if the same route is clear.'
+                report['activity'] = 'replanning_on_same_frame'
+                publish(save_actions=True)
+                continue
+            if crown_lead:
+                previous = wait_for_feedback(f'{decision.get("evidence", "")} 제어 확인: {exc}'.strip())
+                continue
+            if (phase in ORBIT_PHASES and decision.get('route')=='clear'
+                    and decision.get('support')==('anchor_only' if open_orbit else 'both')
+                    and orbit_replanned_at!=start):
+                orbit_replanned_at=start
+                previous=decision['evidence']+' The motion was held without dispatch. '+str(exc)
+                publish(save_actions=True)
+                continue
+            report.update(closure_reason='neck_dressing_plan_unconfirmed', closure_evidence=str(exc))
+            publish(save_actions=True)
+            return 'lost' if decision.get('support') == 'lost' else 'uncertain'
+        kind = decision['purpose']
+        previous = decision['evidence']
+        if kind == 'stop':
+            item['held_without_motion'] = previous or 'No clear supported next maneuver'
+            if clearance is not None:
+                clearance['outcome']='held'
+            if crown_lead:
+                previous = wait_for_feedback(item['held_without_motion'])
+                if phase == WRIST_CHECK:
+                    phase = WRIST_PROBE
+                continue
+            report.update(closure_reason='neck_dressing_plan_declined', closure_evidence=item['held_without_motion'])
+            publish(save_actions=True)
+            return 'lost' if decision['support'] == 'lost' else 'uncertain'
+        if phase in atlas_r1_side_view.PHASES and kind in ('center','park'):
+            item['confirmed_without_motion'] = previous
+            if kind == 'park':
+                report['r1_parked'] = dict(step=start, views=decision['views'], evidence=previous)
+                phase = GUIDE_APPROACH
+            else:
+                phase = atlas_r1_side_view.YAW
+            clearance['outcome'] = 'confirmed'
+            publish(save_actions=True)
+            continue
+        if kind == 'advance' and phase == WRIST_CHECK:
+            item['confirmed_without_motion'] = previous
+            report['wrist_probe_followed'] = dict(step=start,views=decision['views'],evidence=previous)
+            phase = REAR_GUIDE
+            publish(save_actions=True)
+            continue
+        if kind == 'advance' and phase == ARM_LOWER_CHECK:
+            item['confirmed_without_motion'] = previous
+            phase = resume_after_lower or CROWN_CONTINUE
+            report['arm_lower_review'] = dict(step=start,views=decision['views'],evidence=previous,resumed_phase=phase)
+            publish(save_actions=True)
+            continue
+        if kind == 'confirm':
+            item['confirmed_without_motion'] = previous
+            if phase=='left_shoulder_orbit':
+                report['left_shoulder_visibility']=dict(step=start,frame=f'frames/{start:06d}.jpg',
+                    views=decision['views'],evidence=previous)
+                clearance['outcome']='left_shoulder_visible'
+                retreat_start=orbit_start
+                phase='left_shoulder_extra' if open_orbit else 'release'
+            elif phase == 'confirm_grasp':
+                completed.append(dict(robot=workers.pop(0), step=start, test_start=grasp_test_start,
+                                      evidence=previous))
+                phase=opening_phase if workers else 'crown'
+                grasp_test_start = None
+                retreat_start=None
+            elif phase in ('shoulders', CROWN_CONTINUE, REAR_GUIDE, GUIDE_LOWER):
+                if crown_lead:
+                    report['working_landmark'] = 'shoulders'
+                    previous = wait_for_feedback(previous)
+                    continue
+                report.update(working_landmark='shoulders', closure_reason='neck_dressing_working_goal_observed',
+                              closure_evidence=previous)
+                publish(save_actions=True)
+                return 'uncertain'
+            else:
+                report['working_landmark'] = phase
+                phase = LANDMARK_PHASES[LANDMARK_PHASES.index(phase)+1]
+            publish(save_actions=True)
+            continue
+
+        report.update(activity='executing_action', working_robot=decision['worker'])
+        publish(save_actions=True)
+        moved, active = _dispatch(sim, action, steps, report, item, settling=False)
+        publish(save_actions=True)
+        if not active:
+            raise RuntimeError('Neck action boundary differs from the native acknowledgement')
+        settled, active = _dispatch(sim, neutral, gates.SETTLE, report, item, settling=True)
+        item['measured_motion'] = atlas_skills.measured_motion(obs, moved)
+        outward_mm=None
+        observed_orbit=None
+        if clearance is not None:
+            end_step=sim.observation_step
+            clearance.update(outcome='settled',settled_step=end_step,settled_frame=f'frames/{end_step:06d}.jpg',
+                             grippers_after=atlas_skills.closed_grips(settled))
+            if phase in ('base_retreat', CROWN_HANDOFF) or phase == CROWN_RETREAT and kind == 'move':
+                before=np.asarray(obs['base_pose_world'],dtype=float)
+                after=np.asarray(settled['base_pose_world'],dtype=float)
+                robot=decision['worker'] if phase=='base_retreat' else 1
+                delta=after[robot,:2]-before[robot,:2]
+                outward_mm=float(delta @ _outward_unit(before,robot))*1000
+                axis=int(np.flatnonzero(action[robot])[0])
+                clearance.update(signed_outward_travel_mm=round(outward_mm,3),
+                                 horizontal_base_travel_mm=round(float(np.linalg.norm(delta))*1000,3),
+                                 settled_base_xy_m=after[robot,:2].tolist(),
+                                 direction_reference='public_robot_base_separation',
+                                 command_axis=BASE_AXES[axis],command_amount=float(action[robot,axis]))
+                if phase == CROWN_HANDOFF:
+                    lift_mm = atlas_skills.measured_motion(obs, settled)['grasp_pose_base'][0][2]*1000
+                    clearance.update(retreating_robot=1, r0_pad_lift_mm=round(lift_mm, 3))
+                    report['crown_handoff_motion'] = dict(clearance)
+                elif phase == CROWN_RETREAT:
+                    measured = atlas_skills.measured_motion(obs, settled)
+                    clearance.update(retreating_robot=1, r0_pad_change_m=measured['grasp_pose_base'][0])
+                    report['last_r1_retreat'] = dict(clearance)
+            elif phase in ORBIT_PHASES:
+                observed_orbit=_observed_orbit(report['left_shoulder_orbit_geometry'],obs,settled)
+                clearance.update(observed_orbit)
+            elif phase == CROWN_SHOULDER and kind == 'move':
+                observed_orbit = _observed_orbit(report['r1_shoulder_geometry'],obs,settled)
+                measured = atlas_skills.measured_motion(obs, settled)
+                clearance.update(observed_orbit, r0_pad_change_m=measured['grasp_pose_base'][0])
+                report['last_r1_shoulder_motion'] = dict(clearance)
+            elif phase == REAR_GUIDE:
+                rear_motion = _measured_rear_motion(report,obs,settled)
+                clearance.update(rear_motion)
+                report['last_r0_rear_motion'] = dict(clearance)
+            elif phase == WRIST_PROBE:
+                delta = (_r0_world_pad(settled)-_r0_world_pad(obs))*1000
+                rotation = atlas_skills.measured_rotation(obs,settled)['grasp_pose_base'][0]
+                wrist_axis = int(np.flatnonzero(action[0])[0])
+                clearance.update(r0_pad_change_world_mm=delta.round(3).tolist(),
+                                 r0_pad_rotation_deg=round(float(np.degrees(rotation)),3),
+                                 wrist_axis=named_actions.CHANNELS[wrist_axis],
+                                 wrist_command=float(action[0,wrist_axis]))
+                report['wrist_probe_motion'] = dict(clearance)
+            elif phase == ARM_LOWER:
+                pad_delta = (_r0_world_pad(settled)-_r0_world_pad(obs))*1000
+                lift_delta = (np.asarray(settled['joint_position']).reshape(2,13)[0,3]
+                              - np.asarray(obs['joint_position']).reshape(2,13)[0,3])*1000
+                clearance.update(r0_lift_change_mm=round(float(lift_delta),3),
+                                 r0_pad_change_world_mm=pad_delta.round(3).tolist(),
+                                 lift_command=float(action[0,3]))
+                report['arm_lower_motion'] = dict(clearance)
+            elif phase in atlas_r1_side_view.PHASES:
+                side_motion = atlas_r1_side_view.measure_motion(report,obs,settled,phase,side_plan)
+                clearance.update(side_motion)
+                report['last_r1_side_view_motion']=dict(clearance)
+                report.setdefault('r1_side_view_motion',{})[phase]=dict(clearance)
+            elif phase in GUIDE_PHASES:
+                guided_motion = _measure_r0_guidance(report,phase,obs,settled)
+                clearance.update(guided_motion)
+                report['last_r0_guidance_motion'] = dict(clearance)
+                report.setdefault('r0_guidance_motions',{})[phase] = dict(clearance)
+        obs = settled
+        if phase in atlas_r1_side_view.PHASES:
+            previous += ' R1 actual settled view adjustment: '+json.dumps(side_motion)+'.'
+        elif phase in GUIDE_PHASES:
+            previous += (' Measured R0 pad movement (world mm): '+json.dumps(guided_motion['r0_pad_change_world_mm'])+'.')
+        elif phase == REAR_GUIDE:
+            previous += (' Actual R0 pad motion in world XYZ (mm): '
+                         + json.dumps(rear_motion['r0_pad_change_world_mm'])+'.')
+        elif crown_continue:
+            axis = int(np.flatnonzero(action[0])[0])
+            previous += f' Previous R0 motion: {named_actions.CHANNELS[axis]} {float(action[0,axis]):+.3f}.'
+        publish(save_actions=True)
+        if not active:
+            raise RuntimeError('Neck settling boundary differs from the native acknowledgement')
+
+        robot = decision['worker']
+        expected = list(grips)
+        if kind == 'handoff':
+            expected = [True, False]
+        elif kind in ('release', 'close'):
+            expected[robot] = kind == 'close'
+        current_grips = atlas_skills.closed_grips(obs)
+        if sim.observation_step == boundary + CADENCE:
+            step = sim.observation_step
+            report['activity'] = 'saving_review_slot'
+            publish()
+            slot = atlas_branch.capture_review_slot(folder, sim, step, obs, source['source_group'])
+            report.setdefault('review_slots', []).append(slot)
+            item['review_slot'] = slot
+            report['activity'] = 'independent_review'
+            publish(save_actions=True)
+            review_options = {'anchor_robot': 0} if crown_lead else {}
+            evidence = _review(folder, boundary, step, item, current_grips, phase, worker, **review_options)
+            item['independent_review'] = report['last_review'] = evidence
+            boundary = step
+            report['next_review_step'] = step + CADENCE
+            publish(save_actions=True)
+            if evidence['source_anchor_lost'] or evidence['contact_issue'] == 'unsafe':
+                if crown_lead:
+                    previous = wait_for_feedback(evidence['evidence'])
+                    continue
+                report.update(closure_reason='neck_dressing_review_hazard', closure_evidence=evidence['evidence'])
+                return 'lost' if evidence['source_anchor_lost'] else 'uncertain'
+            if not crown_lead and (evidence['route'] != 'clear'
+                                  or not (evidence['verified_support'] or evidence['anchor_retained'])):
+                report.update(closure_reason='neck_dressing_review_unconfirmed', closure_evidence=evidence['evidence'])
+                return 'uncertain'
+        if atlas_skills.closed_grips(moved) != expected or current_grips != expected:
+            if crown_lead:
+                if phase == CROWN_HANDOFF and current_grips == [True, False]:
+                    phase = 'crown'
+                previous = wait_for_feedback('동작 직후 또는 정착 영상의 그리퍼 상태가 예상과 다릅니다.')
+                continue
+            report['closure_reason'] = 'neck_dressing_gripper_ack_mismatch'
+            anchor_robot = 0 if crown_lead else 1-robot
+            return 'lost' if len(current_grips) != 2 or not current_grips[anchor_robot] else 'uncertain'
+        if phase == CROWN_HANDOFF:
+            if outward_mm < .2 or lift_mm < .2:
+                previous = wait_for_feedback('R1 후퇴 또는 R0 상승 변위가 충분히 측정되지 않았습니다.')
+            phase = 'crown'
+        elif phase == WRIST_PROBE:
+            phase = WRIST_CHECK
+        elif phase == ARM_LOWER:
+            motion = report['arm_lower_motion']
+            if motion['r0_lift_change_mm'] >= -.15 or motion['r0_pad_change_world_mm'][2] >= -.15:
+                previous = wait_for_feedback('리프트와 그리퍼가 실제로 내려간 변위를 확인하지 못했습니다.')
+            else:
+                phase = ARM_LOWER_CHECK
+        elif phase in atlas_r1_side_view.PHASES:
+            if not side_motion['verified_direction']:
+                previous = wait_for_feedback('정착 뒤 R1 시야 변경 동작의 실제 변위를 확인하지 못했습니다.')
+            elif phase == atlas_r1_side_view.TRANSLATE:
+                phase = atlas_r1_side_view.YAW
+        elif phase in GUIDE_PHASES:
+            if not guided_motion['verified_direction']:
+                previous = wait_for_feedback('정착 뒤 요청한 방향의 실제 변위를 확인하지 못했습니다.')
+            elif phase != GUIDE_LOWER:
+                phase = GUIDE_PHASES[GUIDE_PHASES.index(phase)+1]
+        elif phase == REAR_GUIDE:
+            if kind == 'move':
+                if rear_motion['rear_gain_mm'] < .15 or rear_motion['radial_change_mm'] < -.25:
+                    previous = wait_for_feedback('R0가 착용자와의 간격을 지키며 등 뒤 쪽으로 움직였는지 확인하지 못했습니다.')
+                else:
+                    report['r0_rear_moves'] = report.get('r0_rear_moves',0)+1
+                    report['r0_rear_gain_mm'] = round(report.get('r0_rear_gain_mm',0)+rear_motion['rear_gain_mm'],3)
+        elif phase in CROWN_ROOM_PHASES:
+            if kind == 'park_r1':
+                report['r1_parked'] = dict(step=sim.observation_step, views=decision['views'], evidence=decision['evidence'])
+                phase = CROWN_CONTINUE
+            elif phase == CROWN_SHOULDER:
+                if observed_orbit['clockwise_travel_mm'] < .2 or observed_orbit['radial_change_mm'] < -.2:
+                    previous = wait_for_feedback('R1이 착용자에게 접근하지 않으면서 왼쪽 옆으로 움직였는지 확인하지 못했습니다.')
+                else:
+                    report['r1_shoulder_moves'] = report.get('r1_shoulder_moves',0) + 1
+                    report['r1_shoulder_clockwise_mm'] = round(report.get('r1_shoulder_clockwise_mm',0)
+                                                              + observed_orbit['clockwise_travel_mm'],3)
+            elif outward_mm < .2:
+                previous = wait_for_feedback('R1이 착용자 바깥쪽으로 물러난 변위를 확인하지 못했습니다.')
+            else:
+                report['r1_retreat_pulses'] = report.get('r1_retreat_pulses',0) + 1
+                report['r1_retreat_mm'] = round(report.get('r1_retreat_mm',0) + outward_mm,3)
+        elif phase in ORBIT_PHASES:
+            if observed_orbit['clockwise_travel_mm']<.2 or observed_orbit['radial_change_mm']<-.2:
+                report['closure_reason']='neck_dressing_clockwise_motion_not_verified'
+                return 'uncertain'
+            report['left_shoulder_moves']+=1
+            if orbit_start is None:
+                orbit_start=start
+            if phase=='left_shoulder_extra':
+                report['left_shoulder_extra_step']=sim.observation_step
+                phase='position'
+        elif phase=='orbit_release':
+            phase='left_shoulder_orbit'
+        elif phase=='base_retreat':
+            if outward_mm is None or outward_mm<.2:
+                report['closure_reason']='neck_dressing_outward_retreat_not_measured'
+                return 'uncertain'
+            retreat_start=start
+            phase='release'
+        elif kind == 'release':
+            phase = 'position'
+        elif kind == 'close':
+            phase = 'test_grasp'
+        elif phase == 'test_grasp':
+            if not forearm.measured(action, item['measured_motion']):
+                report['closure_reason'] = 'neck_dressing_regrasp_test_not_measured'
+                return 'uncertain'
+            grasp_test_start = start
+            phase = 'confirm_grasp'

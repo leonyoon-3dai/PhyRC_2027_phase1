@@ -1,0 +1,218 @@
+"""Position the open R1 beside the wearer's left arm before the hem regrasp."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+
+import numpy as np
+
+from participant.collection import atlas_skills
+from participant.collection.boundary import CONTRACT, validate_action
+from participant.ops import atlas_gate_practice as gates
+from participant.ops.atlas_overview_orbit import project_base_motion
+from participant.ops.atlas_r1_hem_regrasp import _clock, _enum, _left_direction, _rotate, _world_pad
+from participant.ops import atlas_r1_side_view as side
+
+
+TRANSLATE = 'r1_left_arm_view_translate'
+YAW = 'r1_left_arm_view_yaw'
+PHASES = (TRANSLATE, YAW)
+REQUIRED_VIEWS = frozenset(('overview', 'robot_0_wrist', 'robot_1_wrist', 'robot_1_head'))
+HEAD_TARGETS = ('left_upper_arm', 'left_shoulder')
+HEAD_FOV = next(camera['horizontal_fov_deg'] for camera in CONTRACT['cameras'] if camera['id']=='robot_1_head')
+HEAD_AIM_DEG = 8.
+TRANSLATION_TARGET_MM = 24.
+MAX_YAW_PER_VIEW_DEG = 6.
+STEP_SECONDS = .05
+CLEARANCE_FLOORS = dict(base_wearer_m=.50, base_chair_m=.45, base_r0_m=.60,
+                        grasp_wearer_m=.30, fingertip_wearer_m=.20, fingertip_r0_m=.25)
+
+
+class MotionClearanceError(ValueError):
+    """The predicted chassis or open gripper sweep crosses a clearance floor."""
+
+
+def _object(**fields):
+    return dict(type='object', properties=fields, required=list(fields), additionalProperties=False)
+
+
+def observe_reposition(folder, actor, obs, *, phase, previous_panel=None):
+    """Review the current R0 grip and R1 path using four public camera views."""
+    if phase not in PHASES:
+        raise ValueError('Unknown R1 left-arm view phase')
+    pixel = dict(type='integer', minimum=0, maximum=255)
+    schema = _object(
+        support=_enum('anchor_only','lost','unclear'), route=_enum('clear','blocked','unsafe','unclear'),
+        r0_route=_enum('clear','blocked','unsafe','unclear'),
+        slack=_enum('slack','gently_straightened','taut','unconfirmed'),
+        head_target=_object(kind=_enum(*HEAD_TARGETS,'none'), u=pixel, v=pixel, usable=dict(type='boolean')),
+        views=dict(type='array',items=_enum(*sorted(REQUIRED_VIEWS))), evidence=dict(type='string'))
+    prompt = ('R0 holds the original yellow fold and stays still during each R1 motion. R1 remains open, arm '
+              'and wrist fixed. Check R0 wrist for the fold, overview for the wearer, chair and chassis, and '
+              'R1 head and wrist for the whole open gripper sweep near the raised arm. Mark the wearer’s '
+              'anatomical left upper arm or shoulder in 256px R1 head image coordinates (u,v); if hidden use '
+              'kind=none, usable=false. Mark unusable if clipped or if the arm-to-pad clearance remains hidden. '
+              'Report separate R0 rear route, visible cloth slack, and brief Korean evidence.')
+    if phase == TRANSLATE:
+        prompt += (' R1 proposes a short clockwise, slightly outward chassis shift toward the wearer’s '
+                   'left-front side, with no turn. Clear only if that entire floor and arm corridor is visible.')
+    else:
+        prompt += (' R1 proposes a small in-place chassis turn toward the marked left arm. Check that the '
+                   'open fingertips and links can swing clear of the chair, wearer and held fold.')
+    began = time.monotonic()
+    with TemporaryDirectory(dir=folder) as temporary:
+        _, public = gates.prepare_observation(obs, Path(temporary)/'current')
+        images = [image for image in public if image.stem in REQUIRED_VIEWS]
+        prompt += ' Current image order: '+', '.join(image.stem for image in images)+'.'
+        if previous_panel is not None:
+            images.append(Path(previous_panel))
+            prompt += ' Last attachment is the previous settled reference.'
+        result = actor.invoke(prompt,images,schema)
+    directive = dict(result['decision'])
+    grounded = set(directive['views'])==REQUIRED_VIEWS and bool(directive['evidence'].strip())
+    if not grounded:
+        directive.update(route='unclear',r0_route='unclear')
+    anchor = grounded and directive['support']=='anchor_only' and atlas_skills.closed_grips(obs)==[True,False]
+    directive.update(reposition_phase=phase, purpose='reposition', axis='none', sign=0, anchor_retained=bool(anchor),
+                     simulation_time_s=_clock(obs), contact='unconfirmed', between_open_pads=False,
+                     verified_grip=False, capture_missed=False, observed='unconfirmed', fabric_motion='unconfirmed',
+                     model=result.get('model'), effort=result.get('effort'), reviewer_wall_s=round(time.monotonic()-began,3),
+                     reviewer_phase_wall_s=result.get('phase_wall_s'))
+    return directive
+
+
+def _image_bearing(head_target):
+    target = head_target or {}
+    u, v = target.get('u'), target.get('v')
+    if (target.get('kind') not in HEAD_TARGETS or type(u) is not int or type(v) is not int
+            or not 2 <= u <= 253 or not 12 <= v <= 250):
+        raise ValueError('Mark a visible, vertically usable left-arm target in the current public R1 head view')
+    focal = 128/np.tan(np.deg2rad(HEAD_FOV)/2)
+    return float(np.degrees(np.arctan2(128-u,focal)))
+
+
+def head_aligned(head_target):
+    """Check measured image framing, without assuming a camera world transform."""
+    try:
+        return head_target['usable'] is True and abs(_image_bearing(head_target)) <= HEAD_AIM_DEG
+    except (KeyError,TypeError,ValueError):
+        return False
+
+
+def _front_left(geometry):
+    left = _left_direction(geometry)
+    return (left + np.array([left[1],-left[0]]))/np.sqrt(2)
+
+
+def _distance_to_chair_line(point, center, rear):
+    direction = rear-center
+    portion = np.clip((point-center) @ direction/(direction @ direction),0.,1.)
+    return float(np.linalg.norm(point-center-portion*direction))
+
+
+def _clearance(geometry, obs, movement_xy=(0.,0.), yaw=0.):
+    """Public geometry margins for the chassis, grasp center and two fingertip origins."""
+    bases = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)
+    grasp = _world_pad(obs,1)-bases[1,:3]
+    r0_pad = _world_pad(obs,0)
+    tips = np.asarray(obs['fingertip_position_base'],dtype=float).reshape(2,2,3)[1]
+    tips = np.array([_rotate(bases[1,3:],tip) for tip in tips])
+    center, rear = (np.asarray(geometry[k],dtype=float) for k in ('center_world_xy','rear_world_xy'))
+    movement = np.r_[movement_xy,0.]
+    if (not np.isfinite(np.r_[bases.ravel(),grasp,r0_pad,tips.ravel(),center,rear,movement,yaw]).all()
+            or np.linalg.norm(rear-center)<.1):
+        raise ValueError('Public chassis, wearer, chair and fingertip geometry must be finite')
+    minima = dict.fromkeys(CLEARANCE_FLOORS,float('inf'))
+    for fraction in (0.,.25,.5,.75,1.):
+        angle = yaw*fraction
+        c, s = np.cos(angle), np.sin(angle)
+        rotation = np.array(((c,-s,0.),(s,c,0.),(0.,0.,1.)))
+        base = bases[1,:3]+fraction*movement
+        tool = base+rotation @ grasp
+        fingertips = base+tips @ rotation.T
+        distances = dict(base_wearer_m=np.linalg.norm(base[:2]-center),
+                         base_chair_m=_distance_to_chair_line(base[:2],center,rear),
+                         base_r0_m=np.linalg.norm(base[:2]-bases[0,:2]), grasp_wearer_m=np.linalg.norm(tool[:2]-center),
+                         fingertip_wearer_m=np.linalg.norm(fingertips[:,:2]-center,axis=1).min(),
+                         fingertip_r0_m=min(np.linalg.norm(fingertips-r0_pad,axis=1).min(),np.linalg.norm(tool-r0_pad)))
+        minima = {key: min(minima[key],float(distances[key])) for key in minima}
+    return minima
+
+
+def _clear(margins):
+    return all(margins[key]>=minimum for key, minimum in CLEARANCE_FLOORS.items())
+
+
+def motion_candidate(geometry, obs, phase, steps, *, linear_rate, angular_rate, head_target=None,
+                     remaining_yaw_deg=None, smaller=False):
+    """Calculate a bounded R1-only pulse and its conservative geometry margins."""
+    rates = np.asarray((linear_rate,angular_rate),dtype=float)
+    if (phase not in PHASES or type(steps) is not int or not 1 <= steps <= 2
+            or not np.isfinite(rates).all() or not (0<linear_rate<=1. and 0<angular_rate<=5.)):
+        raise ValueError('R1 left-arm view requires one or two transitions and finite native rate scales')
+    arm = np.asarray(obs['joint_position'],dtype=float).reshape(2,13)[1,4:8]
+    if atlas_skills.closed_grips(obs)!=[True,False] or not np.isfinite(arm).all() or abs(arm.sum())>.05:
+        raise ValueError('Keep R0 closed and R1 open with a retracted arm for base repositioning')
+    action = np.zeros((2,9),dtype=np.float32)
+    duration = STEP_SECONDS*steps
+    plan = dict(purpose='left_arm_view_translate' if phase==TRANSLATE else 'left_arm_view_yaw',
+                expected_grips=[True,False])
+    if phase == TRANSLATE:
+        basis = [project_base_motion(geometry,obs,1,direction) for direction in ((1,0),(0,1))]
+        velocity = np.array([p['clockwise_projection']+.22*p['radial_projection'] for p in basis])
+        action[1,:2] = (.045 if smaller else .08)*velocity/np.linalg.norm(velocity)
+        motion = project_base_motion(geometry,obs,1,action[1,:2])
+        world = np.asarray(motion['motion_world_xy'],dtype=float)
+        if motion['clockwise_projection']<.9 or motion['radial_projection']<.1 or world @ _front_left(geometry)<=0:
+            raise ValueError('R1 translation must approach the left-front side clockwise and slightly outward')
+        movement = world*linear_rate*duration
+        margins = _clearance(geometry,obs,1.4*movement)
+        plan.update(motion,nominal_travel_mm=round(float(np.linalg.norm(movement))*1000,3))
+    else:
+        bearing = _image_bearing(head_target)
+        budget = float(np.sign(bearing)*np.clip(abs(bearing)-HEAD_AIM_DEG,0.,MAX_YAW_PER_VIEW_DEG))
+        remaining = budget if remaining_yaw_deg is None else remaining_yaw_deg
+        if (not np.isfinite(remaining) or abs(remaining)<.1 or abs(remaining)>abs(budget)+.001 or remaining*budget<=0):
+            raise ValueError('Re-observe the current head view before another signed R1 turn')
+        for speed in ((.035,) if smaller else (.075,.035)):
+            angle = float(np.sign(remaining)*min(abs(np.deg2rad(remaining)),duration*angular_rate*speed))
+            margins = _clearance(geometry,obs,yaw=angle*1.4)
+            if _clear(margins):
+                break
+        action[1,2] = angle/(duration*angular_rate)
+        plan.update(head_target=dict(head_target), image_bearing_deg=round(bearing,3),
+                    remaining_yaw_deg=round(float(remaining),4), yaw_sign=int(np.sign(angle)),
+                    nominal_yaw_deg=round(float(np.degrees(angle)),4))
+    if not _clear(margins):
+        raise MotionClearanceError('The predicted R1 chassis or open gripper sweep lacks wearer, chair or robot clearance')
+    plan['predicted_clearance'] = {key: round(value,4) for key,value in margins.items()}
+    return validate_action(action,steps), plan
+
+
+def allow(geometry, obs, phase, steps, directive, *, linear_rate, angular_rate, remaining_yaw_deg=None, smaller=False):
+    """Authorize a motion only with recent visual proof for the same work phase."""
+    age = _clock(obs)-directive.get('simulation_time_s',float('-inf'))
+    if (directive.get('reposition_phase')!=phase or not 0.<=age<=2.01 or directive.get('anchor_retained') is not True
+            or directive.get('support')!='anchor_only' or directive.get('route')!='clear'
+            or directive.get('slack')=='taut' or set(directive.get('views',()))!=REQUIRED_VIEWS
+            or not directive.get('evidence','').strip()):
+        raise ValueError('R1 positioning requires recent public proof of the same path, open jaw and retained R0 grip')
+    return motion_candidate(geometry,obs,phase,steps,linear_rate=linear_rate,angular_rate=angular_rate,
+                            head_target=directive.get('head_target'),remaining_yaw_deg=remaining_yaw_deg,smaller=smaller)
+
+
+def measure(geometry, before, after, phase, plan):
+    """Confirm native travel and clearances. Confirm framing in a later image."""
+    if phase not in PHASES:
+        raise ValueError('Unknown R1 left-arm view phase')
+    motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,
+                                 side.TRANSLATE if phase==TRANSLATE else side.YAW,plan)
+    margins = _clearance(geometry,after)
+    motion['measured_clearance'] = {key: round(value,4) for key,value in margins.items()}
+    motion['verified_direction'] = bool(motion['verified_direction'] and _clear(margins))
+    if phase==YAW:
+        previous = plan['remaining_yaw_deg']
+        spent = max(0.,motion['r1_yaw_deg']*plan['yaw_sign'])
+        remaining = np.sign(previous)*max(0.,abs(previous)-spent)
+        motion['remaining_yaw_deg'] = round(float(remaining),4)
+    return motion

@@ -1,8 +1,8 @@
 # Codex 실행 인계
 
-활성 수집은 PhyRC Dressing Atlas입니다. G3의 두 시연은 GPT-6.2-Astra ultra로 제어합니다. 좌우 시작점과 승계 결과는 현재 campaign 원장을 따릅니다. 같은 서버의 활성 서비스를 먼저 확인하고 ledger와 단일 제어원을 유지합니다. 과거 1–45와 과거 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [수집·종료 조건](README.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
+최신 수집 기록은 PhyRC Dressing Atlas입니다. 12월 2일 G5의 105·106번은 GPT‑6.2 Sol Ultra를 사용했고 각각 신규 160전이에서 종료했습니다. G4는 71–78번이며 G5는 79번부터입니다. 좌우 시작점과 승계 결과는 campaign 원장을 따릅니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45와 당시 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [12월 2일 마감](docs/active/20261202-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
-새 Brev 서버에서 이 저장소 주소만 전달받으면 먼저 [관제실의 마감 기록](docs/active/atlas-mobile.ko.md)과 [클린 서버 절차](docs/active/atlas-server.ko.md)를 읽는다. 이력이 없는 호스트는 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py`로 준비하고, 기존 수집 호스트는 수집 상태부터 확인한다. 개인 계정 인증이 필요할 때만 사용자에게 안내한다. 11/30 수집은 마감되었으므로 다음 수집은 사용자 재개 지시와 리뷰 피드백을 기준으로 한다. 스킬·하네스 개선에는 [정착·재사용 증거와 승격 기준](docs/active/20261130-atlas-review.ko.md#다음-수집의-스킬하네스-점검)을 사용한다.
+새 Brev 서버에서 이 저장소 주소만 전달받으면 관제실의 마감 기록과 클린 서버 절차를 먼저 읽는다. 이력이 없는 호스트는 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py`로 준비하고, 기존 수집 호스트는 수집 상태부터 확인한다. 개인 계정 인증이 필요할 때만 사용자에게 안내한다. 12월 2일 수집은 마감됐다. 다음 시연 후보는 검토용이며 새 수집은 사용자가 출발점과 방법을 승인한 뒤 시작한다. [관제실의 마감 기록](docs/active/atlas-mobile.ko.md) · [클린 서버 절차](docs/active/atlas-server.ko.md) · [정착·재사용 증거와 승격 기준](docs/active/20261130-atlas-review.ko.md#다음-수집의-스킬하네스-점검)
 
 저장소 첫 화면은 외부 독자를 위한 챌린지 소개와 공개 영상·연구 자료 중심으로 유지한다. README의 회차별 진행 상황과 다음 수집 계획은 기존 `## Dressing Atlas collection` 섹션에만 누적한다. 상단 수집 운영 메뉴는 [관제실](docs/active/atlas-mobile.ko.md) 버튼 하나로 묶는다. 상세 실험 기록과 실패 분석은 한국어 근거 문서로 연결한다.
 
@@ -10,9 +10,10 @@
 
 | 지금 할 일 | 읽을 파일 |
 |---|---|
-| 가장 최근 종료 전이, 출발점과 다음 시연 후보 | [시연 37–45 결과](docs/gallery/README.md#시연-분석), [다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |
+| 가장 최근 종료 전이, 출발점과 다음 시연 후보 | [12월 2일 Atlas 마감과 다음 시연 검토](docs/active/20261202-atlas-review.ko.md) |
 | 시연 33·34 동시 실행, 브라우저 주소 전달, 성능 점검 | [동시 실행 기록](docs/active/20261127-demo33-34-plan.ko.md) |
-| 시작점·목표·실행 여부 확인 | [다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection), [새 서버 준비](docs/active/start.md) |
+| 시작점·목표·실행 여부 확인 | [12월 2일 다음 시연 후보](docs/active/20261202-atlas-review.ko.md#다음-시연-제안--사용자-검토용) · [새 서버 준비](docs/active/atlas-server.ko.md) |
+| Pilot 37–45 종료 결과와 당시 다음 시연 | [시연 37–45 결과](docs/gallery/README.md#시연-분석) · [당시 다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |
 | 움직임·의미 라벨·득점 판정 선택 | [실험 계획](docs/active/experiment.md) |
 | 클립 게시, HOLD, 웹 피드백, QC·데이터 내보내기 | [수집 절차](docs/active/collection.md) |
 | 시연 25·26의 BC·RL·RSI 학습, GPU 배치, 공식 평가 준비 | [50점 착의 정책 연구](docs/active/20261126-dressing-policy-research.ko.md) |

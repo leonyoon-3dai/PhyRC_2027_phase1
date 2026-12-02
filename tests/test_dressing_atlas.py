@@ -4,7 +4,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from participant.collection.atlas import Progress, SITES, STALL_SECONDS, blinded_probe
-from participant.ops.dressing_atlas import phase, fresh, successor, drain_run, sync_media, migrate_pair
+from participant.ops import atlas_recorded_terminal, atlas_visual_feedback, dressing_atlas as atlas
+from participant.ops.dressing_atlas import continuation_notice, phase, fresh, successor, drain_run, sync_media, migrate_pair
 from tools.segment_review import journal
 
 
@@ -12,7 +13,319 @@ def view(stage, covered=(), cameras=()):
     return dict(milestone=stage, covered=covered, views=cameras, evidence='관측됨')
 
 
+class LiveCrownFeedbackTests(unittest.TestCase):
+    def test_feedback_cli_records_on_exact_active_hold(self):
+        with TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            rid = 'atlas-demo0081-a01'
+            ledger = out/'atlas'/'campaign.json'
+            report = out/'atlas-continuations'/rid/'report.json'
+            ledger.parent.mkdir()
+            report.parent.mkdir(parents=True)
+            atlas.write(ledger, {'lanes': [dict(lane='left', run_id=rid, start_mode='checkpoint', r0_crown_lead=True)]})
+            atlas.write(report, dict(activity='waiting_plan_review', acknowledged_steps=12,
+                                     plan_hold=dict(status='waiting', step=12, frame_sha256='a'*64)))
+            with (patch.object(atlas, 'OUT', out), patch.object(atlas, 'LEDGER', ledger),
+                  patch.object(atlas, 'ATLAS', ledger.parent), patch.object(atlas, 'LIVE', out/'live'),
+                  patch.object(atlas, 'alive', return_value=True),
+                  patch.object(atlas_visual_feedback, 'record') as record,
+                  patch('sys.argv', ['dressing_atlas','--feedback','left','조금 더 위로 이동'])):
+                atlas.main()
+            record.assert_called_once_with(out, rid, 12, 'suffix', '조금 더 위로 이동', expected_frame_sha256='a'*64)
+
+
+class ApproachRestartTests(unittest.TestCase):
+    def test_stage_approach_profiles_from_original_donors_after_zero_motion(self):
+        from participant.ops import atlas_branch_source
+
+        for target, profile in atlas.branches.APPROACH_PROFILES.items():
+            with self.subTest(target=target), TemporaryDirectory() as temporary:
+                out=Path(temporary)
+                lane,previous,donor,flag=(profile[key] for key in ('lane','previous','donor','flag'))
+                previous_demo=int(previous.removeprefix('atlas-demo').split('-')[0])
+                branch_round=(previous_demo-atlas.groups.FIRST_PAIR)//2+1
+                old_path=f'atlas-branches/continuity/{donor}-for-{previous.removeprefix("atlas-demo")}.json'
+                new_path=f'atlas-branches/continuity/{donor}-for-{target.removeprefix("atlas-demo")}.json'
+                (out/old_path).parent.mkdir(parents=True)
+                shared_source=dict(branch_lane=lane, source_run=donor, source_step=4, slot_observation_step=4,
+                                   source_gate='both_elbows', kind='recorded_terminal', terminal_record='record',
+                                   slot_sha256='a'*64, slot_path='slot', slot_receipt_sha256='b'*64,
+                                   source_frame_sha256='c'*64, anchor_robot=0, r0_crown_continue=True,
+                                   r0_approach_and_lower=True)
+                atlas.write(out/old_path,dict(shared_source,target_run=previous))
+                atlas.write(out/new_path,dict(shared_source,target_run=target))
+                old_hash=atlas.sha256(out/old_path)
+                row=dict(fresh(lane,previous_demo,9,'next_gate'), status='waiting_peer', branch_round=branch_round,
+                         step=0,qc=False,reason='planned_shutdown',r0_approach_and_lower=True,
+                         branch_source=old_path,source_identity_sha256=old_hash,source_run=donor,
+                         source_checkpoint_step=4,source_slot_sha256=shared_source['slot_sha256'])
+                folder=out/'atlas-continuations'/previous
+                folder.mkdir(parents=True)
+                actions=folder/'actions.json'
+                atlas.write(actions,[dict(start_step=0,held_without_motion='retained fold')])
+                report=dict(run_id=previous,branch_lane=lane,status='stopped_by_window',activity='closed',
+                            reason='campaign_drain_requested',finished_utc='later',acknowledged_steps=0,
+                            capture_qc=False,r0_approach_and_lower=True,parent_source=old_path,
+                            parent_source_sha256=old_hash,source_identity_sha256=old_hash,decision_count=1,
+                            source_run=donor,source_step=4,source_slot_sha256=shared_source['slot_sha256'])
+                def store_report():
+                    atlas.write(folder/'report.json',dict(report,actions_sha256=atlas.sha256(actions)))
+                store_report()
+                data=dict(completed=[dict(run_id=donor,lane=lane,status='closed',step=4,qc=True,
+                                          terminal_slot=dict(saved=True,step=4,sha256=shared_source['slot_sha256'])),
+                                     dict(row,status='closed')])
+                request=dict(after_run=previous, run_id=target, source=new_path, r0_crown_lead=True,
+                             r0_crown_continue=True,r0_approach_and_lower=True,**{flag:True})
+                with patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read):
+                    result=atlas.stage_independent_lane(data,row,request)
+                    self.assertEqual((result['run_id'],result['parent_run_id'],result['source_run'],
+                                      result['source_checkpoint_step']),(target,previous,donor,4))
+                    self.assertTrue(result[flag])
+                    self.assertEqual(result['model'],result['review_model'])
+                    with self.assertRaisesRegex(ValueError,'exact lane and motion profile'):
+                        atlas.stage_independent_lane(data,row,dict(request,**{flag:False}))
+                    atlas.write(actions,[dict(start_step=0,held_without_motion='retained fold',applied_action=[])])
+                    store_report()
+                    with self.assertRaisesRegex(ValueError,'zero-motion evidence'):
+                        atlas.stage_independent_lane(data,row,request)
+
+    def test_resumed_review_preserves_display_and_source_local_counters(self):
+        from participant.ops import atlas_branch_source
+
+        for target, offset in (('atlas-demo0095-a02',8),('atlas-demo0096-a02',44),
+                               ('atlas-demo0097-a02',336),('atlas-demo0098-a02',366),
+                               ('atlas-demo0101-a02',80),('atlas-demo0102-a02',82)):
+            with self.subTest(target=target), TemporaryDirectory() as temporary:
+                lane,previous=atlas.branches.SAME_DEMO_REVIEW_RESUMES[target]
+                demo=int(previous.removeprefix('atlas-demo').split('-')[0])
+                branch_round=(demo-atlas.groups.FIRST_PAIR)//2+1
+                fixed_base=target in atlas.branches.FIXED_BASE_RESUMES
+                orbit_view=target in atlas.branches.R1_ORBIT_VIEW_RESUMES
+                phase=(atlas.branches.FIXED_BASE_REAR_ARM_PHASE if fixed_base else
+                       atlas.branches.REAR_ORBIT_PHASE if orbit_view else 'r0_turn_arm_toward_rear')
+                out=Path(temporary)
+                relative=f'atlas-branches/continuity/{previous}-for-{target.removeprefix("atlas-demo")}.json'
+                (out/relative).parent.mkdir(parents=True)
+                source=dict(source_run=previous,source_step=offset,slot_observation_step=offset,kind='recorded_terminal',
+                            source_gate='both_elbows',target_run=target,branch_lane=lane,anchor_robot=0,
+                            slot_sha256='a'*64,terminal_record='terminal',r0_crown_continue=True,
+                            r0_approach_and_lower=True,r0_autonomous_review=True,display_step_offset=offset,
+                            source_guidance_phase=phase)
+                if orbit_view:
+                    source['source_r1_orbit_view']=True
+                atlas.write(out/relative,source)
+                row=dict(fresh(lane,demo,9,'next_gate'),status='waiting_peer',branch_round=branch_round,step=offset,qc=True,
+                         display_id=atlas.groups.identify(dict(lane=lane,demo=demo))['display_id'],
+                         continuation_method='protect_seated_side',
+                         terminal_slot=dict(saved=True,step=offset,sha256='a'*64))
+                data=dict(completed=[dict(row,status='closed')])
+                request=dict(after_run=previous,run_id=target,source=relative,r0_crown_lead=True,
+                             r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True)
+                with patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read), \
+                     patch.object(atlas,'media',return_value=(None,None)):
+                    staged=atlas.stage_independent_lane(data,row,request)
+                    projected=atlas.project_continuation(staged)
+                    self.assertEqual((projected['run_id'],projected['display_id']),(target,row['display_id']))
+                    self.assertEqual((projected['step'],projected['display_step'],projected['next_review_display_step']),
+                                     (0,offset,(offset//40+1)*40))
+                    self.assertEqual(projected['source_guidance_phase'],phase)
+                    with self.assertRaisesRegex(ValueError,'supported G5 approach profile'):
+                        atlas.stage_independent_lane(data,row,dict(request,r0_autonomous_review=False))
+                    atlas.write(out/relative,dict(source,display_step_offset=offset+1))
+                    with self.assertRaisesRegex(ValueError,'exact validated physical terminal'):
+                        atlas.stage_independent_lane(data,row,request)
+                    if fixed_base:
+                        atlas.write(out/relative,dict(source,source_guidance_phase='r0_clockwise_rear_orbit'))
+                        with self.assertRaisesRegex(ValueError,'approved fixed-base arm phase'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if orbit_view:
+                        self.assertTrue(projected['source_r1_orbit_view'])
+                        atlas.write(out/relative,dict(source,source_r1_orbit_view=False))
+                        with self.assertRaisesRegex(ValueError,'approved R1 view and rear-orbit profile'):
+                            atlas.stage_independent_lane(data,row,request)
+
+    def test_guided_motion_restores_exact_donor_after_current_lane_closes(self):
+        from participant.ops import atlas_branch_source
+
+        for target, profile in atlas.branches.AUTONOMOUS_GUIDANCE_STARTS.items():
+            with self.subTest(target=target), TemporaryDirectory() as temporary:
+                out=Path(temporary)
+                lane, previous, donor=(profile[key] for key in ('lane','previous','donor'))
+                previous_demo=int(previous.removeprefix('atlas-demo').split('-')[0])
+                branch_round=(previous_demo-atlas.groups.FIRST_PAIR)//2+1
+                reused='reused_run' in profile
+                periodic=profile.get('periodic_source',False)
+                same_terminal=not periodic and donor==previous
+                final_step=profile['step'] if same_terminal else max(220,profile['step']+16)
+                old_slot=dict(saved=True,step=final_step,sha256=('b' if same_terminal else 'a')*64)
+                row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
+                         status='waiting_peer',branch_round=branch_round,
+                         step=final_step,qc=True,terminal_slot=old_slot,r0_autonomous_review=True)
+                terminal_path=out/'atlas-continuations'/previous/'terminal-slot.json'
+                terminal_path.parent.mkdir(parents=True)
+                atlas.write(terminal_path,old_slot)
+                step=profile['step']
+                source=dict(source_run=donor,source_step=step,slot_observation_step=step,kind='recorded_terminal',
+                            source_gate='both_elbows',target_run=target,branch_lane=lane,anchor_robot=0,
+                            slot_sha256='b'*64,r0_crown_continue=True,r0_approach_and_lower=True,
+                            r0_autonomous_review=True,display_step_offset=0,periodic_source=periodic,
+                            source_guidance_phase=profile['phase'])
+                if 'source_fixed_base_first_axis' in profile:
+                    source['source_fixed_base_first_axis']=profile['source_fixed_base_first_axis']
+                if 'source_display_step' in profile:
+                    source['source_display_step']=profile['source_display_step']
+                completed=[dict(row,status='closed')]
+                if not periodic:
+                    source['terminal_record']='terminal'
+                    if not same_terminal:
+                        completed.append(dict(run_id=donor,lane=lane,status='closed',step=step,qc=True,
+                                              terminal_slot=dict(saved=True,step=step,sha256='b'*64)))
+                if reused:
+                    source.update(source_reused_start=profile['reused_path'],
+                                  source_reused_start_sha256='c'*64)
+                    completed.append(dict(run_id=profile['reused_run'],lane=lane,status='closed',
+                                           branch_source=profile['reused_path'],source_identity_sha256='c'*64,
+                                           source_run=donor,source_checkpoint_step=step,source_slot_sha256='b'*64))
+                relative=profile['path']
+                (out/relative).parent.mkdir(parents=True)
+                atlas.write(out/relative,source)
+                data=dict(completed=completed)
+                request=dict(after_run=previous,run_id=target,source=relative,r0_crown_lead=True,
+                             r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True)
+                with patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read), \
+                     patch.object(atlas.terminal,'archive_record',return_value=old_slot):
+                    staged=atlas.stage_independent_lane(data,row,request)
+                    self.assertEqual((staged['parent_run_id'],staged['source_run'],staged['source_checkpoint_step']),
+                                     (previous,donor,step))
+                    self.assertEqual(staged.get('source_display_step'),profile.get('source_display_step'))
+                    self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
+                    self.assertEqual(staged['display_step_offset'],0)
+                    if not periodic and donor!=previous:
+                        atlas.write(out/relative,dict(source,source_run=previous))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    other_step=final_step+1 if same_terminal else final_step
+                    atlas.write(out/relative,dict(source,source_step=other_step,slot_observation_step=other_step))
+                    with self.assertRaisesRegex(ValueError,'exact approved source'):
+                        atlas.stage_independent_lane(data,row,request)
+                    if 'source_fixed_base_first_axis' in source:
+                        atlas.write(out/relative,dict(source,source_fixed_base_first_axis='lift'))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+
+
+class AutomaticContinuationTests(unittest.TestCase):
+    def setUp(self):
+        self.out = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(atlas, 'OUT', self.out))
+        self.atlas = self.out/'atlas'
+        self.atlas.mkdir()
+        self.enterContext(patch.object(atlas, 'ATLAS', self.atlas))
+        self.hold = dict(reason=atlas.FEEDBACK_HOLD_REASON, independent_lanes=True,
+                         auto_continue_reviewed_terminal=True,
+                         approved_run_ids=['atlas-demo0069-a01', 'atlas-demo0070-a01'])
+        self.row = dict(fresh('left', 69, 9, 'next_gate'), status='waiting_peer', start_mode='checkpoint',
+                        branch_round=19, reason='budget_exhausted', closure_reason='operator_transition_limit',
+                        qc=True, step=200, physical_started=True, continuation_method='trace_cuff_edge',
+                        terminal_slot=dict(saved=True, step=200, sha256='a'*64))
+        self.history = dict(independent_lanes=True, completed=[dict(self.row, status='closed')])
+
+    def test_automatic_request_uses_the_exact_same_lane_capped_terminal(self):
+        source = self.out/'atlas-branches/continuity/atlas-demo0069-a01-auto-for-0071-a01.json'
+        with (patch.object(atlas, 'automatic_feedback_pending', return_value=False) as feedback,
+              patch.object(atlas_recorded_terminal, 'freeze_automatic_terminal', return_value=source) as freeze):
+            request = atlas.automatic_lane_request(self.history, self.row, self.hold)
+
+        feedback.assert_called_once_with(self.row)
+        freeze.assert_called_once_with(self.out, 'atlas-demo0069-a01', 'atlas-demo0071-a01')
+        self.assertEqual(request['after_run'], 'atlas-demo0069-a01')
+        self.assertEqual(request['run_id'], 'atlas-demo0071-a01')
+        self.assertEqual(request['source'], source.relative_to(self.out).as_posix())
+        self.assertEqual(request['method'], self.row['continuation_method'])
+
+    def test_automatic_request_waits_for_feedback_and_a_matching_closed_capture(self):
+        for case, changes in (
+            ('feedback pending', {}),
+            ('missing archived record', {}),
+            ('different archived step', {}),
+            ('below cap', {'step': 199}),
+            ('no capture QC', {'qc': False}),
+            ('earlier demo', {'demo': 67, 'run_id': 'atlas-demo0067-a01'}),
+            ('no standing approval', {}),
+        ):
+            row = dict(self.row, **changes)
+            closed = dict(row, status='closed')
+            if case == 'different archived step':
+                closed['step'] = 199
+            history = dict(self.history, completed=[] if case == 'missing archived record' else [closed])
+            hold = dict(self.hold, auto_continue_reviewed_terminal=case != 'no standing approval')
+            with (self.subTest(case=case),
+                  patch.object(atlas, 'automatic_feedback_pending', return_value=case == 'feedback pending'),
+                  patch.object(atlas_recorded_terminal, 'freeze_automatic_terminal') as freeze):
+                self.assertIsNone(atlas.automatic_lane_request(history, row, hold))
+                freeze.assert_not_called()
+
+    def test_automatic_launch_requires_opt_in_and_the_exact_staged_run(self):
+        explicit, automatic = 'atlas-demo0069-a01', 'atlas-demo0071-a01'
+        with patch.object(atlas, 'launch_hold', return_value=self.hold) as launch_hold:
+            self.assertTrue(atlas.launch_approved(explicit, independent=True, staged_run=explicit))
+            self.assertTrue(atlas.launch_approved(automatic, independent=True, staged_run=automatic, automatic=True))
+            self.assertFalse(atlas.launch_approved(automatic, independent=True, staged_run=automatic))
+            self.assertFalse(atlas.launch_approved(automatic, independent=True, staged_run=explicit, automatic=True))
+
+            launch_hold.return_value = dict(self.hold, auto_continue_reviewed_terminal=False)
+            self.assertFalse(atlas.launch_approved(automatic, independent=True, staged_run=automatic, automatic=True))
+            self.assertTrue(atlas.launch_approved(explicit, independent=True, staged_run=explicit))
+
+            launch_hold.return_value = None
+            self.assertFalse(atlas.launch_approved(automatic, independent=True, staged_run=automatic, automatic=True))
+
+    def test_automatic_launch_rechecks_feedback_and_explicit_override(self):
+        child = dict(lane='left', run_id='atlas-demo0071-a01', parent_run_id=self.row['run_id'],
+                     automatic_source_request='atlas-demo0071-a01')
+        history = self.history['completed']
+        stale_request = dict(after_run='atlas-demo0067-a02', run_id='atlas-demo0069-a01')
+        current_request = dict(after_run=self.row['run_id'], run_id=child['run_id'])
+        with (patch.object(atlas, 'launch_hold', return_value=dict(self.hold, lane_requests={'left': stale_request})) as hold,
+              patch.object(atlas, 'automatic_feedback_pending', return_value=False) as feedback):
+            self.assertTrue(atlas.independent_lane_launch_allowed(child, history, independent=True))
+            feedback.assert_called_once_with(history[0])
+
+            feedback.return_value = True
+            self.assertFalse(atlas.independent_lane_launch_allowed(child, history, independent=True))
+
+            feedback.return_value = False
+            hold.return_value = dict(self.hold, lane_requests={'left': current_request})
+            self.assertFalse(atlas.independent_lane_launch_allowed(child, history, independent=True))
+
+    def test_only_parent_feedback_blocks_automatic_continuation(self):
+        from participant.ops import atlas_plan_hold
+
+        mailbox = self.atlas/'left-feedback-guide.json'
+        atlas.write(mailbox, {'run_id': 'atlas-demo0067-a02', 'direction': 'Previous lane note.'})
+        with patch.object(atlas_plan_hold, 'frame_notes', return_value=()) as frame_notes:
+            self.assertFalse(atlas.automatic_feedback_pending(self.row))
+            folder = self.out/'atlas-continuations'/self.row['run_id']
+            frame_notes.assert_called_once_with(folder, 200)
+
+            frame_notes.return_value = ('Check the garment at the settled frame.',)
+            self.assertTrue(atlas.automatic_feedback_pending(self.row))
+
+            frame_notes.return_value = ()
+            atlas.write(mailbox, {'run_id': self.row['run_id'], 'direction': 'Current lane note.'})
+            self.assertTrue(atlas.automatic_feedback_pending(self.row))
+
+
 class Endpoints(unittest.TestCase):
+    def test_control_room_distinguishes_unconfirmed_actions_from_model_timeout(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertIn('동작 확정 불가', continuation_notice(folder, {'activity': 'replanning_on_same_frame'}))
+            self.assertIn('동작 확정 불가', continuation_notice(folder, {'closure_reason': 'gripper_alignment_no_safe_path'}))
+            self.assertIsNone(continuation_notice(folder, {'activity': 'source_review'}))
+            (folder / 'report.json').write_text('{"error":"ActorError: Codex inference timed out; no action returned"}')
+            self.assertIn('시간 초과', continuation_notice(folder, {'status': 'error'}))
+
     def test_independent_observations_required(self):
         p = Progress('elbows')
         bilateral = view('both_elbows', SITES, ['overview', 'robot_0_head'])

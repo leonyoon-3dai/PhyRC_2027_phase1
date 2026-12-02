@@ -77,7 +77,8 @@ def bootstrap_python():
         run([tools / 'bin/python', '-m', 'pip', 'install', 'uv==0.13.10'])
     if not PYTHON.is_file():
         run(['uv', 'venv', '--python', '3.12', ROOT / '.venv'])
-    run(['uv', 'pip', 'install', '--python', PYTHON, 'huggingface_hub==2.5.0', 'numpy==1.26.4', 'h5py==3.12.1'])
+    run(['uv', 'pip', 'install', '--python', PYTHON, 'huggingface_hub==2.5.0', 'numpy==1.26.4', 'h5py==3.12.1',
+         'pillow==11.0.0'])
 
 
 def claim():

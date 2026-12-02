@@ -1,15 +1,134 @@
 """Durable two-lane rounds with independently verified endpoint inheritance."""
 import hashlib
 import json
+import re
 from participant.ops import atlas_groups as groups
 from participant.collection.atlas import MILESTONES
 
 SIDES = ('left', 'right')
 INITIAL = ('atlas-branches/sources/26-prefix-239.json', 'atlas-branches/sources/26-slot-203.json')
 METHODS = ('trace_cuff_edge', 'slacken_then_insert', 'protect_seated_side')
+APPROACH_PROFILE_FLAGS = ('r0_verified_approach', 'r1_view_before_r0_approach')
+APPROACH_PROFILES = {
+    'atlas-demo0095-a01': dict(lane='left', previous='atlas-demo0093-a01', donor='atlas-demo0091-a01',
+                              flag='r0_verified_approach'),
+    'atlas-demo0096-a01': dict(lane='right', previous='atlas-demo0094-a01', donor='atlas-demo0092-a01',
+                              flag='r1_view_before_r0_approach'),
+}
+AUTONOMOUS_REVIEW_TRANSITIONS = 40
+SAME_DEMO_REVIEW_RESUMES = {
+    'atlas-demo0095-a02': ('left','atlas-demo0095-a01'),
+    'atlas-demo0096-a02': ('right','atlas-demo0096-a01'),
+    'atlas-demo0097-a02': ('left','atlas-demo0097-a01'),
+    'atlas-demo0098-a02': ('right','atlas-demo0098-a01'),
+    'atlas-demo0101-a02': ('left','atlas-demo0101-a01'),
+    'atlas-demo0102-a02': ('right','atlas-demo0102-a01'),
+}
+FIXED_BASE_RESUMES = frozenset(('atlas-demo0097-a02','atlas-demo0098-a02'))
+R1_ORBIT_VIEW_RESUMES = frozenset(('atlas-demo0101-a02','atlas-demo0102-a02'))
+FIXED_BASE_REAR_ARM_PHASE = 'r0_fixed_base_rear_arm'
+REAR_ORBIT_PHASE = 'r0_clockwise_rear_orbit'
+BLUE_HEM_REGRASP_PHASE = 'r1_blue_hem_regrasp'
+LEFT_FRONT_REGRASP_PHASE = 'r1_left_front_regrasp'
+AUTONOMOUS_GUIDANCE_STARTS = {
+    'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
+        path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
+        reused_run='atlas-demo0095-a01', reused_path='atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'),
+    'atlas-demo0098-a01': dict(lane='right', previous='atlas-demo0096-a02', donor='atlas-demo0096-a02', step=76,
+        path='atlas-branches/review-slots/atlas-demo0096-a02-step-000076-for-0098-a01.json',
+        phase=REAR_ORBIT_PHASE, periodic_source=True, source_display_step=120),
+    'atlas-demo0099-a01': dict(lane='left', previous='atlas-demo0097-a01', donor='atlas-demo0097-a01', step=320,
+        path='atlas-branches/review-slots/atlas-demo0097-a01-step-000320-for-0099-a01.json',
+        phase=FIXED_BASE_REAR_ARM_PHASE, periodic_source=True, source_display_step=320,
+        source_fixed_base_first_axis='arm_extension'),
+    'atlas-demo0100-a01': dict(lane='right', previous='atlas-demo0098-a01', donor='atlas-demo0098-a01', step=360,
+        path='atlas-branches/review-slots/atlas-demo0098-a01-step-000360-for-0100-a01.json',
+        phase=FIXED_BASE_REAR_ARM_PHASE, periodic_source=True, source_display_step=360,
+        source_fixed_base_first_axis='wrist_yaw'),
+    'atlas-demo0101-a01': dict(lane='left', previous='atlas-demo0099-a01', donor='atlas-demo0097-a01', step=336,
+        path='atlas-branches/continuity/atlas-demo0097-a01-for-0101-a01.json',
+        phase=REAR_ORBIT_PHASE, source_display_step=336),
+    'atlas-demo0102-a01': dict(lane='right', previous='atlas-demo0100-a01', donor='atlas-demo0098-a01', step=366,
+        path='atlas-branches/continuity/atlas-demo0098-a01-for-0102-a01.json',
+        phase=REAR_ORBIT_PHASE, source_display_step=366),
+    'atlas-demo0103-a01': dict(lane='left', previous='atlas-demo0101-a02', donor='atlas-demo0101-a02', step=160,
+        path='atlas-branches/continuity/atlas-demo0101-a02-for-0103-a01.json',
+        phase=BLUE_HEM_REGRASP_PHASE, source_display_step=240),
+    'atlas-demo0104-a01': dict(lane='right', previous='atlas-demo0102-a02', donor='atlas-demo0102-a02', step=158,
+        path='atlas-branches/continuity/atlas-demo0102-a02-for-0104-a01.json',
+        phase=BLUE_HEM_REGRASP_PHASE, source_display_step=240),
+    'atlas-demo0105-a01': dict(lane='left', previous='atlas-demo0103-a01', donor='atlas-demo0103-a01', step=200,
+        path='atlas-branches/review-slots/atlas-demo0103-a01-step-000200-for-0105-a01.json',
+        phase=LEFT_FRONT_REGRASP_PHASE, periodic_source=True, source_display_step=200),
+    'atlas-demo0106-a01': dict(lane='right', previous='atlas-demo0104-a01', donor='atlas-demo0104-a01', step=200,
+        path='atlas-branches/review-slots/atlas-demo0104-a01-step-000200-for-0106-a01.json',
+        phase=LEFT_FRONT_REGRASP_PHASE, periodic_source=True, source_display_step=200),
+}
 
 
 RECONSTRUCTED_35 = 'atlas-branches/reconstructed/35-terminal-000009/source.json'
+
+
+def approach_profile(run_id, lane, approach_and_lower, options):
+    profile = APPROACH_PROFILES.get(run_id)
+    flags = tuple(flag for flag in APPROACH_PROFILE_FLAGS if options.get(flag) is True)
+    if profile is None:
+        if flags:
+            raise ValueError('This approach profile is reserved for its approved run')
+    elif not approach_and_lower or lane != profile['lane'] or flags != (profile['flag'],):
+        raise ValueError('The approved approach run requires its exact lane and motion profile')
+    return profile
+
+
+def autonomous_review(run_id, crown_lead, approach_and_lower, requested):
+    resume = run_id in SAME_DEMO_REVIEW_RESUMES
+    if not requested and not resume and run_id not in AUTONOMOUS_GUIDANCE_STARTS:
+        return False
+    match = re.fullmatch(r'atlas-demo([0-9]{4,})-a[0-9]{2,}', run_id)
+    if not (requested and crown_lead and approach_and_lower and (resume or match and int(match[1])>=97)):
+        raise ValueError('40-transition review requires a supported G5 approach profile')
+    return True
+
+
+def review_display_offset(run_id, source, autonomous):
+    resume = SAME_DEMO_REVIEW_RESUMES.get(run_id)
+    offset = source.get('display_step_offset',0)
+    if type(offset) is not int or offset<0:
+        raise ValueError('Invalid transition count for the displayed continuation')
+    if (source.get('r0_autonomous_review') is True)!=autonomous:
+        raise ValueError('40-transition review must match its approved source profile')
+    if autonomous and not source.get('source_guidance_phase'):
+        raise ValueError('40-transition review requires a validated source guidance phase')
+    if run_id in FIXED_BASE_RESUMES and source.get('source_guidance_phase')!=FIXED_BASE_REAR_ARM_PHASE:
+        raise ValueError('This same-demonstration continuation requires its approved fixed-base arm phase')
+    orbit_view = run_id in R1_ORBIT_VIEW_RESUMES
+    if ((source.get('source_r1_orbit_view') is True)!=orbit_view
+            or orbit_view and source.get('source_guidance_phase')!=REAR_ORBIT_PHASE):
+        raise ValueError('This continuation must match its approved R1 view and rear-orbit profile')
+    if resume:
+        lane, donor = resume
+        if (offset<=0 or source.get('source_run')!=donor
+                or source.get('source_step')!=offset or source.get('slot_observation_step')!=offset
+                or source.get('branch_lane')!=lane or source.get('target_run')!=run_id):
+            raise ValueError('Same-demonstration review requires its exact validated physical terminal')
+    elif offset:
+        raise ValueError('A displayed transition count can only be inherited by an approved same-demonstration continuation')
+    return offset
+
+
+def guided_start_source(run_id, lane, path, source):
+    profile = AUTONOMOUS_GUIDANCE_STARTS.get(run_id)
+    if not profile:
+        return None
+    if (lane!=profile['lane'] or path!=profile['path'] or source.get('target_run')!=run_id
+            or source.get('branch_lane')!=lane or source.get('source_run')!=profile['donor']
+            or not profile['step']==source.get('source_step')==source.get('slot_observation_step')
+            or source.get('source_guidance_phase')!=profile['phase']
+            or (source.get('periodic_source') is True)!=(profile.get('periodic_source') is True)
+            or source.get('source_display_step')!=profile.get('source_display_step')
+            or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')):
+        raise ValueError('Guided motion requires its exact approved source and motion profile on the same lane')
+    return profile
 
 
 def assignment(number, side, relative, out, fresh, load_source, *, allow_pending=False, attempt=1):
@@ -34,7 +153,12 @@ def assignment(number, side, relative, out, fresh, load_source, *, allow_pending
                source_gate=source['source_gate'], target_gate=stages[stages.index(source['source_gate']) + 1],
                source_slot_sha256=source.get('slot_sha256'), source_identity_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     if source['kind'] in ('recorded_terminal', 'reconstructed_terminal'):
-        for field in ('historical_source_run','historical_prefix_steps','suffix_steps','slot_observation_step'):
+        for field in ('historical_source_run','historical_prefix_steps','suffix_steps','slot_observation_step','periodic_source','source_display_step'):
+            if field in source:
+                row[field] = source[field]
+    if source.get('r0_autonomous_review') is True:
+        row['source_guidance_phase'] = source['source_guidance_phase']
+        for field in ('source_fixed_base_first_axis','source_r1_orbit_view'):
             if field in source:
                 row[field] = source[field]
     return row

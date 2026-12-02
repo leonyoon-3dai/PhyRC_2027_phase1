@@ -6,36 +6,42 @@ const AtlasGroups = (() => {
     first_supported_grasp: '첫 파지', two_supported_grasps: '양측 파지', opening_lifted: '입구 들기',
     carried_to_hands: '손 앞 이동', one_wrist: '한 손목', both_wrists: '양 손목',
     one_elbow: '한 팔꿈치', both_elbows: '양 팔꿈치', collar_at_crown: '목둘레·정수리 정렬',
-    neck_through: '목 통과', one_shoulder: '한 어깨', both_shoulders: '양 어깨', full_dressing: '최종 착의',
+    neck_through: '목 통과', one_shoulder: '한 어깨', both_shoulders: '양 어깨',
+    full_dressing: '최종 착의', full_dressing_visual: '최종 착의',
   };
 
   function identify(row) {
     const match = /^atlas-demo(\d{4,})-a(\d{2,})$/.exec(row.run_id || row.id || '');
     const number = match ? Number(match[1]) : row.demo;
-    const pair = /^G3-(\d{3,})-([LR])$/.exec(row.display_id || '');
-    if (row.group_id === 'G3' && pair)
-      return {group:'G3', id:row.display_id, mode:row.start_mode, lane:pair[2] === 'L' ? 'left' : 'right', round:Number(pair[1]), number};
+    const pair = /^(G[3-5])-(\d{3,})-([LR])$/.exec(row.display_id || '');
+    if (pair && row.group_id === pair[1])
+      return {group:pair[1], id:row.display_id, mode:row.start_mode, lane:pair[3] === 'L' ? 'left' : 'right', round:Number(pair[2]), number};
     if (Number.isInteger(number) && number > 0)
       return {group:'G2', mode:row.start_mode || 'fresh', id:'G2-' + String(number).padStart(3, '0'), number};
     return {group: null, mode: null, id: '그룹 확인 중', number};
   }
 
+  function isPaired(info) {
+    return /^G[3-5]$/.test(info.group);
+  }
+
   function caption(info) {
     if (info.group === 'G2') return info.id + ' · 기존 Atlas';
-    if (info.group === 'G3') return info.id + ' · '+(info.lane === 'left' ? '왼쪽' : '오른쪽')+' 시연';
+    if (isPaired(info)) return info.id + ' · '+(info.lane === 'left' ? '왼쪽' : '오른쪽')+' 시연';
     return info.id;
   }
 
   function hasSource(row) {
-    return identify(row).group === 'G3' || row.start_mode === 'checkpoint' || Boolean(row.source_run);
+    return isPaired(identify(row)) || row.start_mode === 'checkpoint' || Boolean(row.source_run);
   }
 
   function lineage(row) {
     if (!row.source_continuation_run && !row.source_run) return '검증된 출발 자세 선택 중';
     if (row.source_kind === 'recorded_terminal') {
       const match = /^atlas-demo(\d+)-a\d+$/.exec(row.source_run || '');
-      const title = (match ? Number(match[1])+'번 ' : '') + '원본 종료 슬롯';
-      return [title,Number.isSafeInteger(row.source_checkpoint_step) ? row.source_checkpoint_step+'전이' : null,'운영자 지정'].filter(Boolean).join(' · ');
+      const title = (match ? Number(match[1])+'번 ' : '') + (row.periodic_source ? '주기 저장 슬롯' : '원본 종료 슬롯');
+      const step = row.source_display_step ?? row.source_checkpoint_step;
+      return [title,Number.isSafeInteger(step) ? step+'전이' : null,'운영자 지정'].filter(Boolean).join(' · ');
     }
     if (row.source_kind === 'reconstructed_terminal') {
       const parent = /^atlas-demo(\d+)-a\d+$/.exec(row.source_run || '');
@@ -51,7 +57,7 @@ const AtlasGroups = (() => {
   }
 
   function target(row) {
-    if (row.target_gate === 'one_wrist' && hasSource(row)) return identify(row).group === 'G3' ? '한 손목 소매 통과' : '왼손목 소매 통과';
+    if (row.target_gate === 'one_wrist' && hasSource(row)) return isPaired(identify(row)) ? '한 손목 소매 통과' : '왼손목 소매 통과';
     return stages[row.target_gate] || row.target_gate || '';
   }
 
@@ -63,7 +69,7 @@ const AtlasGroups = (() => {
   }
 
   function garmentEntry(row) {
-    if (identify(row).group !== 'G3') return '';
+    if (!isPaired(identify(row))) return '';
     const levels = row.garment_entry_levels || row.diagnostic?.garment_entry_levels || row.end_validation?.garment_entry_levels || {};
     const states = row.garment_entry_states || row.diagnostic?.garment_entry_states || row.end_validation?.garment_entry_states || {};
     const labels = {uncertain:'판독 불확실',outside:'옷 밖',covered_only:'겉천에 가림',fingertips_inside:'손끝이 옷 안',wrist_inside:'손목까지 옷 안'};
@@ -86,7 +92,7 @@ const AtlasGroups = (() => {
   }
 
   function forearm(row) {
-    if (identify(row).group !== 'G3') return null;
+    if (!isPaired(identify(row))) return null;
     const review = row.diagnostic || row;
     const evidence = row.forearm_motion?.sides || review.forearm_evidence || row.forearm_evidence;
     const stripes=review.white_stripe_progress || row.white_stripe_progress || {};
@@ -135,7 +141,7 @@ const AtlasGroups = (() => {
 
   function drawCount(row) {
     const summary=row.draw_summary;
-    if (!summary || identify(row).group !== 'G3') return '';
+    if (!summary || !isPaired(identify(row))) return '';
     const {active_draw_transitions:active,draw_settle_transitions:settle,draw_window_transitions:window,minimum_draw_transitions:minimum}=summary;
     if (![active,settle,window].every(n=>Number.isSafeInteger(n) && n>=0) || window!==active+settle || window>row.step) return '';
     const threshold=Number.isSafeInteger(minimum) && minimum>0 ? ' / 최소 '+minimum : '';
@@ -152,7 +158,7 @@ const AtlasGroups = (() => {
       else if (entry.saved === false) slot = entry.step + '전이 · 미저장 확인';
     }
     let next = null;
-    if (identify(row).group === 'G3') {
+    if (isPaired(identify(row))) {
       if (row.end_source_promoted === true) next = '재검증 통과 · 후속 출발점 등록';
       else if (row.end_source_promoted === false) next = '미등록';
       else next = ended ? '등록 기록 미확인' : '종료 판정 대기';
@@ -166,5 +172,5 @@ const AtlasGroups = (() => {
     return match ? '/gallery/#' + run : null;
   }
 
-  return {identify, caption, hasSource, lineage, galleryLink, target, wrists, garmentEntry, forearm, motionLinks, drawCount, terminal, stages};
+  return {identify, isPaired, caption, hasSource, lineage, galleryLink, target, wrists, garmentEntry, forearm, motionLinks, drawCount, terminal, stages};
 })();

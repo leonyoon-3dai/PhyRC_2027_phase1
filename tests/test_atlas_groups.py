@@ -8,6 +8,28 @@ from participant.ops import dressing_atlas as atlas
 
 
 class AtlasGroupTest(unittest.TestCase):
+    def test_g5_starts_at_79_and_preserves_previous_group_identities(self):
+        examples=((77,'left',23,1,'G4-004-L'), (78,'right',23,2,'G4-004-R'),
+                  (79,'left',24,1,'G5-001-L'), (80,'right',24,1,'G5-001-R'), (81,'left',25,2,'G5-002-L'))
+        for demo,lane,branch_round,attempt,display in examples:
+            run_id=f'atlas-demo{demo:04d}-a{attempt:02d}'
+            row=dict(demo=demo,lane=lane,branch_round=branch_round,run_id=run_id)
+            groups.regroup(row)
+            self.assertEqual((row['display_id'],row['group_id'],row['run_id'],row['branch_round']),
+                             (display,display[:2],run_id,branch_round))
+
+    def test_g4_restarts_display_round_without_changing_global_round_or_run(self):
+        for demo, side, branch_round, display in ((69, 'left', 19, 'G3-019-L'), (70, 'right', 19, 'G3-019-R'),
+                                                 (71, 'left', 20, 'G4-001-L'), (72, 'right', 20, 'G4-001-R'),
+                                                 (73, 'left', 21, 'G4-002-L')):
+            run = f'atlas-demo{demo:04d}-a02'
+            row = dict(demo=demo, lane=side, branch_round=branch_round, run_id=run)
+            groups.regroup(row)
+            self.assertEqual((row['display_id'], row['group_id'], row['run_id'], row['branch_round']),
+                             (display, display[:2], run, branch_round))
+        with self.assertRaises(ValueError):
+            groups.identify(dict(demo=71, lane='left', branch_round=1))
+
     def test_only_startup_incidents_are_excluded_from_research_history(self):
         incident = dict(status='closed', reason='technical_interruption', step=0, physical_started=False,
                         start_only_observation=False, qc=False)

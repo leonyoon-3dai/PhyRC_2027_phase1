@@ -15,6 +15,69 @@ from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_periodic_slot_archives_its_checkpoint_receipt_and_exact_frame(self):
+        from participant.ops import atlas_branch
+
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            run='atlas-demo0069-a01'
+            folder=root/'output/atlas-continuations'/run
+            directory=folder/'rollout/checkpoints/review-000050'
+            directory.mkdir(parents=True)
+            (folder/'frames').mkdir()
+            slot=directory/'slot_review-000050.npz'
+            receipt=directory/'receipt.json'
+            frame=folder/'frames/000050.jpg'
+            slot.write_bytes(b'periodic slot')
+            receipt.write_text('{}')
+            frame.write_bytes(b'settled frame')
+            members={path:backup.digest(path) for path in (slot,receipt,frame)}
+            report=folder/'report.json'
+            report.write_text(json.dumps(dict(run_id=run,source_group='group',acknowledged_steps=50,
+                review_every_transitions=50,max_transitions=200,save_review_slots=True,review_slots=[{'step':50}])))
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]), \
+                    patch.object(atlas_branch,'review_slot_members',return_value=members):
+                files,_=backup.snapshot({},root/'staged')
+                for path,digest in members.items():
+                    self.assertEqual(files[path.relative_to(root).as_posix()]['sha256'],digest)
+                backup.verify_periodic_review_slots(root,files)
+                del files[receipt.relative_to(root).as_posix()]
+                with self.assertRaisesRegex(ValueError,'Periodic checkpoint evidence is missing'):
+                    backup.verify_periodic_review_slots(root,files)
+
+    def test_resumed_periodic_slots_match_displayed_multiples_of_40(self):
+        from participant.ops import atlas_branch
+
+        for run, offset, boundaries in (('atlas-demo0095-a02',8,[32,72]),('atlas-demo0096-a02',44,[36,76]),
+                                        ('atlas-demo0097-a02',336,[24,64]),('atlas-demo0098-a02',366,[34,74]),
+                                        ('atlas-demo0101-a02',80,[40,80]),('atlas-demo0102-a02',82,[38,78])):
+            with self.subTest(run=run), patch.object(atlas_branch,'review_slot_members',return_value={}) as members:
+                path=f'output/atlas-continuations/{run}/report.json'
+                report=dict(run_id=run,source_group='group',acknowledged_steps=80,review_every_transitions=40,
+                            display_step_offset=offset,r0_autonomous_review=True,save_review_slots=True,
+                            review_slots=[{'step':step} for step in boundaries])
+                backup.periodic_review_members(Path.cwd(),path,report)
+                self.assertEqual([call.args[-1]['step'] for call in members.call_args_list],boundaries)
+                with self.assertRaisesRegex(ValueError,'Periodic checkpoint order differs'):
+                    backup.periodic_review_members(Path.cwd(),path,dict(report,review_slots=[{'step':41}]))
+
+    def test_step_40_operator_review_pins_both_exact_frames(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            review=root/backup.OPERATOR_REVIEW_96
+            review.parent.mkdir(parents=True)
+            frames={name:'a'*64 for name in ('000036.jpg','000040.jpg')}
+            review.write_text(json.dumps(dict(run_id='atlas-demo0096-a01',displayed_step=40,frames=frames)))
+            prefix=review.parent.relative_to(root).as_posix()+'/frames/'
+            files={backup.OPERATOR_REVIEW_96:{'sha256':backup.digest(review)},
+                   **{prefix+name:{'sha256':digest} for name,digest in frames.items()}}
+            self.assertTrue(backup.safe(backup.OPERATOR_REVIEW_96))
+            self.assertFalse(backup.safe(backup.OPERATOR_REVIEW_96.replace('000040','000044')))
+            backup.verify_operator_review_96(root,files)
+            del files[prefix+'000036.jpg']
+            with self.assertRaisesRegex(ValueError,'exact camera evidence'):
+                backup.verify_operator_review_96(root,files)
+
     def test_final_action_request_and_updated_ack_pin_the_exact_physical_frame(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -96,6 +159,62 @@ class ContinuationEvidence(unittest.TestCase):
             self.assertTrue(backup.safe(folder+name+'.json'))
         for name in ('45-terminal-000042','46-terminal-000043','47-terminal-000000','actor.log'):
             self.assertFalse(backup.safe(folder+name+'.json'))
+
+    def test_g5_selected_terminal_allows_each_exact_donor_and_target(self):
+        for donor, target, other_target in (('0079-a01','0081','0082'), ('0080-a01','0082','0081'),
+                                            ('0087-a01','0089','0090'), ('0088-a02','0090','0089'),
+                                            ('0089-a01','0091','0092'), ('0090-a01','0092','0091'),
+                                            ('0091-a01','0093','0094'), ('0092-a01','0094','0093'),
+                                            ('0091-a01','0095','0096'), ('0092-a01','0096','0095'),
+                                            ('0091-a01','0097','0098'), ('0097-a01','0101','0102'),
+                                            ('0098-a01','0102','0101'), ('0101-a02','0103','0104'),
+                                            ('0102-a02','0104','0103')):
+            with self.subTest(donor=donor, target=target):
+                run=f'atlas-demo{donor}'
+                donor_number, attempt=donor.split('-')
+                other_donor=f'{donor_number}-a02' if attempt=='a01' else f'{donor_number}-a01'
+                descriptor=f'output/atlas-branches/continuity/{run}-for-{target}-a01.json'
+                receipt=f'output/atlas-continuations/{run}/operator-select-terminal-{target}-a01.json'
+                for name in (descriptor, receipt):
+                    self.assertTrue(backup.safe(name))
+                    self.assertFalse(backup.safe(name.removesuffix('a01.json')+'a02.json'))
+                    self.assertFalse(backup.safe(name.replace(target, other_target)))
+                    self.assertFalse(backup.safe(name.replace(donor, other_donor)))
+
+    def test_same_demo_terminal_and_receipt_are_allowlisted(self):
+        for demo in ('0097','0098','0101','0102'):
+            run=f'atlas-demo{demo}-a01'
+            files=(f'output/atlas-branches/continuity/{run}-for-{demo}-a02.json',
+                   f'output/atlas-continuations/{run}/operator-select-terminal-{demo}-a02.json')
+            for name in files:
+                self.assertTrue(backup.safe(name))
+                self.assertFalse(backup.safe(name.removesuffix('a02.json')+'a03.json'))
+
+    def test_verified_approach_archive_requires_all_hash_bound_members(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            evidence=root/backup.VERIFIED_APPROACH_DIR
+            evidence.mkdir(parents=True)
+            payload={}
+            for name in backup.VERIFIED_APPROACH_PAYLOAD:
+                path=evidence/name
+                path.write_bytes(name.encode())
+                payload[name]=backup.digest(path)
+            manifest=root/backup.VERIFIED_APPROACH_MANIFEST
+            manifest.write_text(json.dumps(dict(schema='phyrc.atlas.verified-approach.v1',run_id='atlas-demo0095-a01',
+                source_run='atlas-demo0091-a01',source_slot_sha256='a'*64,files=payload)))
+            report=root/backup.VERIFIED_APPROACH_REPORT
+            report.parent.mkdir(parents=True)
+            report.write_text(json.dumps(dict(acknowledged_steps=0,verified_approach_evidence=dict(
+                source_slot_sha256='a'*64,evidence_manifest_sha256=backup.digest(manifest)))))
+            with patch.object(backup,'ROOT',root),patch.object(backup,'source_names',return_value=[]):
+                files,_=backup.snapshot({},root/'stage')
+            self.assertTrue(set(backup.VERIFIED_APPROACH_FILES)<=files.keys())
+            self.assertFalse(backup.safe(f'{backup.VERIFIED_APPROACH_DIR}/private.json'))
+            backup.verify_approach_evidence(root,files)
+            del files[backup.VERIFIED_APPROACH_FILES[-1]]
+            with self.assertRaisesRegex(ValueError,'evidence is missing'):
+                backup.verify_approach_evidence(root,files)
 
     def test_full_span_audit_and_cross_run_stripe_use_only_hash_bound_native_frames(self):
         with TemporaryDirectory() as tmp:

@@ -1,6 +1,7 @@
 """Authenticated display relay and immutable owner visual observations."""
 import asyncio
 from collections import deque
+from datetime import datetime, timezone
 import hmac
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ from participant.ops.atlas_media import replay
 from participant.ops import atlas_visual_feedback as visual_feedback
 from participant.ops import atlas_draw_counts as draw_counts
 from participant.observatory.host_metrics import snapshot as host_snapshot
+from participant.observatory.control_context import ConversationFeed, lane_context, read as read_context
 
 OUT = ROOT / "output"
 UI = Path(__file__).resolve().parent
@@ -26,8 +28,40 @@ KEY = None
 DATA = {"sampled_at": None, "gpu": None, "host": None, "lanes": {}}
 WINDOW = {}
 RUNS = {}
+ACTIVITY_CLOCKS = {}
+CONVERSATION = ConversationFeed()
 REPLAY_LOCK = asyncio.Lock()
 REPLAY_JOBS = {}
+
+
+def activity_clocks(state):
+    """Prefer the worker's phase start, and track phases for workers already running."""
+    now = datetime.now(timezone.utc).isoformat()
+    contexts = state.get('control_context', {}).get('lanes', {})
+    for lane in state.get('lanes', []):
+        side, run = lane.get('lane'), lane.get('run_id')
+        activity = lane.get('activity') or lane.get('status')
+        if not side or not run or not activity:
+            continue
+        phase = 'replaying_prefix' if activity.startswith('원본 행동 재생 ') else activity
+        motion_label = contexts.get(side, {}).get('status_label') if phase == 'executing_action' else None
+        key = run, phase, motion_label
+        prior_key, prior_since = ACTIVITY_CLOCKS.get(side, (None, None))
+        if motion_label and prior_key and prior_key[:2] == key[:2]:
+            since = prior_since if prior_key == key else now
+        else:
+            since = lane.get('activity_since') or (prior_since if prior_key == key else lane.get('updated_at')) or now
+        lane['activity_since'] = since
+        ACTIVITY_CLOCKS[side] = key, since
+    state['activity_sampled_at'] = now
+    return state
+
+
+def control_context(state):
+    approval = read_context(OUT/'atlas/defer-launch',{})
+    lanes = {lane['lane']: lane_context(OUT,lane,approval) for lane in state.get('lanes', []) if lane.get('lane') in ('left','right')}
+    return dict(goal=next((row['goal'] for row in lanes.values() if row.get('goal')), None),
+                lanes=lanes, conversation=CONVERSATION.current())
 
 
 async def sample(app):
@@ -128,10 +162,11 @@ async def get(request):
             state = await asyncio.to_thread(draw_counts.live_state, OUT)
         except FileNotFoundError:
             raise web.HTTPNotFound() from None
-        return web.json_response(state, headers=hdr)
+        state['control_context'] = await asyncio.to_thread(control_context, state)
+        return web.json_response(activity_clocks(state), headers=hdr)
     if route == "/live/performance.json":
         return web.json_response(DATA, headers=hdr)
-    if route in ("/", "/index.html", "/mobile.html", "/app.js", "/groups.js", "/style.css", "/visual-feedback.js", "/visual-feedback.css"):
+    if route in ("/", "/index.html", "/mobile.html", "/closeout-20261202.html", "/app.js", "/groups.js", "/style.css", "/visual-feedback.js", "/visual-feedback.css"):
         path = UI / (route[1:] or "index.html")
     elif re.fullmatch(r"/live/(left|right)\.(jpg|mp4)", route):
         path = OUT / "atlas-live" / Path(route).name

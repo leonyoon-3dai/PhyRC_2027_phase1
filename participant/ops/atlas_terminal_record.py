@@ -6,6 +6,11 @@ import logging
 import re
 import time
 
+if __package__:
+    from .atlas_groups import PAIRED_GROUPS
+else:
+    from atlas_groups import PAIRED_GROUPS
+
 
 RUN = re.compile(r'atlas-demo[0-9]{4,}-a[0-9]{2,}')
 SHA = re.compile(r'[0-9a-f]{64}')
@@ -126,7 +131,7 @@ def audit_historical_finishes(out, campaign):
 
 
 def promoted(row):
-    if row.get('group_id') != 'G3' or not row.get('branch_round') or row.get('status') != 'closed':
+    if row.get('group_id') not in PAIRED_GROUPS or not row.get('branch_round') or row.get('status') != 'closed':
         return None
     return (row.get('end_source_promoted') is True or
             row.get('verified_end_source') == f"atlas-continuations/{row.get('run_id')}/end-source.json")

@@ -25,6 +25,7 @@ from participant.ops import atlas_branch_campaign as branches
 from participant.ops import atlas_recipes as recipes
 from participant.collection import atlas_presentation, atlas_wrist_micro
 from participant.collection.checkpoint import sha256
+from participant.collection.codex_actor import SOL_MODEL
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -66,6 +67,7 @@ LIMITS = '접촉 가설별 한정 복구 후 자동 다음 시연 · 320전이 �
 STOP = '양팔 확인 · ' + LIMITS
 FULL_STOP = LIMITS
 DRAIN = ATLAS / 'drain.json'
+FEEDBACK_HOLD_REASON = 'operator_feedback_required_before_next_demo'
 MEDIA_VERSIONS = {}
 PROGRESS_ENDS = {'visual_plateau', 'repeated_probe_failure', 'recovery_exhausted', 'bilateral_elbow_visual', 'full_score', 'hard_horizon', 'environment_end'}
 
@@ -95,6 +97,419 @@ def write(path, data):
             tmp.unlink(missing_ok=True)
             raise
     tmp.replace(path)
+
+
+def launch_hold():
+    path = ATLAS / 'defer-launch'
+    try:
+        hold = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError):
+        return {}
+    return hold if isinstance(hold, dict) else {}
+
+
+def launch_approved(run, *, independent=False, staged_run=None, automatic=False):
+    hold = launch_hold()
+    if independent and (hold is None or run != staged_run):
+        return False
+    if automatic:
+        return (independent and hold.get('reason') == FEEDBACK_HOLD_REASON
+                and hold.get('auto_continue_reviewed_terminal') is True)
+    if hold is None:
+        return True
+    if hold.get('reason') != FEEDBACK_HOLD_REASON:
+        return False
+    approved = hold.get('approved_run_ids')
+    return isinstance(approved, list) and run in approved
+
+
+def automatic_feedback_pending(row):
+    from participant.ops.atlas_plan_hold import frame_notes
+
+    lane=row['lane']
+    rid=row['run_id']
+    folder=OUT/'atlas-continuations'/rid
+    paths=[ATLAS/f'{lane}-feedback.json', *ATLAS.glob(f'{lane}-feedback-*.json')]
+    for path in paths:
+        try:
+            message=read(path)
+        except (OSError,ValueError):
+            return True
+        if not isinstance(message,dict):
+            return True
+        if message and message.get('run_id',rid)==rid:
+            return True
+    if (folder/'operator-close.json').exists():
+        return True
+    try:
+        return bool(frame_notes(folder,row['step']))
+    except (OSError,ValueError):
+        return True
+
+
+def automatic_lane_request(data, row, hold):
+    if (hold.get('auto_continue_reviewed_terminal') is not True or row.get('status')!='waiting_peer'
+            or row.get('reason')!='budget_exhausted' or row.get('qc') is not True
+            or row.get('start_mode')!='checkpoint' or row.get('demo',0)<69 or row.get('step')!=200
+            or row.get('automatic_handoff_error')
+            or not any(p.get('run_id')==row['run_id'] and p.get('lane')==row['lane']
+                       and p.get('status')=='closed' and p.get('qc') is True and p.get('step')==row['step']
+                       for p in data['completed'])
+            or automatic_feedback_pending(row)):
+        return None
+    from participant.ops.atlas_recorded_terminal import freeze_automatic_terminal
+
+    target=run_id(row['demo']+2,1)
+    source=freeze_automatic_terminal(OUT,row['run_id'],target)
+    return dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
+                method=row['continuation_method'])
+
+
+def independent_lane_launch_allowed(row, history, independent):
+    automatic=row.get('automatic_source_request')==row['run_id']
+    staged=row.get('automatic_source_request') if automatic else row.get('operator_source_request')
+    if not launch_approved(row['run_id'],independent=independent,staged_run=staged,automatic=automatic):
+        return False
+    if not automatic:
+        return True
+    hold=launch_hold() or {}
+    requests=hold.get('lane_requests')
+    override=requests.get(row['lane']) if isinstance(requests,dict) else None
+    override=override if isinstance(override,dict) else {}
+    prior=next((entry for entry in reversed(history) if entry['run_id']==row.get('parent_run_id')),None)
+    return bool(prior and override.get('after_run')!=prior['run_id'] and not automatic_feedback_pending(prior))
+
+
+def rear_guide_retry_source(previous, target_id):
+    if (previous['run_id']!='atlas-demo0088-a01' or target_id!='atlas-demo0088-a02' or previous['lane']!='right'
+            or not groups.technical_only(previous) or previous.get('reason')!='technical_interruption'
+            or previous.get('r0_rear_guide') is not True):
+        raise ValueError('Rear guide retry requires the exact closed zero-motion 88-a01 attempt')
+    folder=OUT/'atlas-continuations'/previous['run_id']
+    report_path=folder/'report.json'
+    report=read(report_path)
+    actions=folder/'actions.json'
+    capture=read(folder/'rollout/capture.json')
+    original=OUT/previous['branch_source']
+    original_hash=sha256(original)
+    if (report.get('run_id')!=previous['run_id'] or report.get('status')!='error' or not report.get('finished_utc')
+            or report.get('error')!='ActorError: Codex inference timed out; no action returned'
+            or report.get('acknowledged_steps')!=0 or report.get('decision_count')!=0
+            or report.get('capture_qc') is not False or report.get('r0_rear_guide') is not True
+            or read(actions)!=[] or sha256(actions)!=report.get('actions_sha256')
+            or capture.get('steps')!=0 or capture.get('requests')!=1 or capture.get('complete') is not False
+            or capture.get('termination_reason')!='operator_finished'
+            or report.get('parent_source')!=previous['branch_source'] or original.resolve()!=original
+            or original_hash!=report.get('parent_source_sha256') or original_hash!=report.get('source_identity_sha256')
+            or original_hash!=previous.get('source_identity_sha256')):
+        raise ValueError('Rear guide retry lacks its original zero-motion timeout evidence')
+    source=read(original)
+    if (source.get('target_run')!=previous['run_id'] or source.get('branch_lane')!='right'
+            or source.get('source_run')!='atlas-demo0086-a01' or source.get('source_run')!=report.get('source_run')
+            or source.get('source_step')!=150 or source.get('source_step')!=report.get('source_step')
+            or not source.get('slot_sha256') or source['slot_sha256']!=report.get('source_slot_sha256')
+            or source['slot_sha256']!=previous.get('source_slot_sha256')):
+        raise ValueError('Rear guide retry must keep the original 86-a01 review slot at 150')
+    return dict(source,target_run=target_id),sha256(report_path)
+
+
+def approach_restart_source(previous, profile, load_source):
+    previous_id, donor = profile['previous'], profile['donor']
+    expected = f'atlas-branches/continuity/{donor}-for-{previous_id.removeprefix("atlas-demo")}.json'
+    if (previous['run_id'] != previous_id or previous.get('branch_source') != expected
+            or previous.get('step') != 0 or previous.get('qc') is not False
+            or previous.get('reason') != 'planned_shutdown' or previous.get('r0_approach_and_lower') is not True):
+        raise ValueError('Approach restart requires its preceding zero-motion planned stop')
+    folder = OUT/'atlas-continuations'/previous_id
+    original, report_path, action_log = OUT/expected, folder/'report.json', folder/'actions.json'
+    if any(path.resolve() != path or not path.is_file() for path in (original, report_path, action_log)):
+        raise ValueError('Approach restart requires canonical evidence for the preceding attempt')
+    report, actions = read(report_path), read(action_log)
+    original_hash = sha256(original)
+    if (report.get('run_id') != previous_id or report.get('branch_lane') != profile['lane']
+            or report.get('status') != 'stopped_by_window' or report.get('activity') != 'closed'
+            or report.get('reason') != 'campaign_drain_requested' or report.get('error') is not None
+            or not report.get('finished_utc') or report.get('acknowledged_steps') != 0
+            or report.get('capture_qc') is not False or report.get('r0_approach_and_lower') is not True
+            or report.get('parent_source') != expected or report.get('parent_source_sha256') != original_hash
+            or report.get('source_identity_sha256') != original_hash or previous.get('source_identity_sha256') != original_hash
+            or sha256(action_log) != report.get('actions_sha256')
+            or not isinstance(actions,list) or len(actions) != report.get('decision_count')
+            or any(item.get('start_step') != 0 or not item.get('held_without_motion') or any(
+                key in item for key in ('applied_action','action_end_step','settled_step')) for item in actions)):
+        raise ValueError('Approach restart lacks closed, zero-motion evidence for the preceding attempt')
+    source = load_source(original)
+    if (source.get('target_run') != previous_id or source.get('branch_lane') != profile['lane']
+            or not donor == source.get('source_run') == report.get('source_run') == previous.get('source_run')
+            or not 4 == source.get('source_step') == source.get('slot_observation_step') == report.get('source_step')
+                    == previous.get('source_checkpoint_step')
+            or not source.get('slot_sha256') or not source['slot_sha256'] == report.get('source_slot_sha256')
+                    == previous.get('source_slot_sha256')):
+        raise ValueError('Approach restart requires the original same-lane four-transition donor')
+    return source, sha256(report_path)
+
+
+def stage_independent_lane(data, row, request, *, automatic=False):
+    previous_id = request['after_run']
+    target_id = request['run_id']
+    previous = next((r for r in reversed(data['completed']) if r['run_id'] == previous_id), None)
+    if (previous is None or previous['lane'] != row['lane'] or previous.get('status') != 'closed'
+            or row['run_id'] not in (previous_id, target_id)
+            or row['status'] not in ('waiting_peer', 'queued')
+            or row.get('operator_source_request') == target_id
+            or automatic and row.get('automatic_source_request') == target_id):
+        return row
+    relative = Path(request['source'])
+    if relative.is_absolute() or '..' in relative.parts:
+        raise ValueError('Operator-selected source must be relative to output')
+    from participant.ops.atlas_branch_source import read_source
+    r0_crown_lead=request.get('r0_crown_lead') is True
+    r0_crown_continue=request.get('r0_crown_continue') is True
+    r0_continue_with_retreat=request.get('r0_continue_with_retreat') is True
+    r0_left_shoulder_view=request.get('r0_left_shoulder_view') is True
+    r0_rear_guide=request.get('r0_rear_guide') is True
+    r0_wrist_probe=request.get('r0_wrist_probe') is True
+    r0_arm_lower=request.get('r0_arm_lower') is True
+    r0_approach_and_lower=request.get('r0_approach_and_lower') is True
+    resume=branches.SAME_DEMO_REVIEW_RESUMES.get(target_id)
+    guided=branches.AUTONOMOUS_GUIDANCE_STARTS.get(target_id)
+    autonomous=branches.autonomous_review(target_id,r0_crown_lead,r0_approach_and_lower,
+                                          request.get('r0_autonomous_review') is True)
+    if resume and (resume!=(row['lane'],previous_id) or request.get('recheck_uncertain_start') is True):
+        raise ValueError('Same-demonstration review requires the approved active lane and a saved terminal')
+    if r0_crown_continue and (not r0_crown_lead or automatic):
+        raise ValueError('G5 continuation requires explicit operator approval and its crown-lead profile')
+    if r0_continue_with_retreat and not r0_crown_continue:
+        raise ValueError('G5 retreat requires the open-R1 continuation profile')
+    if r0_left_shoulder_view and (not r0_crown_continue or r0_continue_with_retreat):
+        raise ValueError('G5 left shoulder view requires its own open-R1 continuation profile')
+    if r0_rear_guide and (not r0_crown_continue or r0_continue_with_retreat or r0_left_shoulder_view):
+        raise ValueError('G5 rear guide requires its own open-R1 continuation profile')
+    if r0_wrist_probe and (not r0_crown_continue or r0_continue_with_retreat or r0_left_shoulder_view or r0_rear_guide):
+        raise ValueError('G5 wrist probe requires its own open-R1 continuation profile')
+    if r0_arm_lower and (not r0_crown_continue or any((r0_continue_with_retreat,r0_left_shoulder_view,
+                                                      r0_rear_guide,r0_wrist_probe))):
+        raise ValueError('G5 arm lowering requires its own open-R1 continuation profile')
+    if r0_approach_and_lower and (not r0_crown_continue or any((r0_continue_with_retreat,r0_left_shoulder_view,
+                                                              r0_rear_guide,r0_wrist_probe,r0_arm_lower))):
+        raise ValueError('G5 approach and lowering requires its own open-R1 continuation profile')
+    approach = branches.approach_profile(target_id,row['lane'],r0_approach_and_lower,request)
+    retry=request.get('retry') is True
+    recheck=retry and request.get('recheck_uncertain_start') is True
+    same_source=retry and r0_rear_guide
+    donor = previous
+    reused_start = None
+    if guided:
+        if (retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
+                or previous.get('r0_autonomous_review') is not True or previous.get('qc') is not True
+                or not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
+            raise ValueError('Guided motion requires its prior lane to close at a validated native terminal')
+        terminal_slot=terminal.archive_record(OUT,previous)
+        if not terminal_slot or not terminal_slot['saved'] or terminal_slot['step']<=0:
+            raise ValueError('Guided motion requires a positive saved terminal for the preceding lane run')
+        if guided['donor']!=previous_id:
+            donor=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['donor']),{})
+            if donor.get('status')!='closed' or donor.get('lane')!=row['lane']:
+                raise ValueError('Guided motion requires its earlier verified donor on the same lane')
+        if 'reused_run' in guided:
+            reused_start=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['reused_run']),{})
+            if (reused_start.get('status')!='closed' or reused_start.get('lane')!=row['lane']
+                    or reused_start.get('branch_source')!=guided['reused_path']):
+                raise ValueError('The earlier approved orbit start must match both archived source records')
+        if guided.get('periodic_source') and terminal_slot['step']<guided['step']:
+            raise ValueError('The prior lane closed before its approved periodic slot')
+    if approach:
+        if retry:
+            raise ValueError('An approved approach restart requires a new demonstration')
+        restart_source,restart_report_hash = approach_restart_source(previous,approach,read_source)
+        donor = next((entry for entry in reversed(data['completed']) if entry['run_id'] == approach['donor']),{})
+        if donor.get('status') != 'closed' or donor.get('lane') != row['lane']:
+            raise ValueError('The previously validated approach donor must be closed on the same lane')
+    if same_source:
+        if recheck:
+            raise ValueError('Rear guide timeout retry requires its prior source, without a restore-rejection override')
+        retry_source,retry_report_hash=rear_guide_retry_source(previous,target_id)
+
+    def approved_source(path):
+        source=read_source(path)
+        branches.review_display_offset(target_id,source,autonomous)
+        branches.guided_start_source(target_id,row['lane'],relative.as_posix(),source)
+        if (source.get('r0_crown_continue') is True)!=r0_crown_continue:
+            raise ValueError('An open-R1 G5 source requires its explicit continuation profile')
+        if (source.get('r0_continue_with_retreat') is True)!=r0_continue_with_retreat:
+            raise ValueError('A G5 retreat source requires its explicit retreat profile')
+        if (source.get('r0_left_shoulder_view') is True)!=r0_left_shoulder_view:
+            raise ValueError('A G5 left shoulder source requires its explicit view profile')
+        if (source.get('r0_rear_guide') is True)!=r0_rear_guide:
+            raise ValueError('A G5 rear guide source requires its explicit guide profile')
+        if (source.get('r0_wrist_probe') is True)!=r0_wrist_probe:
+            raise ValueError('A G5 wrist-probe source requires its explicit probe profile')
+        if (source.get('r0_arm_lower') is True)!=r0_arm_lower:
+            raise ValueError('A G5 arm-lowering source requires its explicit lift profile')
+        if (source.get('r0_approach_and_lower') is True)!=r0_approach_and_lower:
+            raise ValueError('A G5 approach-and-lowering source requires its explicit motion profile')
+        if r0_crown_continue and (source.get('kind')!='recorded_terminal' or source.get('anchor_robot')!=0
+                or source.get('target_run')!=target_id or source.get('branch_lane')!=row['lane']):
+            raise ValueError('G5 continuation requires its approved same-lane R0-anchor terminal')
+        if r0_continue_with_retreat or r0_left_shoulder_view or r0_rear_guide:
+            source_boundary=50 if r0_continue_with_retreat else 150
+            periodic_donor=retry_source['source_run'] if same_source else previous_id
+            if (source.get('periodic_source') is not True or source.get('source_step')!=source_boundary
+                    or source.get('slot_observation_step')!=source_boundary or source.get('source_run')!=periodic_donor):
+                raise ValueError(f'G5 continuation requires the preceding same-lane {source_boundary}-transition review slot')
+        if (r0_wrist_probe or r0_arm_lower or r0_approach_and_lower) and not (guided and source.get('periodic_source')):
+            slot=donor.get('terminal_slot') or {}
+            if (donor.get('qc') is not True or slot.get('saved') is not True or not slot.get('sha256')
+                    or source.get('source_run')!=donor['run_id'] or source.get('periodic_source') is True
+                    or not source.get('terminal_record') or source.get('slot_sha256')!=slot['sha256']
+                    or not donor.get('step')==slot.get('step')==source.get('source_step')==source.get('slot_observation_step')):
+                raise ValueError('G5 continuation requires the approved same-lane validated terminal slot')
+        if reused_start and (source.get('source_reused_start')!=reused_start['branch_source']
+                or not source.get('source_reused_start_sha256')
+                or source['source_reused_start_sha256']!=reused_start.get('source_identity_sha256')
+                or source['source_run']!=reused_start.get('source_run')
+                or source['source_step']!=reused_start.get('source_checkpoint_step')
+                or source['slot_sha256']!=reused_start.get('source_slot_sha256')):
+            raise ValueError('Rear orbit must reuse the exact earlier approved starting pose and its immutable receipt')
+        if approach and any(source.get(field) != restart_source.get(field) for field in (
+                'source_run','source_step','slot_path','slot_sha256','slot_receipt_sha256','source_frame_sha256')):
+            raise ValueError('The new approach assignment changed the original physical starting pose')
+        if same_source:
+            identity=dict(source)
+            identity.pop('source_rear_ground_marks',None)
+            if identity!=retry_source:
+                raise ValueError('Rear guide retry changed the frozen source identity')
+        return source
+
+    if recheck:
+        folder = OUT / 'atlas-continuations' / previous_id
+        report = read(folder / 'report.json')
+        source = approved_source(OUT / relative)
+        action_log=folder/'actions.json'
+        actions=read(action_log)
+        drained_zero=(report.get('status')=='stopped_by_window' and report.get('reason')=='campaign_drain_requested'
+                      and report.get('error') is None)
+        eligible=(drained_zero or report.get('source_restore_rejected') is True
+                  or report.get('source_check',{}).get('verdict')=='retained'
+                  and report.get('closure_reason') in ('gripper_alignment_no_safe_path','restore_no_confirmed_direction'))
+        if not (previous.get('step') == 0 and (previous.get('physical_started') is True or drained_zero) and not previous.get('qc')
+                and report.get('finished_utc') and eligible and report.get('acknowledged_steps') == 0
+                and isinstance(actions,list) and len(actions)==report.get('decision_count')
+                and sha256(action_log)==report.get('actions_sha256')
+                and all(a.get('start_step')==0 and a.get('held_without_motion') and not any(
+                    key in a for key in ('applied_action','action_end_step','settled_step')) for a in actions)
+                and source.get('target_run') == target_id and source.get('branch_lane') == row['lane']
+                and source['source_run'] == report.get('source_run')
+                and source['source_step'] == report.get('source_step')
+                and source.get('slot_sha256') == report.get('source_slot_sha256')):
+            raise ValueError('A start recheck requires the same donor and a closed zero-motion restore rejection')
+    elif retry and not resume and not groups.technical_only(previous):
+        raise ValueError('Only an interrupted zero-motion demonstration can be retried here')
+    number = previous['branch_round'] if retry or resume else previous['branch_round'] + 1
+    attempt = previous['attempt'] + 1 if retry or resume else 1
+    child = branches.assignment(number, row['lane'], relative.as_posix(), OUT, fresh, approved_source, attempt=attempt)
+    if child['run_id'] != target_id or branches.used_run_id(data, OUT, target_id):
+        raise ValueError('Operator-approved run does not identify a new same-lane demonstration')
+    prior_method=previous['continuation_method'] if same_source or resume else child['continuation_method']
+    method = request.get('method', prior_method)
+    if same_source and method!=prior_method:
+        raise ValueError('Rear guide retry must preserve the prior continuation method')
+    if resume and (method!=prior_method or child['display_id']!=previous['display_id']):
+        raise ValueError('Same-demonstration review preserves the displayed run and the current method')
+    if method not in branches.METHODS:
+        raise ValueError('Unsupported operator-selected continuation method')
+    guidance = request.get('guidance')
+    if guidance is not None:
+        if not isinstance(guidance, str) or len(guidance) > 1500:
+            raise ValueError('Operator guidance must be short public-camera text')
+        validate_direction(guidance)
+        child['operator_guidance'] = guidance
+    if request.get('align_grippers') is True and guidance:
+        child['align_grippers'] = True
+    if request.get('shoulder_sequence') is True and guidance:
+        child['shoulder_sequence'] = True
+        stripe = request.get('left_stripe')
+        if stripe is not None:
+            if type(stripe) is not int or stripe < 1:
+                raise ValueError('The requested stripe must be a positive ordinal')
+            child['left_stripe'] = stripe
+    if r0_crown_lead and any(request.get(flag) is True for flag in (
+            'align_grippers', 'shoulder_sequence', 'outward_side_regrasp', 'clockwise_left_shoulder', 'open_gripper_orbit')):
+        raise ValueError('R0 crown lead requires its own neck-dressing profile')
+    if r0_crown_lead or request.get('neck_dressing') is True or previous.get('neck_dressing') is True:
+        child.update(neck_dressing=True,operator_start_gate='both_elbows',target_gate='collar_at_crown')
+        if r0_crown_lead:
+            child['r0_crown_lead']=True
+        if r0_crown_continue:
+            child.update(r0_crown_continue=True,review_model=SOL_MODEL,review_effort=EFFORT)
+        if r0_continue_with_retreat:
+            child['r0_continue_with_retreat']=True
+        if r0_left_shoulder_view:
+            child['r0_left_shoulder_view']=True
+        if r0_rear_guide:
+            child['r0_rear_guide']=True
+        if r0_wrist_probe:
+            child['r0_wrist_probe']=True
+        if r0_arm_lower:
+            child['r0_arm_lower']=True
+        if r0_approach_and_lower:
+            child['r0_approach_and_lower']=True
+        if approach:
+            child[approach['flag']]=True
+        if autonomous:
+            child.update(r0_autonomous_review=True,review_every_transitions=branches.AUTONOMOUS_REVIEW_TRANSITIONS,
+                         display_step_offset=child['source_checkpoint_step'] if resume else 0,
+                         review_model=SOL_MODEL,review_effort=EFFORT)
+        if request.get('outward_side_regrasp') is True:
+            child['outward_side_regrasp']=True
+        if request.get('clockwise_left_shoulder') is True:
+            child['clockwise_left_shoulder']=True
+        if request.get('open_gripper_orbit') is True:
+            child['open_gripper_orbit']=True
+    child.update(continuation_method=method, parent_run_id=previous_id)
+    if r0_crown_continue or autonomous or (previous.get('model')==SOL_MODEL and previous.get('effort')==EFFORT):
+        child.update(model=SOL_MODEL,effort=EFFORT)
+    if automatic:
+        child.update(automatic_source_request=target_id,selection_basis='automatic_capped_terminal')
+    else:
+        child.update(operator_source_request=target_id,
+                     selection_basis='operator_resumed_terminal' if resume else 'operator_selected_source')
+    history='automatic_branch_sources' if automatic else 'operator_branch_sources'
+    selection=dict(
+        branch_round=child['branch_round'], at=stamp(), runs=[target_id],
+        prior_runs=[previous_id], sources=[relative.as_posix()],
+        source_identities=[child['source_identity_sha256']])
+    if r0_crown_lead:
+        selection['r0_crown_lead']=True
+    if r0_crown_continue:
+        selection['r0_crown_continue']=True
+    if r0_continue_with_retreat:
+        selection['r0_continue_with_retreat']=True
+    if r0_left_shoulder_view:
+        selection['r0_left_shoulder_view']=True
+    if r0_rear_guide:
+        selection['r0_rear_guide']=True
+    if r0_wrist_probe:
+        selection['r0_wrist_probe']=True
+    if r0_arm_lower:
+        selection['r0_arm_lower']=True
+    if r0_approach_and_lower:
+        selection['r0_approach_and_lower']=True
+    if approach:
+        selection[approach['flag']]=True
+        selection['prior_zero_motion_report_sha256']=restart_report_hash
+    if autonomous:
+        selection.update(r0_autonomous_review=True,display_step_offset=child['display_step_offset'])
+    if child.get('source_r1_orbit_view') is True:
+        selection['source_r1_orbit_view']=True
+    if guided:
+        selection['prior_terminal_sha256']=terminal_slot['sha256']
+    if same_source:
+        selection['retry_report_sha256']=retry_report_hash
+    data.setdefault(history, []).append(selection)
+    return child
 
 
 def run_id(demo, attempt):
@@ -232,11 +647,55 @@ def launch(row, history, gpu):
                '--output', str(folder), '--method', row['continuation_method']]
         if row.get('branch_source'):
             cmd += ['--lane', row['lane'], '--branch-source', str(OUT / row['branch_source'])]
+            if row.get('operator_guidance'):
+                cmd += ['--operator-guidance', row['operator_guidance']]
+            if row.get('align_grippers'):
+                cmd += ['--align-grippers']
+            if row.get('shoulder_sequence'):
+                cmd += ['--shoulder-sequence']
+            if row.get('left_stripe'):
+                cmd += ['--left-stripe', str(row['left_stripe'])]
+            if row.get('neck_dressing'):
+                cmd += ['--neck-dressing']
+            if row.get('r0_crown_lead'):
+                cmd += ['--r0-crown-lead']
+            if row.get('r0_crown_continue'):
+                cmd += ['--r0-crown-continue']
+            if row.get('r0_continue_with_retreat'):
+                cmd += ['--r0-continue-with-retreat']
+            if row.get('r0_left_shoulder_view'):
+                cmd += ['--r0-left-shoulder-view']
+            if row.get('r0_rear_guide'):
+                cmd += ['--r0-rear-guide']
+            if row.get('r0_wrist_probe'):
+                cmd += ['--r0-wrist-probe']
+            if row.get('r0_arm_lower'):
+                cmd += ['--r0-arm-lower']
+            if row.get('r0_approach_and_lower'):
+                cmd += ['--r0-approach-and-lower']
+            if row.get('r0_autonomous_review'):
+                cmd += ['--r0-autonomous-review']
+            for flag in branches.APPROACH_PROFILE_FLAGS:
+                if row.get(flag):
+                    cmd.append('--'+flag.replace('_','-'))
+            if row.get('outward_side_regrasp'):
+                cmd += ['--outward-side-regrasp']
+            if row.get('clockwise_left_shoulder'):
+                cmd += ['--clockwise-left-shoulder']
+            if row.get('open_gripper_orbit'):
+                cmd += ['--open-gripper-orbit']
+            sol_demos = os.environ.get('PHYRC_ATLAS_SOL_ULTRA_DEMOS', '').split(',')
+            if (str(row['demo']) in sol_demos or row.get('model')==SOL_MODEL or row.get('r0_crown_continue')
+                    or row.get('selection_basis')=='automatic_capped_terminal'):
+                cmd += ['--action-model', SOL_MODEL]
+                row.update(model=SOL_MODEL, effort=EFFORT)
         else:
             cmd += ['--parent', str(OUT / row['source_report'])]
         (spec / 'task.txt').write_text(f"{row.get('source_kind', 'snapshot')} {row['source_run']} "
                                       f"at {row['source_checkpoint_step']}; {row['continuation_method']}.\n")
         env = dict(os.environ, PYTHONPATH='.:src/PhyRC_Sim')
+        if row.get('r0_crown_continue') or row.get('r0_autonomous_review'):
+            env['PHYRC_ATLAS_REVIEW_MODEL']=SOL_MODEL
         with (spec / 'client.log').open('xb') as log:
             child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                      stderr=subprocess.STDOUT, start_new_session=True)
@@ -268,7 +727,7 @@ def launch(row, history, gpu):
            '--actor-backend', 'exec', '--plan-size', '1', '--seed', str(row['seed']), '--camera-briefing',
            '--named-actions', '--wrist-depth-panel', '--segment-review-dir', 'output/segment-review',
            '--segment-decisions', '4', '--segment-steps', '80', '--post-action-settle-steps', '0',
-           '--max-steps', str(TRIAL_BUDGET), '--model-timeout', '180', '--checkpoint-step', 'finish',
+           '--max-steps', str(TRIAL_BUDGET), '--model-timeout', '240', '--checkpoint-step', 'finish',
            '--gpt-task-prompt', str(spec / 'task.txt'), '--atlas-goal', row['goal']]
     with (spec / 'client.log').open('xb') as log:
         child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -367,6 +826,8 @@ def public_branch_row(row):
     public = dict(row)
     public.pop('verified_end_source', None)
     public.pop('branch_source', None)
+    if row.get('r0_autonomous_review') and type(row.get('step')) is int:
+        public['display_step']=row['display_step_offset']+row['step']
     if row['status'] in ('closed', 'waiting_peer', 'waiting_source', 'goal_reached'):
         public['end_source_promoted'] = row.get('end_source_promoted') is True
     return public
@@ -388,6 +849,7 @@ def project_continuation(row):
     frame, version = media(panel, LIVE / f"{row['lane']}.jpg", f"{row['run_id']}-{tag}")
     info = dict(row, step=step, frame=frame, frame_version=version, clip=None, clip_version=None,
                 score=None, prefix_step=prefix_step, activity=state.get('activity'), stage=state.get('verified_stage'),
+                activity_since=state.get('activity_since'),
                 verified_stage=state.get('verified_stage'), updated_at=state.get('updated_at') or row['updated_at'],
                 diagnostic=state.get('diagnostic'), actor_calls=state.get('actor_calls', state.get('decision_count', 0)),
                 plan='검증된 자세 복원 · 다음 착의 단계 연습', stop_conditions='다음 단계 정착 · 지지 이탈 · 판독 불확실 · 연습 예산 소진')
@@ -396,6 +858,8 @@ def project_continuation(row):
         info['activity'] = state.get('activity') or state.get('status')
     if row.get('branch_round'):
         info.update(branch_review_fields(state))
+        info.update({key: state[key] for key in ('review_model', 'review_effort', 'last_actor_wall_s',
+                    'last_dispatch_wall_s', 'last_reviewer_wall_s', 'ended_at') if state.get(key) is not None})
         info['target_gate'] = state.get('target_gate') or row.get('target_gate')
         draw_policy=state.get('draw_plan_review')
         starting_draw=(row['status'] in ('queued','starting','running') and not draw_policy
@@ -405,20 +869,89 @@ def project_continuation(row):
             info['stop_conditions']=('최소 당김 구간 70전이 · 안전한 전진은 계속 · 지지 이탈이나 위험 확인, '
                                      '70전이 이후 서로 다른 방향에서 정체되고 안전한 대안이 없을 때, '
                                      '양 팔꿈치 정착, 운영자 중지 또는 기술 중단')
-            if state.get('plan_hold'):
-                info['plan_hold']=state['plan_hold']
-                if state.get('activity') in ('waiting_plan_review','plan_reassessment'):
-                    info['observation']=state['plan_hold'].get('evidence') or '현재 자세를 유지하고 원본 화면을 독립적으로 다시 판독 중'
-                    info['next_plan']='같은 장면에서 안전한 다음 당김을 확인한 뒤 재개'
+        if state.get('plan_hold'):
+            info['plan_hold']=state['plan_hold']
+            if state.get('activity') in ('waiting_plan_review','plan_reassessment'):
+                info['observation']=state['plan_hold'].get('evidence') or '현재 자세를 유지하고 원본 화면을 확인 중'
+                info['next_plan']='같은 자세에서 피드백을 확인한 뒤 재개'
         info['plan'] = (f"원본 {row['source_checkpoint_step']}전이까지 행동 재생 후 분기"
                         if row['source_kind'] == 'seed_prefix' else f"물리 슬롯 {row['source_checkpoint_step']}전이 복원 후 분기")
         if row.get('continuity_source'):
             info['plan']=f"{row['source_run']}의 마지막 물리 슬롯 {row['source_checkpoint_step']}전이 복원 · 양쪽 지지 확인 후 계속"
+        if row.get('neck_dressing'):
+            info.update(plan='한 로봇씩 노란 밑단 중앙 옆으로 재파지한 뒤 실제 목둘레를 머리 위로 넘기기',
+                        stop_conditions='50전이마다 판독·물리 슬롯 저장 · 이상 발생 시 지정 슬롯에서 재시작')
+            if row.get('r0_crown_lead'):
+                info.update(plan='R1 집게 개방·짧은 후퇴와 R0 상승을 맞춘 뒤 R0가 기존 파지로 목둘레 넘기기',
+                            stop_conditions='50전이마다 판독·물리 슬롯 저장 · 피드백이 필요하면 같은 자세에서 대기')
+            if row.get('r0_crown_continue'):
+                info.update(r0_crown_continue=True,plan='R1은 열린 채 고정 · R0가 복원된 옷감을 잡고 앞·위로 계속 이동')
+            if row.get('r0_continue_with_retreat'):
+                info.update(r0_continue_with_retreat=True,plan='R0가 옷감을 잡고 앞·위로 이동 · R1은 집게를 연 채 동시에 바깥으로 후퇴')
+            if row.get('r0_left_shoulder_view'):
+                info.update(r0_left_shoulder_view=True,plan='R0는 옷감을 잡고 착의를 계속 · R1은 착용자 왼쪽 어깨 바깥으로 이동해 시야 확보')
+            if row.get('r0_rear_guide'):
+                info.update(r0_rear_guide=True,plan='R1은 집게를 연 채 고정 · R0가 옷감을 잡고 착용자 등 뒤로 돌아 정수리 뒤쪽으로 안내')
+            if row.get('r0_wrist_probe'):
+                info.update(r0_wrist_probe=True,plan='R1은 집게를 연 채 고정 · R0는 잡은 옷감을 놓지 않고 손목 각도를 조금 바꿔 옷감이 따라오는지 확인')
+            if row.get('r0_arm_lower'):
+                info.update(r0_arm_lower=True,plan='R1은 집게를 연 채 고정 · R0는 옷감을 잡은 채 손목 각도를 유지하고 팔 높이를 조금 낮춰 확인')
+            if row.get('r0_approach_and_lower'):
+                info.update(r0_approach_and_lower=True,plan='R1은 집게를 연 채 고정 · R0는 같은 옷감 파지로 조금 접근한 뒤 팔 높이를 낮춰 확인')
+            if row.get('r0_verified_approach'):
+                info['plan']='검증한 이동 경로를 확인한 뒤 R0가 같은 옷감 파지로 짧게 접근하고 팔 높이를 낮춰 확인'
+            if row.get('r1_view_before_r0_approach'):
+                info['plan']='R0가 옷감을 잡은 채 대기 · R1은 열린 집게로 옆 시야를 확보한 뒤 R0 접근과 팔 낮추기 확인'
+            if row.get('r0_autonomous_review'):
+                cadence=row['review_every_transitions']
+                offset=row['display_step_offset']
+                info.update(display_step_offset=offset,review_every_transitions=cadence,
+                            next_review_display_step=state.get('next_review_display_step',offset+cadence-offset%cadence),
+                            stop_conditions=f'누적 {cadence}전이마다 독립 판독·물리 슬롯 저장 · 안전한 경로가 있으면 자동 진행')
+                if row.get('source_r1_orbit_view') is True:
+                    info['plan']='R0 파지를 유지하며 R1을 왼쪽으로 옮겨 R0 쪽 시야 확보 · 이후 시계 방향 후방 이동 재개'
+                elif row.get('source_guidance_phase')==branches.BLUE_HEM_REGRASP_PHASE:
+                    info['plan']='R0 파지 유지 · R1이 파란 옷단에 접근하고 파지를 확인한 뒤 양쪽 착의'
+                elif row.get('source_guidance_phase')==branches.LEFT_FRONT_REGRASP_PHASE:
+                    info['plan']='R1이 시계 방향으로 이동해 착용자 왼팔 앞 시야 확보 · 파란 옷단 파지 확인 후 왼쪽 어깨로 유도'
+                elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
+                    motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
+                    info['plan']=f'누적 {offset}전이에서 재개 · {motion}' if offset else motion
+                elif offset:
+                    info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
+                elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
+                    info['plan']='같은 천 파지를 유지하며 의자 바깥을 따라 시계 방향으로 착용자 등 뒤로 이동'
+            if state.get('neck_dressing_phase'):
+                info['neck_dressing_phase']=state['neck_dressing_phase']
         if prefix and not (folder / 'frames/000000.jpg').is_file():
             info.update(activity=f"원본 행동 재생 {prefix_step}/{row['source_checkpoint_step']}", status=row['status'])
             if frame and row['status'] in ('running', 'starting'):
                 info['status'] = 'running'
+        notice = continuation_notice(folder, state)
+        if notice:
+            info['reason'] = notice
     return public_branch_row(info)
+
+
+def continuation_notice(folder, state):
+    reason = state.get('closure_reason')
+    if reason=='operator_transition_limit':
+        return '시연 최대 전이 수 도달 · 정착 자세에서 시연 종료'
+    if reason in ('gripper_alignment_no_safe_path', 'gripper_alignment_declined',
+                  'gripper_alignment_support_unconfirmed', 'mechanical_limit_no_alternative',
+                  'independent_no_safe_path','restore_no_confirmed_direction'):
+        return '다음 동작 확정 불가 · 이동 방향 또는 천 지지를 확인하지 못해 종료 · 피드백 대기'
+    if state.get('activity') == 'replanning_on_same_frame':
+        return '다음 동작 확정 불가 · 새 움직임 없이 현재 화면에서 재검토 중'
+    if state.get('activity') in ('waiting_plan_review', 'plan_reassessment') and state.get('plan_hold'):
+        if state.get('r0_crown_lead') and state['activity']=='waiting_plan_review':
+            return '다음 동작 확인 대기 · 현재 시연을 열어 둔 채 사용자 피드백 대기'
+        return '다음 동작 확인 대기 · 현재 자세에서 별도 판독 중'
+    if state.get('status') == 'error':
+        error = read(folder / 'report.json').get('error') or ''
+        if 'inference timed out' in error:
+            return '모델 응답 시간 초과 · 다음 동작 보류 · 피드백 대기'
+    return None
 
 
 def project(row):
@@ -1066,6 +1599,8 @@ def main():
     parser.add_argument('--feedback', nargs=2, metavar=('LANE', 'DIRECTION'),
                         help='Resume a held lane with public-camera guidance')
     migration = parser.add_mutually_exclusive_group()
+    migration.add_argument('--lower-r0-arm', choices=SIDES, metavar='LANE',
+                           help='Request a bounded R0 lift decrease at a held G5 frame')
     migration.add_argument('--drain', action='store_true', help='Gracefully close and validate both lanes, waiting for completion')
     migration.add_argument('--next-pair', action='store_true', help='Prepare the matched Atlas 3/4 pair once after a full drain; stop supervisor first')
     migration.add_argument('--activate-recovery', action='store_true', help='Release legacy routine feedback waits under the new policy; stop supervisor first')
@@ -1080,6 +1615,8 @@ def main():
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
                            help='Prefer this independently validated source once for a future right segment')
     args = parser.parse_args()
+    if args.lower_r0_arm and args.feedback:
+        parser.error('--lower-r0-arm and --feedback each send one instruction')
     os.umask(0o027)
     ATLAS.mkdir(parents=True, exist_ok=True)
     LIVE.mkdir(parents=True, exist_ok=True)
@@ -1201,8 +1738,13 @@ def main():
                                duration_minutes=None,deadline_at=None,resume_from=window['id']))
         DRAIN.unlink(missing_ok=True)
         return
-    if args.feedback:
-        side, direction = args.feedback
+    if args.feedback or args.lower_r0_arm:
+        if args.lower_r0_arm:
+            from participant.ops.atlas_plan_hold import ARM_LOWER_FEEDBACK
+
+            side, direction = args.lower_r0_arm, ARM_LOWER_FEEDBACK
+        else:
+            side, direction = args.feedback
         if side not in SIDES or not direction.strip() or len(direction) > 1500:
             parser.error('Specify left/right and a short public-camera instruction.')
         try:
@@ -1210,6 +1752,23 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
         row = next(r for r in read(LEDGER)['lanes'] if r['lane'] == side)
+        if row.get('r0_crown_lead') and row.get('start_mode') == 'checkpoint':
+            from participant.ops import atlas_visual_feedback
+
+            report=read(OUT/'atlas-continuations'/row['run_id']/'report.json')
+            hold=report.get('plan_hold') or {}
+            if (report.get('activity')!='waiting_plan_review' or hold.get('status')!='waiting'
+                    or hold.get('step')!=report.get('acknowledged_steps') or not hold.get('frame_sha256')
+                    or not alive(row)):
+                parser.error('This G5 lane does not have a live frame awaiting operator feedback')
+            try:
+                atlas_visual_feedback.record(OUT,row['run_id'],hold['step'],'suffix',direction.strip(),
+                                             expected_frame_sha256=hold['frame_sha256'])
+            except (OSError,ValueError) as exc:
+                parser.error(str(exc))
+            return
+        if args.lower_r0_arm:
+            parser.error('R0 arm lowering requires a live G5 checkpoint lane awaiting operator feedback')
         key = f'guide-{time.time_ns()}-{uuid.uuid4().hex[:8]}'
         write(ATLAS / f'{side}-feedback-{key}.json', {'id': key, 'run_id': row['run_id'], 'direction': direction.strip()})
         return
@@ -1243,10 +1802,37 @@ def main():
     while True:
         before = json.dumps(data)
         states = []
+        hold = launch_hold() or {}
+        if hold.get('reason') == FEEDBACK_HOLD_REASON and hold.get('independent_lanes') is True:
+            data['independent_lanes'] = True
+        independent = data.get('independent_lanes') is True
+        requests = hold.get('lane_requests')
+        requests = requests if isinstance(requests, dict) else {}
         for i, row in enumerate(data['lanes']):
             # Projection/verification of one lane can span the deadline for the other.
             update_window(data)
             draining = DRAIN.exists()
+            if independent and not draining and hold.get('reason') == FEEDBACK_HOLD_REASON:
+                request=requests.get(row['lane'])
+                if not isinstance(request,dict) or not (
+                        request.get('after_run')==row['run_id'] or row['status']=='queued'
+                        and request.get('after_run')==row.get('parent_run_id') and request.get('run_id')==row['run_id']):
+                    request=None
+                automatic=request is None
+                try:
+                    if automatic and data.get('collection_window',{}).get('status')=='running':
+                        request=automatic_lane_request(data,row,hold)
+                    child=stage_independent_lane(data,row,request,automatic=automatic) if request else row
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    if automatic:
+                        row['automatic_handoff_error']=str(exc)
+                        row['reason']=f'종료 슬롯 자동 승계 확인 실패 ({exc})'
+                    else:
+                        row['reason']=f'사용자 지정 출발점 확인 실패 ({exc})'
+                else:
+                    if child is not row:
+                        data['lanes'][i] = row = child
+                        write(LEDGER, data)
             rid = row['run_id']
             if not draining:
                 if row['status'] == 'waiting_source' and (OUT / row['branch_source']).is_file():
@@ -1263,14 +1849,14 @@ def main():
                 pid = next((int(p.name) for p in Path('/proc').glob('[0-9]*')
                             if alive(dict(row, pid=int(p.name)))), None)
                 row.update(status='starting', pid=pid)
-            if (row['status'] == 'queued' and not draining and not (ATLAS / 'defer-launch').exists()
+            if (row['status'] == 'queued' and not draining and independent_lane_launch_allowed(row,data['completed'],independent)
                     and continuation_ready(row, data['completed'])):
                 if shutil.disk_usage(OUT).free < 15 * 1024**3:
                     row.update(status='technical_hold', reason='저장 공간 15 GiB 미만')
                 else:
                     update_window(data)
                     draining = DRAIN.exists()
-                    if not draining:
+                    if not draining and independent_lane_launch_allowed(row,data['completed'],independent):
                         start_window(data, rid)
                         write(LEDGER, data)
                         children[rid] = launch(row, data['completed'], gpu)
@@ -1294,12 +1880,12 @@ def main():
                     refresh_skills(data)
                 if row.get('branch_round'):
                     alternate=None
-                    if row.get('source_restore_rejected') and not draining:
+                    if row.get('source_restore_rejected') and not draining and not independent:
                         from participant.ops.atlas_branch_source import read_source
                         alternate=branches.retry_failed_start(data,row,OUT,fresh,read_source,stamp)
                     if alternate is not None:
                         data['lanes'][i]=alternate
-                    elif groups.technical_only(row) and not draining:
+                    elif groups.technical_only(row) and not draining and not independent:
                         new = branches.retry(row, run_id, stamp, time.time())
                         data['lanes'][i] = new
                     else:
@@ -1309,8 +1895,11 @@ def main():
                     prepare_queued(data, data['lanes'][i])
                 write(LEDGER, data)
                 info = project(data['lanes'][i])
+            if independent and info['status'] == 'waiting_peer':
+                info = dict(info, status='feedback_requested',
+                            reason=info.get('reason') or '이 레인의 다음 출발점에 대한 사용자 피드백 대기')
             states.append(info)
-        if (not DRAIN.exists() and data.get('group_protocol') == groups.PAIRED_PROTOCOL
+        if (not independent and not DRAIN.exists() and data.get('group_protocol') == groups.PAIRED_PROTOCOL
                 and all(r['status'] == 'waiting_peer' for r in data['lanes'])):
             from participant.ops.atlas_branch_source import read_source
             branches.advance(data, OUT, fresh, read_source, stamp)

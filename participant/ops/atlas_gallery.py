@@ -19,10 +19,12 @@ import tempfile
 
 if __package__:
     from . import atlas_terminal_record as terminal
-    from .atlas_groups import technical_only
+    from .atlas_groups import PAIRED_GROUPS, technical_only
+    from .atlas_media import FIRST_WIDE_OVERVIEW_DEMO, WIDE_OVERVIEW_SIZE
 else:
     import atlas_terminal_record as terminal
-    from atlas_groups import technical_only
+    from atlas_groups import PAIRED_GROUPS, technical_only
+    from atlas_media import FIRST_WIDE_OVERVIEW_DEMO, WIDE_OVERVIEW_SIZE
 
 
 RUN_ID = re.compile(r'atlas-demo([0-9]{4,})-a([0-9]{2,})')
@@ -58,7 +60,7 @@ REASONS = {
 }
 FPS = 20
 SIZE = (768, 552)
-GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branch_round', 'source_kind',
+GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branch_round', 'source_kind', 'periodic_source',
                 'continuity_source','selection_basis',
                 'source_run', 'source_continuation_run', 'source_gate', 'source_checkpoint_step', 'source_slot_sha256',
                 'historical_source_run', 'historical_prefix_steps',
@@ -66,15 +68,15 @@ GROUP_FIELDS = ('group_id', 'display_id', 'lane', 'start_mode', 'bridge', 'branc
                 'garment_entry_levels','garment_entry_states','forearm_motion','white_stripe_progress')
 
 
-def verify_video(path, count):
+def verify_video(path, count, *, size=SIZE):
     """Inspect decoded presentations, including the first and final frame durations."""
     cmd = ['ffprobe', '-v', 'error', '-threads', '1', '-select_streams', 'v:0',
            '-show_entries', 'stream=width,height,time_base:frame=best_effort_timestamp,duration,pkt_duration',
            '-of', 'json', str(path)]
     info = json.loads(subprocess.check_output(cmd))
     stream, = info['streams']
-    if (stream['width'], stream['height']) != SIZE or len(info['frames']) != count:
-        raise ValueError(f'{path.name}: expected {SIZE} and {count} decoded frames')
+    if (stream['width'], stream['height']) != size or len(info['frames']) != count:
+        raise ValueError(f'{path.name}: expected {size} and {count} decoded frames')
     base = Fraction(stream['time_base'])
     for i, frame in enumerate(info['frames']):
         pts = int(frame['best_effort_timestamp'])
@@ -104,8 +106,8 @@ def asset(source, media_dir, run_id, assets):
     return 'media/' + filename
 
 
-def encode_gif(source, gif, frames):
-    verify_video(source, frames)
+def encode_gif(source, gif, frames, *, size=SIZE):
+    verify_video(source, frames, size=size)
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-i', str(source), '-an']
     with tempfile.TemporaryDirectory(dir=gif.parent) as tmp:
         # Two passes avoid queuing decoded frames while estimating the episode palette.
@@ -115,16 +117,16 @@ def encode_gif(source, gif, frames):
         subprocess.run([*cmd, '-i', str(palette), '-filter_complex_threads', '1',
                         '-filter_complex', '[0:v][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle',
                         '-vsync', '0', '-loop', '0', '-final_delay', '5', str(gif)], check=True)
-        verify_video(gif, frames)
+        verify_video(gif, frames, size=size)
 
 
-def export(source, media_dir, rid, frames, assets):
+def export(source, media_dir, rid, frames, assets, *, size=SIZE):
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-i', str(source), '-an']
     with tempfile.TemporaryDirectory(dir=media_dir) as tmp:
         gif, poster = Path(tmp) / 'full.gif', Path(tmp) / 'poster.jpg'
-        encode_gif(source, gif, frames)
+        encode_gif(source, gif, frames, size=size)
         # Display the terminal scene before loading the full animation.
-        subprocess.run([*cmd, '-vf', f"select=eq(n\\,{frames - 1}),scale=384:276",
+        subprocess.run([*cmd, '-vf', f"select=eq(n\\,{frames - 1}),scale={size[0] // 2}:{size[1] // 2}",
                         '-frames:v', '1', '-threads', '1', '-q:v', '3', str(poster)], check=True)
         return asset(gif, media_dir, rid, assets), asset(poster, media_dir, rid, assets)
 
@@ -235,7 +237,8 @@ def summary(row, rid):
     if checkpoint and row.get('source_kind') == 'recorded_terminal':
         parent = RUN_ID.fullmatch(row.get('source_run') or '')
         basis = '종료 지점 승계' if row.get('continuity_source') else '운영자 지정'
-        start.append((f'{int(parent[1])}번 ' if parent else '') + '원본 종료 슬롯 · ' + basis)
+        title = '주기 저장 슬롯' if row.get('periodic_source') else '원본 종료 슬롯'
+        start.append((f'{int(parent[1])}번 ' if parent else '') + title + ' · ' + basis)
         if parent and type(row.get('source_checkpoint_step')) is int:
             start.append(f"{parent[0]} · {row['source_checkpoint_step']}전이")
     elif checkpoint and row.get('source_kind') == 'reconstructed_terminal':
@@ -278,7 +281,7 @@ def summary(row, rid):
     record = dict(id=rid, start=' · '.join(start), end=REASONS.get(reason, reason or '종료 사유 미기록'),
                   elapsedSeconds=elapsed, first=first, last=last, score=score if score_valid else None,
                   scoreValid=score_valid, success=row.get('dressing_success') if score_valid else None)
-    if row.get('group_id') in ('G2', 'G3'):
+    if row.get('group_id') in ('G2', *PAIRED_GROUPS):
         for key in GROUP_FIELDS:
             if key not in ('garment_entry_levels','garment_entry_states','forearm_motion','white_stripe_progress') and row.get(key) is not None:
                 record[key] = row[key]
@@ -289,7 +292,7 @@ def summary(row, rid):
             record['wrist_levels'] = row['diagnostic']['wrist_levels']
         if row.get('group_id') == 'G3' and re.fullmatch(r'G3-[FC]\d+', row.get('display_id', '')):
             record.update(group_id='G2', display_id=f'G2-{int(RUN_ID.fullmatch(rid)[1]):03d}')
-    if record.get('group_id') == 'G3' and row.get('branch_round'):
+    if record.get('group_id') in PAIRED_GROUPS and row.get('branch_round'):
         stripes = white_stripes(row.get('diagnostic')) or white_stripes(row)
         if stripes:
             record['white_stripe_progress'] = stripes
@@ -336,9 +339,10 @@ def retractable_start(entry):
 def video_fields(entry, source, dest, assets):
     rid = entry['id']
     count = entry['last'] - entry['first'] + 1
+    size = WIDE_OVERVIEW_SIZE if int(RUN_ID.fullmatch(rid)[1]) >= FIRST_WIDE_OVERVIEW_DEMO else SIZE
     print(f'{rid}: checking and encoding {count} frames', flush=True)
-    gif, poster = export(source, dest, rid, count, assets)
-    return dict(gif=gif, mp4=f'/live/runs/{rid}.mp4', width=SIZE[0], height=SIZE[1],
+    gif, poster = export(source, dest, rid, count, assets, size=size)
+    return dict(gif=gif, mp4=f'/live/runs/{rid}.mp4', width=size[0], height=size[1],
                 frames=count, poster=poster)
 
 

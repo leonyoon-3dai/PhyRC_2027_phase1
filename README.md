@@ -41,13 +41,15 @@
 
 ## Dressing Atlas collection
 
-G1 preserves Pilot 1–45. G2 contains all Atlas runs completed before the December 1 paired restart, including the earlier fresh and checkpoint attempts. G3 numbers each new pair by round and lane. In round 001, the left lane replays Atlas 26 from reset through transition 239 and the right lane restores its transition 203 physics slot. New actions start at local step zero. Each lane keeps its verified endpoint when both advance. If only one advances, both inherit that endpoint. If neither advances, both retry their respective sources. [December 1 experiment log (한국어)](docs/active/20261201-atlas-review.ko.md)
+**December 2, 2026.** G4 covers Atlas 71–78. G5 starts at Atlas 79 and runs through Atlas 106 in this review. Atlas 105 and 106 each closed with 160 new transitions and passed full capture QC. R0 retained the same fold in both runs. R1 stayed open while the cloth and raised arm obscured the planned route. The next collection awaits operator review and approval. [December 2 closeout and proposed next trials (한국어)](docs/active/20261202-atlas-review.ko.md)
+
+G1 preserves Pilot 1–45. G2 contains Atlas runs completed before the December 1 paired restart, including the earlier fresh and checkpoint attempts. G3 covered Atlas 33–70 and numbered each pair by round and lane. In round 001, the left lane replayed Atlas 26 from reset through transition 239 and the right lane restored its transition 203 physics slot. New actions started at local step zero. Each lane kept its verified endpoint when both advanced. If only one advanced, both inherited that endpoint. If neither advanced, both retried their respective sources. [December 1 experiment log (한국어)](docs/active/20261201-atlas-review.ko.md)
 
 The November 30 collection closed with 23 validated fresh-start demonstrations. Twelve earned 5/50 for pickup. None earned first-sleeve passage. The review records where wrist entry failed, which grasp and transport skills remained effective on reuse, and what to test after operator review. [November 30 experiment review (한국어)](docs/active/20261130-atlas-review.ko.md)
 
 The owner-only observatory keeps the full five-camera GIFs available when the GPU host is off. Its control-room guide links the downloadable offline gallery and the clean-server recovery instructions. [Control room](docs/active/atlas-mobile.ko.md) · [Completed demonstrations](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
 
-The running collector carries camera feedback into the next attempt. Its learning audit traces what reaches the next actor, which states can be restored, and whether time to pickup has improved. [Cross-episode learning audit](docs/active/atlas-rapid-review.ko.md#atlas-learning-audit)
+During collection, the collector carries camera feedback into the next attempt. Its learning audit traces what reaches the next actor, which states can be restored, and whether time to pickup has improved. [Cross-episode learning audit](docs/active/atlas-rapid-review.ko.md#atlas-learning-audit)
 
 **November 30 checkpoint.** Atlas 11 recovered bilateral support on a second starting layout at step 109. Review of the applied actions showed that some earlier grip checks accepted a jaw closure before the cloth was tested under load. The proposed comparison holds the grasp test constant and varies the length of the first transport segment. [Run evidence and proposed comparison](docs/active/atlas-rapid-review.ko.md#atlas-evidence-20261130)
 
@@ -58,7 +60,7 @@ The running collector carries camera feedback into the next attempt. Its learnin
 
 All six captures passed validation; each scored 0/50. Of 14 independent contact checks, 12 were inconclusive and two confirmed retained grips. Both confirmations occurred in Atlas 7. In Atlas 5 and 7, the actor proposed a new test on the final observation, but the old stall rule closed the episode before that action was dispatched.
 
-From Atlas 9 onward, a failed contact check, a slip, or the stall threshold opens time for a correction, a physical retest and a settled observation. The independent reviewer, run budget and target for both wrists and elbows remain in use. When a lane finishes normally or exhausts recovery, its next fresh episode starts automatically. Operator feedback can still change the next action. [Collection procedure](docs/active/atlas-rapid-review.ko.md#atlas-910)
+Beginning with Atlas 9, the recovery rule allowed time for a correction, a physical retest and a settled observation after a failed contact check, a slip, or the stall threshold. The independent reviewer, run budget and target for both wrists and elbows stayed in use. At that stage, a lane started its next fresh episode automatically after a normal finish or after exhausting recovery. Operator feedback could change its next action. [Collection procedure at the time](docs/active/atlas-rapid-review.ko.md#atlas-910)
 
 </details>
 
@@ -79,7 +81,7 @@ The first pair closed at a safe action boundary on November 30. Both fresh reset
 
 **Initial decision rule for Atlas 3–8.** Both runs started from verified seed 43 and use GPT-6.2-Astra Ultra, the same wrist-then-elbow target and a 320-transition budget. A separate visual reviewer sees the predeclared prediction and the public before, action-end and settled views, without the actor’s conclusion. Unverified grasps or occluded wrists do not promote the stage. Two unsuccessful probes at the same gate trigger a one-variable recovery. A third unsuccessful probe closes the run. A separate cutoff closes the run after six nonadvancing decisions, or four minutes with at least two nonadvancing decisions. Record the actual seed, last supported landmark, stop reason, review latency, official components and QC before adopting a method. [Experiment details and limitations](docs/active/atlas-rapid-review.ko.md)
 
-**What comes next.** Keep verified support while testing the other hand. Reproduce bilateral wrist and elbow coverage from three distinct verified starts before moving the collection target to the neck, both shoulders and a 50-point finish. The 3/4 pair tests the cost and reliability of a grasp check. A single pair cannot establish a success rate. [Collection and restore](docs/active/atlas-server.ko.md)
+**Atlas 3–4 follow-up plan.** Keep verified support while testing the other hand. Reproduce bilateral wrist and elbow coverage from three distinct verified starts before moving the collection target to the neck, both shoulders and a 50-point finish. The 3/4 pair tested the cost and reliability of a grasp check. A single pair cannot establish a success rate. [Collection and restore](docs/active/atlas-server.ko.md)
 
 </details>
 

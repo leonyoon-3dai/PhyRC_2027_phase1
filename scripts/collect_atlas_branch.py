@@ -64,15 +64,27 @@ def terminal_operator(base,folder):
     return TerminalOperator
 
 
+def uncapped_environment(base):
+    class UncappedEnvironment(base):
+        def step(self,action):
+            # Keep the stock environment's truncation boundary ahead of the next action.
+            self.max_episode_steps=max(self.max_episode_steps,self._step_id+2)
+            return super().step(action)
+    return UncappedEnvironment
+
+
 def main():
     parser=argparse.ArgumentParser(add_help=False)
     parser.add_argument('--branch-prefix-source',type=Path)
     parser.add_argument('--branch-prefix-folder',type=Path)
     parser.add_argument('--branch-terminal-folder',type=Path)
+    parser.add_argument('--branch-uncapped',action='store_true')
     args,rest=parser.parse_known_args()
     sys.argv[:]=[sys.argv[0],*rest]
     from Policy import environment
     import collect_operator
+    if args.branch_uncapped and not args.branch_terminal_folder:
+        raise ValueError('Uncapped monitoring requires a branch terminal recorder')
     if args.branch_terminal_folder:
         from participant.collection import boundary
         folder=args.branch_terminal_folder
@@ -94,6 +106,8 @@ def main():
                 initial,info=super().reset(seed=seed,options=options)
                 return replay(self,initial,actions,args.branch_prefix_folder),info
         environment.DressingEnv=PrefixEnvironment
+    if args.branch_uncapped:
+        environment.DressingEnv=uncapped_environment(environment.DressingEnv)
     collect_operator.main()
 
 

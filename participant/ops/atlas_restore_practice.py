@@ -266,9 +266,9 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
     else:
         prompt_option = ['--prompt', prompt]
     entry = '/scripts/collect_atlas_branch.py' if prefix or terminal else '/scripts/collect_operator.py'
-    # Paired control may need two independent 180s reads followed by a 180s actor turn and one correction.
+    # Paired control may need two independent 240s reads followed by a 240s actor turn and one correction.
     # Leave 180s for provisioning and serialization inside the simulator's zero-physics waiting interval.
-    input_timeout = 900 if terminal else 420
+    input_timeout = 1200 if terminal else 420
     command = ['./run.sh', 'python', '-X', 'faulthandler', entry,
                '--output', out_path(dest), '--source', 'gpt' if model else 'integration_test', '--source-group', group,
                '--model-id', model or 'trusted-bounded-practice-probe', *prompt_option,
@@ -280,11 +280,14 @@ def simulation(folder, label, group, horizon, options=(), *, guided=False, model
     elif guided:
         command += ['--user-guided']
     with (folder / (label + '-simulator.log')).open('x') as log:
-        sim = Simulator(command, ROOT, log, timeout_s=1800 if prefix else 240)
+        request_timeout = 1800 if prefix else 240
+        # Cold concurrent Isaac lanes can take longer to initialize than a running command.
+        sim = Simulator(command, ROOT, log, timeout_s=600 if terminal and not prefix else request_timeout)
         finished = False
         initialized = False
         try:
             ready = sim.receive()
+            sim.timeout_s = request_timeout
             if ready.get('ready') is not True or sim.observation_step != 0:
                 raise RuntimeError('isolated collector missed its reset acknowledgement')
             initialized = True
@@ -494,10 +497,14 @@ def probe_slot(folder, run, record, evidence, report, *, training=None, source_r
     report['public_frame_sha256'] = {name: sha256(folder / name) for name in names}
 
 
-def make_actor(runtime):
+MODEL_TIMEOUT_S = 240
+REVIEW_MODEL = os.environ.get('PHYRC_ATLAS_REVIEW_MODEL', DEFAULT_MODEL)
+
+
+def make_actor(runtime, *, model=REVIEW_MODEL):
     binary = (ROOT / '.runtime/codex-0.166.0/node_modules/@openai/codex-linux-x64'
               / 'vendor/x86_64-unknown-linux-musl/bin/codex')
-    return Actor(runtime, model=DEFAULT_MODEL, effort='ultra', timeout_s=180, binary_path=binary)
+    return Actor(runtime, model=model, effort='ultra', timeout_s=MODEL_TIMEOUT_S, binary_path=binary)
 
 
 def review_frames(folder, runtime, report):

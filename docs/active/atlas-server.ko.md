@@ -2,6 +2,17 @@
 
 Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 주고 **“Atlas 클린 서버 복원과 검증을 진행하고, 시연은 내 재개 요청을 기다려 주세요”**라고 요청할 수 있습니다. 아래 진입점은 현재 Git checkout의 수집 코드와 비공개 Hugging Face 데이터셋의 고정 revision을 조합합니다. 복원한 두 레인에는 시작 보류 표시가 생깁니다. [GitHub 저장소](https://github.com/leonyoon-3dai/PhyRC_2027_phase1) · [비공개 HF 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
 
+## 12월 2일 마감 복원
+
+12월 2일 마감 리포트와 G4·G5의 정기 체크포인트 경로를 인식하는 최신 Git checkout을 사용합니다. 고정 데이터 revision에는 `drained` 원장, 105·106번의 160전이 종료 슬롯과 원본 HDF5, 각 40전이 정기 슬롯, 103·104번의 200전이 출발 원본이 들어 있습니다. 이 마감에는 새 시연의 예약과 레인별 시작점 승인이 없습니다. [12/2 리포트와 검토안](20261202-atlas-review.ko.md) · [고정 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d313f66c6c1b88d2add00cc0bb42f368b50da361)
+
+```bash
+python3 participant/ops/atlas_clean_server.py restore --data-only --revision d313f66c6c1b88d2add00cc0bb42f368b50da361
+python3 participant/ops/atlas_clean_server.py verify
+```
+
+HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종료 원장과 두 시연의 해시·전이 수를 확인한 뒤 사용자 결정을 기다립니다. 실행 준비용 GPU와 터널을 나중에 구성할 때는 기존 비공개 Site에 새 원본을 연결합니다. 원장, 정기 슬롯, 백업은 Site와 독립적으로 복원할 수 있습니다. [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결)
+
 ## 새 서버에서 실행
 
 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py login`을 실행하면 복원 전에 백업 서비스 계정의 Hugging Face 인증을 준비할 수 있습니다. 브라우저 인증을 선택하거나 터미널의 비공개 입력란에 토큰을 입력합니다. 완료 메시지는 서버에 저장된 인증으로 Atlas 비공개 데이터셋 쓰기 권한까지 확인했을 때 표시됩니다.

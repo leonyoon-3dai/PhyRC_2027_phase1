@@ -15,10 +15,10 @@ from participant.collection import atlas_forearm_draw as forearm
 from participant.collection import atlas_wrist_micro as micro, atlas_wrist_candidates as candidates, named_actions
 from participant.collection.atlas import CAMERAS,GATES
 from participant.collection.checkpoint import sha256,verify_checkpoint
-from participant.collection.codex_actor import ActorError
+from participant.collection.codex_actor import ActorError, SOL_MODEL
 from participant.collection.continuation import load_replay_prefix
 from participant.collection.validate_capture import validate_capture
-from participant.ops import atlas_branch_source as sources, atlas_draw_counts, atlas_gate_practice as gates, atlas_restore_practice as practice
+from participant.ops import atlas_branch_campaign, atlas_branch_source as sources, atlas_draw_counts, atlas_gate_practice as gates, atlas_restore_practice as practice
 
 METHODS={
     'trace_cuff_edge':'Trace the currently clearest actual sleeve opening to its shoulder and the matching fingertips. Select the more accessible side and use the smallest straight insertion with the other support parked.',
@@ -27,8 +27,9 @@ METHODS={
 }
 STAGES=('carried_to_hands','one_wrist','both_wrists','one_elbow','both_elbows','collar_at_crown','neck_through',
         'one_shoulder','both_shoulders',gates.DRESSED)
-# Native recorder capacity bounds one session's resources. Visual assessment governs the physical trial.
+# The stock collector requires a positive native horizon at startup.
 PAIRED_SUFFIX_CAPACITY=39_850
+MAX_DEMO_TRANSITIONS=None
 
 
 def observed_actions(items):
@@ -116,7 +117,9 @@ def preserves(before,after):
     return all(after[s]>=v for s,v in before.items())
 
 
-def check_views(folder,images,stage,target,context,*,comparison=True,continuation_assessment=False):
+def check_views(folder,images,stage,target,context,*,comparison=True,continuation_assessment=False,
+                alignment_sides=(), motion_stages=None):
+    started = time.monotonic()
     views={'type':'array','items':{'type':'string','enum':list(CAMERAS)}}
     flag={'type':'boolean'}
     proof={'level':{'type':'integer','minimum':0,'maximum':3},'correct_sleeve':flag,'two_lips':flag,
@@ -154,8 +157,9 @@ def check_views(folder,images,stage,target,context,*,comparison=True,continuatio
           'distinct holes. For a verification comparison report only the minimum level consistently visible across '
           'all indicated verification panels. For an action trial mark physical_gain only when a real improvement '
           'from before to settled is visible, not a change of camera or cloth projected on the body. source_support '
-          'requires the retained starting support or a directly verified replacement through the corresponding '
-          'body contact, target_attained requires the complete target in at least two views. Explain in Korean. '+
+          'means physical garment support at the pads is retained or visibly replaced. Evaluate it separately '
+          'from sleeve, fingertip and stripe visibility. target_attained requires the complete target in at least '
+          'two views. Explain in Korean. '+
           micro.REVIEW_PROMPT+candidates.GUIDE+garment.REVIEW+forearm.REVIEW)
     if continuation_assessment:
         task+=(' For this continuation assessment only, the current verification panel for preservation of a '
@@ -163,6 +167,18 @@ def check_views(folder,images,stage,target,context,*,comparison=True,continuatio
                'and identity panels are historical comparators and may legitimately show that stripe exposed. '
                'Verify the current coverage from two cameras. Report forearm fractions and stripe change using '
                'the latest action trial before/immediate/settled; diagnose hazards and clearance at the held pose.')
+    if alignment_sides and not motion_stages:
+        task += (' For the requested alignment stage, interpret draw_axis and draw_sign as the first small '
+                 'translation of the working gripper toward its own anatomical arm, before any elbowward draw. '
+                 'Approve a line only if two current cameras identify the arm, offset, translation direction, '
+                 'slack, clearance, and a stationary supported opposite gripper. Only assess these sides for '
+                 'motion: '+', '.join(alignment_sides)+'. Use path_clear=false for unsupported directions. '
+                 'Keep the usual anatomical and support evidence. Do not invent a line from the operator claim.')
+    if motion_stages:
+        task += (' Use these specific current movement goals for draw_axis and draw_sign instead of generic alignment '
+                 'or elbowward movement. Independently verify the signed translation in two views with both grips '
+                 'supported, the other gripper stationary, and clearance to the arm and face. Only approve motion '
+                 'for sides in this list: '+json.dumps(motion_stages,ensure_ascii=False))
     try:
         actor=practice.make_actor(folder)
         reviewer_start_retries=0
@@ -240,7 +256,227 @@ def check_views(folder,images,stage,target,context,*,comparison=True,continuatio
     positions,draw=forearm.assess(r['forearm_evidence'],named,comparison=comparison)
     r.update(forearm_positions=positions,forearm_levels={s:int(v*4) for s,v in positions.items()},
              draw_sides=draw if r['verified_support'] and r['contact_issue']!='loose_support' else [])
+    r['reviewer_wall_s'] = round(time.monotonic() - started, 3)
     return r
+
+
+def support_only_start(source):
+    return (source['kind'] == 'recorded_terminal' and source.get('recheck_terminal_support')
+            and source['source_gate'] == 'carried_to_hands' and not source.get('covered_white_stripes')
+            and all(not any(source.get(key, {}).values()) for key in
+                    ('wrist_levels', 'garment_entry_levels', 'forearm_positions')))
+
+
+def review_start_support(folder, reference, restored, motion_stages):
+    started = time.monotonic()
+    properties = {key: forearm.FIELDS[key] for key in (
+        'views', 'evidence', 'both_pads_support', 'opposite_stable', 'neck_clear', 'tension_lost',
+        'draped_at_wrist', 'path_clear', 'working_robot', 'draw_axis', 'draw_sign')}
+    side_schema = dict(type='object', additionalProperties=False, properties=properties, required=list(properties))
+    fields = dict.fromkeys(forearm.SIDES, side_schema)
+    schema = dict(type='object', additionalProperties=False, properties=fields, required=list(fields))
+    prompt = (
+        'Panel A is the known starting pose. Panel B is the restored pose at local step zero. For each wearer '
+        'side, name at least two camera views and the visible garment fold at the pad. Set both_pads_support '
+        'when both pads visibly carry the same sections of cloth in A and B. Set opposite_stable when the other '
+        'support remains in place. Record any slip, unsafe tension or clearance issue. Assess pad-to-cloth support '
+        'independently of hand contact, wrist insertion, and sleeve passage. The hand may be hidden behind the hem. '
+        'Separately, on B only, name at most one clear straight translation for the working pad on each side '
+        'with the other pad stationary. Infer its axis and sign from the robot and anatomical geometry; use '
+        'path_clear=false, working_robot=-1, draw_axis=unknown and draw_sign=0 if the line is unclear. '
+        'draped_at_wrist means garment over the striped forearm end. Use short Korean evidence sentences. Camera names: '
+        + ', '.join(CAMERAS) + '. Axes are base_forward, base_left, lift or arm_extension.')
+    if motion_stages:
+        prompt += ' Check translation for these operator-selected directions: ' + json.dumps(motion_stages, ensure_ascii=False)
+    actor = practice.make_actor(folder)
+    try:
+        result = actor.invoke(prompt, [reference, restored], schema)
+    finally:
+        actor.close()
+    evidence = result['decision']
+    views = set().union(*(set(side['views']) for side in evidence.values()))
+    support = all(forearm.supported(side, set(CAMERAS)) for side in evidence.values())
+    _, clear = forearm.assess(evidence, views, comparison=True)
+    return dict(review_kind='pad_support', views=sorted(views), source_support=support, verified_support=support,
+                contact_issue='stable' if support else 'uncertain', forearm_evidence=evidence,
+                evidence=' '.join(evidence[side]['evidence'] for side in forearm.SIDES),
+                wrist_levels=dict.fromkeys(micro.SIDES, 0), garment_entry_levels=dict(garment.EMPTY),
+                forearm_positions=dict(forearm.EMPTY), draw_sides=clear if support else [],
+                reviewer_wall_s=round(time.monotonic() - started, 3), reviewer_phase_wall_s=result.get('phase_wall_s'))
+
+
+FAST_SUPPORT_FIELDS = dict(
+    support={'type':'string','enum':['retained','lost','unsafe','unclear']},
+    views=forearm.FIELDS['views'], evidence={'type':'string'})
+FAST_DIRECTION_FIELDS = dict(
+    next_side={'type':'string','enum':['none',*forearm.SIDES]},
+    axis=forearm.FIELDS['draw_axis'], sign=forearm.FIELDS['draw_sign'])
+DRAW_CAMERA_ROLES = ('Use wrist cameras for both pad-to-cloth contacts and slip. Use the overview and head cameras '
+                     'for arm landmarks and clearance from the wearer and chair. ')
+DRAW_GEOMETRY_VIEWS = frozenset(('overview','robot_0_head','robot_1_head'))
+
+
+def _fast_visual_call(folder, panels, prompt, fields, notes):
+    schema=dict(type='object',additionalProperties=False,properties=fields,required=list(fields))
+    if notes:
+        prompt += ' Frame-linked operator sightings are hypotheses to verify visually: '+json.dumps(notes,ensure_ascii=False)
+    actor=practice.make_actor(folder)
+    try:
+        return actor.invoke(prompt,panels,schema)
+    finally:
+        actor.close()
+
+
+def _fast_support_confirmed(decision):
+    views=set(decision['views'])
+    return (len(views)>=2 and views<=set(CAMERAS) and bool(decision['evidence'].strip())
+            and decision['support']=='retained')
+
+
+def _fast_review_proof(decision, *, test_side, elapsed, timing):
+    views=set(decision['views'])
+    grounded=len(views)>=2 and views<=set(CAMERAS) and bool(decision['evidence'].strip())
+    support=_fast_support_confirmed(decision)
+    chosen=decision.get('next_side','none')
+    axis,sign=decision.get('axis','unknown'),decision.get('sign',0)
+    edge=decision.get('edge','unclear')
+    clear=(support and chosen in forearm.SIDES and axis in forearm.AXES and sign in (-1,1))
+    per_side={side:dict(views=sorted(views), evidence=decision['evidence'], both_pads_support=support,
+                        opposite_stable=support, neck_clear=support, tension_lost=decision['support'] in ('lost','unsafe'),
+                        retained_after_settle=support, edge_traced_on_limb=side==test_side and edge!='unclear',
+                        edge_kind='hem' if side==test_side and edge!='unclear' else 'unknown',
+                        working_robot=(1 if side=='left_wrist' else 0) if clear and side==chosen else -1,
+                        draw_axis=axis if clear and side==chosen else 'unknown',
+                        draw_sign=sign if clear and side==chosen else 0)
+              for side in forearm.SIDES}
+    issue={'lost':'slipped_wrist','unsafe':'unsafe'}.get(decision['support'],'uncertain') if grounded else 'uncertain'
+    return dict(review_kind='fast_elbow',views=sorted(views), evidence=decision['evidence'],
+                source_support=support, verified_support=support, contact_issue='stable' if support else issue,
+                forearm_evidence=per_side, draw_sides=[chosen] if clear else [], edge_change=edge,
+                wrist_levels=dict.fromkeys(micro.SIDES,0),garment_entry_levels=dict(garment.EMPTY),
+                forearm_positions=dict(forearm.EMPTY), reviewer_wall_s=round(elapsed,3),reviewer_phase_wall_s=timing)
+
+
+def fast_elbow_review(folder, panels, *, test_side=None, next_side=None, notes=(), anatomical=False, draw_goal='elbow'):
+    started = time.monotonic()
+    fields = dict(**FAST_SUPPORT_FIELDS,
+                  edge={'type':'string','enum':['advanced','unchanged','regressed','unclear']},
+                  **FAST_DIRECTION_FIELDS)
+    prompt = (
+        'Quick independent camera check for an elbowward cloth draw. First panel is reference/before; last '
+        'is current/settled. retained means the same folds still rest in both closed pads, with no slip, '
+        'unsafe tension or collision risk. Name two supporting camera views. Hand and cuff visibility are '
+        'irrelevant to pad support. For the tested arm, advance means the same hem stays closer to the elbow '
+        'relative to a visible stripe after settling. Use unclear if there was no draw or the stripe is hidden. '
+        'On the current panel select one short clear elbowward straight line with the opposite pad stationary '
+        'and both grips maintained. Historical candidates are R1 base_forward -1 on the wearer left and R0 '
+        'base_left +1 on the wearer right. Verify present clearance and direction in two current views, '
+        'including clearance from the body and chair. Accept a different safe axis if visible. If none is '
+        'clear use none/unknown/0. Give one brief Korean evidence sentence. '
+        f'Tested arm: {test_side or "none"}. Prefer the next arm {next_side or "with clearer geometry"}; '
+        'if blocked on that arm, assess the other. Camera names: '+', '.join(CAMERAS)+'.')
+    if anatomical:
+        fields['next_target']={'type':'string','enum':['none','elbow','shoulder']}
+        prompt=(
+            'Compare before and settled panels in order. '+DRAW_CAMERA_ROLES+
+            'Retained means both pads hold the same folds, with no slip, unsafe tension or visible collision. '
+            'For edge, track the same hem on the tested arm against the same fixed white stripe, counted from '
+            f'the wrist. Judge movement toward the {draw_goal} after settling. Ignore changes of angle, slack '
+            'and folds. If the hem or stripe cannot be identified in both panels, use unclear. '
+            'Choose one short signed translation on the settled panel with the other pad stationary. Cite two '
+            'overview/head geometry views for any new line past the wearer and chair. '
+            'Choose elbow by default. Choose shoulder only on the same tested arm if the tracked hem has '
+            'reached the elbow region and two overview/head views show a clear shoulderward line past '
+            'the wearer and chair. Include those geometry views in views, and mention the visible elbow landmark. '
+            'If no line is visible, use none/none/unknown/0 for target/side/axis/sign. Give one brief Korean '
+            f'evidence sentence. Tested arm: {test_side or "none"}. Prefer {next_side or "the clearer arm"} '
+            'for an elbowward test. Camera names: '+', '.join(CAMERAS)+'.')
+    result = _fast_visual_call(folder,panels,prompt,fields,notes)
+    decision=result['decision']
+    if anatomical:
+        goal=decision['next_target']
+        geometry=set(decision['views']) & DRAW_GEOMETRY_VIEWS
+        reached_elbow=(test_side is not None and decision['next_side']==test_side
+                       and decision['edge'] in ('advanced','unchanged'))
+        if len(geometry)<2 or goal=='none' or (goal=='shoulder' and not reached_elbow):
+            decision=dict(decision,next_side='none')
+    proof=_fast_review_proof(decision,test_side=test_side,elapsed=time.monotonic()-started,
+                             timing=result.get('phase_wall_s'))
+    if anatomical:
+        proof['next_draw_goal']=goal if proof['draw_sides'] else None
+    return proof
+
+
+def measured_restore_direction(source):
+    review=source.get('reference_review') or {}
+    applied=review.get('applied_draw') or {}
+    side=review.get('action_side')
+    amount=applied.get('amount')
+    robot=applied.get('robot')
+    axis=applied.get('axis')
+    if (not source.get('source_actions_sha256') or review.get('settled_step')!=source['source_step']
+            or review.get('action_purpose')!=forearm.PURPOSE or not review.get('verified_support')
+            or review.get('contact_issue')!='stable' or review.get('source_anchor_lost')
+            or review.get('edge_change')=='regressed' or applied.get('measured') is not True
+            or side not in forearm.SIDES or robot!=(1 if side=='left_wrist' else 0)
+            or axis not in forearm.AXES or type(amount) not in (int,float) or not 0<abs(amount)<=.1200001):
+        return None
+    direction=dict(side=side,robot=robot,axis=axis,sign=1 if amount>0 else -1)
+    if applied.get('goal')=='shoulder':
+        direction['goal']='shoulder'
+    return direction
+
+
+def fast_restore_review(folder, panels, *, measured_direction=None, notes=(), anatomical=False):
+    started=time.monotonic()
+    prompt=('Compare the reference and restored camera panels in that order. Retained means both closed pads '
+            'still visibly hold the same cloth folds, with no slip, unsafe tension or collision risk. '
+            'Use two named cameras for support and current path clearance. Give one short Korean evidence sentence. '
+            'Camera names: '+', '.join(CAMERAS)+'.')
+    if anatomical:
+        prompt+= ' '+DRAW_CAMERA_ROLES
+    attempts=[]
+    if measured_direction:
+        candidate=(f'R{measured_direction["robot"]} {measured_direction["axis"]} '
+                   f'{measured_direction["sign"]:+d} on the wearer {measured_direction["side"]}')
+        goal=measured_direction.get('goal','elbow')
+        result=_fast_visual_call(folder,panels,prompt+(
+            f' Check only the previously measured line {candidate} toward the {goal}. Mark route clear if a short '
+            'translation leaves the other pad stationary and clears the wearer and chair. Mark blocked if you '
+            'see an obstruction. Mark unclear if the views leave the clearance unresolved.'),
+            dict(**FAST_SUPPORT_FIELDS,route={'type':'string','enum':['clear','blocked','unclear']}),notes)
+        attempts.append(dict(kind='measured',phase_wall_s=result.get('phase_wall_s')))
+        decision=result['decision']
+        support=_fast_support_confirmed(decision)
+        reusable=decision['route']=='clear' or (decision['route']=='unclear' and goal!='shoulder')
+        if not support or reusable:
+            if support and reusable:
+                decision=dict(decision,next_side=measured_direction['side'],axis=measured_direction['axis'],
+                              sign=measured_direction['sign'])
+            proof=_fast_review_proof(decision,test_side=None,elapsed=time.monotonic()-started,
+                                     timing=result.get('phase_wall_s'))
+            if anatomical and proof['draw_sides']:
+                proof['next_draw_goal']=goal
+            return dict(proof,restore_direction_mode='measured',restore_review_attempts=attempts,
+                        measured_route=decision['route'],direction_basis='prior_measured_supported_motion' if support else None)
+        practice.check_window()
+        folder=folder.with_name(folder.name+'-alternative')
+        prompt+=' The previously measured line '+candidate+' lacks current clearance. Choose a different line.'
+    result=_fast_visual_call(folder,panels,prompt+(
+        ' On the restored panel choose one short clear elbowward straight line with the other pad stationary '
+        'and clearance from the wearer and chair. If there is no clear line use none/unknown/0.'
+        +(' Cite two overview/head views for a new line.' if anatomical else '')),
+        dict(**FAST_SUPPORT_FIELDS,**FAST_DIRECTION_FIELDS),notes)
+    attempts.append(dict(kind='search',phase_wall_s=result.get('phase_wall_s')))
+    decision=result['decision']
+    repeated_line=measured_direction and (decision['next_side'],decision['axis'],decision['sign'])==(
+        measured_direction['side'],measured_direction['axis'],measured_direction['sign'])
+    if repeated_line or (anatomical and len(set(decision['views']) & DRAW_GEOMETRY_VIEWS)<2):
+        decision=dict(decision,next_side='none')
+    proof=_fast_review_proof(decision,test_side=None,elapsed=time.monotonic()-started,timing=result.get('phase_wall_s'))
+    if anatomical and proof['draw_sides']:
+        proof['next_draw_goal']='elbow'
+    return dict(proof,restore_direction_mode='search',restore_review_attempts=attempts)
 
 
 def stripe_context(images,landmarks,approach=None):
@@ -356,6 +592,16 @@ def reassess_draw_plan(folder,report,source,actions,boundary,reason):
     if (practice.OUT not in original.parents or original.resolve()!=original
             or sha256(original)!=source['source_frame_sha256']):
         raise ValueError('Original source camera reference differs from its receipt')
+    if report.get('fast_elbow_review'):
+        current=folder/'frames'/f'{boundary:06d}.jpg'
+        from participant.ops.atlas_plan_hold import frame_notes
+        cues=fast_elbow_review(folder/f'continuation-review-{boundary:06d}-{time.time_ns()}',
+                               [original,current],notes=frame_notes(folder,boundary),
+                               anatomical=bool(report.get('anatomical_draw_review')))
+        report['last_plan_review']=cues
+        outcome=('continue' if cues['draw_sides'] else 'blocked' if cues['contact_issue'] in ('unsafe','slipped_wrist')
+                 else 'unresolved')
+        return dict(result,outcome=outcome,cue=cues,evidence=cues['evidence'],views=cues['views'])
     counts=atlas_draw_counts.acknowledged(actions,boundary)
     if counts is None:
         raise ValueError('Malformed physical action or neutral interval in the local ledger')
@@ -489,9 +735,24 @@ def reassess_draw_plan(folder,report,source,actions,boundary,reason):
     return result
 
 
-def interval(folder,source,report,decision,start,immediate,settled,action,displacement):
+def interval(folder,source,report,decision,start,immediate,settled,action,displacement,*,comparison_start=None,draw_goal='elbow'):
     frames=folder/'frames'
     target=report['target']
+    if report.get('fast_elbow_review'):
+        from participant.ops.atlas_plan_hold import frame_notes
+        side=decision.get('side') if decision.get('purpose')==forearm.PURPOSE else None
+        other=next((arm for arm in forearm.SIDES if side and arm!=side),None)
+        first=start if comparison_start is None else comparison_start
+        r=fast_elbow_review(folder/f'branch-review-{settled:06d}',
+                            [frames/f'{n:06d}.jpg' for n in (first,settled)],
+                            test_side=side,next_side=other,notes=frame_notes(folder,settled),
+                            anatomical=bool(report.get('anatomical_draw_review')),draw_goal=draw_goal)
+        advanced=bool(side and r['verified_support'] and r['edge_change']=='advanced' and forearm.measured(action,displacement))
+        return dict(r,gate=target,verdict='uncertain', action_purpose=decision.get('purpose'), action_side=side,
+                    start_step=start,action_end_step=immediate,settled_step=settled,
+                    physical_gain=advanced and (comparison_start is None or not report.get('anatomical_draw_review')),
+                    review_span=[first,settled], forearm_advance=advanced and comparison_start is None,
+                    batch_edge_advance=advanced and comparison_start is not None,branch_advance=False,source_anchor_lost=False)
     steps=[start,immediate,settled] if target!=gates.DRESSED else [start,*range(immediate,settled+1)]
     tracks=report.setdefault('forearm_tracks',{})
     side=decision.get('side')
@@ -507,9 +768,17 @@ def interval(folder,source,report,decision,start,immediate,settled,action,displa
     approaches=report.setdefault('white_stripe_tracks',{})
     previous=approaches.get(side) if decision.get('purpose')==forearm.PURPOSE else None
     panels,note=stripe_context([frames/f'{n:06d}.jpg' for n in steps],landmarks,{side:previous} if previous else None)
+    alignment_sides = report.get('alignment_pending', ())
+    completed_side = side if decision.get('purpose') == gates.ALIGN_GRIPPER and forearm.measured(action, displacement) else None
+    motion_stages = gates.active_motion_stages(report, completed_side)
+    if motion_stages:
+        alignment_sides = list(motion_stages)
+    elif completed_side:
+        alignment_sides = [pending for pending in alignment_sides if pending != side]
     r=check_views(folder/f'branch-review-{settled:06d}',panels,report.get('active_gate',report['source_gate']),target,
                   'Action trial: before the physical command, immediately after, and after neutral settling. '
-                  'Prospective prediction (verify independently): '+decision['prediction']+' '+anchor_note+note,comparison=False)
+                  'Prospective prediction (verify independently): '+decision['prediction']+' '+anchor_note+note,
+                  comparison=False, alignment_sides=alignment_sides, motion_stages=motion_stages)
     levels=r['wrist_levels']; baseline=report.get('best_wrist_levels',report['start_levels'])
     entry = r.get('garment_entry_levels', garment.EMPTY)
     entry_start = report.get('best_garment_entry_levels') or report.get('start_garment_entry_levels', garment.EMPTY)
@@ -674,6 +943,45 @@ def verify_saved_gains(folder,report,source,descriptor,lane):
     report['handoff_reason']='No saved intermediate survived independent cold verification'
 
 
+def review_slot_members(out, run_id, source_group, record):
+    step=record['step']
+    if not practice.RUN.fullmatch(run_id) or type(step) is not int or step<=0:
+        raise ValueError('Invalid periodic checkpoint identity')
+    folder=out/'atlas-continuations'/run_id
+    key=f'review-{step:06d}'
+    directory=folder/'rollout/checkpoints'/key
+    slot=directory/f'slot_{key}.npz'
+    receipt_path=directory/'receipt.json'
+    frame=folder/'frames'/f'{step:06d}.jpg'
+    receipt=verify_checkpoint(slot,source_group=source_group)
+    clock=record['simulation_time_s']
+    if (receipt['run_id']!='rollout' or receipt['key']!=key or receipt['hold_id']!=key
+            or receipt['observation_step']!=step or receipt['episode_tick']!=step*12
+            or receipt['slot_path']!='/output/'+slot.relative_to(out).as_posix()
+            or receipt['slot_sha256']!=record['slot_sha256']
+            or receipt['simulation_time_s']!=clock or receipt['world_time_s']!=clock
+            or receipt_path.resolve()!=receipt_path or sha256(receipt_path)!=record['receipt_sha256']
+            or frame.resolve()!=frame or sha256(frame)!=record['frame_sha256']):
+        raise ValueError('Periodic checkpoint differs from its acknowledged settled boundary')
+    return {slot:record['slot_sha256'],receipt_path:record['receipt_sha256'],frame:record['frame_sha256']}
+
+
+def capture_review_slot(folder, sim, step, obs, source_group):
+    from participant.collection.replay_checkpoints import held_checkpoint_boundary
+
+    key=f'review-{step:06d}'
+    with held_checkpoint_boundary(sim,step,obs,key,'scheduled settled review checkpoint'):
+        receipt=sim.dispatch('save_checkpoint',{'key':key})['checkpoint']
+        if sim.observation_step!=step or receipt['observation_step']!=step:
+            raise RuntimeError('Periodic checkpoint advanced past its settled boundary')
+        receipt_path=folder/'rollout/checkpoints'/key/'receipt.json'
+        record=dict(step=step,simulation_time_s=float(obs['simulation_time_s']),
+                    slot_sha256=receipt['slot_sha256'],receipt_sha256=sha256(receipt_path),
+                    frame_sha256=sha256(folder/'frames'/f'{step:06d}.jpg'))
+        review_slot_members(practice.OUT,folder.name,source_group,record)
+    return record
+
+
 def record_terminal(folder,report):
     """Register only the physical terminal slot matching this controller's last acknowledged boundary."""
     step=report['acknowledged_steps']
@@ -745,15 +1053,123 @@ def validate_suffix(folder, report, actions):
     return qc
 
 
-def run(folder,descriptor,method,lane,publish):
+def review_neck_restore(folder,panels,*,open_gripper_orbit,notes,r0_crown_continue=False):
+    started=time.monotonic()
+    fields=dict(FAST_SUPPORT_FIELDS)
+    prompt=('Compare the saved and restored panels. '+DRAW_CAMERA_ROLES+
+            'Retained means the same fabric folds are held in both pads after restoration. '
+            'Use two named cameras and a short Korean evidence sentence. '
+            'The operator observed both elbows covered. Assess pad support directly. '
+            'Camera names: '+', '.join(CAMERAS)+'.')
+    if r0_crown_continue:
+        fields['support']={'type':'string','enum':['anchor_only','lost','unsafe','unclear']}
+        prompt=('Compare the saved and restored public camera panels in that order. R1 is already open and parked. '
+                'Check whether the same loaded fabric fold remains in both R0 pads. Use robot_0_wrist for the '
+                'pad-to-cloth contact and corroborate the same fold in overview or a head camera. Report '
+                'anchor_only for verified R0 cloth support, lost for visible loss of R0 cloth, unsafe for '
+                'visible tension or collision risk, and unclear if contact cannot be verified. Give a short '
+                'Korean evidence sentence and name the camera views actually used. This comparison concerns '
+                'cloth support; anatomical progression is outside its scope. Camera names: '+', '.join(CAMERAS)+'.')
+    elif open_gripper_orbit:
+        fields['support']={'type':'string','enum':['retained','anchor_only','lost','unsafe','unclear']}
+        prompt+=(' R1 is about to open while R0 remains parked. Use robot_0_wrist and a corroborating view '
+                 'to explicitly trace the same loaded cloth in R0 before and after reset. Use anchor_only '
+                 'when R0 visibly retains the fold and R1 is empty, slipped or unconfirmed. '
+                 'Use lost when R0 lost its cloth, unsafe for visible tension or collision risk, and unclear '
+                 'when R0 cannot be verified.')
+    result=_fast_visual_call(folder,panels,prompt,fields,notes)
+    decision=result['decision']
+    views=set(decision['views'])
+    anchor_only=((open_gripper_orbit or r0_crown_continue) and decision['support']=='anchor_only'
+                 and 'robot_0_wrist' in views and len(views)>=2 and views<=set(CAMERAS)
+                 and bool(decision['evidence'].strip())
+                 and (not r0_crown_continue or bool(views & DRAW_GEOMETRY_VIEWS)))
+    if decision['support']=='anchor_only' or (r0_crown_continue and decision['support']=='retained'):
+        decision=dict(decision,support='unclear')
+    proof=_fast_review_proof(decision,test_side=None,elapsed=time.monotonic()-started,
+                            timing=result.get('phase_wall_s'))
+    if r0_crown_continue:
+        proof.update(anchor_retained=anchor_only,anchor_robot=0)
+    elif open_gripper_orbit:
+        proof.update(anchor_retained=anchor_only or proof['verified_support'],anchor_robot=0)
+    return proof
+
+
+def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MODEL,operator_guidance=None,
+        align_grippers=False,shoulder_sequence=False,left_stripe=None,neck_dressing=False,outward_side_regrasp=False,
+        clockwise_left_shoulder=False,open_gripper_orbit=False,r0_crown_lead=False,r0_crown_continue=False,
+        r0_continue_with_retreat=False,r0_left_shoulder_view=False,r0_rear_guide=False,r0_wrist_probe=False,
+        r0_arm_lower=False,r0_approach_and_lower=False,r0_verified_approach=False,r1_view_before_r0_approach=False,
+        r0_autonomous_review=False):
+    if r0_crown_lead and (not neck_dressing or align_grippers or shoulder_sequence or outward_side_regrasp
+                          or clockwise_left_shoulder or open_gripper_orbit):
+        raise ValueError('R0 crown lead requires its own neck-dressing profile')
+    if r0_continue_with_retreat and not r0_crown_continue:
+        raise ValueError('G5 retreat requires the open-R1 continuation profile')
+    if r0_left_shoulder_view and (not r0_crown_continue or r0_continue_with_retreat):
+        raise ValueError('G5 left shoulder view requires its own open-R1 continuation profile')
+    if r0_rear_guide and (not r0_crown_continue or r0_continue_with_retreat or r0_left_shoulder_view):
+        raise ValueError('G5 rear guide requires its own open-R1 continuation profile')
+    if r0_wrist_probe and (not r0_crown_continue or r0_continue_with_retreat or r0_left_shoulder_view or r0_rear_guide):
+        raise ValueError('G5 wrist probe requires its own open-R1 continuation profile')
+    if r0_arm_lower and (not r0_crown_continue or any((r0_continue_with_retreat,r0_left_shoulder_view,
+                                                      r0_rear_guide,r0_wrist_probe))):
+        raise ValueError('G5 arm lowering requires its own open-R1 continuation profile')
+    if r0_approach_and_lower and (not r0_crown_continue or any((r0_continue_with_retreat,r0_left_shoulder_view,
+                                                              r0_rear_guide,r0_wrist_probe,r0_arm_lower))):
+        raise ValueError('G5 approach and lowering requires its own open-R1 continuation profile')
+    approach=atlas_branch_campaign.approach_profile(folder.name,lane,r0_approach_and_lower,dict(
+        r0_verified_approach=r0_verified_approach,r1_view_before_r0_approach=r1_view_before_r0_approach))
+    autonomous=atlas_branch_campaign.autonomous_review(folder.name,r0_crown_lead,r0_approach_and_lower,r0_autonomous_review)
+    if autonomous and (action_model!=SOL_MODEL or practice.REVIEW_MODEL!=SOL_MODEL):
+        raise ValueError('40-transition review requires its approved G5 profile and both actors on Sol Ultra')
+    relative=descriptor.relative_to(practice.OUT).as_posix()
     source=sources.read_source(descriptor)
+    offset=atlas_branch_campaign.review_display_offset(folder.name,source,autonomous)
+    guided=atlas_branch_campaign.guided_start_source(folder.name,lane,relative,source)
+    if source.get('target_run') and (folder.name!=source['target_run'] or lane!=source['branch_lane']):
+        raise ValueError('Operator-selected terminal is reserved for its approved run and lane')
+    if (source.get('r0_crown_continue') is True)!=r0_crown_continue:
+        raise ValueError('An open-R1 G5 source requires its explicit continuation profile')
+    if (source.get('r0_continue_with_retreat') is True)!=r0_continue_with_retreat:
+        raise ValueError('A G5 retreat source requires its explicit retreat profile')
+    if (source.get('r0_left_shoulder_view') is True)!=r0_left_shoulder_view:
+        raise ValueError('A G5 left shoulder source requires its explicit view profile')
+    if (source.get('r0_rear_guide') is True)!=r0_rear_guide:
+        raise ValueError('A G5 rear guide source requires its explicit guide profile')
+    if (source.get('r0_wrist_probe') is True)!=r0_wrist_probe:
+        raise ValueError('A G5 wrist-probe source requires its explicit probe profile')
+    if (source.get('r0_arm_lower') is True)!=r0_arm_lower:
+        raise ValueError('A G5 arm-lowering source requires its explicit lift profile')
+    if (source.get('r0_approach_and_lower') is True)!=r0_approach_and_lower:
+        raise ValueError('A G5 approach-and-lowering source requires its explicit motion profile')
+    if r0_crown_continue and (not r0_crown_lead or source.get('kind')!='recorded_terminal'
+            or source.get('anchor_robot')!=0 or not source.get('target_run')
+            or np.asarray(source['reference_pose']['gripper_close_command']).ravel().tolist()!=[True,False]):
+        raise ValueError('G5 continuation requires an approved recorded R0-anchor terminal with open R1')
+    if r0_crown_continue and (action_model!=SOL_MODEL or practice.REVIEW_MODEL!=SOL_MODEL):
+        raise ValueError('G5 continuation requires Sol Ultra for action and independent review')
+    if r0_continue_with_retreat or r0_left_shoulder_view or r0_rear_guide:
+        source_boundary=50 if r0_continue_with_retreat else 150
+        if (source.get('periodic_source') is not True or source.get('source_step')!=source_boundary
+                or source.get('slot_observation_step')!=source_boundary):
+            raise ValueError(f'G5 continuation requires the exact approved {source_boundary}-transition review slot')
+    periodic_guidance = bool(guided and source.get('periodic_source') is True)
+    if (r0_wrist_probe or r0_arm_lower or r0_approach_and_lower) and not periodic_guidance and (
+            source.get('operator_selected') is not True or source.get('periodic_source') is True
+            or not source.get('terminal_record') or source.get('slot_observation_step')!=source.get('source_step')
+            or source.get('recheck_terminal_support') is not True or source.get('post_action_review_pending') is not True):
+        raise ValueError('G5 continuation requires the approved terminal with fresh anchor review pending')
+    if periodic_guidance and (source.get('operator_selected') is not True or source.get('recheck_terminal_support') is not True):
+        raise ValueError('Guided motion requires fresh source review of the approved periodic slot')
+    if approach and (source.get('source_run')!=approach['donor'] or source.get('source_step')!=4):
+        raise ValueError('The approach profile requires its exact four-transition donor')
     base,sep,retry=method.partition('--retry-')
     if base not in METHODS or (sep and not retry.isdecimal()) or lane not in ('left','right'):
         raise ValueError('Unsupported paired branch method or lane')
     os.environ['PHYRC_ATLAS_AUTOMATIC_PRACTICE']='1'
-    relative=descriptor.relative_to(practice.OUT).as_posix()
     stage=source['source_gate']
-    goal=STAGES[min(STAGES.index(stage)+1,len(STAGES)-1)]
+    goal='collar_at_crown' if neck_dressing else STAGES[min(STAGES.index(stage)+1,len(STAGES)-1)]
     prefix=source.get('prefix_steps',0)
     report=dict(schema='phyrc-atlas-paired-branch-v1',run_id=folder.name,branch_lane=lane,branch_source=True,
         source_kind=source['kind'],source_run=source['source_run'],source_group=source['source_group'],source_gate=stage,
@@ -762,8 +1178,72 @@ def run(folder,descriptor,method,lane,publish):
         parent_report_sha256=sha256(descriptor),parent_source_sha256=sha256(descriptor),source_report=relative,
         target=goal,method=method,correction=METHODS[base],prefix_steps=prefix,acknowledged_steps=0,decision_count=0,
         status='running',activity='waiting_resources',opened_utc=practice.now(),fresh_evaluation=False,evaluation_enabled=False,
-        model=practice.DEFAULT_MODEL,effort='ultra',capture_qc=False)
+        model=action_model,effort='ultra',capture_qc=False,
+        review_model=practice.REVIEW_MODEL,review_effort='ultra',
+        action_timeout_s=practice.MODEL_TIMEOUT_S,review_timeout_s=practice.MODEL_TIMEOUT_S,
+        max_transitions=MAX_DEMO_TRANSITIONS)
+    if neck_dressing:
+        cadence=atlas_branch_campaign.AUTONOMOUS_REVIEW_TRANSITIONS if autonomous else 50
+        report.update(neck_dressing=True,operator_start_gate='both_elbows',operator_start_basis='operator_observation',
+                      review_every_transitions=cadence,next_review_step=cadence-offset%cadence,
+                      save_review_slots=True,review_slots=[])
+        if autonomous:
+            report.update(r0_autonomous_review=True,display_step_offset=offset,
+                          source_guidance_phase=source['source_guidance_phase'])
+            if source.get('source_r1_orbit_view') is True:
+                report['source_r1_orbit_view']=True
+        if guided:
+            for field in ('source_display_step','source_fixed_base_first_axis'):
+                if field in source:
+                    report[field]=source[field]
+        if r0_crown_lead:
+            report['r0_crown_lead']=True
+        if r0_crown_continue:
+            report['r0_crown_continue']=True
+        if r0_continue_with_retreat:
+            report['r0_continue_with_retreat']=True
+        if r0_left_shoulder_view:
+            report['r0_left_shoulder_view']=True
+        if r0_rear_guide:
+            report['r0_rear_guide']=True
+        if r0_wrist_probe:
+            report['r0_wrist_probe']=True
+        if r0_arm_lower:
+            report['r0_arm_lower']=True
+        if r0_approach_and_lower:
+            report['r0_approach_and_lower']=True
+        if approach:
+            report[approach['flag']]=True
+        if outward_side_regrasp:
+            report.update(outward_side_regrasp=True,clearance_checks=[])
+        if clockwise_left_shoulder:
+            report.update(clockwise_left_shoulder=True,left_shoulder_moves=0)
+        if open_gripper_orbit:
+            report.update(open_gripper_orbit=True)
+    if operator_guidance:
+        report['operator_guidance'] = operator_guidance
+        report['correction'] += ('\nOperator feedback about the first adjustment. Check the hypothesis against the current cameras. '
+                                 + operator_guidance)
+    if align_grippers or shoulder_sequence:
+        report['alignment_pending'] = list(micro.SIDES)
+    if shoulder_sequence:
+        report['shoulder_pending'] = {side:list(stages) for side,stages in gates.SHOULDER_SEQUENCE.items()}
+        if left_stripe is not None:
+            report['shoulder_pending']['left_wrist'] = [
+                f'Pull the garment toward stripe number {left_stripe} below the yellow hem on the wearer’s '
+                'left arm. Count from the hem toward the visible lower stripes, and verify '
+                'the same stripe in two current camera views.']
     report['prior_same_source_trials']=history=prior_trials(report['source_identity_sha256'],folder.name)
+    report['fast_elbow_review'] = bool(support_only_start(source) and not (align_grippers or shoulder_sequence or neck_dressing)
+                                      and os.environ.get('PHYRC_ATLAS_FAST_ELBOW_REVIEW')=='1')
+    report['anatomical_draw_review'] = report['fast_elbow_review']
+    report['continue_last_draw'] = bool(report['fast_elbow_review'] and os.environ.get('PHYRC_ATLAS_CONTINUE_LAST_DRAW')=='1')
+    requested_cadence=os.environ.get('PHYRC_ATLAS_REVIEW_EVERY_TRANSITIONS')
+    if report['continue_last_draw'] and requested_cadence in ('20','50'):
+        review_every=int(requested_cadence)
+        report.update(review_every_transitions=review_every,next_review_step=review_every)
+        if review_every==50:
+            report.update(save_review_slots=True,review_slots=[])
     if history:
         visible=[dict(method=h['method'],tests=h['tests']) for h in history]
         report['correction']+=('\nThese settled observations and actual numerical actions came from earlier attempts '
@@ -799,6 +1279,8 @@ def run(folder,descriptor,method,lane,publish):
             time.sleep(15)
         practice.prepare(room['uuid'],lane_name='atlas-'+lane)
         opts=['--segment-frame-dir',practice.out_path(frames),'--max-requests',str(6*PAIRED_SUFFIX_CAPACITY)]
+        if report['max_transitions'] is None:
+            opts.append('--branch-uncapped')
         if prefix:
             replay=load_replay_prefix(practice.ROOT,source['source_run'],prefix)
             file=folder/'prefix-actions.npy'
@@ -812,55 +1294,100 @@ def run(folder,descriptor,method,lane,publish):
             opts.extend(['--initial-slot',source['slot_path']])
         report['activity']='replaying_prefix' if prefix else 'loading_source'
         gates.write_report(folder,report,publish)
-        with practice.simulation(folder,'rollout',source['source_group'],prefix+PAIRED_SUFFIX_CAPACITY,opts,model=practice.DEFAULT_MODEL,
+        with practice.simulation(folder,'rollout',source['source_group'],prefix+PAIRED_SUFFIX_CAPACITY,opts,model=action_model,
                 prompt=METHODS[base]+' '+micro.GUIDE,prefix=bool(prefix),terminal=True) as (sim,obs):
-            report.update(physical_started=True,activity='source_review',
+            report.update(physical_started=True,
                           acknowledged_simulation_time_s=float(obs['simulation_time_s']))
-            gates.write_report(folder,report,publish)
+            practice.check_window()
             reference=practice.OUT/source['source_frame']
             landmarks=source.get('covered_white_stripes',{})
-            panels,note=stripe_context([reference,frames/'000000.jpg'],landmarks)
-            proof=check_views(folder/'source-reviewer',panels,stage,goal,
-                'Verification comparison of the reference and the current active boundary. Require the minimum '
-                'consistent level across BOTH. The current state may differ from the historical pose. '
-                'A hand near a body hem alone proves no anatomical cuff contact.'+note)
             drift=practice.pose_change(source['reference_pose'],obs)
-            accepted=(proof['verified_support'] and preserves(source['wrist_levels'],proof['wrist_levels'])
-                      and preserves(source.get('garment_entry_levels',garment.EMPTY),proof['garment_entry_levels'])
-                      and preserves(source.get('forearm_positions',forearm.EMPTY),proof['forearm_positions'])
-                      and forearm.stripe.retained(landmarks,proof))
-            if source['kind']=='verified_end':
-                accepted=accepted and practice.within_pose_limit(drift)
-            if source.get('recheck_terminal_support'):
-                from participant.ops.atlas_recorded_terminal import supported_boundary
-                accepted=accepted and supported_boundary(proof,obs.get('gripper_close_command'))
-            report.update(source_check=dict(proof,verdict='retained' if accepted else 'uncertain'),reset_drift=drift,
-                          within_original_pose_limit=bool(practice.within_pose_limit(drift)),
-                          source_reference_frame=source['source_frame'],start_levels=proof['wrist_levels'],
+            pose_ok=bool(practice.within_pose_limit(drift))
+            expected_grips=[True,not r0_crown_continue]
+            grips_match=np.asarray(obs.get('gripper_close_command')).ravel().tolist()==expected_grips
+            report.update(reset_drift=drift,within_original_pose_limit=pose_ok,source_reference_frame=source['source_frame'])
+            if (neck_dressing or support_only_start(source)) and not (pose_ok and grips_match):
+                report.update(status='uncertain',source_restore_rejected=True,
+                              source_review_skipped='restore_pose_or_gripper_check_failed',
+                              reason='restored pose or gripper command failed the local check before video review')
+                return 'uncertain'
+            report['activity']='source_review'
+            gates.write_report(folder,report,publish)
+            if neck_dressing:
+                from participant.ops.atlas_plan_hold import frame_notes
+                proof=review_neck_restore(folder/'source-reviewer',[reference,frames/'000000.jpg'],
+                                          open_gripper_orbit=open_gripper_orbit,notes=frame_notes(folder,0),
+                                          r0_crown_continue=r0_crown_continue)
+                if r0_crown_continue:
+                    accepted=proof.get('anchor_retained') is True
+                else:
+                    accepted=proof['verified_support'] or (open_gripper_orbit and proof.get('anchor_retained') is True)
+            elif support_only_start(source):
+                if report['fast_elbow_review']:
+                    from participant.ops.atlas_plan_hold import frame_notes
+                    notes=frame_notes(folder,0)
+                    direction=None
+                    if not (notes or operator_guidance):
+                        direction=measured_restore_direction(source)
+                    proof=fast_restore_review(folder/'source-reviewer',[reference,frames/'000000.jpg'],
+                                              measured_direction=direction,notes=notes,
+                                              anatomical=report['anatomical_draw_review'])
+                else:
+                    proof = review_start_support(folder/'source-reviewer', reference, frames/'000000.jpg',
+                                                 gates.active_motion_stages(report) if shoulder_sequence else None)
+                accepted=proof['verified_support']
+            else:
+                panels,note=stripe_context([reference,frames/'000000.jpg'],landmarks)
+                review_options = {}
+                if align_grippers or shoulder_sequence:
+                    review_options['alignment_sides'] = report['alignment_pending']
+                if shoulder_sequence:
+                    review_options['motion_stages'] = gates.active_motion_stages(report)
+                proof=check_views(folder/'source-reviewer',panels,stage,goal,
+                    'Verification comparison of the reference and the current active boundary. Require the minimum '
+                    'consistent level across BOTH. The current state may differ from the historical pose. '
+                    'A hand near a body hem alone proves no anatomical cuff contact.'+note, **review_options)
+                accepted=(proof['verified_support'] and preserves(source['wrist_levels'],proof['wrist_levels'])
+                          and preserves(source.get('garment_entry_levels',garment.EMPTY),proof['garment_entry_levels'])
+                          and preserves(source.get('forearm_positions',forearm.EMPTY),proof['forearm_positions'])
+                          and forearm.stripe.retained(landmarks,proof))
+                if source['kind']=='verified_end':
+                    accepted=accepted and pose_ok
+                if source.get('recheck_terminal_support'):
+                    from participant.ops.atlas_recorded_terminal import supported_boundary
+                    accepted=accepted and supported_boundary(proof,obs.get('gripper_close_command'))
+            verdict='uncertain' if not accepted else 'retained' if proof['verified_support'] else 'anchor_retained'
+            report.update(source_check=dict(proof,verdict=verdict),
+                          start_levels=proof['wrist_levels'],
                           start_garment_entry_levels=proof['garment_entry_levels'],start_forearm_positions=proof['forearm_positions'])
             if not accepted:
                 report.update(status='uncertain',source_restore_rejected=True,
                               reason='current start failed independent support or verified-end check')
             else:
                 confirmed=effective_gate(stage,proof['wrist_levels'])
-                report['target']=goal=STAGES[min(STAGES.index(confirmed)+1,len(STAGES)-1)]
+                report['target']=goal='collar_at_crown' if neck_dressing else STAGES[min(STAGES.index(confirmed)+1,len(STAGES)-1)]
                 report['start_gate']=report['active_gate']=confirmed
                 report['correction']+=('\nCurrent reference-to-branch comparison: '+proof['evidence']+
                     '. New physical target: '+GATES.get(goal,gates.DRESSED_CRITERION)+'. Preserve current confirmed '
                     'contacts and evaluate the actual target from the live cameras before acting.')
-                drawing=goal in (*micro.TARGETS,'one_elbow','both_elbows')
+                drawing=not neck_dressing and goal in (*micro.TARGETS,'one_elbow','both_elbows')
                 if drawing:
                     report.update(wrist_policy=micro.VERSION,forearm_draw_enabled=True,
                                   minimum_draw_transitions=forearm.MIN_DRAW_WINDOW_TRANSITIONS,
                                   correction=report['correction']+' '+micro.GUIDE+garment.GUIDE+forearm.GUIDE)
-                else:
+                elif not neck_dressing:
                     report['max_decisions']=gates.MAX_DECISIONS
                 report['activity']='model_request'
                 gates.write_report(folder,report,publish)
-                actor=practice.make_actor(folder/'actor')
+                actor=practice.make_actor(folder/'actor',model=action_model)
                 try:
                     runtime_source=dict(source,gate=confirmed,slot_sha256=source.get('slot_sha256'))
-                    report['status']=gates.run_decisions(folder,runtime_source,actor,sim,obs,report,actions,on_update=publish)
+                    if neck_dressing:
+                        from participant.ops import atlas_neck_dressing
+                        controller=atlas_neck_dressing.run_decisions
+                    else:
+                        controller=gates.run_decisions
+                    report['status']=controller(folder,runtime_source,actor,sim,obs,report,actions,on_update=publish)
                 finally:
                     actor.close()
         if report['acknowledged_steps']:

@@ -27,7 +27,198 @@ def reviewed(left=0,right=0):
                 safe_next_sides=list(micro.SIDES),contact_issue='stable',candidate_basis='none',candidate_sides=[])
 
 
+class FastRestoreReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(TemporaryDirectory()))
+        self.panels = [self.folder/'reference.jpg', self.folder/'restored.jpg']
+        for panel in self.panels:
+            panel.write_bytes(panel.name.encode())
+        self.actor = self.enterContext(patch.object(practice, 'make_actor')).return_value
+        self.enterContext(patch.object(practice, 'check_window'))
+        self.support = dict(support='retained', views=['overview', 'robot_1_wrist'],
+                            evidence='Both pads retain the same folds in both panels.')
+        self.measured = dict(side='left_wrist', robot=1, axis='base_forward', sign=-1)
+        self.alternative = dict(self.support, next_side='right_wrist', axis='base_left', sign=1)
+
+    def review(self, *decisions, measured_direction=None):
+        self.actor.invoke.side_effect = [{'decision': decision} for decision in decisions]
+        return branch.fast_restore_review(self.folder/'review', self.panels, measured_direction=measured_direction)
+
+    def assert_request(self, index, fields):
+        _, images, schema = self.actor.invoke.call_args_list[index].args
+        self.assertEqual(list(images), self.panels)
+        self.assertEqual(set(schema['properties']), set(fields))
+        self.assertEqual(set(schema['required']), set(fields))
+        self.assertFalse(schema['additionalProperties'])
+
+    def test_fast_restore_confirms_measured_direction_without_edge_assessment(self):
+        result = self.review(dict(self.support, route='clear'), measured_direction=self.measured)
+
+        self.actor.invoke.assert_called_once()
+        self.assert_request(0, ('support', 'views', 'evidence', 'route'))
+        self.assertTrue(result['verified_support'])
+        self.assertEqual(result['draw_sides'], ['left_wrist'])
+        proof = result['forearm_evidence']['left_wrist']
+        self.assertEqual((proof['working_robot'], proof['draw_axis'], proof['draw_sign']), (1, 'base_forward', -1))
+        self.assertEqual(result['edge_change'], 'unclear')
+
+    def test_fast_restore_without_measured_direction_uses_unrestricted_schema_once(self):
+        result = self.review(self.alternative)
+
+        self.actor.invoke.assert_called_once()
+        self.assert_request(0, ('support', 'views', 'evidence', 'next_side', 'axis', 'sign'))
+        self.assertTrue(result['verified_support'])
+        self.assertEqual(result['draw_sides'], ['right_wrist'])
+        self.assertEqual(result['edge_change'], 'unclear')
+
+    def test_fast_restore_retained_support_reuses_unclear_measured_direction(self):
+        result = self.review(dict(self.support, route='unclear'), measured_direction=self.measured)
+
+        self.actor.invoke.assert_called_once()
+        self.assert_request(0, ('support', 'views', 'evidence', 'route'))
+        self.assertTrue(result['verified_support'])
+        self.assertEqual(result['restore_direction_mode'], 'measured')
+        self.assertEqual(result['measured_route'], 'unclear')
+        self.assertEqual(result['draw_sides'], ['left_wrist'])
+        proof = result['forearm_evidence']['left_wrist']
+        self.assertEqual((proof['working_robot'], proof['draw_axis'], proof['draw_sign']), (1, 'base_forward', -1))
+        self.assertEqual(result['edge_change'], 'unclear')
+
+    def test_fast_restore_blocked_measured_line_requires_a_different_direction(self):
+        same_line = dict(self.support, next_side='left_wrist', axis='base_forward', sign=-1)
+        no_line = dict(self.support, next_side='none', axis='unknown', sign=0)
+        for decision, draw_sides in ((same_line, []), (no_line, []), (self.alternative, ['right_wrist'])):
+            with self.subTest(decision=decision):
+                self.actor.reset_mock()
+                result = self.review(dict(self.support, route='blocked'), decision, measured_direction=self.measured)
+
+                self.assertEqual(self.actor.invoke.call_count, 2)
+                self.assert_request(0, ('support', 'views', 'evidence', 'route'))
+                self.assert_request(1, ('support', 'views', 'evidence', 'next_side', 'axis', 'sign'))
+                self.assertTrue(result['verified_support'])
+                self.assertEqual(result['draw_sides'], draw_sides)
+
+    def test_fast_restore_bad_support_never_falls_back_or_admits_direction(self):
+        for overrides in (dict(support='lost'), dict(support='unsafe'), dict(support='unclear'),
+                          dict(views=['overview', 'overview']), dict(views=['overview', 'outside']),
+                          dict(evidence=' '), dict(support='lost', route='clear'), dict(support='unsafe', route='clear')):
+            with self.subTest(overrides=overrides):
+                self.actor.reset_mock()
+                decision = {**self.support, 'route': 'unclear', **overrides}
+                result = self.review(decision, measured_direction=self.measured)
+
+                self.actor.invoke.assert_called_once()
+                self.assertFalse(result['verified_support'])
+                self.assertEqual(result['draw_sides'], [])
+
+
+class AnatomicalDrawReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(TemporaryDirectory()))
+        self.actor = self.enterContext(patch.object(practice, 'make_actor')).return_value
+        self.decision = dict(support='retained',
+                             views=['robot_1_wrist', 'robot_0_wrist', 'overview', 'robot_1_head'],
+                             evidence='Both folds remain in the pads and the hem reaches the same left elbow.',
+                             edge='advanced', next_target='shoulder', next_side='left_wrist',
+                             axis='base_forward', sign=-1)
+
+    def test_anatomical_batch_uses_exact_endpoints_and_keeps_progress_separate(self):
+        from participant.ops import atlas_plan_hold
+
+        frames = self.folder/'frames'
+        frames.mkdir()
+        for step in (20, 36, 38, 40):
+            (frames/f'{step:06d}.jpg').write_bytes(f'five cameras at {step}'.encode())
+        self.actor.invoke.return_value = {'decision': self.decision}
+        report = dict(target='one_wrist', fast_elbow_review=True, anatomical_draw_review=True)
+        motion = dict(purpose=branch.forearm.PURPOSE, side='left_wrist')
+        action = np.zeros((2, 9))
+        action[1, 0] = -.06
+        displacement = {'base_pose_world': [[0, 0, 0], [.001, 0, 0]]}
+
+        with patch.object(atlas_plan_hold, 'frame_notes', return_value=()) as notes:
+            result = branch.interval(self.folder, {}, report, motion, 36, 38, 40, action, displacement,
+                                     comparison_start=20, draw_goal='shoulder')
+
+        self.actor.invoke.assert_called_once()
+        notes.assert_called_once_with(self.folder, 40)
+        prompt, panels, schema = self.actor.invoke.call_args.args
+        self.assertEqual(panels, [frames/'000020.jpg', frames/'000040.jpg'])
+        self.assertIn('Use wrist cameras for both pad-to-cloth contacts and slip', prompt)
+        self.assertIn('overview and head cameras for arm landmarks and clearance', prompt)
+        self.assertIn('same hem on the tested arm against the same fixed white stripe', prompt)
+        self.assertIn('cannot be identified in both panels, use unclear', prompt)
+        self.assertIn('movement toward the shoulder after settling', prompt)
+        self.assertIn('next_target', schema['required'])
+        self.assertEqual(result['review_span'], [20, 40])
+        self.assertEqual((result['start_step'], result['action_end_step'], result['settled_step']), (36, 38, 40))
+        self.assertEqual(result['next_draw_goal'], 'shoulder')
+        self.assertTrue(result['batch_edge_advance'])
+        self.assertFalse(result['forearm_advance'])
+        self.assertFalse(result['physical_gain'])
+        self.assertFalse(result['branch_advance'])
+
+    def test_anatomical_shoulder_needs_same_tested_arm_edge_and_two_geometry_views(self):
+        wrist_only = ['robot_0_wrist', 'robot_1_wrist']
+        one_geometry = ['overview', 'robot_1_wrist']
+        cases = (
+            ('left_wrist', {}, True),
+            ('left_wrist', {'edge': 'unchanged'}, True),
+            ('right_wrist', {}, False),
+            (None, {}, False),
+            ('left_wrist', {'edge': 'unclear'}, False),
+            ('left_wrist', {'edge': 'regressed'}, False),
+            ('left_wrist', {'views': wrist_only}, False),
+            ('left_wrist', {'views': one_geometry}, False),
+        )
+        panels = [self.folder/'before.jpg', self.folder/'settled.jpg']
+        for tested_side, overrides, allowed in cases:
+            with self.subTest(tested_side=tested_side, overrides=overrides):
+                self.actor.invoke.return_value = {'decision': dict(self.decision, **overrides)}
+                result = branch.fast_elbow_review(self.folder/'review', panels, test_side=tested_side,
+                                                  anatomical=True)
+
+                self.assertTrue(result['verified_support'])
+                self.assertEqual(result['draw_sides'], ['left_wrist'] if allowed else [])
+                self.assertEqual(result['next_draw_goal'], 'shoulder' if allowed else None)
+                if allowed:
+                    cue = result['forearm_evidence']['left_wrist']
+                    self.assertEqual((cue['working_robot'], cue['draw_axis'], cue['draw_sign']),
+                                     (1, 'base_forward', -1))
+
+    def test_anatomical_wrist_views_confirm_support_without_authorizing_new_elbow_line(self):
+        panels = [self.folder/'before.jpg', self.folder/'settled.jpg']
+        for views, allowed in ((['robot_0_wrist', 'robot_1_wrist'], False), (self.decision['views'], True)):
+            with self.subTest(views=views):
+                self.actor.invoke.return_value = {'decision': dict(self.decision, views=views, next_target='elbow')}
+                result = branch.fast_elbow_review(self.folder/'review', panels, test_side='left_wrist', anatomical=True)
+
+                self.assertTrue(result['verified_support'])
+                self.assertEqual(result['draw_sides'], ['left_wrist'] if allowed else [])
+                self.assertEqual(result['next_draw_goal'], 'elbow' if allowed else None)
+
+
 class BranchTests(unittest.TestCase):
+    def test_recorded_pad_support_does_not_require_sleeve_visibility(self):
+        source = dict(kind='recorded_terminal', recheck_terminal_support=True,
+                      source_gate='carried_to_hands', wrist_levels=dict.fromkeys(micro.SIDES, 0))
+        self.assertTrue(branch.support_only_start(source))
+        self.assertFalse(branch.support_only_start(dict(source, wrist_levels={'left_wrist': 1, 'right_wrist': 0})))
+        support = dict(views=['robot_0_wrist', 'robot_1_wrist'], evidence='Both pads retain the same folds.',
+                       both_pads_support=True, opposite_stable=True, neck_clear=True, tension_lost=False,
+                       draped_at_wrist=True, path_clear=False, working_robot=-1, draw_axis='unknown', draw_sign=0)
+        with patch.object(practice, 'make_actor') as make_actor:
+            actor = make_actor.return_value
+            sides = {side: dict(support) for side in micro.SIDES}
+            actor.invoke.return_value = {'decision': sides}
+            reviewed = branch.review_start_support(Path('review'), Path('reference.jpg'), Path('start.jpg'), None)
+            self.assertTrue(reviewed['verified_support'])
+            self.assertEqual(reviewed['wrist_levels'], dict.fromkeys(micro.SIDES, 0))
+            self.assertEqual(reviewed['draw_sides'], [])
+            sides['left_wrist']['both_pads_support'] = False
+            rejected = branch.review_start_support(Path('review'), Path('reference.jpg'), Path('start.jpg'), None)
+            self.assertFalse(rejected['verified_support'])
+
     def test_draw_floor_audits_only_dispatched_draws_and_their_own_settling(self):
         command = np.zeros((2, 9), dtype='float32')
         command[1, 4] = -.12
@@ -56,10 +247,78 @@ class BranchTests(unittest.TestCase):
             report['draw_summary'].update(expected)
             self.assertFalse(qc()['quality_passed'])
 
+    def test_periodic_slot_preserves_held_boundary_and_verifies_saved_members(self):
+        from participant.collection import checkpoint
+
+        out = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(practice, 'OUT', out))
+        folder = out/'atlas-continuations/atlas-demo0067-a01'
+        step, clock, group = 50, 4., 'atlas-demo0063-a01'
+        key = f'review-{step:06d}'
+        frame = folder/'frames'/f'{step:06d}.jpg'
+        frame.parent.mkdir(parents=True)
+        frame.write_bytes(b'exact settled camera panel')
+        slot = folder/'rollout/checkpoints'/key/f'slot_{key}.npz'
+        receipt_path = slot.parent/'receipt.json'
+        observed = {'simulation_time_s': clock}
+        simulator = Mock(observation_step=step, pending_request=None)
+
+        def dispatch(tool, args):
+            if tool == 'save_checkpoint':
+                self.assertEqual(args, {'key': key})
+                slot.parent.mkdir(parents=True)
+                slot.write_bytes(b'native state')
+                receipt = dict(schema='phyrc-held-checkpoint-v1', run_id='rollout', hold_id=key,
+                               key=key, source_group=group, observation_step=step, episode_tick=step*12,
+                               simulation_time_s=clock, world_time_s=clock, slot_path=practice.out_path(slot),
+                               slot_bytes=slot.stat().st_size, slot_sha256=checkpoint.sha256(slot),
+                               source_files_sha256={name: checkpoint.sha256(checkpoint.ROOT/name)
+                                                    for name in checkpoint.SOURCE_FILES})
+                practice.write(receipt_path, receipt)
+                return {'checkpoint': receipt}
+            return dict(active=True, held=tool == 'hold', hold_id=args['hold_id'], observation=observed)
+
+        simulator.dispatch.side_effect = dispatch
+        record = branch.capture_review_slot(folder, simulator, step, observed, group)
+
+        commands = [call.args for call in simulator.dispatch.call_args_list]
+        self.assertEqual([tool for tool, _ in commands], ['hold', 'save_checkpoint', 'resume'])
+        self.assertEqual(commands[0][1]['hold_id'], key)
+        self.assertEqual(commands[-1][1], {'hold_id': key, 'human_feedback': False})
+        self.assertEqual((simulator.observation_step, record['step'], record['simulation_time_s']), (step, step, clock))
+        self.assertEqual(branch.review_slot_members(out, folder.name, group, record),
+                         {path: checkpoint.sha256(path) for path in (slot, receipt_path, frame)})
+        frame.write_bytes(b'wrong frame')
+        with self.assertRaisesRegex(ValueError, 'acknowledged settled boundary'):
+            branch.review_slot_members(out, folder.name, group, record)
+
+    def test_uncapped_environment_removes_horizon_and_preserves_a_genuine_terminal_result(self):
+        class Environment:
+            def __init__(self):
+                self.max_episode_steps = 2
+                self._step_id = 0
+
+            def step(self, action):
+                self._step_id += 1
+                terminated = self._step_id == 5
+                truncated = self._step_id >= self.max_episode_steps and not terminated
+                return self._step_id, float(terminated), terminated, truncated, {'action': action}
+
+        action = object()
+        capped = Environment()
+        capped.step(action)
+        self.assertTrue(capped.step(action)[3])
+
+        uncapped = capture.uncapped_environment(Environment)()
+        for step in range(1, 5):
+            self.assertEqual(uncapped.step(action), (step, 0., False, False, {'action': action}))
+        self.assertEqual(uncapped.step(action), (5, 1., True, False, {'action': action}))
+
     def test_terminal_slot_is_held_before_finish_at_zero_partial_and_review_error_boundaries(self):
         from participant.collection import checkpoint
         from participant.collection.boundary import Operator
-        for step,reason in ((0,'operator_finished'),(1,'collector_error'),(6,'operator_finished'),(6,'signal_sigterm')):
+        for step,reason in ((0,'operator_finished'),(1,'collector_error'),(6,'operator_finished'),
+                            (6,'signal_sigterm'),(200,'operator_finished')):
             with self.subTest(step=step,reason=reason),TemporaryDirectory() as tmp,patch.object(practice,'OUT',Path(tmp)):
                 folder=Path(tmp)/'atlas-continuations/atlas-demo0037-a01'
                 (folder/'frames').mkdir(parents=True)
@@ -142,7 +401,7 @@ class BranchTests(unittest.TestCase):
                         cmd=launch.call_args.args[0]
                         self.assertIn('/scripts/collect_atlas_branch.py',cmd)
                         self.assertEqual(cmd[cmd.index('--branch-terminal-folder')+1],practice.out_path(folder))
-                        self.assertEqual(cmd[cmd.index('--input-timeout')+1],'900')
+                        self.assertEqual(cmd[cmd.index('--input-timeout')+1],'1200')
                     sim.dispatch.assert_called_once_with('finish_episode')
 
     def test_prefix_runs_239_exact_actions_in_same_env_before_new_local_zero(self):

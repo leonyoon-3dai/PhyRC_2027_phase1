@@ -2,7 +2,9 @@
 
 [현재 실험 계획](../README.md) · [날짜별 실험](#chronology) · [시연·데이터](#data) · [코드·운영](#code) · [연구·이전 계획](#research) · [고정 백업](#고정-백업)
 
-11월 22–23일의 세 회차는 [사용자 피드백·한 팔 먼저·양팔 먼저 비교](active/20261123-demonstrations.ko.md)에 있습니다. 아래는 2026년 11월 19일까지의 수집 기록입니다. **어떤 행동이 효과가 있었는지**는 [과거 결과 요약](HISTORY_SUMMARY.ko.md), **그 장면이 어느 영상에 있는지**는 [에피소드 색인](EPISODES.md), **직전 메인 화면에 무엇이 있었는지**는 [11월 19일 README](archive/README-2026-11-19.ko.md)에서 확인할 수 있습니다. 문서에 남은 ‘현재’, ‘다음’, HOLD, 재개 명령은 각 기록의 작성 시점을 가리킵니다.
+12월 2일 Atlas 105·106번은 각각 신규 160전이에서 종료했습니다. 두 종료 슬롯과 다음 시연 검토 후보는 최신 마감 기록에 있습니다. [12월 2일 Atlas 마감과 다음 시연 검토](active/20261202-atlas-review.ko.md)
+
+이전 시연의 행동 결과, 영상 위치와 당시 메인 화면을 각각 찾을 수 있습니다. 문서에 남은 ‘현재’, ‘다음’, HOLD, 재개 명령은 각 기록의 작성 시점을 가리킵니다. [11월 22–23일 사용자 피드백·한 팔 먼저·양팔 먼저 비교](active/20261123-demonstrations.ko.md) · [과거 결과 요약](HISTORY_SUMMARY.ko.md) · [에피소드 색인](EPISODES.md) · [11월 19일 README](archive/README-2026-11-19.ko.md)
 
 M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](gallery/20261116-m1-guided-segments/README.ko.md#p10)에서 확인할 수 있습니다.
 
@@ -17,6 +19,8 @@ M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](
 | 11월 13–14일 · E28–E36 | 새 reset에서 측면 파지, 밑단 펼치기, 손목 접근을 시험했습니다. E36의 5/50은 재생 구간의 픽업이고 새 착의 득점은 0입니다. E32는 불완전 원본입니다. | [E28 이후 영상·실패](collection/reviews/20261114-session-review.ko.md) · [E34](gallery/20261114-e34-overview/README.ko.md) · [E35](gallery/20261114-e35-overview/README.ko.md) · [E36 분석 PDF·근거](reports/20261114-e36-integrated-review/README.ko.md) |
 | 11월 16일 · 사용자 교정 M/B | M1은 120전이, B는 앞 110전이를 다시 실행한 뒤 25전이를 추가했습니다. 두 실행의 새 조작 47개는 145전이입니다. | [사용자 지시·실제 운동·GIF](collection/reviews/20261116-user-guided-movement-ledger.ko.md) · [M1 구간](gallery/20261116-m1-guided-segments/README.ko.md) · [B 구간](gallery/20261116-right-hand-hold10/README.ko.md) |
 | 11월 16–19일 · 재개 후보와 선행연구 | B/HOLD1 저장 슬롯, 공식 데모 전체, 손목 진입·걸침 조건을 검토했습니다. 이 기간 기록에서 해당 슬롯의 재복원과 새 소매 득점은 미검증입니다. | [저장·복원 비교 실험](collection/reviews/20261116-checkpoint-validation.ko.md) · [공식 영상 분석](collection/research/2026-11-19-official-demo-full-review.ko.md) · [당시 계획](COLLECTION_PLAN.md) |
+| 11월 30일–12월 1일 · Dressing Atlas | 새 테이블 시연과 검증된 자세를 승계하는 좌우 분기를 기록했습니다. | [11월 30일 검토](active/20261130-atlas-review.ko.md) · [12월 1일 검토](active/20261201-atlas-review.ko.md) |
+| 12월 2일 KST · Dressing Atlas 59–106 | G3의 당김 과제를 이어 G4 71–78번의 한쪽씩 재파지와 G5 79–106번의 머리 위 유도, R1 시야 확보를 시험했습니다. 105·106번은 각각 160전이에서 종료했습니다. 다음 시연은 운영자 검토를 기다립니다. | [원장·종료점·다음 시연 후보](active/20261202-atlas-review.ko.md) |
 
 <a id="data"></a>
 

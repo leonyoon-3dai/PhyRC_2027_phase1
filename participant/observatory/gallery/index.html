@@ -12,7 +12,7 @@
 <body>
   <header>
     <a class="brand" href="/" aria-label="PhyRC 관제실 홈"><span aria-hidden="true">◩</span> PhyRC <small>/ 2027</small></a>
-    <a href="/">실시간 관제실 ↗</a>
+    <nav aria-label="관제 자료"><a href="/closeout-20261202.html">12월 2일 마감</a> · <a href="/">실시간 관제실</a></nav>
   </header>
   <main>
     <div class="heading">
@@ -23,12 +23,24 @@
       <a href="/pilot45/#videos">G1 · Pilot 1–45</a>
       <a href="?group=G2" data-group="G2">G2 · 기존 Atlas</a>
       <a href="?group=G3" data-group="G3">G3 · 좌우 비교 시연</a>
+      <a href="?group=G4" data-group="G4">G4 · 밑단 재파지와 목 통과</a>
+      <a href="?group=G5" data-group="G5">G5 · R0 목둘레 유도</a>
       <a href="./" data-group="all">Atlas 전체</a>
     </nav>
-    <nav class="archives modes" aria-label="G3 시연 위치" hidden>
+    <nav class="archives modes" aria-label="G3 시연 위치" data-group-modes="G3" hidden>
       <a href="?group=G3" data-mode="G3">전체</a>
       <a href="?group=G3-L" data-mode="G3-L">왼쪽</a>
       <a href="?group=G3-R" data-mode="G3-R">오른쪽</a>
+    </nav>
+    <nav class="archives modes" aria-label="G4 시연 위치" data-group-modes="G4" hidden>
+      <a href="?group=G4" data-mode="G4">전체</a>
+      <a href="?group=G4-L" data-mode="G4-L">왼쪽</a>
+      <a href="?group=G4-R" data-mode="G4-R">오른쪽</a>
+    </nav>
+    <nav class="archives modes" aria-label="G5 시연 위치" data-group-modes="G5" hidden>
+      <a href="?group=G5" data-mode="G5">전체</a>
+      <a href="?group=G5-L" data-mode="G5-L">왼쪽</a>
+      <a href="?group=G5-R" data-mode="G5-R">오른쪽</a>
     </nav>
     <div class="offline-download">
       <a href="https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/resolve/gallery-2026-11-30/exports/2026-11-30/atlas-offline-gallery.zip?download=true">11/30 오프라인 갤러리 ZIP 다운로드 ↓</a>

@@ -28,7 +28,7 @@ WORK = ROOT / 'output/atlas-backup'
 API = HfApi()
 SOURCE = re.compile(r'(?:README(?:\.ko)?\.md|AGENTS\.md|participant/(?:collection|ops|observatory)/[\w./-]+|scripts/[\w-]+\.py|docs/(?:active|gallery)/[\w./-]+|docs/assets/(?:mobile-observatory-menu|atlas-1130-review)\.svg|tools/[\w.-]+|tests/test_(?:dressing_atlas|autonomous|atlas_[\w]+|replay_checkpoints|preserve_collection)\.py|config/[\w.-]+|\.gitignore|run\.sh)')
 TEXT = {'.md', '.py', '.json', '.sh', '.js', '.mjs', '.html', '.css', '.txt', '.service', '.timer', '.svg'}
-FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|checkpoint-request|analyst|analyst/block-[0-9]{{4,}})\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
+FILES = re.compile(rf'(?:output/atlas/(?:campaign|drain|skills|checkpoint-request|next-session|analyst|analyst/block-[0-9]{{4,}})\.json|output/atlas-performance/samples\.sqlite3|output/atlas/runs/{RUN}/task\.txt|output/segment-review/journal\.sqlite3|output/segment-review/media/{RUN}/[\w-]+\.mp4|output/collections/{RUN}/run_metadata\.json|output/operator-traces/{RUN}/(?:attempt\.json|decisions\.jsonl|prompt\.txt)|runs/{RUN}/(?:frames-[0-9]+\.zip|capture\.tar\.gz))')
 PRACTICE_RUN = rf'(?:{RUN}|{re.escape(PILOT2_RUN)})'
 PRACTICE_GATE = r'(?:[a-z_]+-[0-9]{6}|earned-[a-z_]+-[a-f0-9]{16})'
 PRACTICE = re.compile(rf'output/atlas-practice/{PRACTICE_RUN}/{PRACTICE_GATE}/(?:stabilized/)?(?:report\.json|(?:source|restored|replayed|precondition|moved|settled)\.jpg|(?:retry-\d{{3}}/)?replay/checkpoints/milestone-[a-z_]+-\d{{6}}/(?:receipt\.json|slot_milestone-[a-z_]+-\d{{6}}\.npz))')
@@ -49,11 +49,106 @@ CANDIDATE_SLOT = re.compile(rf'output/(?:collections/{RUN}|atlas-continuations/{
 BRANCH_ROOT = re.compile(r'output/atlas-branches/(?:campaign-before-g3|sources/26-(?:prefix-239|slot-203))\.json')
 RECORDED_TERMINALS = tuple('output/atlas-branches/selected/'+name+'.json'
                            for name in ('37-terminal-000009','45-terminal-000043','46-terminal-000042'))
-CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo004[78]-a[0-9]{2,}\.json')
+CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:004[78]-a[0-9]{2,}|'
+                               r'0049-a01-for-0051-a01|0050-a01(?:-for-0052-a02)?|0051-a01-for-0053-a01|0052-a02-for-0054-a01|'
+                               r'0053-a01-for-0055-a01|0054-a01-for-0056-a01|0055-a01-for-0057-a01|'
+                               r'0056-a01-for-0058-a01|0057-a01-for-0059-a0[1345]|0058-a01-for-0060-a0[1345]|'
+                               r'0059-a05-for-0061-a01|0060-a05-for-0062-a01|0061-a01-for-0063-a01|0062-a01-for-0064-a01|'
+                               r'0063-a01-for-0065-a0[12]|0064-a01-for-0066-a0[12]|'
+                               r'0065-a02-for-0067-a0[12]|0066-a02-for-0068-a0[12]|'
+                               r'0067-a02-for-0069-a01|0068-a02-for-0070-a01|'
+                               r'0073-a01-for-0075-a01|0074-a01-for-0076-a01|'
+                               r'0075-a01-for-0077-a01|0076-a01-for-0078-a0[12]|'
+                               r'0079-a01-for-0081-a01|0080-a01-for-0082-a01|'
+                               r'0087-a01-for-0089-a01|0088-a02-for-0090-a01|'
+                               r'0089-a01-for-0091-a01|0090-a01-for-0092-a01|'
+                               r'0091-a01-for-0093-a01|0092-a01-for-0094-a01|'
+                               r'0091-a01-for-0095-a01|0092-a01-for-0096-a01|'
+                               r'0095-a01-for-0095-a02|0096-a01-for-0096-a02|'
+                               r'0091-a01-for-0097-a01|'
+                               r'0097-a01-for-0097-a02|0098-a01-for-0098-a02|'
+                               r'0097-a01-for-0101-a01|0098-a01-for-0102-a01|'
+                               r'0101-a01-for-0101-a02|0102-a01-for-0102-a02|'
+                               r'0101-a02-for-0103-a01|0102-a02-for-0104-a01|'
+                               r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
+PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
                   'output/atlas-continuations/atlas-demo0048-a02/operator-close.json')
+TERMINAL_SELECTIONS = ('output/atlas-continuations/atlas-demo0050-a01/operator-select-terminal.json',
+                       'output/atlas-continuations/atlas-demo0050-a01/operator-select-terminal-0052-a02.json',
+                       'output/atlas-continuations/atlas-demo0049-a01/operator-select-terminal-0051-a01.json',
+                       'output/atlas-continuations/atlas-demo0051-a01/operator-select-terminal-0053-a01.json',
+                       'output/atlas-continuations/atlas-demo0052-a02/operator-select-terminal-0054-a01.json',
+                       'output/atlas-continuations/atlas-demo0053-a01/operator-select-terminal-0055-a01.json',
+                       'output/atlas-continuations/atlas-demo0054-a01/operator-select-terminal-0056-a01.json',
+                       'output/atlas-continuations/atlas-demo0055-a01/operator-select-terminal-0057-a01.json',
+                       'output/atlas-continuations/atlas-demo0056-a01/operator-select-terminal-0058-a01.json',
+                       'output/atlas-continuations/atlas-demo0057-a01/operator-select-terminal-0059-a01.json',
+                       'output/atlas-continuations/atlas-demo0058-a01/operator-select-terminal-0060-a01.json',
+                       'output/atlas-continuations/atlas-demo0057-a01/operator-select-terminal-0059-a03.json',
+                       'output/atlas-continuations/atlas-demo0058-a01/operator-select-terminal-0060-a03.json',
+                       'output/atlas-continuations/atlas-demo0057-a01/operator-select-terminal-0059-a04.json',
+                       'output/atlas-continuations/atlas-demo0058-a01/operator-select-terminal-0060-a04.json',
+                       'output/atlas-continuations/atlas-demo0057-a01/operator-select-terminal-0059-a05.json',
+                       'output/atlas-continuations/atlas-demo0058-a01/operator-select-terminal-0060-a05.json',
+                       'output/atlas-continuations/atlas-demo0059-a05/operator-select-terminal-0061-a01.json',
+                       'output/atlas-continuations/atlas-demo0060-a05/operator-select-terminal-0062-a01.json',
+                       'output/atlas-continuations/atlas-demo0061-a01/operator-select-terminal-0063-a01.json',
+                       'output/atlas-continuations/atlas-demo0062-a01/operator-select-terminal-0064-a01.json',
+                       'output/atlas-continuations/atlas-demo0063-a01/operator-select-terminal-0065-a01.json',
+                       'output/atlas-continuations/atlas-demo0064-a01/operator-select-terminal-0066-a01.json',
+                       'output/atlas-continuations/atlas-demo0063-a01/operator-select-terminal-0065-a02.json',
+                       'output/atlas-continuations/atlas-demo0064-a01/operator-select-terminal-0066-a02.json',
+                       'output/atlas-continuations/atlas-demo0065-a02/operator-select-terminal-0067-a01.json',
+                       'output/atlas-continuations/atlas-demo0066-a02/operator-select-terminal-0068-a01.json',
+                       'output/atlas-continuations/atlas-demo0065-a02/operator-select-terminal-0067-a02.json',
+                       'output/atlas-continuations/atlas-demo0066-a02/operator-select-terminal-0068-a02.json',
+                       'output/atlas-continuations/atlas-demo0067-a02/operator-select-terminal-0069-a01.json',
+                       'output/atlas-continuations/atlas-demo0068-a02/operator-select-terminal-0070-a01.json',
+                       'output/atlas-continuations/atlas-demo0073-a01/operator-select-terminal-0075-a01.json',
+                       'output/atlas-continuations/atlas-demo0074-a01/operator-select-terminal-0076-a01.json',
+                       'output/atlas-continuations/atlas-demo0075-a01/operator-select-terminal-0077-a01.json',
+                       'output/atlas-continuations/atlas-demo0076-a01/operator-select-terminal-0078-a01.json',
+                       'output/atlas-continuations/atlas-demo0076-a01/operator-select-terminal-0078-a02.json',
+                       'output/atlas-continuations/atlas-demo0079-a01/operator-select-terminal-0081-a01.json',
+                       'output/atlas-continuations/atlas-demo0080-a01/operator-select-terminal-0082-a01.json',
+                       'output/atlas-continuations/atlas-demo0087-a01/operator-select-terminal-0089-a01.json',
+                       'output/atlas-continuations/atlas-demo0088-a02/operator-select-terminal-0090-a01.json',
+                       'output/atlas-continuations/atlas-demo0089-a01/operator-select-terminal-0091-a01.json',
+                       'output/atlas-continuations/atlas-demo0090-a01/operator-select-terminal-0092-a01.json',
+                       'output/atlas-continuations/atlas-demo0091-a01/operator-select-terminal-0093-a01.json',
+                       'output/atlas-continuations/atlas-demo0092-a01/operator-select-terminal-0094-a01.json',
+                       'output/atlas-continuations/atlas-demo0091-a01/operator-select-terminal-0095-a01.json',
+                       'output/atlas-continuations/atlas-demo0092-a01/operator-select-terminal-0096-a01.json',
+                       'output/atlas-continuations/atlas-demo0095-a01/operator-select-terminal-0095-a02.json',
+                       'output/atlas-continuations/atlas-demo0096-a01/operator-select-terminal-0096-a02.json',
+                       'output/atlas-continuations/atlas-demo0091-a01/operator-select-terminal-0097-a01.json',
+                       'output/atlas-continuations/atlas-demo0097-a01/operator-select-terminal-0097-a02.json',
+                       'output/atlas-continuations/atlas-demo0098-a01/operator-select-terminal-0098-a02.json',
+                       'output/atlas-continuations/atlas-demo0097-a01/operator-select-terminal-0101-a01.json',
+                       'output/atlas-continuations/atlas-demo0098-a01/operator-select-terminal-0102-a01.json',
+                       'output/atlas-continuations/atlas-demo0101-a01/operator-select-terminal-0101-a02.json',
+                       'output/atlas-continuations/atlas-demo0102-a01/operator-select-terminal-0102-a02.json',
+                       'output/atlas-continuations/atlas-demo0101-a02/operator-select-terminal-0103-a01.json',
+                       'output/atlas-continuations/atlas-demo0102-a02/operator-select-terminal-0104-a01.json')
+ORBIT_SOURCE_97 = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json'
+ORBIT_REUSED_START = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'
+OPERATOR_REVIEW_96 = 'output/atlas-continuations/atlas-demo0096-a01/operator-review-000040.json'
+VERIFIED_APPROACH_DIR = 'output/atlas-branches/continuity/evidence-0095-a01'
+VERIFIED_APPROACH_PAYLOAD = ('000000.jpg','000002.jpg','000004.jpg','after_settle.npz')
+VERIFIED_APPROACH_MANIFEST = f'{VERIFIED_APPROACH_DIR}/manifest.json'
+VERIFIED_APPROACH_FILES = (VERIFIED_APPROACH_MANIFEST,*(f'{VERIFIED_APPROACH_DIR}/{name}' for name in VERIFIED_APPROACH_PAYLOAD))
+VERIFIED_APPROACH_REPORT = 'output/atlas-continuations/atlas-demo0095-a01/report.json'
+ZERO_TERMINAL_ROLLOUTS = tuple(f'output/atlas-continuations/{run}/rollout'
+                               for run in ('atlas-demo0053-a01','atlas-demo0054-a01'))
+ZERO_TERMINAL_EVIDENCE = {'source_observation':'slot_reset/after_settle.npz','source_protocol':'operator.jsonl',
+                          'source_capture':'capture.json','source_metadata':'run_metadata.json'}
+ZERO_TERMINAL_EXTRAS = tuple(f'{rollout}/{ZERO_TERMINAL_EVIDENCE[k]}' for rollout in ZERO_TERMINAL_ROLLOUTS
+                            for k in ('source_observation','source_protocol'))
 TERMINAL = re.compile(rf'output/atlas-continuations/{RUN}/(?:terminal-slot\.json|'
                       r'rollout/checkpoints/terminal-(\d{6})/(?:receipt\.json|slot_terminal-\1\.npz))')
+REVIEW_SLOT = re.compile(rf'output/atlas-continuations/{RUN}/rollout/checkpoints/'
+                         r'review-(\d{6})/(?:receipt\.json|slot_review-\1\.npz)')
 VISUAL_FEEDBACK = re.compile(r'output/atlas/visual-feedback/[0-9a-f]{64}/(?:record\.json|(?:before|reference|after)\.jpg)')
 VISUAL_SKILL = re.compile(r'output/atlas/visual-skills/[0-9a-f]{64}\.json')
 BRANCH_EVIDENCE = re.compile(rf'output/atlas-continuations/{RUN}/(?:prefix-progress\.json|prefix-actions\.npy|'
@@ -94,9 +189,12 @@ def safe(name):
             or CONTINUATION.fullmatch(name) or WINDOW_SAMPLES.fullmatch(name)
             or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
+            or REVIEW_SLOT.fullmatch(name)
             or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
             or POSTHOC_DRAW.fullmatch(name) or name in SPAN_MEMBERS or name in RECORDED_TERMINALS
-            or CONTINUITY_SOURCE.fullmatch(name) or name in FINAL_REQUESTS
+            or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)
+            or name in FINAL_REQUESTS or name in TERMINAL_SELECTIONS
+            or name in ZERO_TERMINAL_EXTRAS or name in VERIFIED_APPROACH_FILES or name == OPERATOR_REVIEW_96
             or name in (ORIGINAL_SLOT, ORIGINAL_RECEIPT))
 
 
@@ -135,6 +233,77 @@ def terminal_members(root, run_id, record):
             or held.get('simulation_time_s') != record['simulation_time_s']):
         raise ValueError(f'Terminal checkpoint receipt differs: {run_id}')
     return members
+
+
+def periodic_review_members(root, report_path, report):
+    slots=report.get('review_slots',[])
+    if not slots and report.get('save_review_slots') is not True:
+        return {}
+    from participant.ops.atlas_branch import review_slot_members
+
+    run_id=report['run_id']
+    cadence=report.get('review_every_transitions')
+    limit=report.get('max_transitions')
+    offset=report.get('display_step_offset',0)
+    if (not re.fullmatch(RUN,run_id) or report_path!=f'output/atlas-continuations/{run_id}/report.json'
+            or type(cadence) is not int or cadence<=0 or (limit is not None and type(limit) is not int)
+            or type(offset) is not int or offset<0
+            or report.get('r0_autonomous_review') is True and cadence!=40
+            or offset and report.get('r0_autonomous_review') is not True
+            or report.get('save_review_slots') is not True):
+        raise ValueError('Invalid periodic checkpoint schedule')
+    end=report['acknowledged_steps'] if limit is None else min(report['acknowledged_steps'],limit-1)
+    expected=list(range(cadence-offset%cadence,end+1,cadence))
+    capped=(limit is not None and report.get('status')=='budget_exhausted' and report.get('closure_reason')=='operator_transition_limit'
+            and report.get('acknowledged_steps')==limit)
+    if [slot['step'] for slot in slots]!=(expected if capped else expected[:len(slots)]):
+        raise ValueError(f'Periodic checkpoint order differs: {run_id}')
+    members={}
+    for slot in slots:
+        evidence=review_slot_members(root/'output',run_id,report['source_group'],slot)
+        members.update({path.relative_to(root).as_posix():digest for path,digest in evidence.items()})
+    return members
+
+
+def verify_periodic_review_slots(root, files):
+    for name in files:
+        if not name.endswith('/report.json') or not CONTINUATION.fullmatch(name):
+            continue
+        report=json.loads((root/name).read_bytes())
+        members=periodic_review_members(root,name,report)
+        if any(files.get(path,{}).get('sha256')!=digest for path,digest in members.items()):
+            raise ValueError(f'Periodic checkpoint evidence is missing from the snapshot: {name}')
+
+
+def verify_approach_evidence(root, files):
+    report_path = root/VERIFIED_APPROACH_REPORT
+    proof = (json.loads(report_path.read_bytes()).get('verified_approach_evidence')
+             if VERIFIED_APPROACH_REPORT in files else None)
+    if not proof and not any(name in files for name in VERIFIED_APPROACH_FILES):
+        return
+    if any(name not in files for name in VERIFIED_APPROACH_FILES):
+        raise ValueError('Verified approach evidence is missing from the snapshot')
+    manifest = json.loads((root/VERIFIED_APPROACH_MANIFEST).read_bytes())
+    payload = manifest.get('files')
+    if (manifest.get('schema') != 'phyrc.atlas.verified-approach.v1' or manifest.get('run_id') != 'atlas-demo0095-a01'
+            or manifest.get('source_run') != 'atlas-demo0091-a01' or not isinstance(payload,dict)
+            or set(payload) != set(VERIFIED_APPROACH_PAYLOAD)
+            or any(files[f'{VERIFIED_APPROACH_DIR}/{name}']['sha256'] != sha for name,sha in payload.items())
+            or proof and (proof.get('evidence_manifest_sha256') != files[VERIFIED_APPROACH_MANIFEST]['sha256']
+                          or proof.get('source_slot_sha256') != manifest.get('source_slot_sha256'))):
+        raise ValueError('Verified approach evidence differs from the snapshot or the recorded action')
+
+
+def verify_operator_review_96(root, files):
+    if OPERATOR_REVIEW_96 not in files:
+        return
+    review=json.loads((root/OPERATOR_REVIEW_96).read_bytes())
+    frames=review.get('frames')
+    directory=Path(OPERATOR_REVIEW_96).parent/'frames'
+    if (review.get('run_id')!='atlas-demo0096-a01' or review.get('displayed_step')!=40
+            or not isinstance(frames,dict) or set(frames)!={'000036.jpg','000040.jpg'}
+            or any(files.get((directory/name).as_posix(),{}).get('sha256')!=sha for name,sha in frames.items())):
+        raise ValueError('The step-40 operator review differs from its exact camera evidence')
 
 
 def private_info(revision=None):
@@ -254,7 +423,8 @@ def span_evidence(root, files=None):
 
 def verify_stripe_members(root, files):
     for name in files:
-        if not ((name.endswith('/end-source.json') and BRANCH_EVIDENCE.fullmatch(name)) or CONTINUITY_SOURCE.fullmatch(name)):
+        if not ((name.endswith('/end-source.json') and BRANCH_EVIDENCE.fullmatch(name))
+                or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)):
             continue
         source = json.loads((root/name).read_bytes())
         landmarks = source.get('covered_white_stripes',{})
@@ -285,12 +455,12 @@ def verify_recorded_sources(root, files, ledger_path):
         ledger = json.loads(ledger_path.read_bytes())
         for row in (*ledger.get('lanes',[]), *ledger.get('completed',[])):
             name = 'output/' + (row.get('branch_source') or '')
-            if name.startswith('output/atlas-branches/continuity/'):
+            if name.startswith(('output/atlas-branches/continuity/','output/atlas-branches/review-slots/')):
                 pin = files.get(name,{}).get('sha256')
-                if not CONTINUITY_SOURCE.fullmatch(name) or not pin or pin != row.get('source_identity_sha256'):
+                if not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)) or not pin or pin != row.get('source_identity_sha256'):
                     raise ValueError('Campaign continuity source is missing or differs from its pinned identity')
     for name,entry in files.items():
-        if name not in RECORDED_TERMINALS and not CONTINUITY_SOURCE.fullmatch(name):
+        if name not in RECORDED_TERMINALS and not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)):
             continue
         recorded = root/name
         if recorded.resolve() != recorded or digest(recorded) != entry['sha256']:
@@ -302,13 +472,24 @@ def verify_recorded_sources(root, files, ledger_path):
             slot.as_posix():selected['slot_sha256'],
             (slot.parent/'receipt.json').as_posix():selected['slot_receipt_sha256'],
             'output/'+selected['source_frame']:selected['source_frame_sha256'],
-            'output/'+selected['terminal_record']:selected['terminal_record_sha256'],
             'output/'+selected['parent_source']:selected['parent_source_sha256'],
             f'{folder}/report.json':selected['source_report_sha256'],
-            f'{folder}/rollout/validation.json':selected['source_validation_sha256'],
-            f'{folder}/rollout/policy.hdf5':selected['source_policy_sha256'],
-            f'{folder}/rollout/audit.hdf5':selected['source_audit_sha256'],
         }
+        if not selected.get('periodic_source'):
+            evidence['output/'+selected['terminal_record']]=selected['terminal_record_sha256']
+        if selected.get('zero_motion'):
+            rollout=f'{folder}/rollout'
+            if rollout not in ZERO_TERMINAL_ROLLOUTS:
+                raise ValueError('Zero-terminal evidence belongs to a different run')
+            for key, suffix in ZERO_TERMINAL_EVIDENCE.items():
+                expected=f'{rollout}/{suffix}'
+                if 'output/'+selected[key]!=expected:
+                    raise ValueError('Zero-terminal evidence belongs to a different run')
+                evidence[expected]=selected[f'{key}_sha256']
+        else:
+            evidence.update({f'{folder}/rollout/validation.json':selected['source_validation_sha256'],
+                             f'{folder}/rollout/policy.hdf5':selected['source_policy_sha256'],
+                             f'{folder}/rollout/audit.hdf5':selected['source_audit_sha256']})
         if 'source_actions_sha256' in selected:
             evidence[f'{folder}/actions.json'] = selected['source_actions_sha256']
         if selected.get('operator_request'):
@@ -316,6 +497,15 @@ def verify_recorded_sources(root, files, ledger_path):
             if request != f'{folder}/operator-close.json' or request not in FINAL_REQUESTS:
                 raise ValueError('Final-action request belongs to a different run')
             evidence[request] = selected['operator_request_sha256']
+        if selected.get('operator_selection'):
+            selection = 'output/' + selected['operator_selection']
+            if selection not in TERMINAL_SELECTIONS or Path(selection).parent.as_posix() != folder:
+                raise ValueError('Terminal selection belongs to a different run')
+            evidence[selection] = selected['operator_selection_sha256']
+        if name == ORBIT_SOURCE_97:
+            if 'output/'+selected.get('source_reused_start','') != ORBIT_REUSED_START:
+                raise ValueError('Rear orbit source differs from the earlier approved starting pose')
+            evidence[ORBIT_REUSED_START] = selected['source_reused_start_sha256']
         if selected.get('verified_gain_source'):
             gain = 'output/' + selected['verified_gain_source']
             if gain != f'{folder}/end-source.json':
@@ -512,6 +702,9 @@ def snapshot(previous, tmp):
                 else:
                     copy_small(name, artifact)
     marker = 'output/atlas/drain.json'
+    handoff = 'output/atlas/next-session.json'
+    if (ROOT / handoff).is_file():
+        copy_small(handoff, ROOT / handoff)
     # Continuations own a separate rollout and start at their own step zero.
     # Archive only the canonical evidence. Actor and reviewer work dirs stay local.
     for folder in ROOT.glob('output/atlas-continuations/atlas-demo*-a*'):
@@ -550,6 +743,8 @@ def snapshot(previous, tmp):
         if not report_path.is_file():
             continue
         report = json.loads(report_path.read_bytes())
+        for member, expected in periodic_review_members(ROOT,report_path.relative_to(tmp).as_posix(),report).items():
+            add(member,ROOT/member,expected)
         claim = report.get('terminal_slot') or {}
         if claim.get('saved') is True:
             frozen = tmp/terminal.relative_to(ROOT)
@@ -581,13 +776,22 @@ def snapshot(previous, tmp):
     for name in RECORDED_TERMINALS:
         if (ROOT/name).is_file():
             copy_small(name,ROOT/name)
-    for name in FINAL_REQUESTS:
+    for name in (*FINAL_REQUESTS,*TERMINAL_SELECTIONS,*ZERO_TERMINAL_EXTRAS,OPERATOR_REVIEW_96):
         if (ROOT/name).is_file():
             copy_small(name,ROOT/name)
     for recorded in sorted((branches/'continuity').glob('*.json')):
         name = recorded.relative_to(ROOT).as_posix()
         if CONTINUITY_SOURCE.fullmatch(name):
             copy_small(name,recorded)
+    for recorded in sorted((branches/'review-slots').glob('*.json')):
+        name=recorded.relative_to(ROOT).as_posix()
+        if PERIODIC_SOURCE.fullmatch(name):
+            copy_small(name,recorded)
+    if (ROOT/VERIFIED_APPROACH_MANIFEST).is_file():
+        for name in VERIFIED_APPROACH_FILES:
+            copy_small(name,ROOT/name)
+    verify_approach_evidence(tmp,files)
+    verify_operator_review_96(tmp,files)
     if (ROOT / marker).is_file():
         copy_small(marker, ROOT / marker)
     elif marker in files:
@@ -779,6 +983,9 @@ def restore(revision, *, keep_checkout_source=False):
             place(src, ROOT / name.removeprefix('source/'), row['sha256'], row['mode'])
     verify_visual_feedback(ROOT,manifest['files'])
     verify_recorded_sources(ROOT,manifest['files'],ROOT/'output/atlas/campaign.json')
+    verify_periodic_review_slots(ROOT,manifest['files'])
+    verify_approach_evidence(ROOT,manifest['files'])
+    verify_operator_review_96(ROOT,manifest['files'])
     verify_posthoc_draw(ROOT)
     span_evidence(ROOT,manifest['files'])
     verify_stripe_members(ROOT,manifest['files'])
