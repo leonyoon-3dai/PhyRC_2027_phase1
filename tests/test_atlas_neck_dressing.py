@@ -35,7 +35,7 @@ def crown_plan(purpose, steps=2):
 
 
 class HemProbeTests(unittest.TestCase):
-    def run_probe(self, guidance, proposal, *, stop_step, initial_lower=False):
+    def run_probe(self, guidance, proposal, *, stop_step, initial_lower=False, operator_approved=False):
         geometry = {'center_world_xy': [0., 0.], 'rear_world_xy': [0., .4]}
         source = dict(display_step_offset=0, source_group='group', source_guidance_phase=guidance,
                       source_r0_rear_geometry=geometry)
@@ -43,6 +43,8 @@ class HemProbeTests(unittest.TestCase):
                       model='gpt-6.2-sol', effort='ultra')
         if initial_lower:
             source['source_initial_r0_lower'] = True
+        if operator_approved:
+            source['source_operator_r0_lower'] = True
         actor = Mock()
         descent = crown_plan('adjust')
         descent['action']['robot_0']['lift'] = -.04
@@ -99,7 +101,11 @@ class HemProbeTests(unittest.TestCase):
         self.assertEqual(report['acknowledged_steps'], stop_step)
         self.assertEqual([slot['step'] for slot in report['review_slots']], list(range(40, stop_step+1, 40)))
         if initial_lower:
-            lower.assert_called_once()
+            if operator_approved:
+                lower.assert_not_called()
+                self.assertTrue(report['operator_r0_lower'])
+            else:
+                lower.assert_called_once()
             proof.assert_called_once()
             self.assertEqual(proof.call_args.args[1:3], (0, 4))
             self.assertLess(report['arm_lower_motion']['r0_lift_change_mm'], 0)
@@ -107,15 +113,17 @@ class HemProbeTests(unittest.TestCase):
         return motions
 
     def test_initial_lower_is_one_r0_lift_before_the_original_lane_plan(self):
-        motions = self.run_probe('r1_fixed_base_blue_hem_probe', lambda step: dict(axis='lift', sign=1),
-                                 stop_step=80, initial_lower=True)
+        for operator_approved in (False, True):
+            with self.subTest(operator_approved=operator_approved):
+                motions = self.run_probe('r1_fixed_base_blue_hem_probe', lambda step: dict(axis='lift', sign=1),
+                                         stop_step=80, initial_lower=True, operator_approved=operator_approved)
 
-        start, descent = motions[0]
-        self.assertEqual(start, 0)
-        self.assertEqual(np.argwhere(descent != 0).tolist(), [[0, named_actions.CHANNELS.index('lift')]])
-        self.assertLess(descent[0, 3], 0)
-        self.assertGreater(motions[1][0], start)
-        self.assertTrue(all(not np.any(action[0]) for _, action in motions[1:]))
+                start, descent = motions[0]
+                self.assertEqual(start, 0)
+                self.assertEqual(np.argwhere(descent != 0).tolist(), [[0, named_actions.CHANNELS.index('lift')]])
+                self.assertAlmostEqual(descent[0, 3], -.04)
+                self.assertGreater(motions[1][0], start)
+                self.assertTrue(all(not np.any(action[0]) for _, action in motions[1:]))
 
     def test_fixed_base_probe_only_accepts_one_positive_r1_lift(self):
         def propose(step):

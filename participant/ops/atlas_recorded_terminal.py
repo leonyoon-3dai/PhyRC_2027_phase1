@@ -13,7 +13,8 @@ from participant.collection.codex_actor import SOL_MODEL
 
 from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.ops import atlas_branch_source as sources, atlas_restore_practice as practice
-from participant.ops.atlas_branch_campaign import AUTONOMOUS_GUIDANCE_STARTS, R0_LOWER_PAIR
+from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_LOWER_PAIR, R0_LOWER_RETRY,
+                                                   R0_LOWER_RETRY_RUN)
 
 
 RUN = 'atlas-demo0037-a01'
@@ -235,7 +236,7 @@ FINAL_HANDOFFS = {
         target: (profile['donor'], int(profile['donor'].removeprefix('atlas-demo').split('-')[0]), Path(profile['path']).stem,
                  f"operator-select-terminal-{target.removeprefix('atlas-demo')}.json",
                  Path(AUTONOMOUS_GUIDANCE_STARTS[profile['donor']]['path']), profile['step'])
-        for target,profile in R0_LOWER_PAIR.items()
+        for target,profile in (R0_LOWER_PAIR | {R0_LOWER_RETRY_RUN: R0_LOWER_RETRY}).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1044,7 +1045,7 @@ def _continuity_evidence(out,run,*,selection=None):
     orbit_resume=final_target in PENDING_ORBIT_RESUME_TARGETS
     orbit_view=final_target in PENDING_ORBIT_VIEW_TARGETS
     blue_regrasp=final_target in PENDING_BLUE_REGRASP_TARGETS
-    hem_lower=R0_LOWER_PAIR.get(final_target)
+    hem_lower=R0_LOWER_RETRY if final_target==R0_LOWER_RETRY_RUN else R0_LOWER_PAIR.get(final_target)
     pending_guided_orbit=final_target in PENDING_FIXED_BASE_TARGETS or orbit_resume or orbit_view or blue_regrasp
     pending_check=None
     if pending_retreat:
@@ -1304,6 +1305,8 @@ def _continuity_evidence(out,run,*,selection=None):
         data.update(operator_selected=True,target_run=target_run,post_action_review_pending=pending_check is not None,
                     operator_selection=receipt_path.relative_to(out).as_posix(),
                     operator_selection_sha256=sha256(receipt_path) if frozen else None)
+        if final_target==R0_LOWER_RETRY_RUN:
+            data['source_operator_r0_lower']=True
     if final_target==REAR_ORBIT_TARGET:
         prior_path=out/REAR_ORBIT_PRIOR
         prior=sources.read_source(prior_path)

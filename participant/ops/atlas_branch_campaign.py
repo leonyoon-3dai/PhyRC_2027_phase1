@@ -42,6 +42,10 @@ R0_LOWER_PAIR = {
         phase=BLUE_HEM_VIEW_CLEARANCE_PHASE, source_display_step=212, initial_r0_lower=True,
         slot_sha256='1c3863a495d03965c199f5948ac4a3f06540a125cda368cee45e7e425ae22c91'),
 }
+R0_LOWER_RETRY_RUN = 'atlas-demo0109-a02'
+R0_LOWER_RETRY = dict(R0_LOWER_PAIR['atlas-demo0109-a01'], previous='atlas-demo0109-a01',
+                      path='atlas-branches/continuity/atlas-demo0107-a01-for-0109-a02.json',
+                      operator_r0_lower=True)
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -82,6 +86,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
         path='atlas-branches/review-slots/atlas-demo0104-a01-step-000200-for-0108-a01.json',
         phase=BLUE_HEM_VIEW_CLEARANCE_PHASE, periodic_source=True, source_display_step=200),
     **R0_LOWER_PAIR,
+    R0_LOWER_RETRY_RUN: R0_LOWER_RETRY,
 }
 
 
@@ -145,6 +150,7 @@ def guided_start_source(run_id, lane, path, source):
             or source.get('source_guidance_phase')!=profile['phase']
             or (source.get('periodic_source') is True)!=(profile.get('periodic_source') is True)
             or (source.get('source_initial_r0_lower') is True)!=(profile.get('initial_r0_lower') is True)
+            or (source.get('source_operator_r0_lower') is True)!=(profile.get('operator_r0_lower') is True)
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')):

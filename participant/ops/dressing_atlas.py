@@ -256,6 +256,35 @@ def approach_restart_source(previous, profile, load_source):
     return source, sha256(report_path)
 
 
+def validate_r0_lower_retry(previous):
+    profile = branches.R0_LOWER_RETRY
+    prior = branches.R0_LOWER_PAIR[profile['previous']]
+    folder = OUT/'atlas-continuations'/profile['previous']
+    report_path = folder/'report.json'
+    actions_path = folder/'actions.json'
+    report, actions = read(report_path), read(actions_path)
+    decision = actions[0] if isinstance(actions,list) and len(actions)==1 else {}
+    if (previous.get('run_id')!=profile['previous'] or previous.get('lane')!=profile['lane']
+            or previous.get('status')!='closed' or previous.get('attempt')!=1 or previous.get('step')!=0
+            or previous.get('qc') is not False or previous.get('physical_started') is not True
+            or previous.get('branch_source')!=prior['path']
+            or previous.get('source_identity_sha256')!=sha256(OUT/prior['path'])
+            or previous.get('source_identity_sha256')!=report.get('source_identity_sha256')
+            or report.get('run_id')!=profile['previous'] or report.get('activity')!='closed'
+            or not report.get('finished_utc') or report.get('status')!='uncertain' or report.get('error') is not None
+            or report.get('closure_reason')!='initial_r0_lower_unconfirmed'
+            or report.get('physical_started') is not True or report.get('acknowledged_steps')!=0
+            or report.get('source_run')!=profile['donor'] or report.get('source_step')!=profile['step']
+            or report.get('source_slot_sha256')!=profile['slot_sha256']
+            or (report.get('source_check') or {}).get('verdict')!='anchor_retained'
+            or report.get('decision_count')!=1 or report.get('actions_sha256')!=sha256(actions_path)
+            or decision.get('phase')!='r0_arm_lower' or decision.get('start_step')!=0
+            or (decision.get('decision') or {}).get('purpose')!='stop' or not decision.get('held_without_motion')
+            or any(key in decision for key in ('applied_action','action_end_step','settled_step'))):
+        raise ValueError('R0 lowering retry requires the exact closed, zero-motion Atlas 109 first attempt')
+    return sha256(report_path)
+
+
 def stage_independent_lane(data, row, request, *, automatic=False):
     previous_id = request['after_run']
     target_id = request['run_id']
@@ -306,7 +335,20 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     same_source=retry and r0_rear_guide
     donor = previous
     reused_start = None
-    if guided:
+    operator_lower_retry = target_id == branches.R0_LOWER_RETRY_RUN
+    if operator_lower_retry:
+        if not (retry and not recheck and not automatic and row['lane']==guided['lane']
+                and relative.as_posix()==guided['path'] and request.get('method')==previous['continuation_method']):
+            raise ValueError('The operator retry must preserve the approved left-lane method and source')
+        retry_report_hash = validate_r0_lower_retry(previous)
+        donor = next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['donor']),{})
+        if donor.get('status')!='closed' or donor.get('lane')!=row['lane'] or donor.get('qc') is not True:
+            raise ValueError('The Atlas 107 donor must have a verified terminal on the same lane')
+        terminal_slot=terminal.archive_record(OUT,donor)
+        if (not terminal_slot or not terminal_slot['saved'] or terminal_slot['step']!=guided['step']
+                or terminal_slot['sha256']!=guided['slot_sha256']):
+            raise ValueError('The operator retry requires the original verified 240-transition slot')
+    elif guided:
         if (retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
                 or previous.get('r0_autonomous_review') is not True or previous.get('qc') is not True
                 or not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
@@ -412,7 +454,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                 and source['source_step'] == report.get('source_step')
                 and source.get('slot_sha256') == report.get('source_slot_sha256')):
             raise ValueError('A start recheck requires the same donor and a closed zero-motion restore rejection')
-    elif retry and not resume and not groups.technical_only(previous):
+    elif retry and not (resume or operator_lower_retry) and not groups.technical_only(previous):
         raise ValueError('Only an interrupted zero-motion demonstration can be retried here')
     number = previous['branch_round'] if retry or resume else previous['branch_round'] + 1
     attempt = previous['attempt'] + 1 if retry or resume else 1
@@ -513,7 +555,9 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         selection['prior_terminal_sha256']=terminal_slot['sha256']
         if guided.get('initial_r0_lower'):
             child['source_initial_r0_lower'] = selection['source_initial_r0_lower'] = True
-    if same_source:
+    if operator_lower_retry:
+        child['source_operator_r0_lower'] = selection['source_operator_r0_lower'] = True
+    if same_source or operator_lower_retry:
         selection['retry_report_sha256']=retry_report_hash
     data.setdefault(history, []).append(selection)
     return child
@@ -561,6 +605,37 @@ def apply_r0_lower_pair(data):
         write(LEDGER, staged)
         data.update(staged)
     R0_LOWER_REQUEST.unlink()
+
+
+def request_r0_lower_retry():
+    from participant.ops.atlas_recorded_terminal import select_final_terminal
+
+    data = read(LEDGER)
+    profile, target = branches.R0_LOWER_RETRY, branches.R0_LOWER_RETRY_RUN
+    if (not data.get('independent_lanes') or DRAIN.exists()
+            or data.get('collection_window',{}).get('status')!='running'):
+        raise ValueError('The Atlas 109 retry requires a running independent-lane campaign')
+    row = next(row for row in data['lanes'] if row['lane']==profile['lane'])
+    if row['run_id']==target:
+        return
+    if row['run_id']!=profile['previous'] or row['status']!='waiting_peer' or branches.used_run_id(data,OUT,target):
+        raise ValueError('The left lane must be waiting at the closed first Atlas 109 attempt')
+    previous = next(entry for entry in reversed(data['completed']) if entry['run_id']==profile['previous'])
+    validate_r0_lower_retry(previous)
+    hold = launch_hold()
+    if hold is not None and hold.get('reason')!=FEEDBACK_HOLD_REASON:
+        raise ValueError('The existing launch hold has a different purpose')
+    source = select_final_terminal(target).relative_to(OUT).as_posix()
+    request = dict(after_run=profile['previous'],run_id=target,source=source,retry=True,
+                   method=previous['continuation_method'],r0_crown_lead=True,r0_crown_continue=True,
+                   r0_approach_and_lower=True,r0_autonomous_review=True,
+                   guidance='Operator sees space to the head in the overview and requests the short R0 descent and a contact check.')
+    hold = hold or {}
+    approved = list(hold.get('approved_run_ids') or ())
+    if target not in approved:
+        approved.append(target)
+    write(ATLAS/'defer-launch',dict(hold,reason=FEEDBACK_HOLD_REASON,independent_lanes=True,
+                                   approved_run_ids=approved,lane_requests={**hold.get('lane_requests',{}),profile['lane']:request}))
 
 
 def run_id(demo, attempt):
@@ -1669,6 +1744,8 @@ def main():
     migration.add_argument('--set-pair-sources', type=Path, nargs=2, metavar=('LEFT','RIGHT'), help='Stage a donor for each unstarted or zero-motion drained lane')
     migration.add_argument('--stage-r0-lower-pair', action='store_true',
                            help='Stage Atlas 109/110 from the exact 107/108 endpoints on a restored clean server')
+    migration.add_argument('--stage-r0-lower-retry', action='store_true',
+                           help='Approve Atlas 109-a02 from the same 107 terminal after the zero-motion prior attempt')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1701,6 +1778,13 @@ def main():
                 parser.error(str(exc))
             write(R0_LOWER_REQUEST, request)
             print('Atlas 109/110 are staged. The clean-server resume command releases both lanes.')
+        return
+    if args.stage_r0_lower_retry:
+        try:
+            request_r0_lower_retry()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'Atlas 109 retry evidence is missing')
+        print('Atlas 109-a02 operator retry requested.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

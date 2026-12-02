@@ -1647,23 +1647,33 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         publish(save_actions=True)
 
 
-def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish):
+def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish, *, operator_approved=False):
     """Lower the restored R0 once, then independently review the settled fold."""
     practice.check_window()
     steps = 2
-    report.update(activity='model_request', working_phase=ARM_LOWER, working_robot=0)
-    publish()
-    began = time.monotonic()
-    result = _plan_wrist_probe(folder, actor, obs, ARM_LOWER, steps, report,
-                               'This is the restored terminal. Lower R0 once before continuing the lane plan.',
-                               matched_descent=True)
-    decision = result['decision']
-    item = dict(index=len(actions), start_step=0, decision=decision, phase=ARM_LOWER,
-                model=result.get('model', report['model']), effort=result.get('effort', report['effort']),
-                actor_wall_s=round(time.monotonic()-began, 3))
+    item = dict(index=len(actions), start_step=0, phase=ARM_LOWER)
+    if operator_approved:
+        commands = {robot: dict.fromkeys(named_actions.CHANNELS, 0.) for robot in named_actions.ROBOTS}
+        commands['robot_0']['lift'] = -ARM_LOWER_LIMIT
+        decision = dict(purpose='adjust', worker=0, steps=steps, action=commands, views=['overview'],
+                        support='anchor_only', route='operator_approved',
+                        evidence='운영자가 오버뷰에서 머리 위 공간을 확인하고 짧은 R0 하강을 승인했습니다.')
+        item.update(model=None, effort=None, operator_authorized=True)
+        report['operator_r0_lower'] = True
+    else:
+        report.update(activity='model_request', working_phase=ARM_LOWER, working_robot=0)
+        publish()
+        began = time.monotonic()
+        result = _plan_wrist_probe(folder, actor, obs, ARM_LOWER, steps, report,
+                                  'This is the restored terminal. Lower R0 once before continuing the lane plan.',
+                                  matched_descent=True)
+        decision = result['decision']
+        item.update(model=result.get('model', report['model']), effort=result.get('effort', report['effort']),
+                    actor_wall_s=round(time.monotonic()-began, 3))
+        report.update(actor_calls=report.get('actor_calls', 0)+1, last_actor_wall_s=item['actor_wall_s'])
+    item['decision'] = decision
     actions.append(item)
-    report.update(decision_count=len(actions), actor_calls=report.get('actor_calls', 0)+1,
-                  last_actor_wall_s=item['actor_wall_s'])
+    report['decision_count'] = len(actions)
     clearance = _record_clearance(report, item, obs)
 
     def stop(reason, *, lost=False):
@@ -1672,7 +1682,13 @@ def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish):
         return obs, 'lost' if lost else 'uncertain'
 
     try:
-        action = _checked_wrist_probe(decision, ARM_LOWER, atlas_skills.closed_grips(obs), steps)
+        grips = atlas_skills.closed_grips(obs)
+        if operator_approved:
+            if grips != [True, False]:
+                raise ValueError('The approved descent requires R0 closed and R1 open')
+            action = validate_action(named_actions.pack(decision['action']), steps)
+        else:
+            action = _checked_wrist_probe(decision, ARM_LOWER, grips, steps)
         if decision['purpose'] == 'adjust' and not np.isclose(action[0,3], -ARM_LOWER_LIMIT, rtol=0, atol=1e-7):
             raise ValueError('Both lanes require the same bounded R0 lift command')
     except (KeyError, TypeError, ValueError) as exc:
@@ -1684,7 +1700,7 @@ def _initial_arm_lower(folder, actor, sim, obs, report, actions, publish):
         clearance['outcome'] = 'held'
         return stop(item['held_without_motion'], lost=decision['support']=='lost')
 
-    report['activity'] = 'executing_action'
+    report.update(activity='executing_action', working_phase=ARM_LOWER, working_robot=0)
     publish()
     before = obs
     obs, active = _dispatch(sim, action, steps, report, item, settling=False)
@@ -1809,7 +1825,8 @@ def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update, *
 
     if source.get('source_initial_r0_lower') is True:
         report['source_initial_r0_lower'] = True
-        obs, result = _initial_arm_lower(folder,actor,sim,obs,report,actions,publish)
+        obs, result = _initial_arm_lower(folder,actor,sim,obs,report,actions,publish,
+                                         operator_approved=source.get('source_operator_r0_lower') is True)
         if result:
             return result
     directive = review(phase,None,'target')
