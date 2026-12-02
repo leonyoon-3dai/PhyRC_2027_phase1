@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,6 +10,28 @@ from participant.ops import atlas_clean_server as clean
 
 
 class CleanServerTests(unittest.TestCase):
+    def test_project_hf_does_not_skip_user_cli_install(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            meta = root / 'output/atlas-clean-server'
+            uv = meta / 'tools/bin/uv'
+            tool_bin = root / '.local/bin'
+            for executable in (uv, root / '.venv/bin/hf'):
+                executable.parent.mkdir(parents=True)
+                executable.touch()
+                executable.chmod(0o700)
+            shell_env = {'PATH': '/usr/bin'}
+            with patch.multiple(clean, ROOT=root, META=meta), patch.object(
+                Path, 'home', return_value=root
+            ), patch.dict(os.environ, shell_env, clear=True), patch.object(
+                clean, 'run', return_value=SimpleNamespace(stdout=f'{tool_bin}\n')
+            ) as run:
+                clean.bootstrap_tools()
+            self.assertEqual([call.args[0][1:] for call in run.call_args_list], [
+                ['tool', 'dir', '--bin'], ['tool', 'install', 'hf==2.5.0'], ['tool', 'update-shell'],
+            ])
+            self.assertEqual(run.call_args.kwargs['env'], shell_env)
+
     def test_staged_pair_keeps_its_window_and_uses_only_its_two_lanes(self):
         from participant.ops.atlas_groups import PAIRED_PROTOCOL
         with TemporaryDirectory() as tmp:

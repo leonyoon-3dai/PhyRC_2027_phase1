@@ -25,7 +25,7 @@ python3 participant/ops/atlas_clean_server.py
 python3 participant/ops/atlas_clean_server.py verify
 ```
 
-기본 명령은 디렉터리에 캠페인이 없는지 확인하고, Python 3.12 가상환경과 HF CLI를 준비합니다. 현재 계정으로 비공개 데이터셋을 읽을 수 있으면 인증을 재사용합니다. 터미널 인증이 필요하면 HF 로그인이 열립니다. 터미널 없는 작업에서는 접근 가능한 `HF_TOKEN`을 호스트의 비밀 관리 기능으로 전달하거나 `.venv/bin/hf auth login` 후 같은 명령을 다시 실행합니다. 개인 토큰·Codex 로그인 파일·관제실 키는 호스트마다 따로 설정합니다.
+기본 명령은 디렉터리에 캠페인이 없는지 확인하고, Python 3.12 가상환경과 Hugging Face CLI를 준비합니다. 복원·로그인·재개 모두 사용자 도구 디렉터리에 `hf`가 없으면 uv로 설치하고, 필요한 경우 새 터미널의 PATH를 설정합니다. 일반 터미널에서 `hf auth login --help`로 설치를 확인하고, 인증이 필요하면 `hf auth login`을 실행합니다. 현재 계정으로 비공개 데이터셋을 읽을 수 있으면 기존 인증을 재사용합니다. 터미널이 없는 작업에는 접근 가능한 `HF_TOKEN`을 호스트의 비밀 관리 기능으로 전달할 수 있습니다. 개인 토큰·Codex 로그인 파일·관제실 키는 호스트마다 따로 설정합니다.
 
 Git 소스는 clone 시 checkout한 커밋을 유지합니다. 원래 물리 시뮬레이터·자산의 고정 버전은 저장소의 실행 잠금 파일을 따릅니다. HF `main`은 처음 한 번만 조회해 불변 SHA로 고정합니다. 이후 재실행은 같은 SHA에서 이어갑니다. 고정 revision을 직접 지정하려면 `--revision <40자리 SHA>`를 사용합니다. 데이터부터 확인할 CPU 서버와 GPU 준비를 미룰 때는 다음 명령을 씁니다. `plan`은 실행 범위를 표시합니다.
 
@@ -54,6 +54,8 @@ G3의 37·38번부터 실제 실행이 끝나면 마지막으로 확인한 로�
 ```bash
 python3 participant/ops/atlas_clean_server.py resume
 ```
+
+재개 명령은 `hf auth login`을 사용할 수 있도록 CLI를 자동 준비합니다. 두 레인의 로봇 조작과 독립 영상 판독에는 GPT‑6.2 Sol Ultra(`gpt-6.2-sol`, `ultra`)가 자동 적용됩니다. 시연이 시작되면 `output/atlas/campaign.json`에서 양쪽 실행의 `model`·`effort`와 `review_model`·`review_effort`를 각각 확인합니다.
 
 이 명령에서 필요할 때만 Codex 기기 로그인을 요청합니다. 서비스가 사용할 Unix 계정의 모델 접근권한, 비공개 HF 데이터셋 쓰기 권한, systemd 서비스 설치를 위한 sudo가 필요합니다. 데이터 전용 복원이었다면 먼저 GPU 환경 준비를 마칩니다. 새 서버가 확인한 원격 revision이 달라졌으면 기존 호스트의 최종 백업을 확인하고 최신 snapshot으로 새 checkout에 복원합니다. 두 호스트가 같은 데이터셋을 동시에 쓰지 않도록 기존 수집 호스트를 먼저 마감합니다.
 

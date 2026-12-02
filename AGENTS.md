@@ -4,6 +4,8 @@
 
 새 Brev 서버에서 이 저장소 주소만 전달받으면 관제실의 마감 기록과 클린 서버 절차를 먼저 읽는다. 이력이 없는 호스트는 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py`로 준비하고, 기존 수집 호스트는 수집 상태부터 확인한다. 개인 계정 인증이 필요할 때만 사용자에게 안내한다. 12월 2일 수집은 마감됐다. 다음 시연 후보는 검토용이며 새 수집은 사용자가 출발점과 방법을 승인한 뒤 시작한다. [관제실의 마감 기록](docs/active/atlas-mobile.ko.md) · [클린 서버 절차](docs/active/atlas-server.ko.md) · [정착·재사용 증거와 승격 기준](docs/active/20261130-atlas-review.ko.md#다음-수집의-스킬하네스-점검)
 
+클린 서버 복원·재개 시 조작과 독립 영상 판독은 두 레인 모두 GPT‑6.2 Sol Ultra(`gpt-6.2-sol`, `ultra`)를 적용하고, 현재 시연 원장에서 두 역할의 모델과 추론 강도를 각각 확인한다. 복원·로그인·재개 진입점은 Hugging Face CLI를 사용자 명령 경로에 자동으로 준비한다. 일반 터미널에서 `hf auth login --help`로 확인하고, 인증이 필요하면 `hf auth login`을 사용한다. [클린 서버 기본 설정](docs/active/atlas-server.ko.md#사용자가-재개를-요청했을-때)
+
 저장소 첫 화면은 외부 독자를 위한 챌린지 소개와 공개 영상·연구 자료 중심으로 유지한다. README의 회차별 진행 상황과 다음 수집 계획은 기존 `## Dressing Atlas collection` 섹션에만 누적한다. 상단 수집 운영 메뉴는 [관제실](docs/active/atlas-mobile.ko.md) 버튼 하나로 묶는다. 상세 실험 기록과 실패 분석은 한국어 근거 문서로 연결한다.
 
 ## 필요한 파일만 읽기

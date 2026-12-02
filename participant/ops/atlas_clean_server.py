@@ -65,9 +65,10 @@ def have_service():
             subprocess.run(['systemctl', 'is-active', '--quiet', SERVICE], capture_output=True).returncode == 0)
 
 
-def bootstrap_python():
+def bootstrap_tools():
+    shell_env = dict(os.environ)
     bins = [str(ROOT / '.venv/bin'), str(META / 'tools/bin'), str(Path.home() / '.local/bin')]
-    os.environ['PATH'] = os.pathsep.join([*bins, os.environ.get('PATH', '')])
+    os.environ['PATH'] = os.pathsep.join([*bins, shell_env.get('PATH', '')])
     if not shutil.which('uv'):
         tools = META / 'tools'
         try:
@@ -75,6 +76,17 @@ def bootstrap_python():
         except (OSError, subprocess.SubprocessError) as exc:
             raise SystemExit('Install python3-venv or uv, then repeat this command.') from exc
         run([tools / 'bin/python', '-m', 'pip', 'install', 'uv==0.13.10'])
+    uv = shutil.which('uv')
+    tool_bin = run([uv, 'tool', 'dir', '--bin'], capture_output=True, text=True).stdout.strip()
+    # The project's .venv/bin/hf does not make hf available in a regular terminal.
+    if not shutil.which('hf', path=tool_bin):
+        run([uv, 'tool', 'install', 'hf==2.5.0'])
+    if tool_bin not in shell_env.get('PATH', '').split(os.pathsep):
+        run([uv, 'tool', 'update-shell'], env=shell_env)
+
+
+def bootstrap_python():
+    bootstrap_tools()
     if not PYTHON.is_file():
         run(['uv', 'venv', '--python', '3.12', ROOT / '.venv'])
     run(['uv', 'pip', 'install', '--python', PYTHON, 'huggingface_hub==2.5.0', 'numpy==1.26.4', 'h5py==3.12.1',
@@ -477,8 +489,10 @@ def main():
     if args.revision and not re.fullmatch(r'[0-9a-f]{40}',args.revision):
         parser.error('--revision requires a full immutable 40-character Hub commit SHA')
     if args.command=='login':
-        if not HF.is_file():
-            with lock():
+        with lock():
+            if HF.is_file():
+                bootstrap_tools()
+            else:
                 bootstrap_python()
         verify_backup_account(login_requested=True)
         print(f'Stored Hugging Face login verified for dataset write access to {REPO}.')
@@ -499,6 +513,9 @@ def main():
                 bootstrap_python()
         elif not STATE.is_file() or not PYTHON.is_file():
             raise SystemExit('Restore a clean-server snapshot before using this operation.')
+        elif args.command=='resume':
+            with lock():
+                bootstrap_tools()
         env=dict(os.environ)
         env['PATH']=os.pathsep.join([str(ROOT/'.venv/bin'),str(META/'tools/bin'),str(Path.home()/'.local/bin'),env.get('PATH','')])
         os.execve(PYTHON,[str(PYTHON),str(Path(__file__).resolve()),*sys.argv[1:],'--worker'],env)
