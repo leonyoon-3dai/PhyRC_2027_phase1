@@ -19,6 +19,7 @@ DIRECTORY = Path('atlas-branches/review-slots')
 RUN = re.compile(r'atlas-demo([0-9]{4,})-a([0-9]{2,})')
 DESCRIPTOR = re.compile(r'(atlas-demo[0-9]{4,}-a[0-9]{2,})-step-([0-9]{6,})-for-([0-9]{4,}-a[0-9]{2,})\.json')
 STRAIGHT_AFTER_LOWER_SOURCES = campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES | campaign.R0_STRAIGHT_REAR_RETRY_SOURCES
+BASE_YAW_REAR_SOURCES = campaign.R0_BASE_YAW_REAR_SOURCES | campaign.R0_BASE_YAW_REAR_RETRY_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
                          'r0_continue_with_retreat'),
@@ -63,7 +64,7 @@ ONE_ANCHOR_HANDOFFS = {
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_LOWER_AFTER_ORBIT_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in STRAIGHT_AFTER_LOWER_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_STRAIGHT_REAR_RETRY_SOURCES[profile['donor']]['path']),
-               'r0_approach_and_lower') for target,profile in campaign.R0_BASE_YAW_REAR_SOURCES.items()},
+               'r0_approach_and_lower') for target,profile in BASE_YAW_REAR_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -130,7 +131,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                        if target_run==campaign.R0_FORWARD_SLACKEN_RIGHT_RUN else None)
     lower_after_orbit = campaign.R0_LOWER_AFTER_ORBIT_SOURCES.get(target_run)
     straight_after_lower = STRAIGHT_AFTER_LOWER_SOURCES.get(target_run)
-    yaw_after_straight = campaign.R0_BASE_YAW_REAR_SOURCES.get(target_run)
+    yaw_after_straight = BASE_YAW_REAR_SOURCES.get(target_run)
     descent_boundary = descent_orbit or straight_after_lower
     orbit_boundary = retraction or straight_rear or lower_after_orbit
     straight_boundary = forward_slacken or yaw_after_straight
@@ -479,6 +480,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         data.update(source_fixed_base_first_axis=fixed_base[1],source_fixed_base_first_sign=fixed_base[2])
     if yaw_after_straight:
         data['source_base_yaw_first_sign']=yaw_after_straight['source_base_yaw_first_sign']
+        if 'source_base_yaw_command_magnitude' in yaw_after_straight:
+            data['source_base_yaw_command_magnitude']=yaw_after_straight['source_base_yaw_command_magnitude']
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':

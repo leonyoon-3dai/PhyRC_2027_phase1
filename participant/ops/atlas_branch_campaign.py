@@ -172,6 +172,11 @@ R0_BASE_YAW_REAR_SOURCES = {
         periodic_source=True,source_display_step=120,source_base_yaw_first_sign=1,
         slot_sha256='3943ada03f9ecd401de61b125eb616647e64e6d25bc8fc17d940333f1e61c812'),
 }
+R0_BASE_YAW_REAR_RETRY_SOURCES = {
+    target.removesuffix('-a01')+'-a02': dict(profile,previous=target,
+        path=profile['path'].removesuffix('-a01.json')+'-a02.json',retry=True,source_base_yaw_command_magnitude=.045)
+    for target,profile in R0_BASE_YAW_REAR_SOURCES.items()
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -226,6 +231,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES,
     **R0_STRAIGHT_REAR_RETRY_SOURCES,
     **R0_BASE_YAW_REAR_SOURCES,
+    **R0_BASE_YAW_REAR_RETRY_SOURCES,
 }
 
 
@@ -304,6 +310,7 @@ def guided_start_source(run_id, lane, path, source):
             or source.get('source_display_step')!=profile.get('source_display_step')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')
             or source.get('source_base_yaw_first_sign')!=profile.get('source_base_yaw_first_sign')
+            or source.get('source_base_yaw_command_magnitude')!=profile.get('source_base_yaw_command_magnitude')
             or 'source_base_yaw_first_sign' in profile and type(source.get('source_base_yaw_first_sign')) is not int):
         raise ValueError('Guided motion requires its exact approved source and motion profile on the same lane')
     return profile

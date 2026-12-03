@@ -43,6 +43,7 @@ GUIDE_ORBIT = 'r0_clockwise_rear_orbit'
 GUIDE_STRAIGHT_REAR = 'r0_straight_rear'
 GUIDE_BASE_YAW_REAR = 'r0_base_yaw_rear'
 BASE_YAW_CENTER_SLIP_LIMIT_MM = 5.
+BASE_YAW_RETRY_COMMAND = .045
 STRAIGHT_REAR_MAX_STEERING_RAD = .40
 STRAIGHT_REAR_LINE_LIMIT_MM = 2.
 STRAIGHT_REAR_LINE_TOLERANCE_MM = 1.
@@ -1364,13 +1365,13 @@ def _fixed_base_drift(before, after):
                 **{f'r{robot}_base_rotation_deg':round(float(np.degrees(rotations[robot])),4) for robot in (0,1)})
 
 
-def _base_yaw_rear_action(geometry, obs, sign, *, smaller=False):
+def _base_yaw_rear_action(geometry, obs, sign, *, smaller=False, magnitude=.015):
     """Turn R0 about its base center with its arm pose and jaw command held."""
     gain = _rear_yaw_projection(geometry,obs)*sign
     if not np.isfinite(gain) or gain <= .05:
         raise ValueError('The approved R0 yaw no longer projects far enough toward the wearer rear')
     action = np.zeros((2,9),dtype=np.float32)
-    action[0,2] = (.009 if smaller else .015)*sign
+    action[0,2] = (.009 if smaller else magnitude)*sign
     return action
 
 
@@ -1456,6 +1457,11 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     initial_cross_ratio = {'left': .15, 'right': .18}.get(source.get('branch_lane'))
     base_yaw_rear = phase == GUIDE_BASE_YAW_REAR
     base_yaw_sign = source.get('source_base_yaw_first_sign')
+    base_yaw_calibrated = 'source_base_yaw_command_magnitude' in source
+    base_yaw_magnitude = source.get('source_base_yaw_command_magnitude',.015)
+    if base_yaw_calibrated and (not base_yaw_rear or type(base_yaw_magnitude) is not float
+                               or base_yaw_magnitude != BASE_YAW_RETRY_COMMAND):
+        raise ValueError('The calibrated yaw magnitude must match the approved retry')
     over_head = base_yaw_rear or phase == GUIDE_ORBIT and source.get('source_orbit_dress_over_head') is True
     clockwise_orbit = phase == GUIDE_ORBIT and not straight_rear
     user_closes = source.get('source_orbit_until_feedback') is True
@@ -1507,6 +1513,7 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     fixed_stalled = False
     base_yaw_smaller = False
     base_yaw_at_limit = False
+    base_yaw_failed = False
     boundary = 0
     neutral = np.zeros((2, 9), dtype=np.float32)
     reason = '승인된 출발 자세에서 작은 동작과 실제 변위를 확인합니다.'
@@ -1539,6 +1546,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             report['source_fixed_base_first_sign'] = fixed_first_sign
     if base_yaw_rear:
         report['source_base_yaw_first_sign'] = base_yaw_sign
+    if base_yaw_calibrated:
+        report['source_base_yaw_command_magnitude'] = base_yaw_magnitude
 
     def publish(*, save_actions=False):
         if save_actions:
@@ -1617,7 +1626,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                         action = _straight_rear_action(geometry,obs)
                     count = min(count,2)
                 elif execute_phase == GUIDE_BASE_YAW_REAR:
-                    action = _base_yaw_rear_action(geometry,obs,base_yaw_sign,smaller=base_yaw_smaller)
+                    action = _base_yaw_rear_action(geometry,obs,base_yaw_sign,smaller=base_yaw_smaller,
+                                                   magnitude=base_yaw_magnitude)
                     count = min(count,2)
                 elif execute_phase == GUIDE_ORBIT and used_orbit_outward:
                     action = _clockwise_rear_action(geometry,obs,outward_correction=True)
@@ -1783,7 +1793,15 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                     phase = GUIDE_SETTLE
             elif execute_phase == GUIDE_BASE_YAW_REAR:
                 motion = _measure_base_yaw_rear(geometry,before,obs,base_yaw_sign)
-                if not motion['verified_direction']:
+                if base_yaw_calibrated:
+                    active_motion = _measure_base_yaw_rear(geometry,before,moved,base_yaw_sign)
+                    settled_motion = _measure_base_yaw_rear(geometry,moved,obs,base_yaw_sign)
+                    motion.update(r0_active_yaw_deg=active_motion['r0_signed_yaw_deg'],
+                                  r0_neutral_yaw_deg=settled_motion['r0_signed_yaw_deg'])
+                    if not motion['verified_direction']:
+                        base_yaw_failed = True
+                        phase = GUIDE_SETTLE
+                elif not motion['verified_direction']:
                     if base_yaw_smaller or motion['r0_base_center_slip_mm'] >= 2.5:
                         phase = GUIDE_SETTLE
                     base_yaw_smaller = True
@@ -1877,7 +1895,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                          and (not track_rear_line or line_tracking['within_corridor']) else GUIDE_SETTLE)
             elif base_yaw_rear:
                 phase = (GUIDE_BASE_YAW_REAR if evidence['anchor_retained'] and evidence.get('fabric_slack')!='taut'
-                         and evidence.get('fabric_motion')!='bunched' and not base_yaw_at_limit else GUIDE_SETTLE)
+                         and evidence.get('fabric_motion')!='bunched' and not base_yaw_at_limit
+                         and not base_yaw_failed else GUIDE_SETTLE)
             elif fixed_base_arm:
                 adverse = evidence.get('fabric_slack')=='taut' or evidence.get('fabric_motion')=='bunched'
                 if adverse:

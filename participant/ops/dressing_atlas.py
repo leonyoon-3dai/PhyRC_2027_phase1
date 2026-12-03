@@ -574,6 +574,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_straight_rear_track_line'] = selection['source_straight_rear_track_line'] = True
         if 'source_base_yaw_first_sign' in guided:
             child['source_base_yaw_first_sign'] = selection['source_base_yaw_first_sign'] = guided['source_base_yaw_first_sign']
+        if 'source_base_yaw_command_magnitude' in guided:
+            child['source_base_yaw_command_magnitude'] = selection['source_base_yaw_command_magnitude'] = guided['source_base_yaw_command_magnitude']
         if guided.get('forward_slacken'):
             child['source_forward_slacken'] = selection['source_forward_slacken'] = True
         if guided.get('orbit_until_feedback'):
@@ -750,6 +752,11 @@ def request_r0_straight_rear_retry():
 def request_r0_base_yaw_rear():
     request_drained_pair(branches.R0_BASE_YAW_REAR_SOURCES,
                          'Restore the exact reviewed straight-rear poses. Keep R1 open and retain the R0 grip. Rotate the R0 base in place to sweep its arm and gripper toward the wearer rear.')
+
+
+def request_r0_base_yaw_rear_retry():
+    request_drained_pair(branches.R0_BASE_YAW_REAR_RETRY_SOURCES,
+                         'Retry from the original reviewed poses. Keep R1 open and retain the R0 grip. Rotate only the R0 base with the revised yaw pulse and verify settled rearward gripper travel.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1971,6 +1978,8 @@ def main():
                            help='Retry Atlas 129/130 from their exact original Atlas 127/128 40-transition review slots')
     migration.add_argument('--stage-r0-base-yaw-rear', action='store_true',
                            help='Stage Atlas 131/132 for an in-place R0 base turn from the reviewed Atlas 129-a02 and 130-a02 poses')
+    migration.add_argument('--stage-r0-base-yaw-rear-retry', action='store_true',
+                           help='Retry Atlas 131/132 from their exact original poses with the revised yaw pulse')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2098,6 +2107,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The reviewed straight rear pose for the R0 base turn is missing')
         print('Atlas 131/132 staged from the exact Atlas 129-a02 step 40 and 130-a02 step 120 review slots.')
+        return
+    if args.stage_r0_base_yaw_rear_retry:
+        try:
+            request_r0_base_yaw_rear_retry()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The original reviewed R0 base turn poses are missing')
+        print('Atlas 131-a02 and 132-a02 staged from their original reviewed poses.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

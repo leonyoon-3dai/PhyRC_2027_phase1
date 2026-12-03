@@ -940,6 +940,12 @@ class CrownLeadTests(unittest.TestCase):
         self.assertAlmostEqual(report['r0_base_yaw_peak_center_slip_mm'],5.5)
         self.assertTrue(all(not np.any(item['applied_action']) for item in actions[5:]))
 
+    def test_base_yaw_retry_rejects_unapproved_magnitude(self):
+        source = dict(source_guidance_phase=neck.GUIDE_BASE_YAW_REAR,source_base_yaw_first_sign=1,
+                      source_base_yaw_command_magnitude=.09)
+        with self.assertRaisesRegex(ValueError,'magnitude must match the approved retry'):
+            neck._run_autonomous_guidance(None,source,None,None,{},[],None)
+
     def test_autonomous_resume_measures_real_pulses_and_reviews_at_displayed_40s(self):
         for offset, phase, turn_hint, first_review in ((8, neck.GUIDE_LOWER, None, 'clear'),
                 (44, neck.GUIDE_TURN, -1, 'clear'), (12, neck.GUIDE_TURN, None, 'clear'),
