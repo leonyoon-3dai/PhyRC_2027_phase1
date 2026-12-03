@@ -563,6 +563,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_reconstruct_r0_lower'] = selection['source_reconstruct_r0_lower'] = True
         if guided.get('orbit_dress_over_head'):
             child['source_orbit_dress_over_head'] = selection['source_orbit_dress_over_head'] = True
+        if guided.get('straight_rear'):
+            child['source_straight_rear'] = selection['source_straight_rear'] = True
         if 'orbit_speed_scale' in guided:
             child['source_orbit_speed_scale'] = selection['source_orbit_speed_scale'] = guided['orbit_speed_scale']
     if operator_lower_retry:
@@ -650,6 +652,7 @@ def request_r0_lower_retry():
 
 def request_drained_pair(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
+    from participant.ops.atlas_review_slot_source import freeze_periodic_source
 
     data=read(LEDGER)
     window=data.get('collection_window',{})
@@ -672,8 +675,9 @@ def request_drained_pair(profiles, guidance):
         row=rows[lane]
         if row['run_id']!=profile['previous'] or row['status']!='waiting_peer' or branches.used_run_id(data,OUT,target):
             raise ValueError(f'{lane} must be waiting at the exact prior closed run')
-        source=select_final_terminal(target).relative_to(OUT).as_posix()
-        request=dict(after_run=row['run_id'],run_id=target,source=source,method=row['continuation_method'],
+        source=(freeze_periodic_source(OUT,profile['donor'],profile['step'],target) if profile.get('periodic_source')
+                else select_final_terminal(target))
+        request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),method=row['continuation_method'],
                      r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,
                      guidance=guidance)
         if stage_independent_lane(verification,row,request) is row:
@@ -696,6 +700,11 @@ def request_continuous_r0_lower_pair():
 def request_faster_r0_rear_orbit_pair():
     request_drained_pair(branches.R0_FASTER_ORBIT_PAIR,
                          'Continue the verified clockwise route at the approved slightly faster speed, with R1 open and the existing R0 grip.')
+
+
+def request_straight_r0_rear_pair():
+    request_drained_pair(branches.R0_STRAIGHT_REAR_SOURCES,
+                         'Keep R1 open and retain the same R0 grip. Move R0 straight behind the wearer parallel to the head rear axis and guide the neckline over the crown.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1170,7 +1179,9 @@ def project_continuation(row):
                     info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
                 elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
                     info['plan']='같은 천 파지를 유지하며 의자 바깥을 따라 시계 방향으로 착용자 등 뒤로 이동'
-                if row.get('source_continuous_r0_retract'):
+                if row.get('source_straight_rear'):
+                    info['plan']='R0 직선 후방 이동 · 머리 뒤쪽 축과 평행 · 목둘레를 정수리 너머로 안내'
+                elif row.get('source_continuous_r0_retract'):
                     info['plan']='R0 팔 짧은 후퇴 · 40전이마다 독립 판독 · 피드백 대기'
                     retraction=read(folder/'report.json').get('continued_r0_retraction_mm')
                     if type(retraction) in (int,float):
@@ -1891,6 +1902,8 @@ def main():
                            help='Stage Atlas 120 clockwise from the exact right Atlas 118 retraction terminal')
     migration.add_argument('--stage-resumed-r0-orbit-pair', action='store_true',
                            help='Stage Atlas 119/120 from their exact retraction terminals')
+    migration.add_argument('--stage-straight-r0-rear', action='store_true',
+                           help='Stage Atlas 121/122 for straight rearward dressing from the preceding 40-transition slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1969,6 +1982,13 @@ def main():
             parser.error(str(exc) or 'The resumed orbit source evidence is missing')
         approved=', '.join(run for run,source in branches.R0_RESUMED_ORBIT_SOURCES.items() if source['lane'] in lanes)
         print(f'{approved} approved from exact retraction terminals.')
+        return
+    if args.stage_straight_r0_rear:
+        try:
+            request_straight_r0_rear_pair()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The straight rear movement source evidence is missing')
+        print('Atlas 121/122 staged from the preceding 40-transition slots. Resume the drained collection to launch.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

@@ -751,6 +751,25 @@ class CrownLeadTests(unittest.TestCase):
         np.testing.assert_allclose(action,previous*1.10,rtol=1e-6)
         self.assertAlmostEqual(np.linalg.norm(action),.055)
 
+    def test_straight_rear_command_aligns_world_base_and_pad_motion(self):
+        geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[.8,.6]}
+        bases = np.array([[1.,.4,0.,math.cos(.3),0.,0.,math.sin(.3)],[1.,-1.,0.,1.,0.,0.,0.]])
+        pads = np.array([[.25,0.,1.,1.,0.,0.,0.],[.25,0.,1.,1.,0.,0.,0.]])
+        before = dict(base_pose_world=bases,grasp_pose_base=pads)
+        action = neck._straight_rear_action(geometry,before)
+        projected = atlas_overview_orbit.project_base_motion(geometry,before,0,action[0,:2])
+        np.testing.assert_allclose(projected['motion_world_xy'],np.array([.8,.6])*.055,rtol=1e-6)
+        self.assertFalse(np.any(action[0,2:]))
+        self.assertFalse(np.any(action[1]))
+
+        after_bases = bases.copy()
+        after_bases[0,:2] += np.array([.8,.6])*.002
+        motion = neck._measured_straight_rear(geometry,before,dict(before,base_pose_world=after_bases))
+        self.assertTrue(motion['verified_direction'])
+        self.assertEqual((motion['base_rear_mm'],motion['pad_rear_mm']),(2.,2.))
+        after_bases[0,:2] += np.array([-.6,.8])*.001
+        self.assertFalse(neck._measured_straight_rear(geometry,before,dict(before,base_pose_world=after_bases))['verified_direction'])
+
     def test_autonomous_resume_measures_real_pulses_and_reviews_at_displayed_40s(self):
         for offset, phase, turn_hint, first_review in ((8, neck.GUIDE_LOWER, None, 'clear'),
                 (44, neck.GUIDE_TURN, -1, 'clear'), (12, neck.GUIDE_TURN, None, 'clear'),

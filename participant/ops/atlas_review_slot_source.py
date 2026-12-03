@@ -49,6 +49,8 @@ ONE_ANCHOR_HANDOFFS = {
                                       'r0_approach_and_lower'),
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_FASTER_ORBIT_PAIR[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R0_CONTINUOUS_RETRACT_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R0_RESUMED_ORBIT_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R0_STRAIGHT_REAR_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -110,17 +112,19 @@ def _evidence(out, donor_run, step, target_run, lane):
     rear_orbit = target_run == REAR_ORBIT_TARGET
     descent_orbit = target_run == campaign.R0_REAR_ORBIT_RIGHT_RUN
     retraction = campaign.R0_CONTINUOUS_RETRACT_SOURCES.get(target_run)
+    straight_rear = campaign.R0_STRAIGHT_REAR_SOURCES.get(target_run)
+    orbit_boundary = retraction or straight_rear
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
     hem_phase = HEM_HANDOFF_PHASES.get(target_run)
-    motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_orbit or retraction
+    motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_orbit or orbit_boundary
     offset = report.get('display_step_offset', 0) if motion_profile else 0
     origin = report.get('lower_review_origin',0) if descent_orbit else 0
     if motion_profile and (not one_anchor or offset != (44 if rear_orbit else 0) or cadence != 40
                             or report.get('r0_autonomous_review') is not True
                             or descent_orbit and (origin!=4 or report.get('source_continuous_r0_lower') is not True
                                                  or report.get('source_guidance_phase')!=campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE)
-                            or retraction and (report.get('source_orbit_speed_scale')!=1.10
-                                               or report.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
+                            or orbit_boundary and (report.get('source_orbit_speed_scale')!=1.10
+                                                    or report.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                             or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original reviewed run and displayed boundary')
@@ -150,8 +154,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Rear orbit requires the approved immutable periodic slot')
     if descent_orbit and record.get('slot_sha256')!=campaign.R0_REAR_ORBIT_RIGHT_SOURCE['slot_sha256']:
         raise ValueError('Rear orbit requires the verified first 40-transition descent slot')
-    if retraction and record.get('slot_sha256')!=retraction['slot_sha256']:
-        raise ValueError('R0 retraction requires the selected native reviewed orbit slot')
+    if orbit_boundary and record.get('slot_sha256')!=orbit_boundary['slot_sha256']:
+        raise ValueError('The changed R0 motion requires the selected native reviewed orbit slot')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
     if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
@@ -185,7 +189,7 @@ def _evidence(out, donor_run, step, target_run, lane):
         applied = np.asarray(action.get('applied_action'), dtype=np.float32)
         phase = 'r0_guide_r1_left_view' if rear_guide else 'r0_crown_continue'
         expected_boundary = (step-3, step-2)
-        if retraction:
+        if orbit_boundary:
             phase=campaign.REAR_ORBIT_PHASE
             expected_boundary=(step-4,step-2)
             decision=action.get('decision') or {}
@@ -252,8 +256,8 @@ def _evidence(out, donor_run, step, target_run, lane):
             command[0, 3] = .08  # R0 lift with both gripper intents unchanged
             saved_command = np.array_equal(applied, command)
         views = set(review.get('views', []))
-        allowed_contacts = ('stable','uncertain') if fixed_base or descent_orbit or retraction else ('stable',)
-        allowed_routes = ('clear','unclear') if fixed_base or hem_phase or descent_orbit or retraction else ('clear',)
+        allowed_contacts = ('stable','uncertain') if fixed_base or descent_orbit or orbit_boundary else ('stable',)
+        allowed_routes = ('clear','unclear') if fixed_base or hem_phase or descent_orbit or orbit_boundary else ('clear',)
         if ((start, end) != expected_boundary or action.get('phase') != phase or not saved_command
                 or review.get('review_kind') != 'neck_dressing' or review.get('anchor_retained') is not True
                 or review.get('verified_support') is not False or review.get('contact_issue') not in allowed_contacts
@@ -275,7 +279,7 @@ def _evidence(out, donor_run, step, target_run, lane):
             native_r0 = episode['actions'][start].reshape(2, 9)[0]
             axis = int(np.flatnonzero(native_r0)[0])
             r0_motion = dict(axis=named_actions.CHANNELS[axis], amount=float(native_r0[axis]))
-        if motion_profile and not (descent_orbit or retraction):
+        if motion_profile and not (descent_orbit or orbit_boundary):
             from participant.ops import atlas_neck_dressing as neck
 
             keys = ('base_pose_world','grasp_pose_base')
@@ -331,9 +335,9 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or descent_orbit and (parent.get('source_continuous_r0_lower') is not True
                                             or parent.get('source_reconstruct_r0_lower') is not True
                                             or parent.get('source_guidance_phase')!=campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE)
-                      or retraction and (parent.get('source_orbit_dress_over_head') is not True
-                                         or parent.get('source_orbit_speed_scale')!=1.10
-                                         or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
+                      or orbit_boundary and (parent.get('source_orbit_dress_over_head') is not True
+                                              or parent.get('source_orbit_speed_scale')!=1.10
+                                              or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                       or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original geometry and displayed review cadence')
@@ -377,6 +381,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         data.update(source_orbit_dress_over_head=True,source_lower_transitions=step-origin)
     if retraction:
         data['source_continuous_r0_retract']=True
+    if straight_rear:
+        data.update(source_straight_rear=True,source_orbit_dress_over_head=True)
     if fixed_base:
         data.update(source_fixed_base_first_axis=fixed_base[1],source_fixed_base_first_sign=fixed_base[2])
     if hem_phase:
