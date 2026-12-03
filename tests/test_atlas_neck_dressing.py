@@ -35,6 +35,37 @@ def crown_plan(purpose, steps=2):
 
 
 class HemProbeTests(unittest.TestCase):
+    def test_forward_slackening_translates_r0_and_its_pad_until_feedback(self):
+        sim = Mock(observation_step=0)
+        bases = np.array([[-1.,0.,0.,1.,0.,0.,0.],[1.,0.,0.,1.,0.,0.,0.]])
+        pads = np.array([[.6,0.,1.,1.,0.,0.,0.],[.5,0.,1.,1.,0.,0.,0.]])
+        actions, report = [], dict(review_slots=[])
+
+        def observe():
+            return dict(base_pose_world=bases.copy(),grasp_pose_base=pads,gripper_close_command=[True,False],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(_method,args):
+            action = np.asarray(args['action'])
+            if np.any(action):
+                self.assertEqual(np.argwhere(action!=0).tolist(),[[0,0]])
+                self.assertAlmostEqual(action[0,0],.035)
+            bases[0,0] += .05*args['steps']*action[0,0]
+            sim.observation_step += args['steps']
+            return dict(active=True,observation=observe())
+
+        sim.dispatch.side_effect = dispatch
+        source = dict(source_forward_slacken=True,source_r0_rear_geometry={'center_world_xy':[0.,0.]})
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),
+              patch.object(atlas_plan_hold,'live_frame_notes',side_effect=[[],[{'observation':'충분합니다'}]])):
+            result = neck._run_repeated_r0_axis(Path(tmp),source,Mock(),sim,observe(),report,actions,None)
+
+        self.assertEqual(result,'operator_feedback')
+        self.assertEqual(sim.observation_step,4)
+        self.assertAlmostEqual(report['continued_r0_forward_mm'],3.5)
+        self.assertAlmostEqual(report['continued_r0_pad_forward_mm'],3.5)
+
     def test_retraction_moves_only_r0_telescope_and_records_its_shortening(self):
         sim = Mock(observation_step=0)
         joints = np.zeros((2,13))

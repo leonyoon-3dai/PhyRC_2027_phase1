@@ -41,6 +41,7 @@ GUIDE_LOWER = 'r0_lower_arm_and_wrist'
 GUIDE_PHASES = (GUIDE_APPROACH, GUIDE_TURN, GUIDE_LOWER)
 GUIDE_ORBIT = 'r0_clockwise_rear_orbit'
 GUIDE_STRAIGHT_REAR = 'r0_straight_rear'
+GUIDE_FORWARD_SLACKEN = 'r0_forward_slacken'
 GUIDE_FIXED_REAR = 'r0_fixed_base_rear_arm'
 GUIDE_RETRACT = 'r0_retract_toward_rear'
 GUIDE_SETTLE = 'r0_autonomous_neutral'
@@ -993,7 +994,7 @@ def _dispatch(sim, action, count, report, item, *, settling):
 
 def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=None, autonomous=False,
             clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False,over_head=False,
-            retracting=False,straight_rear=False):
+            retracting=False,straight_rear=False,slackening=False):
     from participant.ops import atlas_branch, atlas_plan_hold
 
     fields = dict(support=_enum('both', 'anchor_only', 'lost', 'unclear'), views=_views(),
@@ -1001,7 +1002,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
                   observed=_enum('unconfirmed', 'crown', 'neck_through', 'shoulders'), evidence={'type': 'string'})
     if autonomous:
         fields['fabric_motion'] = _enum('rearward', 'down_clear', 'unchanged', 'bunched', 'unconfirmed')
-    if clockwise_orbit or fixed_base_arm or straight_rear:
+    if clockwise_orbit or fixed_base_arm or straight_rear or slackening:
         fields['fabric_slack'] = _enum('slack', 'gently_straightened', 'taut', 'unconfirmed')
     if fixed_base_arm:
         fields['arm_recovery'] = _enum('small_reverse','none')
@@ -1009,7 +1010,8 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         fields['r1_head_view'] = _enum('grip_and_cloth','cloth_only','obstructed','unconfirmed')
     if over_head:
         fields['overhead_step'] = _enum('follow_arc','lift_once','head_through','unclear')
-    continuing = autonomous or phase in (CROWN_CONTINUE, REAR_GUIDE, *ADJUSTMENT_PHASES, *CROWN_ROOM_PHASES, *GUIDE_PHASES)
+    continuing = autonomous or phase in (CROWN_CONTINUE, REAR_GUIDE, GUIDE_FORWARD_SLACKEN,
+                                         *ADJUSTMENT_PHASES, *CROWN_ROOM_PHASES, *GUIDE_PHASES)
     focus = ('check garment movement around the head and arms, visible clearance and changes in the drape. '
              if continuing else 'trace the actual V-neck, crown, neck and both shoulders. ')
     prompt = (
@@ -1043,6 +1045,10 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         prompt += (' Compare short R0 arm-extension retractions with the bases, lift, wrists and grippers fixed. '
                    'Look for a retained fold, new cloth tension, snagging or contact with the wearer. '
                    'Use blocked or unsafe for visible obstruction, contact or slipping and unclear for occlusion.')
+    if slackening:
+        prompt += (' R0 is moving a little toward the wearer along its arm to ease fabric tension. Compare the '
+                   'same held fold, visible slack, and space between the wearer and the pad or arm. Distinguish '
+                   'looser fabric from visible new contact or bunching, and report unconfirmed when occluded.')
     if over_head:
         route = 'straight to the rear, parallel to the wearer’s head-to-back axis' if straight_rear else 'clockwise toward the rear'
         prompt += (f' Trace the actual neckline while R0 guides it over the crown {route}. '
@@ -1050,7 +1056,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
                    'the crown, with visible slack, retained support and space above the fold and gripper. Choose '
                    'head_through only if two geometry cameras show the head through the actual neckline. Choose '
                    'follow_arc for a visible path around the crown and unclear when the route is obscured.')
-    if clockwise_orbit or fixed_base_arm or straight_rear:
+    if clockwise_orbit or fixed_base_arm or straight_rear or slackening:
         prompt += (' Compare visible folds, curvature and straightening between the same held fold and wearer. '
                    'Describe visible slack or tautness with the current wrist and geometry views. '
                    'Report unconfirmed when occluded. Do not infer grip force, contact load or garment stiffness. '
@@ -1081,7 +1087,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
     views = set(raw['views'])
     wrists = {f'robot_{r}_wrist' for r in (0, 1) if grips[r]}
     grounded = bool(views <= set(CAMERAS) and views & GEOMETRY_VIEWS and raw['evidence'].strip())
-    if clockwise_orbit or fixed_base_arm or straight_rear:
+    if clockwise_orbit or fixed_base_arm or straight_rear or slackening:
         if raw['route'] in ('blocked','unsafe') and not (grounded and len(views & GEOMETRY_VIEWS)>=2):
             raw = dict(raw,route='unclear')
         if raw['support']=='lost' and not (grounded and 'robot_0_wrist' in views):
@@ -1843,13 +1849,17 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
     from participant.ops import atlas_branch, atlas_plan_hold
 
     retracting = source.get('source_continuous_r0_retract') is True
-    phase = GUIDE_RETRACT if retracting else ARM_LOWER
-    review_phase = GUIDE_RETRACT if retracting else ARM_LOWER_CHECK
-    purpose = 'continuous_r0_retract' if retracting else 'continuous_r0_lower'
-    total_field = 'continued_r0_retraction_mm' if retracting else 'continued_r0_descent_mm'
-    threshold = .10 if retracting else .15
+    slackening = source.get('source_forward_slacken') is True
+    phase = GUIDE_FORWARD_SLACKEN if slackening else GUIDE_RETRACT if retracting else ARM_LOWER
+    review_phase = phase if slackening or retracting else ARM_LOWER_CHECK
+    purpose = 'continuous_r0_forward' if slackening else 'continuous_r0_retract' if retracting else 'continuous_r0_lower'
+    total_field = ('continued_r0_forward_mm' if slackening else 'continued_r0_retraction_mm'
+                   if retracting else 'continued_r0_descent_mm')
+    threshold = .10 if retracting or slackening else .15
     report.update(autonomous_active_transitions=0, autonomous_neutral_transitions=0)
-    if retracting:
+    if slackening:
+        report['source_forward_slacken'] = True
+    elif retracting:
         report['source_continuous_r0_retract'] = True
     else:
         report.update(source_continuous_r0_lower=True, lower_review_origin=0)
@@ -1883,7 +1893,17 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
         publish()
         report['reconstructed_lower_slot'] = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
 
+    if slackening:
+        start_base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0]
+        arm_axis = _rotated_public_vector(start_base[3:],np.array([1.,0.,0.]))[:2]
+        arm_axis /= np.linalg.norm(arm_axis)
+        wearer = np.asarray(source['source_r0_rear_geometry']['center_world_xy'],dtype=float)
+        initial_pad = _r0_world_pad(obs)[:2]
+
     def position(observation):
+        if slackening:
+            base_xy = np.asarray(observation['base_pose_world']).reshape(2,7)[0,:2]
+            return -float(base_xy@arm_axis)
         if retracting:
             return float(np.asarray(observation['joint_position']).reshape(2,13)[0,4:8].sum())
         return float(_r0_world_pad(observation)[2])
@@ -1895,7 +1915,10 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
     publish()
     neutral = np.zeros((2,9),dtype=np.float32)
     action = neutral.copy()
-    action[0,4 if retracting else 3] = -.02 if retracting else -ARM_LOWER_LIMIT/2
+    if slackening:
+        action[0,0] = .035
+    else:
+        action[0,4 if retracting else 3] = -.02 if retracting else -ARM_LOWER_LIMIT/2
     steps = 2
     action = validate_action(action,steps)
     checked, valid = set(), {}
@@ -1925,6 +1948,13 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
         before_position = position(obs)
         if retracting and before_position <= .004:
             return wait_on_contact('R0 팔의 남은 수축 범위가 작아 정착 자세에서 멈췄습니다.')
+        if slackening:
+            base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0]
+            forward = _rotated_public_vector(base[3:],np.array([1.,0.,0.]))[:2]
+            toward = wearer-base[:2]
+            if np.linalg.norm(toward) <= .50 or float(forward@toward) < .8*np.linalg.norm(toward):
+                return wait_on_contact('현재 자세에서 사람 쪽 전진 방향이나 베이스 여유가 부족합니다.')
+            before_pad = _r0_world_pad(obs)[:2]
         item = dict(index=len(actions),start_step=step,phase=phase,model=None,effort=None,operator_authorized=True,
                     decision=dict(worker=0,steps=steps,purpose=purpose))
         actions.append(item)
@@ -1940,8 +1970,15 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
         report['autonomous_neutral_transitions'] += gates.SETTLE
         settled_position = position(obs)
         delta_mm = 1000*(settled_position-before_position)
-        field = 'r0_telescope_change_mm' if retracting else 'r0_pad_vertical_change_mm'
-        item[field] = round(delta_mm,3)
+        if slackening:
+            pad = _r0_world_pad(obs)[:2]
+            pad_forward = 1000*float((pad-before_pad)@arm_axis)
+            item.update(r0_base_forward_mm=round(-delta_mm,3),r0_pad_forward_mm=round(pad_forward,3))
+            report['continued_r0_pad_forward_mm'] = round(1000*float((pad-initial_pad)@arm_axis),3)
+            delta_mm = max(delta_mm,-pad_forward)
+        else:
+            field = 'r0_telescope_change_mm' if retracting else 'r0_pad_vertical_change_mm'
+            item[field] = round(delta_mm,3)
         report[total_field] = round(1000*(initial_position-settled_position),3)
         step = sim.observation_step
         periodic = step==next_review
@@ -1954,7 +1991,7 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
         if periodic or not delta_mm < -threshold:
             report.update(activity='independent_review', working_phase=review_phase)
             publish()
-            review_options = {'retracting':True} if retracting else {'lowering':True}
+            review_options = {'slackening':True} if slackening else {'retracting':True} if retracting else {'lowering':True}
             proof = _review(folder,boundary,step,item,atlas_skills.closed_grips(obs),review_phase,0,
                             anchor_robot=0,**review_options)
             item['independent_review'] = report['last_review'] = proof
@@ -2332,7 +2369,7 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     if autonomous:
         if not (crown_guidance and crown_continue and not view_first and not verified_approach):
             raise ValueError('Autonomous guidance requires the resumed R0-only dressing profile')
-        if source.get('source_continuous_r0_lower') is True or source.get('source_continuous_r0_retract') is True:
+        if any(source.get(key) is True for key in ('source_continuous_r0_lower','source_continuous_r0_retract','source_forward_slacken')):
             return _run_repeated_r0_axis(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
                                                    campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,

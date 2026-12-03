@@ -565,6 +565,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_orbit_dress_over_head'] = selection['source_orbit_dress_over_head'] = True
         if guided.get('straight_rear'):
             child['source_straight_rear'] = selection['source_straight_rear'] = True
+        if guided.get('forward_slacken'):
+            child['source_forward_slacken'] = selection['source_forward_slacken'] = True
         if 'orbit_speed_scale' in guided:
             child['source_orbit_speed_scale'] = selection['source_orbit_speed_scale'] = guided['orbit_speed_scale']
     if operator_lower_retry:
@@ -705,6 +707,11 @@ def request_faster_r0_rear_orbit_pair():
 def request_straight_r0_rear_pair():
     request_drained_pair(branches.R0_STRAIGHT_REAR_SOURCES,
                          'Keep R1 open and retain the same R0 grip. Move R0 straight behind the wearer parallel to the head rear axis and guide the neckline over the crown.')
+
+
+def request_forward_r0_slacken():
+    request_drained_pair(branches.R0_FORWARD_SLACKEN_SOURCES,
+                         'Keep R1 open and retain the same R0 grip. Move the R0 base a short distance in the arm direction toward the wearer to relieve fabric tension.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1179,7 +1186,13 @@ def project_continuation(row):
                     info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
                 elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
                     info['plan']='같은 천 파지를 유지하며 의자 바깥을 따라 시계 방향으로 착용자 등 뒤로 이동'
-                if row.get('source_straight_rear'):
+                if row.get('source_forward_slacken'):
+                    info['plan']='R0 바닥 몸체를 팔 방향으로 짧게 전진 · 같은 파지 유지 · 40전이마다 독립 판독'
+                    report=read(folder/'report.json')
+                    for key in ('continued_r0_forward_mm','continued_r0_pad_forward_mm'):
+                        if type(report.get(key)) in (int,float):
+                            info[key]=report[key]
+                elif row.get('source_straight_rear'):
                     info['plan']='R0 직선 후방 이동 · 머리 뒤쪽 축과 평행 · 목둘레를 정수리 너머로 안내'
                 elif row.get('source_continuous_r0_retract'):
                     info['plan']='R0 팔 짧은 후퇴 · 40전이마다 독립 판독 · 피드백 대기'
@@ -1904,6 +1917,8 @@ def main():
                            help='Stage Atlas 119/120 from their exact retraction terminals')
     migration.add_argument('--stage-straight-r0-rear', action='store_true',
                            help='Stage Atlas 121/122 for straight rearward dressing from the preceding 40-transition slots')
+    migration.add_argument('--stage-forward-r0-slacken', action='store_true',
+                           help='Stage Atlas 123/124 to relieve tension from the left Atlas 119 terminal and right Atlas 122 review slot')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -1989,6 +2004,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The straight rear movement source evidence is missing')
         print('Atlas 121/122 staged from the preceding 40-transition slots. Resume the drained collection to launch.')
+        return
+    if args.stage_forward_r0_slacken:
+        try:
+            request_forward_r0_slacken()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The forward tension relief terminal evidence is missing')
+        print('Atlas 123/124 staged from the exact Atlas 119 terminal and Atlas 122 40-transition review slot.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
@@ -2120,6 +2142,7 @@ def main():
             step=report.get('acknowledged_steps')
             guidance_phase=report.get('source_guidance_phase',row.get('source_guidance_phase'))
             if (args.feedback and (report.get('source_continuous_r0_retract') is True
+                    or report.get('source_forward_slacken') is True
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
                                           branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):
