@@ -862,6 +862,11 @@ def request_r1_gripper_forward():
                              'Restore the exact selected review poses. Keep R0 stationary with its original grip. Translate the open R1 base parallel to the direction in which its restored gripper faces. Continue after periodic review until operator feedback.')
 
 
+def request_r1_clockwise_after_gripper_forward():
+    request_live_guided_runs(branches.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES,
+                             'Restore the exact selected review poses. Keep R0 stationary and holding its grip. Rotate the open R1 base clockwise in place. Continue after each periodic review until operator feedback.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -885,7 +890,9 @@ def request_live_guided_runs(profiles, guidance):
         lane=profile['lane']
         row=rows[lane]
         source=OUT/profile['path']
-        reuse_frozen=source.is_file() and (profile.get('zero_motion_retry') or profile.get('r1_gripper_forward'))
+        reuse_frozen=source.is_file() and (
+            profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
+            or profile.get('periodic_source') and profile.get('r1_clockwise_yaw_continue'))
         if not reuse_frozen and profile.get('periodic_source'):
             source=freeze_periodic_source(OUT,profile['donor'],profile['step'],target)
         elif not reuse_frozen:
@@ -2136,6 +2143,8 @@ def main():
                            help='Retry the original Atlas 150/151 poses after the exact zero-motion startup error')
     migration.add_argument('--stage-r1-gripper-forward', action='store_true',
                            help='Stage Atlas 152/153 for straight R1 motion along its open gripper direction from the selected yaw slots')
+    migration.add_argument('--stage-r1-clockwise-after-gripper-forward', action='store_true',
+                           help='Stage Atlas 154/155 for clockwise R1 rotation from the selected Atlas 152/153 review slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2338,6 +2347,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact R1 clockwise review slots for gripper-forward motion are missing')
         print('Atlas 152/153 staged from the exact Atlas 150-a02 step 200 and 151-a02 step 240 review slots.')
+        return
+    if args.stage_r1_clockwise_after_gripper_forward:
+        try:
+            request_r1_clockwise_after_gripper_forward()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact R1 gripper-forward review slots for clockwise rotation are missing')
+        print('Atlas 154/155 staged from the exact Atlas 152 step 40 and 153 step 200 review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
