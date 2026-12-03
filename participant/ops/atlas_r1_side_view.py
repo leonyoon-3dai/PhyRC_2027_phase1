@@ -165,7 +165,7 @@ def checked_plan(report, decision, obs, phase, grips, steps):
     raise ValueError('R1 must turn toward the visible target or park with a usable view')
 
 
-def measure_motion(report, before, after, phase, planned=None):
+def measure_motion(report, before, after, phase, planned=None, *, expected_grips=(True,False)):
     """Measure the physical pulse at settling without issuing any commands."""
     first, last = (np.asarray(obs['base_pose_world'], dtype=float).reshape(2, 7) for obs in (before, after))
     center = np.asarray(report['r1_side_view_geometry']['center_world_xy'], dtype=float)
@@ -185,7 +185,7 @@ def measure_motion(report, before, after, phase, planned=None):
     angle = headings[1]-headings[0]
     yaw_deg = float(np.degrees(np.arctan2(np.sin(angle), np.cos(angle))))
     finite = np.isfinite([radial_mm, clockwise_mm, drift_mm, yaw_deg, r0_translation_mm, r0_pad_mm]).all()
-    anchored = atlas_skills.closed_grips(before) == atlas_skills.closed_grips(after) == [True, False]
+    anchored = atlas_skills.closed_grips(before) == atlas_skills.closed_grips(after) == list(expected_grips)
     invariant = finite and anchored and max(r0_translation_mm, r0_pad_mm) < 5.
     yaw_total = _last_motion(report, YAW).get('r1_total_yaw_deg', 0.)
     if phase == TRANSLATE:

@@ -3362,6 +3362,7 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     crown_guidance = report.get('r0_approach_and_lower') is True
     view_first = report.get('r1_view_before_r0_approach') is True
     verified_approach = report.get('r0_verified_approach') is True
+    holding_yaw = source.get('source_r1_clockwise_yaw_while_holding') is True
     if crown_retreat and not (crown_continue and source.get('r0_continue_with_retreat') is True):
         raise ValueError('Simultaneous R1 retreat requires the approved G5 continuation checkpoint')
     if crown_shoulder and not (crown_continue and not crown_retreat and source.get('r0_left_shoulder_view') is True):
@@ -3390,9 +3391,12 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                                  or source.get('source_r1_operator_extend_before_close') is True)
                                 and source_check.get('native_restore_checked') is True
                                 and source_check.get('review_kind')=='operator_close_native_restore')
-        if not (crown_lead and source.get('r0_crown_continue') is True and atlas_skills.closed_grips(obs) == [True, False]
-                and (source_check.get('anchor_retained') is True or direct_close_restore) and source_check.get('anchor_robot') == 0):
-            raise ValueError('G5 continuation requires the saved open R1 and the independently restored R0 support')
+        holding_yaw_restore = (holding_yaw and source_check.get('native_restore_checked') is True
+                               and source_check.get('review_kind')=='holding_yaw_native_restore')
+        if not (crown_lead and source.get('r0_crown_continue') is True and atlas_skills.closed_grips(obs) == [True,holding_yaw]
+                and (source_check.get('anchor_retained') is True or direct_close_restore or holding_yaw_restore)
+                and source_check.get('anchor_robot') == 0):
+            raise ValueError('G5 continuation requires the approved restored jaw configuration and source support')
     elif atlas_skills.closed_grips(obs) != [True, True] or not (source_check.get('verified_support') or initial_anchor_only):
         raise ValueError('Neck dressing requires the reviewed starting support for this maneuver')
     if autonomous:
@@ -3405,6 +3409,10 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         if source.get('source_guidance_phase')==campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
             return _run_r1_continuous_arm_extension(folder,source,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase')==campaign.R1_VERTICAL_YELLOW_GRASP_PHASE:
+            if holding_yaw:
+                from participant.ops import atlas_r1_holding_yaw
+
+                return atlas_r1_holding_yaw.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
             return _run_r1_vertical_yellow(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
                                                    campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,

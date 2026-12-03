@@ -228,6 +228,28 @@ class R1LeftArmViewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'restored lift, arm length and wrist joints'):
             view.blue_tip_action(GEOMETRY,moved,proof,scales,2,**profile)
 
+    def test_slow_clockwise_yaw_keeps_both_closed_only_in_holding_scope(self):
+        current = obs(x=.68,y=-.7)
+        current['joint_position'][1,4:8] = .13/4
+        current['gripper_close_command'] = [True,True]
+        tracking = view.clockwise_yaw_start(current,hold_current_arm=True)
+        held = tracking['held_r1_joints']
+        with self.assertRaisesRegex(ValueError,'clear open-gripper path'):
+            view.blue_tip_action(GEOMETRY,current,directive(view.YAW,purpose='yaw'),{'BASE_ANGULAR_RATE':2.86},2,
+                                 outward_view_only=True,outward_until_feedback=True,clockwise_yaw=True,
+                                 clockwise_held_arm=held)
+        action,plan = view._clockwise_yaw_candidate(GEOMETRY,current,2,2.86,held_arm=held,holding_both=True)
+        self.assertEqual(np.argwhere(action).tolist(),[[1,2]])
+        self.assertAlmostEqual(float(action[1,2]),-.025)
+        self.assertEqual(plan['expected_grips'],[True,True])
+        settled = obs(x=.6802,y=-.7,yaw=179.59)
+        settled.update(joint_position=current['joint_position'].copy(),gripper_close_command=[True,True])
+        measured = view.measure_clockwise_yaw(GEOMETRY,current,settled,settled,plan,tracking,continuous=True)
+        self.assertTrue(measured['verified_direction'])
+        moved = dict(settled,gripper_close_command=[True,False])
+        measured = view.measure_clockwise_yaw(GEOMETRY,current,moved,settled,plan,tracking,continuous=True)
+        self.assertFalse(measured['verified_direction'])
+
     def test_clockwise_reassessment_gets_only_current_r1_depth_and_public_rgb(self):
         current = obs()
         current.update(depth=np.zeros((5,256,256,1),dtype=np.float32).tolist(),

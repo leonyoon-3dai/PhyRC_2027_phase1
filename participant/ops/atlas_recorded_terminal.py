@@ -21,6 +21,7 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
                                                    R1_BLUE_EDGE_VIEW_PHASE, R1_CLOCKWISE_YAW_SOURCES,
                                                    R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
+                                                   R1_CLOCKWISE_YAW_WHILE_HOLDING_SOURCES,
                                                    R1_CLOCKWISE_YAW_START_RETRY_SOURCES,
                                                    R1_CONTINUOUS_ARM_EXTENSION_PHASE, R1_CONTINUOUS_ARM_EXTENSION_SOURCES,
                                                    R1_CONTINUED_CLOCKWISE_YAW_SOURCES, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
@@ -268,7 +269,8 @@ FINAL_HANDOFFS = {
                                | R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
                                | R1_CONTINUOUS_ARM_EXTENSION_SOURCES
                                | R1_GRASP_AT_POSE_SOURCES | R1_OPERATOR_CLOSE_SOURCES
-                               | R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES).items() if target not in ZERO_HANDOFFS
+                               | R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES
+                               | R1_CLOCKWISE_YAW_WHILE_HOLDING_SOURCES).items() if target not in ZERO_HANDOFFS
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1668,6 +1670,77 @@ def pending_r1_operator_extend_then_close_boundary(report, actions, episode, *, 
                 source_r1_vertical_yellow_grasp=True,source_r1_operator_extend_before_close=True,**authorization)
 
 
+def pending_r1_clockwise_yaw_while_holding_boundary(report, actions, episode, *, profile):
+    """Require the exact authorized end of the closed-grip donor without claiming a visual capture."""
+    from participant.ops import atlas_r1_vertical_yellow as skill, atlas_visual_feedback as feedback
+
+    run = report['run_id']
+    folder = practice.OUT/'atlas-continuations'/run
+    step = profile['step']
+    close_start = profile.get('prior_close_start',0)
+    terminal = practice.read(folder/'terminal-slot.json')
+    selected = practice.OUT/feedback.BASE/profile['operator_note_id']
+    selection = feedback.validate_record(selected)
+    note = report.get('operator_plan_feedback') or {}
+    active_selection = (report.get('status')=='operator_feedback' and note.get('id')==selection['id']
+                        and note.get('step')==step and note.get('frame_sha256')==terminal['frame_sha256']
+                        and note.get('observation')==selection.get('observation')==report.get('closure_evidence'))
+    after_close_selection = datetime.fromisoformat(selection['created_at'])>datetime.fromisoformat(report['finished_utc'])
+    if (selection.get('run_id')!=run or selection.get('step')!=step or selection.get('phase')!='suffix'
+            or selection.get('frame_sha256')!=terminal['frame_sha256']
+            or not (active_selection or after_close_selection)):
+        raise ValueError('The R1 holding turn requires its exact archived-frame operator selection')
+    preceding = actions[:close_start//4]
+    if close_start:
+        command=np.zeros((2,9),dtype=np.float32)
+        command[1,4]=.070
+        if (len(preceding)!=5 or [item.get('start_step') for item in preceding]!=list(range(0,close_start,4))
+                or any(item.get('phase')!=skill.EXTEND or item.get('operator_authorized') is not True
+                       or item.get('model') is not None or item.get('decision',{}).get('purpose')!='operator_extend_before_close'
+                       or item.get('settled_step')!=item['start_step']+4
+                       or item.get('action_end_step')!=item['start_step']+2
+                       or not np.array_equal(np.asarray(item.get('applied_action'),dtype=np.float32),command)
+                       or not matches_native_settle(episode,item,item['start_step'],item['start_step']+2,
+                                                   item['settled_step'],expected_grips=(True,False)) for item in preceding)):
+            raise ValueError('The holding turn requires the five original approved R1 telescope pulses before closing')
+    rest = actions[close_start//4:]
+    close = rest[0] if rest else {}
+    command = np.zeros((2,9),dtype=np.float32)
+    command[1,8] = 1.
+    settle = rest[1:]
+    review = report.get('r1_vertical_yellow_capture_review') or {}
+    retained_after_capture = (review.get('anchor_retained') is True and review.get('model')==SOL_MODEL
+                              and review.get('effort')=='ultra')
+    if (not settle or close.get('phase')!=skill.CLOSE or close.get('operator_authorized') is not True
+            or (close.get('decision') or {}).get('purpose')!='operator_direct_close' or close.get('model') is not None
+            or [close.get(key) for key in ('start_step','action_end_step','settled_step','neutral_steps')]
+            !=[close_start,close_start+1,close_start+3,2]
+            or not np.array_equal(np.asarray(close.get('applied_action'),dtype=np.float32),command)
+            or not np.array_equal(episode['obs/gripper_close_command'][close_start],[True,False])
+            or not matches_native_settle(episode,close,close_start,close_start+1,step,expected_grips=(True,True))
+            or any(item.get('phase')!=skill.VERIFY or np.any(item.get('applied_action')) for item in settle)
+            or [item.get('start_step') for item in settle]!=[close_start+3,*[item.get('settled_step') for item in settle[:-1]]]
+            or settle[-1].get('settled_step')!=step or any((item.get('measured_motion') or {}).get('verified_direction') is not True
+                                                         for item in actions)
+            or not (retained_after_capture or (close_start and active_selection))
+            or not close_start and (review.get('capture_verified') is not False or review.get('capture_missed') is not False)):
+        raise ValueError('The holding turn requires the actual native sole close command, both closed intents and settled evidence')
+    # The native archive is trusted restore evidence only. Never copy its attachment arrays into a source descriptor.
+    with np.load(practice.OUT/terminal['slot_path'],allow_pickle=False) as slot:
+        for robot in ('r0','r1'):
+            indices = slot[f'{robot}_grab_idx']
+            offsets = slot[f'{robot}_grab_off']
+            if (slot[f'{robot}_ctl'][-1]!=1. or slot[f'{robot}_grab_ci'].item()!=0
+                    or indices.ndim!=1 or indices.size==0 or indices.dtype.kind not in 'iu'
+                    or np.unique(indices).size!=indices.size or offsets.shape!=(indices.size,3)
+                    or not np.isfinite(offsets).all()):
+                raise ValueError('The exact holding terminal lacks both native garment attachments')
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,anchor_robot=0,r0_autonomous_review=True,
+                display_step_offset=0,source_guidance_phase=R1_VERTICAL_YELLOW_GRASP_PHASE,source_display_step=step,
+                source_r1_vertical_yellow_grasp=True,source_r1_clockwise_yaw_while_holding=True,
+                source_operator_visual_selection=selection['id'],source_operator_visual_selection_sha256=sha256(selected/'record.json'))
+
+
 def _automatic_stem(donor_run,target_run):
     return f'{donor_run}-auto-for-{target_run.removeprefix("atlas-demo")}'
 
@@ -1704,6 +1777,9 @@ def _continuity_evidence(out,run,*,selection=None):
     grasp_at_pose=R1_GRASP_AT_POSE_SOURCES.get(final_target)
     operator_close=R1_OPERATOR_CLOSE_SOURCES.get(final_target)
     operator_extend_then_close=R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES.get(final_target)
+    holding_yaw=R1_CLOCKWISE_YAW_WHILE_HOLDING_SOURCES.get(final_target)
+    holding_parent_flag = ('source_r1_operator_extend_before_close' if holding_yaw and holding_yaw.get('prior_close_start')
+                           else 'source_r1_operator_close')
     direct_operator_grasp=operator_close or operator_extend_then_close
     direct_operator_parent_flag=('source_r1_operator_yaw_and_grasp' if operator_close else 'source_r1_operator_extend_and_grasp')
     continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
@@ -1772,6 +1848,11 @@ def _continuity_evidence(out,run,*,selection=None):
 
         pending_check=partial(pending_r1_operator_extend_then_close_boundary,profile=operator_extend_then_close)
         phase,worker,profile=(skill.EXTEND,1,'r0_approach_and_lower')
+    elif holding_yaw:
+        from participant.ops import atlas_r1_vertical_yellow as skill
+
+        pending_check=partial(pending_r1_clockwise_yaw_while_holding_boundary,profile=holding_yaw)
+        phase,worker,profile=(skill.VERIFY,1,'r0_approach_and_lower')
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1892,6 +1973,15 @@ def _continuity_evidence(out,run,*,selection=None):
                 or report.get(direct_operator_parent_flag) is not True or report.get('r0_crown_continue') is not True
                 or report.get('terminal_r1_gripper_closed') is not False):
             raise ValueError('The operator-authorized R1 close requires its exact open-jaw terminal')
+    elif holding_yaw:
+        allowed_closures = {('uncertain','r1_vertical_yellow_grasp_capture_unverified')}
+        if holding_yaw.get('prior_close_start'):
+            allowed_closures.update({('operator_feedback','r1_vertical_yellow_grasp_operator_feedback'),
+                                     ('goal_reached','r1_vertical_yellow_grasp_verified')})
+        if (closure not in allowed_closures or report.get('error') is not None
+                or report.get(holding_parent_flag) is not True or report.get('operator_close_before_review') is not True
+                or report.get('r0_crown_continue') is not True or report.get('terminal_r1_gripper_closed') is not True):
+            raise ValueError('The R1 holding turn requires the clean terminal from the prior direct close')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -2057,6 +2147,15 @@ def _continuity_evidence(out,run,*,selection=None):
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=direct_operator_grasp['slot_sha256']):
         raise ValueError('The operator-authorized R1 close differs from its exact endpoint or original geometry')
+    if holding_yaw and (base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get(holding_parent_flag) is not True
+            or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
+            or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
+            or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
+            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or (report.get('terminal_slot') or {}).get('sha256')!=holding_yaw['slot_sha256']):
+        raise ValueError('The operator-authorized R1 holding turn differs from its exact endpoint or inherited geometry')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -2078,7 +2177,7 @@ def _continuity_evidence(out,run,*,selection=None):
         motion_step=prior['source_step']-2 if lane=='left' else prior['source_step']
         data.update(source_r0_rear_geometry=base['source_r0_rear_geometry'],
                     source_guidance_motion=prior_alternate_orbit_motion(out,prior,step=motion_step))
-    if outward_view or vertical_parent or grasp_at_pose or direct_operator_grasp:
+    if outward_view or vertical_parent or grasp_at_pose or direct_operator_grasp or holding_yaw:
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
     if pending_wrist:
         if report['plan_hold'].get('frame_sha256')!=data['source_frame_sha256']:
