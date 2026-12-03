@@ -105,6 +105,23 @@ class VerticalYellowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'closure and settled verification only'):
             skill.candidate({},obs,skill.EXTEND,proof,grasp_at_pose=True)
 
+    def test_operator_local_pulse_checks_native_clearance_and_stops_for_positive_depth_blocker(self):
+        obs = self.observation()
+        proof = self.proof(operator_local_step=True,route='unclear',purpose='hold',contact='separate')
+        geometry = dict(center_world_xy=[0.,0.],rear_world_xy=[0.,.5])
+        pulse = dict(steps=2,rate=1.21,speed=.055)
+        action,plan = skill.operator_extension_candidate(geometry,obs,proof,**pulse)
+        self.assertEqual(np.argwhere(action).tolist(),[[1,4]])
+        self.assertEqual(plan['authorized_pulses'],1)
+        self.assertFalse(skill.close_ready(proof,obs,straight=True))
+        with self.assertRaisesRegex(ValueError,'without confirmed contact'):
+            skill.operator_extension_candidate(geometry,obs,dict(proof,route='unsafe'),**pulse)
+        wrist = CONTRACT['competition_access']['allowed_cameras'].index('robot_1_wrist')
+        obs['rgb'][wrist,70,100] = [14,18,226]
+        obs['depth'][wrist,70,100,0] = .203
+        with self.assertRaisesRegex(ValueError,'cloth within the local forward pulse'):
+            skill.operator_extension_candidate(geometry,obs,proof,**pulse)
+
 
 if __name__=='__main__':
     unittest.main()

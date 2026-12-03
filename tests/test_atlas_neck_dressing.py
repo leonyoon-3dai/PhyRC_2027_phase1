@@ -141,17 +141,19 @@ class ContinuousR1ExtensionTests(unittest.TestCase):
 
 
 class VerticalYellowGraspTests(unittest.TestCase):
-    def run_grasp(self, outcome, *, aligned=False, straight=False, at_pose=False):
+    def run_grasp(self, outcome, *, aligned=False, straight=False, at_pose=False, operator_extend=False):
         sim = Mock(observation_step=0)
         report,actions,slots,reviews = {},[],[],[]
         joints = np.zeros((2,13))
         grips = [True,False]
-        scales = dict(public_interface=dict(action_scales=dict(LIFT_RATE=1.54,WRIST_RATE=5.5)))
+        scales = dict(public_interface=dict(action_scales=dict(LIFT_RATE=1.54,WRIST_RATE=5.5,ARM_RATE=1.21)))
         source = dict(source_r1_vertical_yellow_grasp=True,source_group='test',source_r0_rear_geometry={})
         if straight:
             source['source_r1_straight_cloth_grasp'] = True
         if at_pose:
             source['source_r1_grasp_at_pose'] = True
+        if operator_extend:
+            source['source_r1_operator_extend_and_grasp'] = True
         close_step = 0 if at_pose else 16 if straight else 60
         capture_step = close_step+28
 
@@ -183,6 +185,7 @@ class VerticalYellowGraspTests(unittest.TestCase):
             blocked = outcome=='unresolved' and phase in (yellow.EXTEND,yellow.CLOSE)
             return dict(route='unclear' if blocked else 'clear',anchor_retained=True,support='anchor_only',
                         purpose='hold' if blocked else 'inspect',evidence='grounded result',
+                        operator_local_step=options.get('operator_local_step',False),
                         capture_missed=outcome=='missed' and sim.observation_step==capture_step,
                         capture_verified=outcome=='success' and sim.observation_step==capture_step)
 
@@ -199,15 +202,28 @@ class VerticalYellowGraspTests(unittest.TestCase):
             return action,dict(expected_grips=[True,phase==yellow.CLOSE],steps=1 if phase==yellow.CLOSE else steps,
                                authorized_pulses=5 if straight else 2)
 
+        def local_extension(_geometry,_obs,proof,*,steps,rate,speed):
+            self.assertTrue(operator_extend and proof['operator_local_step'])
+            action = np.zeros((2,9),dtype=np.float32)
+            action[1,4] = speed
+            return action,dict(expected_grips=[True,False],steps=steps,authorized_pulses=1)
+
+        def hold(_folder,_report,_sim,_cause,_evaluate,_publish,*,operator_only):
+            self.assertTrue(operator_extend and operator_only)
+            self.assertEqual(sim.observation_step,4)
+            self.assertEqual(len(actions),1)
+            return dict(cue={'observation':'Operator chooses the next action separately'})
+
         sim.dispatch.side_effect = dispatch
         with (TemporaryDirectory() as tmp,patch.object(neck.practice,'read',return_value=scales),
               patch.object(neck.practice,'check_window'),patch.object(neck.practice,'wait_for_fresh'),
               patch.object(neck.practice,'make_actor',return_value=Mock()),
               patch.object(atlas_plan_hold,'live_frame_notes',return_value=[]),
-              patch.object(atlas_plan_hold,'reassessment_hold',side_effect=AssertionError('Operator wait')),
+              patch.object(atlas_plan_hold,'reassessment_hold',side_effect=hold),
               patch.object(atlas_branch,'capture_review_slot',side_effect=lambda _,__,step,*args: slots.append(step) or {'step':step}),
               patch.object(yellow,'vertical',side_effect=lambda obs: aligned or obs['joint_position'][1,10]>=11),
               patch.object(yellow,'observe',side_effect=observe),patch.object(yellow,'candidate',side_effect=candidate),
+              patch.object(yellow,'operator_extension_candidate',side_effect=local_extension),
               patch.object(yellow,'close_ready',side_effect=lambda proof,obs,**opts: joints[1,4]>=4 and proof['route']=='clear'),
               patch.object(yellow,'grip_verified',side_effect=lambda proof,obs,**opts: proof['capture_verified']),
               patch.object(yellow,'measure',return_value={'verified_direction':True})):
@@ -276,6 +292,14 @@ class VerticalYellowGraspTests(unittest.TestCase):
         self.assertEqual(reviews,[(0,yellow.CLOSE),(0,yellow.CLOSE)])
         self.assertFalse(report['terminal_r1_gripper_closed'])
         self.assertEqual(actions,[])
+
+    def test_operator_extension_advances_once_then_waits_for_new_command(self):
+        status,report,actions,_,reviews = self.run_grasp('unresolved',aligned=True,straight=True,operator_extend=True)
+        self.assertEqual(status,'operator_feedback')
+        self.assertEqual(reviews,[(0,yellow.EXTEND),(0,yellow.EXTEND),(4,yellow.EXTEND),(4,yellow.EXTEND)])
+        self.assertEqual(report['r1_grasp_operator_decision']['step'],4)
+        self.assertFalse(report['terminal_r1_gripper_closed'])
+        self.assertEqual([np.argwhere(item['applied_action']).tolist() for item in actions],[[[1,4]]])
 
 
 class HemProbeTests(unittest.TestCase):
