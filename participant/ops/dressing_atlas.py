@@ -576,6 +576,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_blue_sleeve_side_view'] = selection['source_r1_blue_sleeve_side_view'] = True
         if guided.get('r1_outward_view_only'):
             child['source_r1_outward_view_only'] = selection['source_r1_outward_view_only'] = True
+        if guided.get('r1_outward_until_feedback'):
+            child['source_r1_outward_until_feedback'] = selection['source_r1_outward_until_feedback'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -788,6 +790,11 @@ def request_r1_outward_view(*, continuation=False):
     profiles=branches.R1_CONTINUED_OUTWARD_VIEW_SOURCES if continuation else branches.R1_OUTWARD_VIEW_SOURCES
     request_live_guided_runs(profiles,
                              'Restore the exact held endpoints with R0 stationary and retaining its grip. Continue the open R1 base slightly outward toward the wearer’s left-front side, maintaining a gap to fabric for a later yellow neckline grasp. Hold for operator review.')
+
+
+def request_r1_outward_until_feedback():
+    request_live_guided_runs(branches.R1_OUTWARD_UNTIL_FEEDBACK_SOURCES,
+                             'Restore the exact held poses. Retain the R0 grip and keep R0 stationary. Continue the open R1 base along the same outward left-front path while maintaining clearance until operator feedback.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1261,6 +1268,8 @@ def project_continuation(row):
                         info['plan']='R0 고정 · 열린 R1의 측면 시야 확보 · 왼쪽 소매 위 바깥 모서리 확인'
                     if row.get('source_r1_outward_view_only'):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 왼쪽 앞 바깥으로 이동 · 천과 간격 확보'
+                    if row.get('source_r1_outward_until_feedback'):
+                        info['plan']+=' · 피드백까지 계속'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
                     motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
                     info['plan']=f'누적 {offset}전이에서 재개 · {motion}' if offset else motion
@@ -2031,6 +2040,8 @@ def main():
                            help='Stage Atlas 141/142 to continue outward R1 positioning from the exact Atlas 139/140 terminals')
     migration.add_argument('--stage-r1-outward-view-continuation', action='store_true',
                            help='Stage Atlas 143/144 for the same R1 movement from the exact Atlas 141/142 terminals')
+    migration.add_argument('--stage-r1-outward-until-feedback', action='store_true',
+                           help='Stage Atlas 145/146 from the exact Atlas 143/144 poses to continue R1 outward until feedback')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2198,6 +2209,13 @@ def main():
         print('Atlas 143/144 staged from the exact Atlas 141/142 held terminals.' if args.stage_r1_outward_view_continuation else
               'Atlas 141/142 staged from the exact Atlas 139/140 held terminals.')
         return
+    if args.stage_r1_outward_until_feedback:
+        try:
+            request_r1_outward_until_feedback()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact R1 terminal poses for continued outward movement are missing')
+        print('Atlas 145/146 staged from the exact Atlas 143/144 held terminals.')
+        return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
         if not (DRAIN.is_file() or (ATLAS / 'defer-launch').is_file()):
@@ -2332,6 +2350,7 @@ def main():
                     or report.get('source_forward_slacken') is True
                     or report.get('source_orbit_until_feedback') is True
                     or report.get('source_straight_rear_speed_scale') == 1.10
+                    or report.get('source_r1_outward_until_feedback') is True
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
                                           branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):

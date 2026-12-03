@@ -2213,11 +2213,16 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     sleeve_side_view = source.get('source_r1_blue_sleeve_side_view') is True
     outward_view_only = source.get('source_r1_outward_view_only') is True
+    outward_until_feedback = source.get('source_r1_outward_until_feedback') is True
+    if outward_until_feedback and not outward_view_only:
+        raise ValueError('Continuous R1 viewing requires the outward-only motion profile')
+    outward_bounded = outward_view_only and not outward_until_feedback
     side_view_pending = sleeve_side_view
     neutral = np.zeros((2,9),dtype=np.float32)
     boundary, next_review = 0, AUTONOMOUS_CADENCE
     checked, valid = set(), {}
     outward_travel, outward_pulses = 0., 0
+    pending_outward_review = None
     report.update(source_guidance_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,working_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,
                   working_robot=1,r0_rear_geometry=geometry,next_review_step=next_review,
                   autonomous_active_transitions=0,autonomous_neutral_transitions=0)
@@ -2225,6 +2230,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report['source_r1_blue_sleeve_side_view'] = True
     if outward_view_only:
         report.update(source_r1_outward_view_only=True,r1_outward_view_travel_mm=0.,r1_outward_view_pulses=0)
+    if outward_until_feedback:
+        report['source_r1_outward_until_feedback'] = True
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2261,7 +2268,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             return view.observe_blue_tip(folder,reviewer,obs,
                                          previous_panel=folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None,
                                          judging=independent,sleeve_side_view=sleeve_side_view,
-                                         side_view_pending=side_view_pending,outward_view_only=outward_view_only)
+                                         side_view_pending=side_view_pending,outward_view_only=outward_view_only,
+                                         outward_until_feedback=outward_until_feedback)
         finally:
             if independent:
                 reviewer.close()
@@ -2272,8 +2280,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             return finish(current_notes[-1])
         if atlas_skills.closed_grips(obs)!=[True,False]:
             return hold('R0 파지 또는 R1 열린 집게 상태가 바뀌었습니다.')
-        if outward_view_only and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM
-                                   or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):
+        if outward_bounded and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):
             try:
                 proof = observe(independent=True)
             except (ActorError,TimeoutError,TimeoutExpired) as exc:
@@ -2281,13 +2288,18 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             report['r1_blue_edge_review'] = proof
             separated = proof['purpose']=='ready' and proof['anchor_retained'] and proof['route']=='clear'
             return hold(proof['evidence'],ready=separated)
-        try:
-            directive = observe()
-        except (ActorError,TimeoutError,TimeoutExpired) as exc:
-            return hold(f'현재 파란 끝단과 접근 경로 판독을 완료하지 못했습니다. {exc}')
+        if pending_outward_review is None:
+            try:
+                directive = observe()
+            except (ActorError,TimeoutError,TimeoutExpired) as exc:
+                return hold(f'현재 파란 끝단과 접근 경로 판독을 완료하지 못했습니다. {exc}')
+            report['actor_calls'] = report.get('actor_calls',0)+1
+            report['last_actor_wall_s'] = directive['reviewer_wall_s']
+        else:
+            directive, pending_outward_review = pending_outward_review, None
         report['r1_blue_edge_plan'] = directive
-        report['actor_calls'] = report.get('actor_calls',0)+1
-        report['last_actor_wall_s'] = directive['reviewer_wall_s']
+        if outward_until_feedback and directive['anchor_retained'] and view.outward_overlap_only(directive):
+            directive = dict(directive,purpose='shift')
         if side_view_pending and directive['purpose'] not in ('shift','yaw'):
             return hold(f"왼쪽 소매 끝의 측면 시야를 확보할 안전한 이동을 확인하지 못했습니다. {directive['evidence']}")
         if outward_view_only and directive['purpose']!='shift':
@@ -2303,7 +2315,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             return hold(directive['evidence'])
 
         # A clear outward corridor can use the full measured positioning batch.
-        pulses = R1_OUTWARD_VIEW_MAX_PULSES if outward_view_only else 3 if directive['purpose']=='shift' else 1
+        pulses = (AUTONOMOUS_CADENCE if outward_until_feedback else R1_OUTWARD_VIEW_MAX_PULSES if outward_bounded
+                  else 3 if directive['purpose']=='shift' else 1)
         for _ in range(pulses):
             practice.check_window()
             if current_notes := notes():
@@ -2312,7 +2325,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             count = gates.batched_draw_steps(next_review-start,gates.SETTLE)
             try:
                 action,plan = view.blue_tip_action(geometry,obs,directive,scales,count,
-                                                   outward_view_only=outward_view_only)
+                                                   outward_view_only=outward_view_only,
+                                                   outward_until_feedback=outward_until_feedback)
             except ValueError as exc:
                 return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
             if np.any(action[0]) or action[1,8]!=0:
@@ -2368,7 +2382,11 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                     review_span=[boundary,next_review],start_step=start,action_end_step=item['action_end_step'])
                 boundary, next_review = next_review, next_review+AUTONOMOUS_CADENCE
                 report['next_review_step'] = next_review
-                if (not direction_ok or view.blue_tip_ready(proof,obs) or not proof['anchor_retained']
+                if outward_until_feedback:
+                    if not direction_ok or not proof['anchor_retained'] or proof['route'] in ('blocked','unsafe'):
+                        return hold(proof['evidence'])
+                    pending_outward_review = proof
+                elif (not direction_ok or view.blue_tip_ready(proof,obs) or not proof['anchor_retained']
                         or proof['route'] in ('blocked','unsafe')):
                     return hold(proof['evidence'],ready=direction_ok and view.blue_tip_ready(proof,obs))
                 publish()
@@ -2376,8 +2394,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             if not direction_ok:
                 return hold('R1의 안전한 이동 방향이나 열린 집게 상태를 정착 관측에서 확인하지 못했습니다.')
             publish()
-            if outward_view_only and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM
-                                       or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):
+            if outward_bounded and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):
                 break
 
 

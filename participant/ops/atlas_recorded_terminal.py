@@ -19,7 +19,7 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
                                                    R1_BLUE_EDGE_VIEW_PHASE, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
-                                                   R1_OUTWARD_VIEW_SOURCES,
+                                                   R1_OUTWARD_UNTIL_FEEDBACK_SOURCES, R1_OUTWARD_VIEW_SOURCES,
                                                    REAR_ORBIT_PHASE)
 
 
@@ -246,7 +246,7 @@ FINAL_HANDOFFS = {
                                | {R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE} | R0_RESUMED_ORBIT_SOURCES
                                | R0_FASTER_ORBIT_PAIR | {R0_FORWARD_SLACKEN_RUN:R0_FORWARD_SLACKEN_SOURCE}
                                | R0_ORBIT_UNTIL_FEEDBACK_SOURCES | R1_OUTWARD_VIEW_SOURCES
-                               | R1_CONTINUED_OUTWARD_VIEW_SOURCES).items()
+                               | R1_CONTINUED_OUTWARD_VIEW_SOURCES | R1_OUTWARD_UNTIL_FEEDBACK_SOURCES).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1198,12 +1198,14 @@ def pending_r1_outward_view_boundary(report, actions, episode):
     feedback=report.get('operator_plan_feedback') or {}
     held_feedback=hold.get('operator_feedback') or []
     continued=report.get('source_r1_outward_view_only') is True
+    until_feedback=any(profile['donor']==run for profile in R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.values())
     if continued:
         review_step,pulse_start=step,0
         review=report.get('r1_blue_edge_review') or {}
         position=report.get('r1_blue_edge_position') or {}
-        if (step>=cadence or report['review_slots'] or review.get('route')!='clear'
-                or position.get('step')!=step or position.get('ready_for_operator') is not True
+        if (step>=cadence or report['review_slots']
+                or not until_feedback and (review.get('route')!='clear' or position.get('ready_for_operator') is not True)
+                or position.get('step')!=step
                 or position.get('evidence')!=review.get('evidence') or hold.get('cause')!=review.get('evidence')):
             raise ValueError('The outward shifts require their final independent gap review')
     else:
@@ -1270,9 +1272,12 @@ def pending_r1_outward_view_boundary(report, actions, episode):
         raise ValueError('The held endpoint differs from its recorded outward travel')
     if pulses[-1]['measured_motion']!=report.get('last_r1_blue_edge_motion'):
         raise ValueError('The held endpoint differs from its final reported R1 adjustment')
-    return dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
-                display_step_offset=0,source_display_step=step,source_guidance_phase=R1_BLUE_EDGE_VIEW_PHASE,
-                source_last_reviewed_step=review_step,source_r1_outward_view_only=True)
+    metadata=dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
+                  display_step_offset=0,source_display_step=step,source_guidance_phase=R1_BLUE_EDGE_VIEW_PHASE,
+                  source_last_reviewed_step=review_step,source_r1_outward_view_only=True)
+    if until_feedback:
+        metadata['source_r1_outward_until_feedback']=True
+    return metadata
 
 
 def prior_alternate_orbit_motion(out, source, *, step=None):
@@ -1403,7 +1408,8 @@ def _continuity_evidence(out,run,*,selection=None):
     resumed_orbit=R0_RESUMED_ORBIT_SOURCES.get(final_target)
     forward_slacken=final_target==R0_FORWARD_SLACKEN_RUN
     orbit_after_forward=R0_ORBIT_UNTIL_FEEDBACK_SOURCES.get(final_target)
-    continued_outward_view=R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
+    continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
+                            or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target))
     outward_view=R1_OUTWARD_VIEW_SOURCES.get(final_target) or continued_outward_view
     outward_parent_flag='source_r1_outward_view_only' if continued_outward_view else 'source_r1_blue_sleeve_side_view'
     rear_orbit_after_lower=final_target==R0_REAR_ORBIT_RUN

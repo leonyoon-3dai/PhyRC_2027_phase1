@@ -223,10 +223,11 @@ def measure(geometry, before, after, phase, plan):
 
 
 def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, sleeve_side_view=False,
-                     side_view_pending=False, outward_view_only=False):
+                     side_view_pending=False, outward_view_only=False, outward_until_feedback=False):
     """Locate the requested tip and find a usable open-pad view without authorizing contact."""
     pixel = dict(type='integer',minimum=0,maximum=255)
-    purposes = (('ready','hold') if judging else ('shift','hold') if outward_view_only
+    purposes = (('shift','hold') if outward_until_feedback else ('ready','hold') if judging
+                else ('shift','hold') if outward_view_only
                 else ('shift','yaw','hold') if side_view_pending
                 else ('shift','yaw','arm','ready','hold'))
     schema = _object(
@@ -238,6 +239,9 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
         later_grasp_feasible=dict(type='boolean'), arm_axis=_enum('none',*BLUE_ARM_AXES),
         sign=dict(type='integer',enum=[-1,0,1]), views=dict(type='array',items=_enum(*sorted(REQUIRED_VIEWS))),
         evidence=dict(type='string'))
+    if outward_until_feedback:
+        schema['properties']['outward_image_overlap_only'] = dict(type='boolean')
+        schema['required'].append('outward_image_overlap_only')
     prompt = ('Use current public images to find the outermost protruding upper BLUE fabric corner on the '
               "wearer's anatomical LEFT wrist side. Trace that same outside tip in R1 head and R1 wrist and "
               'locate it relative to the left wrist and the two open pads. Do not substitute the yellow trim, '
@@ -260,7 +264,16 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
                   "yellow V-neck work near the wearer's anatomical left wrist. Do not approach the V-neck, close the jaws or choose an arm or "
                   'yaw motion. The target may be unconfirmed. Always use arm_axis=none and sign=0. '
                   'Give concise Korean evidence from all four cameras.')
-        if judging:
+        if outward_until_feedback:
+            prompt += (' Continue the same outward R1 translation without an operator hold when the next '
+                       'short corridor is visibly free. Set outward_image_overlap_only=true only if the sole '
+                       'uncertainty is a projected open-pad/cloth overlap in a camera and overview and R1 '
+                       'head show the outward path free, without visible cloth following, snag or collision. '
+                       'Choose shift for that overlap-only case even if the route field stays unclear. '
+                       'The future wrist or V-neck target need not be confirmed to continue moving away. '
+                       'Assess the next outward corridor of about 65 mm. Each roughly 7 mm pulse has '
+                       'a native direction and clearance check before the next pulse.')
+        elif judging:
             prompt += (' For this settled observation, choose ready only if the open gripper is visibly '
                        'separated from the cloth in the useful view; otherwise use hold and report what obscures it.')
         else:
@@ -313,10 +326,17 @@ def blue_tip_ready(directive, obs):
             and atlas_skills.closed_grips(obs)==[True,False])
 
 
-def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_only=False):
+def outward_overlap_only(directive):
+    return directive['route']=='unclear' and directive.get('outward_image_overlap_only') is True
+
+
+def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_only=False,
+                    outward_until_feedback=False):
     """Pack only signed R1 positioning channels. Neither jaw ever changes."""
     kind = directive['purpose']
-    if (not directive['anchor_retained'] or directive['route']!='clear'
+    approved_gap = directive['route']=='clear' or (
+        outward_view_only and outward_until_feedback and outward_overlap_only(directive))
+    if (not directive['anchor_retained'] or not approved_gap
             or atlas_skills.closed_grips(obs)!=[True,False]):
         raise ValueError('R1 positioning requires a visible R0 hold and a clear open-gripper path')
     if outward_view_only and kind!='shift':
