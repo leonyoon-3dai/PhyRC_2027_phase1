@@ -2214,8 +2214,12 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
     sleeve_side_view = source.get('source_r1_blue_sleeve_side_view') is True
     outward_view_only = source.get('source_r1_outward_view_only') is True
     outward_until_feedback = source.get('source_r1_outward_until_feedback') is True
+    forward_line = source.get('source_r1_forward_line') is True
     if outward_until_feedback and not outward_view_only:
         raise ValueError('Continuous R1 viewing requires the outward-only motion profile')
+    if forward_line and not outward_until_feedback:
+        raise ValueError('R1 front-line motion requires continued outward viewing')
+    line_tracking = view.forward_line_start(geometry,obs) if forward_line else None
     outward_bounded = outward_view_only and not outward_until_feedback
     side_view_pending = sleeve_side_view
     neutral = np.zeros((2,9),dtype=np.float32)
@@ -2232,6 +2236,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report.update(source_r1_outward_view_only=True,r1_outward_view_travel_mm=0.,r1_outward_view_pulses=0)
     if outward_until_feedback:
         report['source_r1_outward_until_feedback'] = True
+    if forward_line:
+        report.update(source_r1_forward_line=True,r1_forward_line_tracking=line_tracking)
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2269,7 +2275,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                                          previous_panel=folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None,
                                          judging=independent,sleeve_side_view=sleeve_side_view,
                                          side_view_pending=side_view_pending,outward_view_only=outward_view_only,
-                                         outward_until_feedback=outward_until_feedback)
+                                         outward_until_feedback=outward_until_feedback,forward_line=forward_line)
         finally:
             if independent:
                 reviewer.close()
@@ -2327,7 +2333,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             try:
                 action,plan = view.blue_tip_action(geometry,obs,directive,scales,count,
                                                    outward_view_only=outward_view_only,
-                                                   outward_until_feedback=outward_until_feedback)
+                                                   outward_until_feedback=outward_until_feedback,
+                                                   forward_line=line_tracking)
             except ValueError as exc:
                 return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
             if np.any(action[0]) or action[1,8]!=0:
@@ -2341,7 +2348,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             report.update(decision_count=len(actions),activity='executing_action')
             publish()
             before = obs
-            obs, active = _dispatch(sim,action,count,report,item,settling=False)
+            moved, active = _dispatch(sim,action,count,report,item,settling=False)
             if not active:
                 raise RuntimeError('Open R1 positioning did not reach its native acknowledgement')
             obs, active = _dispatch(sim,neutral,gates.SETTLE,report,item,settling=True)
@@ -2349,8 +2356,12 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 raise RuntimeError('Open R1 positioning did not reach its settled acknowledgement')
             report['autonomous_active_transitions'] += count
             report['autonomous_neutral_transitions'] += gates.SETTLE
-            motion = (view.measure(geometry,before,obs,phase,plan) if phase in view.PHASES
-                      else hem.measure(geometry,before,obs,hem.APPROACH,plan))
+            if forward_line:
+                motion = view.measure_forward_line(geometry,before,moved,obs,plan,line_tracking)
+            elif phase in view.PHASES:
+                motion = view.measure(geometry,before,obs,phase,plan)
+            else:
+                motion = hem.measure(geometry,before,obs,hem.APPROACH,plan)
             r0_drift = float(1000*np.linalg.norm(hem._world_pad(obs,0)-hem._world_pad(before,0)))
             motion['r0_pad_world_drift_mm'] = round(r0_drift,3)
             direction_ok = motion['verified_direction'] and r0_drift < 5. and atlas_skills.closed_grips(obs)==[True,False]

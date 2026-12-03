@@ -92,6 +92,37 @@ class R1LeftArmViewTests(unittest.TestCase):
                 view.blue_tip_action(GEOMETRY,current,rejected,scales,2,outward_view_only=True,
                                      outward_until_feedback=continuous)
 
+    def test_r1_forward_line_corrects_measured_cross_drift_and_preserves_arm(self):
+        current = obs(x=.68,y=-.7)
+        proof = directive(view.TRANSLATE,purpose='shift')
+        scales = dict(BASE_LINEAR_RATE=.616,BASE_ANGULAR_RATE=2.86)
+        track = view.forward_line_start(GEOMETRY,current)
+        np.testing.assert_allclose(track['axis_world_xy'],[0.,-1.])
+        opt = dict(outward_view_only=True,outward_until_feedback=True,forward_line=track)
+        angle = .026
+        drift = np.array([[np.cos(angle),-np.sin(angle)],[np.sin(angle),np.cos(angle)]])
+        for pulse in range(10):
+            action,plan = view.blue_tip_action(GEOMETRY,current,proof,scales,2,**opt)
+            self.assertFalse(np.any(action[0]))
+            self.assertFalse(np.any(action[1,2:]))
+            self.assertAlmostEqual(np.linalg.norm(action[1,:2]),.12)
+            bases = current['base_pose_world'].copy()
+            world = np.asarray(plan['motion_world_xy'])
+            bases[1,:2] += .616*.1*(drift@world)
+            if pulse==1:
+                bases[1,0] += .0004
+            after = dict(current,base_pose_world=bases)
+            measured = view.measure_forward_line(GEOMETRY,current,after,after,plan,track)
+            self.assertTrue(measured['verified_direction'])
+            self.assertGreater(measured['pad_forward_mm'],0.)
+            current = after
+        self.assertGreater(track['forward_mm'],70.)
+        self.assertLess(abs(track['cross_mm']),.15)
+        self.assertTrue(track['within_line'])
+        current['base_pose_world'][1,0] += .003
+        with self.assertRaisesRegex(ValueError,'no longer follows'):
+            view.blue_tip_action(GEOMETRY,current,proof,scales,2,**opt)
+
     def test_translation_is_clockwise_and_outward_with_only_r1_base_translation(self):
         current = obs()
         action,plan = view.allow(GEOMETRY,current,view.TRANSLATE,2,directive(view.TRANSLATE),**RATES)

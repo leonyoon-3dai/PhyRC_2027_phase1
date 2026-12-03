@@ -252,6 +252,12 @@ R1_OUTWARD_UNTIL_FEEDBACK_SOURCES = {
         source_display_step=16,r1_outward_view_only=True,r1_outward_until_feedback=True,
         slot_sha256='34221d6d773d152162a119b70247e5df47379fc57d74a151d113e1bf7c2bb67c'),
 }
+R1_FORWARD_LINE_SOURCES = {
+    'atlas-demo0147-a01': dict(lane='left',previous='atlas-demo0145-a01',donor='atlas-demo0145-a01',step=200,
+        path='atlas-branches/continuity/atlas-demo0145-a01-for-0147-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        source_display_step=200,r1_outward_view_only=True,r1_outward_until_feedback=True,r1_forward_line=True,
+        slot_sha256='589f2f0889c2d97d3be8d95492e1d36c5bf55a51a1239c5cdd5b645bf1753db2'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -314,6 +320,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_OUTWARD_VIEW_SOURCES,
     **R1_CONTINUED_OUTWARD_VIEW_SOURCES,
     **R1_OUTWARD_UNTIL_FEEDBACK_SOURCES,
+    **R1_FORWARD_LINE_SOURCES,
 }
 
 
@@ -387,6 +394,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_blue_sleeve_side_view') is True)!=(profile.get('r1_blue_sleeve_side_view') is True)
             or (source.get('source_r1_outward_view_only') is True)!=(profile.get('r1_outward_view_only') is True)
             or (source.get('source_r1_outward_until_feedback') is True)!=(profile.get('r1_outward_until_feedback') is True)
+            or (source.get('source_r1_forward_line') is True)!=(profile.get('r1_forward_line') is True)
             or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or source.get('source_straight_rear_speed_scale')!=profile.get('straight_rear_speed_scale')
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)

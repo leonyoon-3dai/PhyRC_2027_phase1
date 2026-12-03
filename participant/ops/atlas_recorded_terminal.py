@@ -19,6 +19,7 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
                                                    R1_BLUE_EDGE_VIEW_PHASE, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
+                                                   R1_FORWARD_LINE_SOURCES,
                                                    R1_OUTWARD_UNTIL_FEEDBACK_SOURCES, R1_OUTWARD_VIEW_SOURCES,
                                                    REAR_ORBIT_PHASE)
 
@@ -246,7 +247,8 @@ FINAL_HANDOFFS = {
                                | {R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE} | R0_RESUMED_ORBIT_SOURCES
                                | R0_FASTER_ORBIT_PAIR | {R0_FORWARD_SLACKEN_RUN:R0_FORWARD_SLACKEN_SOURCE}
                                | R0_ORBIT_UNTIL_FEEDBACK_SOURCES | R1_OUTWARD_VIEW_SOURCES
-                               | R1_CONTINUED_OUTWARD_VIEW_SOURCES | R1_OUTWARD_UNTIL_FEEDBACK_SOURCES).items()
+                               | R1_CONTINUED_OUTWARD_VIEW_SOURCES | R1_OUTWARD_UNTIL_FEEDBACK_SOURCES
+                               | R1_FORWARD_LINE_SOURCES).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1199,7 +1201,8 @@ def pending_r1_outward_view_boundary(report, actions, episode):
     held_feedback=hold.get('operator_feedback') or []
     continued=report.get('source_r1_outward_view_only') is True
     until_feedback=any(profile['donor']==run for profile in R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.values())
-    if continued:
+    forward_line=any(profile['donor']==run for profile in R1_FORWARD_LINE_SOURCES.values())
+    if continued and not forward_line:
         review_step,pulse_start=step,0
         review=report.get('r1_blue_edge_review') or {}
         position=report.get('r1_blue_edge_position') or {}
@@ -1209,8 +1212,11 @@ def pending_r1_outward_view_boundary(report, actions, episode):
                 or position.get('evidence')!=review.get('evidence') or hold.get('cause')!=review.get('evidence')):
             raise ValueError('The outward shifts require their final independent gap review')
     else:
-        review_step=step-step%cadence
-        pulse_start=review_step-4
+        last_review=report.get('last_review') or {}
+        review_step=last_review.get('settled_step') if forward_line else step-step%cadence
+        if type(review_step) is not int or not 0<review_step<=step or review_step%cadence:
+            raise ValueError('The outward continuation must preserve a completed periodic review')
+        pulse_start=0 if forward_line else review_step-4
         slots=[slot for slot in report['review_slots'] if slot.get('step')==review_step]
         reviewed=next((item for item in actions if item.get('settled_step')==review_step),{})
         review=reviewed.get('independent_review') or {}
@@ -1218,16 +1224,21 @@ def pending_r1_outward_view_boundary(report, actions, episode):
                 or review.get('review_kind')!=R1_BLUE_EDGE_VIEW_PHASE or review.get('settled_step')!=review_step
                 or review.get('review_span')!=[review_step-cadence,review_step]
                 or step==review_step and (report['terminal_slot']['sha256']!=slots[0]['slot_sha256']
-                                          or hold.get('frame_sha256')!=slots[0]['frame_sha256'])):
+                                          or (feedback if forward_line else hold).get('frame_sha256')!=slots[0]['frame_sha256'])):
             raise ValueError('The outward continuation requires the last retained-anchor periodic review')
         atlas_branch.review_slot_members(practice.OUT,run,report['source_group'],slots[0])
+    frame_sha256=sha256(folder/'frames'/f'{step:06d}.jpg')
+    if forward_line:
+        frame_bound=feedback.get('step')==step and feedback.get('frame_sha256')==frame_sha256
+    else:
+        frame_bound=(hold.get('status')=='released' and hold.get('outcome')=='continue' and hold.get('step')==step
+                     and hold.get('frame_sha256')==frame_sha256 and bool(held_feedback)
+                     and held_feedback[-1]==feedback and hold.get('evidence')==report.get('closure_evidence'))
     if (review.get('model')!=SOL_MODEL or review.get('effort')!='ultra' or not review.get('evidence')
             or review.get('support')!='anchor_only' or review.get('anchor_retained') is not True
             or review.get('route') not in ('clear','unclear') or set(review.get('views',[]))!=view.REQUIRED_VIEWS
-            or hold.get('status')!='released' or hold.get('outcome')!='continue' or hold.get('step')!=step
-            or hold.get('frame_sha256')!=sha256(folder/'frames'/f'{step:06d}.jpg')
-            or not held_feedback or held_feedback[-1]!=feedback or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))
-            or feedback.get('observation')!=hold.get('evidence') or hold.get('evidence')!=report.get('closure_evidence')):
+            or not frame_bound or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))
+            or feedback.get('observation')!=report.get('closure_evidence')):
         raise ValueError('The outward continuation requires the exact held terminal and retained-anchor review')
     pulses=[item for item in actions if item.get('start_step',-1)>=pulse_start]
     if [item.get('start_step') for item in pulses]!=list(range(pulse_start,step,4)):
@@ -1244,7 +1255,8 @@ def pending_r1_outward_view_boundary(report, actions, episode):
         before={field:episode['obs/'+field][start].reshape(shape) for field,shape in shapes.items()}
         after={field:episode['next_obs/'+field][settled-1].reshape(shape) for field,shape in shapes.items()}
         if continued:
-            command,plan=view.blue_tip_action(geometry,before,initial_plan,scales,2,outward_view_only=True)
+            command,plan=view.blue_tip_action(geometry,before,initial_plan,scales,2,outward_view_only=True,
+                                              outward_until_feedback=forward_line)
         else:
             command,plan=view.motion_candidate(geometry,before,view.TRANSLATE,2,linear_rate=scales['BASE_LINEAR_RATE'],
                                                angular_rate=scales['BASE_ANGULAR_RATE'],translation_speed=.11)
@@ -1275,8 +1287,10 @@ def pending_r1_outward_view_boundary(report, actions, episode):
     metadata=dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
                   display_step_offset=0,source_display_step=step,source_guidance_phase=R1_BLUE_EDGE_VIEW_PHASE,
                   source_last_reviewed_step=review_step,source_r1_outward_view_only=True)
-    if until_feedback:
+    if until_feedback or forward_line:
         metadata['source_r1_outward_until_feedback']=True
+    if forward_line:
+        metadata['source_r1_forward_line']=True
     return metadata
 
 
@@ -1409,7 +1423,9 @@ def _continuity_evidence(out,run,*,selection=None):
     forward_slacken=final_target==R0_FORWARD_SLACKEN_RUN
     orbit_after_forward=R0_ORBIT_UNTIL_FEEDBACK_SOURCES.get(final_target)
     continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
-                            or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target))
+                            or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target)
+                            or R1_FORWARD_LINE_SOURCES.get(final_target))
+    forward_line=final_target in R1_FORWARD_LINE_SOURCES
     outward_view=R1_OUTWARD_VIEW_SOURCES.get(final_target) or continued_outward_view
     outward_parent_flag='source_r1_outward_view_only' if continued_outward_view else 'source_r1_blue_sleeve_side_view'
     rear_orbit_after_lower=final_target==R0_REAR_ORBIT_RUN
@@ -1673,6 +1689,8 @@ def _continuity_evidence(out,run,*,selection=None):
     if outward_view and (
             base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
             or base.get(outward_parent_flag) is not True
+            or forward_line and (base.get('source_r1_outward_until_feedback') is not True
+                                  or report.get('source_r1_outward_until_feedback') is not True)
             or base.get('source_guidance_phase')!=phase or report.get('source_guidance_phase')!=phase
             or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0

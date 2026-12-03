@@ -578,6 +578,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_outward_view_only'] = selection['source_r1_outward_view_only'] = True
         if guided.get('r1_outward_until_feedback'):
             child['source_r1_outward_until_feedback'] = selection['source_r1_outward_until_feedback'] = True
+        if guided.get('r1_forward_line'):
+            child['source_r1_forward_line'] = selection['source_r1_forward_line'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -795,6 +797,11 @@ def request_r1_outward_view(*, continuation=False):
 def request_r1_outward_until_feedback():
     request_live_guided_runs(branches.R1_OUTWARD_UNTIL_FEEDBACK_SOURCES,
                              'Restore the exact held poses. Retain the R0 grip and keep R0 stationary. Continue the open R1 base along the same outward left-front path while maintaining clearance until operator feedback.')
+
+
+def request_r1_forward_line():
+    request_live_guided_runs(branches.R1_FORWARD_LINE_SOURCES,
+                             'Restore the exact selected pose. Keep R0 stationary and retain its grip. Move the open R1 base quickly along a straight line parallel to the wearer’s forward axis until operator feedback.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1268,7 +1275,9 @@ def project_continuation(row):
                         info['plan']='R0 고정 · 열린 R1의 측면 시야 확보 · 왼쪽 소매 위 바깥 모서리 확인'
                     if row.get('source_r1_outward_view_only'):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 왼쪽 앞 바깥으로 이동 · 천과 간격 확보'
-                    if row.get('source_r1_outward_until_feedback'):
+                    if row.get('source_r1_forward_line'):
+                        info['plan']='R0 파지 유지 · 열린 R1 차체를 착용자 정면과 평행하게 직진 · 피드백까지 계속'
+                    elif row.get('source_r1_outward_until_feedback'):
                         info['plan']+=' · 피드백까지 계속'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
                     motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
@@ -2042,6 +2051,8 @@ def main():
                            help='Stage Atlas 143/144 for the same R1 movement from the exact Atlas 141/142 terminals')
     migration.add_argument('--stage-r1-outward-until-feedback', action='store_true',
                            help='Stage Atlas 145/146 from the exact Atlas 143/144 poses to continue R1 outward until feedback')
+    migration.add_argument('--stage-left-r1-forward-line', action='store_true',
+                           help='Stage left Atlas 147 from the exact Atlas 145 terminal for straight R1 movement parallel to wearer forward')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2215,6 +2226,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact R1 terminal poses for continued outward movement are missing')
         print('Atlas 145/146 staged from the exact Atlas 143/144 held terminals.')
+        return
+    if args.stage_left_r1_forward_line:
+        try:
+            request_r1_forward_line()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact left R1 positioning terminal is missing')
+        print('Left Atlas 147 staged from the exact Atlas 145 terminal.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
