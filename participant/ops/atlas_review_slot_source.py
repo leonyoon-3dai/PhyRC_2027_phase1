@@ -27,11 +27,11 @@ TRACKED_REAR_DONORS = campaign.R0_STRAIGHT_REAR_RETRY_SOURCES | campaign.R0_FAST
 HOLDING_YAW_HANDOFFS = campaign.R1_CLOCKWISE_FRONT_ORBIT_SOURCES | {
     run: profile for run,profile in campaign.R1_GRIPPER_AXIS_BACKAWAY_SOURCES.items() if profile.get('periodic_source')
 }
+GRIPPER_VIEW_HANDOFFS = campaign.R1_GRIPPER_VIEW_LEFT_SOURCES | campaign.R1_GRIPPER_VIEW_RIGHT_SOURCES
 HOLDING_BACKAWAY_HANDOFFS = (campaign.R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES
                             | campaign.R1_GRIPPER_VIEW_LEFT_THEN_CLOCKWISE_YAW_SOURCES
-                            | {run:profile for run,profile in campaign.R1_GRIPPER_VIEW_LEFT_SOURCES.items()
-                               if profile['lane']=='left'})
-HOLDING_COMPOUND_HANDOFFS = {run:profile for run,profile in campaign.R1_GRIPPER_VIEW_LEFT_SOURCES.items()
+                            | {run:profile for run,profile in GRIPPER_VIEW_HANDOFFS.items() if profile['lane']=='left'})
+HOLDING_COMPOUND_HANDOFFS = {run:profile for run,profile in GRIPPER_VIEW_HANDOFFS.items()
                             if profile['lane']=='right'}
 BACKAWAY_DONORS = campaign.R1_GRIPPER_AXIS_BACKAWAY_SOURCES | campaign.R1_GRIPPER_AXIS_BACKAWAY_RETRY_SOURCES
 ONE_ANCHOR_HANDOFFS = {
@@ -449,10 +449,11 @@ def _evidence(out, donor_run, step, target_run, lane):
         selection = feedback.validate_record(selected)
         created = datetime.fromisoformat(selection['created_at'])
         finished = datetime.fromisoformat(report['finished_utc'])
-        selected_during_donor = holding_compound_donor and datetime.fromisoformat(report['opened_utc'])<=created<=finished
+        selected_during_donor = (holding_compound_donor and not holding_compound_donor.get('r1_gripper_view_right')
+                                 and datetime.fromisoformat(report['opened_utc'])<=created<=finished)
         if (selection.get('run_id')!=donor_run or selection.get('step')!=step or selection.get('phase')!='suffix'
                 or selection.get('frame_sha256')!=record['frame_sha256']
-                or (not selected_during_donor if holding_compound_donor else created<=finished)):
+                or not selected_during_donor and created<=finished):
             raise ValueError('The archived R1 review requires a new exact reviewed-frame operator selection')
     elif r1_periodic and closure[0]=='operator_feedback':
         feedback=report.get('operator_plan_feedback') or {}
@@ -833,11 +834,13 @@ def _evidence(out, donor_run, step, target_run, lane):
     if holding_backaway_donor:
         data['source_r1_vertical_yellow_grasp']=True
         flag=next(name for name in ('r1_forward_then_clockwise_yaw','r1_gripper_view_left_then_clockwise_yaw',
-                                    'r1_gripper_view_left') if holding_backaway_donor.get(name))
+                                    'r1_gripper_view_left','r1_gripper_view_right') if holding_backaway_donor.get(name))
         flag='source_'+flag
         data[flag]=True
     if holding_compound_donor:
-        data.update(source_r1_vertical_yellow_grasp=True,source_r1_gripper_view_left=True)
+        data['source_r1_vertical_yellow_grasp']=True
+        flag='source_r1_gripper_view_right' if holding_compound_donor.get('r1_gripper_view_right') else 'source_r1_gripper_view_left'
+        data[flag]=True
     if straight_cloth_grasp:
         from participant.ops import atlas_r1_vertical_yellow as skill
 

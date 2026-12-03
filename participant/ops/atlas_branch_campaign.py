@@ -487,6 +487,22 @@ R1_GRIPPER_VIEW_LEFT_SOURCES = {
         previous_terminal_step=180,previous_terminal_sha256='4105550de584a86d62318e2bc7ae0126a8a0bf488bbc264cbffee5d3f9791cd8',
         slot_sha256='590dca2f88e299ed9f665fe6dc8a4d7626eb95bcddc9ad19ea88fec8853e1581'),
 }
+R1_GRIPPER_VIEW_RIGHT_SOURCES = {
+    'atlas-demo0179-a01': dict(lane='left',previous='atlas-demo0177-a01',donor='atlas-demo0173-a02',step=40,
+        path='atlas-branches/review-slots/atlas-demo0173-a02-step-000040-for-0179-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=40,
+        r1_vertical_yellow_grasp=True,r1_gripper_view_right=True,
+        operator_note_id='0bc47af766ba431dd044c0dd5d0fed68fe30e359a166e133539abf9e5e783ffd',
+        previous_terminal_step=20,previous_terminal_sha256='46ac172d35d2bcb8915705c2d081e891979e98e25de5096c84822091b7999f2d',
+        slot_sha256='2be592096205c930776d8ceaa71e9b0763b5c2372710a2f0a210ce629f4300e9'),
+    'atlas-demo0182-a01': dict(lane='right',previous='atlas-demo0180-a01',donor='atlas-demo0178-a01',step=80,
+        path='atlas-branches/review-slots/atlas-demo0178-a01-step-000080-for-0182-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=80,
+        r1_vertical_yellow_grasp=True,r1_gripper_view_right=True,
+        operator_note_id='a531fc244fc89a580b3e669175819629c75e343f6d85f1aae9ca6bc56de34757',
+        previous_terminal_step=36,previous_terminal_sha256='18e79ee19762e02624ca0225f7de7fdcc14fe1391133559344209f4471b3abb0',
+        slot_sha256='590dca2f88e299ed9f665fe6dc8a4d7626eb95bcddc9ad19ea88fec8853e1581'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -573,6 +589,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES,
     **R1_GRIPPER_VIEW_LEFT_THEN_CLOCKWISE_YAW_SOURCES,
     **R1_GRIPPER_VIEW_LEFT_SOURCES,
+    **R1_GRIPPER_VIEW_RIGHT_SOURCES,
 }
 
 
@@ -665,10 +682,12 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_forward_then_clockwise_yaw') is True)!=(profile.get('r1_forward_then_clockwise_yaw') is True)
             or (source.get('source_r1_gripper_view_left_then_clockwise_yaw') is True)!=(profile.get('r1_gripper_view_left_then_clockwise_yaw') is True)
             or (source.get('source_r1_gripper_view_left') is True)!=(profile.get('r1_gripper_view_left') is True)
+            or (source.get('source_r1_gripper_view_right') is True)!=(profile.get('r1_gripper_view_right') is True)
             or (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
                 or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')
                 or profile.get('r1_gripper_axis_backaway') or profile.get('r1_forward_then_clockwise_yaw')
-                or profile.get('r1_gripper_view_left_then_clockwise_yaw') or profile.get('r1_gripper_view_left'))
+                or profile.get('r1_gripper_view_left_then_clockwise_yaw') or profile.get('r1_gripper_view_left')
+                or profile.get('r1_gripper_view_right'))
             and source.get('source_operator_visual_selection')!=profile['operator_note_id']
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)

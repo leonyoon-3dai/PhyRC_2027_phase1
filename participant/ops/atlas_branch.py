@@ -1136,12 +1136,17 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     forward_then_yaw=source.get('source_r1_forward_then_clockwise_yaw') is True
     view_left_then_yaw=source.get('source_r1_gripper_view_left_then_clockwise_yaw') is True
     view_left=source.get('source_r1_gripper_view_left') is True
-    both_closed=holding_yaw or front_orbit or backaway or forward_then_yaw or view_left_then_yaw or view_left
+    view_right=source.get('source_r1_gripper_view_right') is True
+    both_closed=holding_yaw or front_orbit or backaway or forward_then_yaw or view_left_then_yaw or view_left or view_right
     native_restore=native_close or both_closed
     reconstructed=backaway and folder.name in ('atlas-demo0173-a01','atlas-demo0173-a02')
     if native_restore:
-        periodic = front_orbit or forward_then_yaw or view_left_then_yaw or view_left or (backaway and folder.name=='atlas-demo0176-a01')
-        if view_left:
+        periodic = (front_orbit or forward_then_yaw or view_left_then_yaw or view_left or view_right
+                    or (backaway and folder.name=='atlas-demo0176-a01'))
+        if view_right:
+            approved = (('atlas-demo0179-a01','left','atlas-demo0173-a02',40,40),
+                        ('atlas-demo0182-a01','right','atlas-demo0178-a01',80,80))
+        elif view_left:
             approved = (('atlas-demo0177-a01','left','atlas-demo0173-a02',40,40),
                         ('atlas-demo0180-a01','right','atlas-demo0178-a01',80,80))
         elif view_left_then_yaw:
@@ -1163,7 +1168,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                          else ('atlas-demo0170-a01','right','atlas-demo0168-a01',4,4)),)
         actual = (folder.name,lane,source.get('source_run'),source.get('source_step'),source.get('slot_observation_step'))
         if (sum((operator_close,operator_extend_before_close,holding_yaw,front_orbit,backaway,
-                 forward_then_yaw,view_left_then_yaw,view_left))!=1
+                 forward_then_yaw,view_left_then_yaw,view_left,view_right))!=1
                 or not (guided and autonomous and neck_dressing and r0_crown_continue)
                 or actual not in approved or (source.get('periodic_source') is True)!=periodic
                 or (source.get('reconstructed_source') is True)!=reconstructed
@@ -1358,7 +1363,9 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 report['activity']='source_review'
                 gates.write_report(folder,report,publish)
             if native_restore:
-                instruction = ('사용자가 두 파지를 유지하며 R1 베이스를 집게를 정면에서 보는 관찰자의 왼쪽으로 계속 이동하도록 지시했습니다.'
+                instruction = ('사용자가 두 파지를 유지하며 R1 베이스를 집게를 정면에서 보는 관찰자의 오른쪽으로 계속 이동하도록 지시했습니다.'
+                               if view_right else
+                               '사용자가 두 파지를 유지하며 R1 베이스를 집게를 정면에서 보는 관찰자의 왼쪽으로 계속 이동하도록 지시했습니다.'
                                if view_left else
                                '사용자가 집게를 정면에서 보는 관찰자의 왼쪽으로 R1 베이스를 짧게 이동한 뒤 두 파지를 유지하며 제자리에서 시계 방향으로 돌리도록 지시했습니다.'
                                if view_left_then_yaw else
@@ -1371,7 +1378,8 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                                '사용자가 두 파지를 유지하며 R1 베이스를 시계 방향으로 돌리도록 지시했습니다.' if holding_yaw else
                                '사용자가 R1 팔을 20전이 동안 같은 방향으로 내민 뒤 닫도록 지시했습니다.'
                                if operator_extend_before_close else '사용자가 현재 자세에서 R1을 닫도록 지시했습니다.')
-                review_kind = ('gripper_view_left_native_restore' if view_left else
+                review_kind = ('gripper_view_right_native_restore' if view_right else
+                               'gripper_view_left_native_restore' if view_left else
                                'gripper_view_left_then_clockwise_yaw_native_restore' if view_left_then_yaw else
                                'forward_then_clockwise_yaw_native_restore' if forward_then_yaw else
                                'gripper_axis_backaway_native_restore' if backaway else
@@ -1383,7 +1391,9 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                            forearm_positions=source.get('forearm_positions',forearm.EMPTY),
                            evidence='저장 자세와 집게 명령이 네이티브 복원 검사에 일치합니다. '+instruction)
                 accepted=True
-                if view_left:
+                if view_right:
+                    report.update(source_r1_gripper_view_right=True,source_review_skipped=review_kind)
+                elif view_left:
                     report.update(source_r1_gripper_view_left=True,source_review_skipped=review_kind)
                 elif view_left_then_yaw:
                     report.update(source_r1_gripper_view_left_then_clockwise_yaw=True,source_review_skipped=review_kind)

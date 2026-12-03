@@ -28,6 +28,8 @@ REPORT_KEYS = {
                     'r1_gripper_axis_backaway_native_latch_counts'),
     backaway.GRIPPER_VIEW_LEFT_PHASE: ('r1_gripper_view_left_tracking','last_r1_gripper_view_left_motion',
                                        'r1_gripper_view_left_native_latch_counts'),
+    backaway.GRIPPER_VIEW_RIGHT_PHASE: ('r1_gripper_view_right_tracking','last_r1_gripper_view_right_motion',
+                                        'r1_gripper_view_right_native_latch_counts'),
     advance.PHASE: ('r1_forward_then_clockwise_yaw_tracking','last_r1_forward_then_clockwise_yaw_motion',
                     'r1_forward_then_clockwise_yaw_native_latch_counts'),
     advance.GRIPPER_VIEW_LEFT_PHASE: ('r1_gripper_view_left_then_clockwise_yaw_tracking',
@@ -42,7 +44,8 @@ def review(folder, obs, previous, step, *, phase=PHASE):
                   cloth=_enum('slack','following','taut','snagged','unclear'),
                   hazard=_enum('none','obstruction','snag','unclear'),
                   views=dict(type='array',items=_enum(*cameras)),evidence=dict(type='string'))
-    if phase in (backaway.PHASE,backaway.GRIPPER_VIEW_LEFT_PHASE):
+    straight_line = phase in (backaway.PHASE,backaway.GRIPPER_VIEW_LEFT_PHASE,backaway.GRIPPER_VIEW_RIGHT_PHASE)
+    if straight_line:
         fields['dressing_progress'] = _enum('neckline_farther_over_head','cloth_following_only','tension_only','unclear')
     schema = dict(type='object',additionalProperties=False,properties=fields,required=list(fields))
     motion = {
@@ -51,6 +54,8 @@ def review(folder, obs, previous, step, *, phase=PHASE):
         backaway.PHASE: 'the R1 chassis translates on a straight line opposite the horizontal direction its gripper points',
         backaway.GRIPPER_VIEW_LEFT_PHASE: ('the R1 chassis translates on a straight line toward the left side '
                                           'of an observer facing the gripper head-on, with its heading fixed'),
+        backaway.GRIPPER_VIEW_RIGHT_PHASE: ('the R1 chassis translates on a straight line toward the right side '
+                                           'of an observer facing the gripper head-on, with its heading fixed'),
         advance.PHASE: 'the R1 chassis turns slowly clockwise in place after two short chassis-forward pulses',
         advance.GRIPPER_VIEW_LEFT_PHASE: ('the R1 chassis turns slowly clockwise in place after two short sideways pulses '
                                          'toward the left of an observer directly facing the gripper'),
@@ -63,7 +68,7 @@ def review(folder, obs, previous, step, *, phase=PHASE):
               'closed pads is expected. Do not infer loss from an obscured flap, projected overlap, missing '
               'depth or an incomplete camera view. Report a concrete obstruction or snag only with visible '
               'evidence, report uncertain visibility as unclear, and give concise Korean evidence.')
-    if phase in (backaway.PHASE,backaway.GRIPPER_VIEW_LEFT_PHASE):
+    if straight_line:
         footprint = 'rear' if phase==backaway.PHASE else 'sideways'
         prompt += (f' Examine the ground and {footprint} chassis footprint along the next 60mm of travel for floor boxes, and watch cloth '
                    'between the grasps for a real snag. Base translation moves the whole gripper with the arm length unchanged. '
@@ -87,6 +92,7 @@ def review(folder, obs, previous, step, *, phase=PHASE):
         actor_prefix = {PHASE:'holding-yaw-review',orbit.PHASE:'front-orbit-review',
                         backaway.PHASE:'gripper-axis-backaway-review',advance.PHASE:'forward-then-yaw-review',
                         backaway.GRIPPER_VIEW_LEFT_PHASE:'gripper-view-left-review',
+                        backaway.GRIPPER_VIEW_RIGHT_PHASE:'gripper-view-right-review',
                         advance.GRIPPER_VIEW_LEFT_PHASE:'gripper-view-left-then-yaw-review'}[phase]
         actor = practice.make_actor(folder/f'{actor_prefix}-{step:06d}')
         try:
@@ -101,7 +107,7 @@ def review(folder, obs, previous, step, *, phase=PHASE):
                                        or (proof['support']=='lost_r1' and 'robot_1_wrist' in seen)))
     obstruction = (grounded and geometry and 'robot_1_wrist' in seen
                    and proof['hazard'] in ('obstruction','snag'))
-    if phase in (backaway.PHASE,backaway.GRIPPER_VIEW_LEFT_PHASE) and proof['hazard']=='obstruction':
+    if straight_line and proof['hazard']=='obstruction':
         # A grounded chassis obstruction can be visible in the overview and head without entering the wrist image.
         obstruction = grounded and {'overview','robot_1_head'}<=seen
     return dict(proof,review_kind=phase,review_span=[previous,step],settled_step=step,
@@ -124,6 +130,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch, *, profi
         # Same source as 175: two measured lateral pulses gave about +.081 rad of drift.
         bias = .081 if source['source_run']=='atlas-demo0173-a02' else None
         tracking = backaway.start(geometry,obs,gripper_view_left=True,viewer_left_bias=bias)
+    elif profile is backaway and source.get('source_r1_gripper_view_right') is True:
+        phase = backaway.GRIPPER_VIEW_RIGHT_PHASE
+        tracking = backaway.start(geometry,obs,gripper_view_right=True)
     else:
         tracking = profile.start(geometry,obs) if profile else view.clockwise_yaw_start(obs,hold_current_arm=True)
     held = tracking['held_r1_joints']
@@ -266,6 +275,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch, *, profi
                     orbit.PHASE:'정착 관측에서 시계 방향 원호 이동, 고정 자세 또는 양쪽 닫힌 집게를 확인하지 못했습니다.',
                     backaway.PHASE:'정착 관측에서 직선 후진, 고정 자세 또는 양쪽 닫힌 집게를 확인하지 못했습니다.',
                     backaway.GRIPPER_VIEW_LEFT_PHASE:'정착 관측에서 왼쪽 직선 이동, 고정 자세 또는 양쪽 닫힌 집게를 확인하지 못했습니다.',
+                    backaway.GRIPPER_VIEW_RIGHT_PHASE:'정착 관측에서 오른쪽 직선 이동, 고정 자세 또는 양쪽 닫힌 집게를 확인하지 못했습니다.',
                     advance.PHASE:'정착 관측에서 지정된 전진 또는 회전, 고정 자세, 양쪽 닫힌 집게를 확인하지 못했습니다.',
                     advance.GRIPPER_VIEW_LEFT_PHASE:'정착 관측에서 지정된 왼쪽 이동 또는 회전, 고정 자세, 양쪽 닫힌 집게를 확인하지 못했습니다.',
                 }[phase]

@@ -228,6 +228,8 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('retry'):
                     row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash,
                                continuation_method='trace_cuff_edge')
+                if profile.get('r1_gripper_view_right'):
+                    row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash)
                 terminal_path=out/'atlas-continuations'/previous/'terminal-slot.json'
                 terminal_path.parent.mkdir(parents=True)
                 if pre_physics_retry:
@@ -346,6 +348,9 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('r1_gripper_view_left'):
                     source.update(source_r1_gripper_view_left=True,
                                   source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_gripper_view_right'):
+                    source.update(source_r1_gripper_view_right=True,
+                                  source_operator_visual_selection=profile['operator_note_id'])
                 if reconstructed:
                     source['reconstructed_source']=True
                 if pre_physics_retry:
@@ -415,6 +420,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_forward_then_clockwise_yaw'),profile.get('r1_forward_then_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_gripper_view_left_then_clockwise_yaw'),profile.get('r1_gripper_view_left_then_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_gripper_view_left'),profile.get('r1_gripper_view_left'))
+                    self.assertEqual(staged.get('source_r1_gripper_view_right'),profile.get('r1_gripper_view_right'))
                     self.assertEqual(staged.get('source_r1_continuous_arm_extension'),profile.get('r1_continuous_arm_extension'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
@@ -603,10 +609,20 @@ class ApproachRestartTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError,'recorded stop'):
                             atlas.stage_independent_lane(data,row,request)
                         atlas.write(terminal_path.with_name('report.json'),prior_report)
+                    if profile.get('r1_gripper_view_right'):
+                        atlas.write(out/relative,dict(source,source_r1_gripper_view_right=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,source)
+                        completed[0]['source_slot_sha256']='e'*64
+                        with self.assertRaisesRegex(ValueError,'same initial checkpoint'):
+                            atlas.stage_independent_lane(data,row,request)
+                        completed[0]['source_slot_sha256']=source_hash
                     if (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
                             or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')
                             or profile.get('r1_gripper_axis_backaway') or profile.get('r1_forward_then_clockwise_yaw')
-                            or profile.get('r1_gripper_view_left_then_clockwise_yaw') or profile.get('r1_gripper_view_left')):
+                            or profile.get('r1_gripper_view_left_then_clockwise_yaw') or profile.get('r1_gripper_view_left')
+                            or profile.get('r1_gripper_view_right')):
                         atlas.write(out/relative,dict(source,source_operator_visual_selection='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)

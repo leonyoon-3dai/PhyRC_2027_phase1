@@ -329,6 +329,34 @@ class R1LeftArmViewTests(unittest.TestCase):
         self.assertGreater(measurement['total_sideways_left_mm'],60.)
         self.assertLess(abs(measurement['line_cross_mm']),.2)
 
+    def test_r1_viewer_right_progress_is_the_chassis_motion_with_pad_telemetry(self):
+        current = obs(x=.68,y=-.70,yaw=157.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        current['joint_position'][1,4:8] = .135/4
+        tracking = backaway.start(GEOMETRY,current,gripper_view_right=True)
+        fwd = view.gripper_forward_start(current)['axis_world_xy']
+        right = np.array([-fwd[1],fwd[0]])
+        np.testing.assert_allclose(tracking['axis_world_xy'],right)
+        action,plan = backaway.candidate(GEOMETRY,current,tracking,2,.616)
+        self.assertEqual(plan['purpose'],backaway.GRIPPER_VIEW_RIGHT_PHASE)
+        self.assertFalse(np.any(action[0]))
+        self.assertFalse(np.any(action[1,2:]))
+
+        bases = current['base_pose_world'].copy()
+        bases[1,:2] += .003*right
+        grasp = current['grasp_pose_base'].copy()
+        grasp[1,1] -= .006
+        settled = dict(current,base_pose_world=bases,grasp_pose_base=grasp)
+        motion = backaway.measure(GEOMETRY,current,settled,settled,plan,tracking)
+        self.assertTrue(motion['verified_direction'])
+        self.assertAlmostEqual(motion['r1_sideways_right_mm'],3.)
+        self.assertAlmostEqual(motion['r1_pad_sideways_right_mm'],-3.)
+
+        stalled = dict(current,grasp_pose_base=grasp)
+        self.assertFalse(backaway.measure(GEOMETRY,current,stalled,stalled,plan,tracking)['verified_direction'])
+        opened = dict(settled,gripper_close_command=[True,False])
+        self.assertFalse(backaway.measure(GEOMETRY,current,opened,opened,plan,tracking)['verified_direction'])
+
     def test_r1_advances_twice_then_uses_only_clockwise_yaw_with_both_grasps(self):
         current = obs(x=.68,y=-.70,yaw=180.)
         current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
