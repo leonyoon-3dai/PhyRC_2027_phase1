@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from participant.collection import atlas_skills
+from participant.collection import atlas_skills, named_actions
 from participant.collection.boundary import CONTRACT, validate_action
 from participant.ops import atlas_gate_practice as gates
 from participant.ops.atlas_overview_orbit import project_base_motion
@@ -19,6 +19,8 @@ YAW = 'r1_left_arm_view_yaw'
 PHASES = (TRANSLATE, YAW)
 REQUIRED_VIEWS = frozenset(('overview', 'robot_0_wrist', 'robot_1_wrist', 'robot_1_head'))
 HEAD_TARGETS = ('left_upper_arm', 'left_shoulder')
+BLUE_TIP = 'blue_left_wrist_tip'
+BLUE_ARM_AXES = ('lift','arm_extension','wrist_yaw','wrist_pitch')
 HEAD_FOV = next(camera['horizontal_fov_deg'] for camera in CONTRACT['cameras'] if camera['id']=='robot_1_head')
 HEAD_AIM_DEG = 8.
 TRANSLATION_TARGET_MM = 24.
@@ -83,10 +85,10 @@ def observe_reposition(folder, actor, obs, *, phase, previous_panel=None, feedba
     return directive
 
 
-def _image_bearing(head_target):
+def _image_bearing(head_target, *, kinds=HEAD_TARGETS):
     target = head_target or {}
     u, v = target.get('u'), target.get('v')
-    if (target.get('kind') not in HEAD_TARGETS or type(u) is not int or type(v) is not int
+    if (target.get('kind') not in kinds or type(u) is not int or type(v) is not int
             or not 2 <= u <= 253 or not 12 <= v <= 250):
         raise ValueError('Mark a visible, vertically usable left-arm target in the current public R1 head view')
     focal = 128/np.tan(np.deg2rad(HEAD_FOV)/2)
@@ -146,7 +148,7 @@ def _clear(margins):
 
 
 def motion_candidate(geometry, obs, phase, steps, *, linear_rate, angular_rate, head_target=None,
-                     remaining_yaw_deg=None, smaller=False):
+                     remaining_yaw_deg=None, smaller=False, target_kinds=HEAD_TARGETS, translation_speed=.08):
     """Calculate a bounded R1-only pulse and its conservative geometry margins."""
     rates = np.asarray((linear_rate,angular_rate),dtype=float)
     if (phase not in PHASES or type(steps) is not int or not 1 <= steps <= 2
@@ -162,7 +164,7 @@ def motion_candidate(geometry, obs, phase, steps, *, linear_rate, angular_rate, 
     if phase == TRANSLATE:
         basis = [project_base_motion(geometry,obs,1,direction) for direction in ((1,0),(0,1))]
         velocity = np.array([p['clockwise_projection']+.22*p['radial_projection'] for p in basis])
-        action[1,:2] = (.045 if smaller else .08)*velocity/np.linalg.norm(velocity)
+        action[1,:2] = (.045 if smaller else translation_speed)*velocity/np.linalg.norm(velocity)
         motion = project_base_motion(geometry,obs,1,action[1,:2])
         world = np.asarray(motion['motion_world_xy'],dtype=float)
         if motion['clockwise_projection']<.9 or motion['radial_projection']<.1 or world @ _front_left(geometry)<=0:
@@ -171,7 +173,7 @@ def motion_candidate(geometry, obs, phase, steps, *, linear_rate, angular_rate, 
         margins = _clearance(geometry,obs,1.4*movement)
         plan.update(motion,nominal_travel_mm=round(float(np.linalg.norm(movement))*1000,3))
     else:
-        bearing = _image_bearing(head_target)
+        bearing = _image_bearing(head_target,kinds=target_kinds)
         budget = float(np.sign(bearing)*np.clip(abs(bearing)-HEAD_AIM_DEG,0.,MAX_YAW_PER_VIEW_DEG))
         remaining = budget if remaining_yaw_deg is None else remaining_yaw_deg
         if (not np.isfinite(remaining) or abs(remaining)<.1 or abs(remaining)>abs(budget)+.001 or remaining*budget<=0):
@@ -218,3 +220,92 @@ def measure(geometry, before, after, phase, plan):
         remaining = np.sign(previous)*max(0.,abs(previous)-spent)
         motion['remaining_yaw_deg'] = round(float(remaining),4)
     return motion
+
+
+def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False):
+    """Locate the requested tip and find a usable open-pad view without authorizing contact."""
+    pixel = dict(type='integer',minimum=0,maximum=255)
+    schema = _object(
+        purpose=_enum('ready','hold') if judging else _enum('shift','yaw','arm','ready','hold'),
+        support=_enum('anchor_only','lost','unclear'), route=_enum('clear','blocked','unsafe','unclear'),
+        target=_enum(BLUE_TIP,'unconfirmed'),
+        head_target=_object(kind=_enum(BLUE_TIP,'none'),u=pixel,v=pixel,usable=dict(type='boolean')),
+        wrist_target=_object(u=pixel,v=pixel,visible=dict(type='boolean')),
+        later_grasp_feasible=dict(type='boolean'), arm_axis=_enum('none',*BLUE_ARM_AXES),
+        sign=dict(type='integer',enum=[-1,0,1]), views=dict(type='array',items=_enum(*sorted(REQUIRED_VIEWS))),
+        evidence=dict(type='string'))
+    prompt = ('Use current public images to find the outermost protruding upper BLUE fabric corner on the '
+              "wearer's anatomical LEFT wrist side. Trace that same outside tip in R1 head and R1 wrist and "
+              'locate it relative to the left wrist and the two open pads. Do not substitute the yellow trim, '
+              'the neckline, the middle of the shirt, another corner or the screen left alone. R0 stays '
+              'stationary holding the same yellow fold. R1 must stay open with a visible gap to cloth and wearer. '
+              'Use overview for the chassis/wearer and R0 wrist for anchor proof. Mark where the tip appears '
+              'in the 256px R1 head and wrist images. Set ready only when the same tip and its relationship '
+              'to the wearer and both open pads are clear, with a reachable future grasp from a noncontact '
+              'side position. Centering the head image alone does not establish grasp feasibility. '
+              'Never attempt a grasp. Give brief Korean camera evidence.')
+    if not judging:
+        prompt += (' Choose the next short motion if visible clearance permits. shift is a clockwise, slightly '
+                   'outward front-left R1 chassis translation with no yaw. It can reveal an occluded target '
+                   'when the swept path is clear. yaw aims the still-retracted R1 head at a verified tip '
+                   'outside horizontal pixels 102–154 with the base center fixed. arm adjusts only one R1 axis at fixed base for a clearly '
+                   'visible tip: lift (+ up), arm_extension (+ forward), wrist_yaw or wrist_pitch. For arm '
+                   'specify one axis and sign. For other purposes use axis=none, sign=0. Choose hold when there '
+                   'is no clear next motion or the tip/arm cannot be safely disambiguated.')
+    began = time.monotonic()
+    with TemporaryDirectory(dir=folder) as temporary:
+        _, public = gates.prepare_observation(obs,Path(temporary)/'current')
+        images = [image for image in public if image.stem in REQUIRED_VIEWS]
+        prompt += ' Current image order: '+', '.join(image.stem for image in images)+'.'
+        if previous_panel is not None:
+            images.append(Path(previous_panel))
+            prompt += ' Last image is the previous settled reference.'
+        result = actor.invoke(prompt,images,schema)
+    directive = dict(result['decision'])
+    grounded = set(directive['views'])==REQUIRED_VIEWS and bool(directive['evidence'].strip())
+    if not grounded:
+        directive.update(route='unclear',purpose='hold')
+    anchor = grounded and directive['support']=='anchor_only' and atlas_skills.closed_grips(obs)==[True,False]
+    directive.update(anchor_retained=bool(anchor), model=result.get('model'), effort=result.get('effort'),
+                     reviewer_wall_s=round(time.monotonic()-began,3))
+    return directive
+
+
+def blue_tip_ready(directive, obs):
+    wrist = directive['wrist_target']
+    return (directive['purpose']=='ready' and directive['route']=='clear' and directive['anchor_retained']
+            and directive['target']==BLUE_TIP and directive['head_target']['kind']==BLUE_TIP
+            and directive['head_target']['usable'] is True and wrist['visible'] is True
+            and 8<=wrist['u']<=247 and 8<=wrist['v']<=247 and directive['later_grasp_feasible'] is True
+            and atlas_skills.closed_grips(obs)==[True,False])
+
+
+def blue_tip_action(geometry, obs, directive, scales, steps):
+    """Pack only signed R1 positioning channels. Neither jaw ever changes."""
+    kind = directive['purpose']
+    if (not directive['anchor_retained'] or directive['route']!='clear'
+            or atlas_skills.closed_grips(obs)!=[True,False]):
+        raise ValueError('R1 positioning requires a visible R0 hold and a clear open-gripper path')
+    if kind in ('shift','yaw'):
+        if kind=='yaw' and (directive['target']!=BLUE_TIP or not directive['head_target']['usable']):
+            raise ValueError('R1 camera yaw requires the same visible blue tip')
+        phase = TRANSLATE if kind=='shift' else YAW
+        action,plan = motion_candidate(geometry,obs,phase,steps,linear_rate=scales['BASE_LINEAR_RATE'],
+                                       angular_rate=scales['BASE_ANGULAR_RATE'],head_target=directive['head_target'],
+                                       target_kinds=(BLUE_TIP,),translation_speed=.11)
+        return action,dict(plan,motion_phase=phase)
+    axis,sign = directive['arm_axis'],directive['sign']
+    if (kind!='arm' or directive['target']!=BLUE_TIP or not directive['wrist_target']['visible']
+            or axis not in BLUE_ARM_AXES or type(sign) is not int or sign not in (-1,1)):
+        raise ValueError('Select one visible, signed R1 arm action toward the same blue tip')
+    linear = axis in ('lift','arm_extension')
+    limit = .06 if linear else .035
+    rate = scales['LIFT_RATE' if axis=='lift' else 'ARM_RATE' if linear else 'WRIST_RATE']
+    sweep = 1.4*STEP_SECONDS*steps*rate*limit*(1. if linear else .35)
+    margins = _clearance(geometry,obs)
+    if any(margins[key]-sweep < CLEARANCE_FLOORS[key] for key in
+           ('grasp_wearer_m','fingertip_wearer_m','fingertip_r0_m')):
+        raise MotionClearanceError('The R1 arm sweep would enter its conservative wearer or R0 clearance')
+    action = np.zeros((2,9),dtype=np.float32)
+    action[1,named_actions.CHANNELS.index(axis)] = limit*sign
+    return validate_action(action,steps),dict(purpose='blue_tip_arm',axis=axis,sign=sign,expected_grips=[True,False])

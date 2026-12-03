@@ -30,6 +30,26 @@ def directive(phase, **changes):
 
 
 class R1LeftArmViewTests(unittest.TestCase):
+    def test_blue_tip_positioning_never_moves_r0_or_orders_a_grasp(self):
+        current = obs()
+        scales = dict(BASE_LINEAR_RATE=.616,BASE_ANGULAR_RATE=2.86,LIFT_RATE=1.54,ARM_RATE=1.21,WRIST_RATE=5.5)
+        proof = directive(view.TRANSLATE,purpose='shift',target=view.BLUE_TIP,
+                          head_target=dict(kind=view.BLUE_TIP,u=85,v=90,usable=True),
+                          wrist_target=dict(u=80,v=75,visible=True),later_grasp_feasible=True,
+                          arm_axis='lift',sign=1)
+        for purpose,channels in (('shift',{0,1}),('yaw',{2}),('arm',{3})):
+            with self.subTest(purpose=purpose):
+                action,plan = view.blue_tip_action(GEOMETRY,current,dict(proof,purpose=purpose),scales,2)
+                self.assertFalse(np.any(action[0]))
+                self.assertTrue(set(np.flatnonzero(action[1])) <= channels)
+                self.assertTrue(np.any(action[1]))
+                self.assertEqual(plan['expected_grips'],[True,False])
+        with self.assertRaises(ValueError):
+            view.blue_tip_action(GEOMETRY,current,dict(proof,purpose='close'),scales,2)
+        self.assertTrue(view.blue_tip_ready(dict(proof,purpose='ready'),current))
+        self.assertFalse(view.blue_tip_ready(dict(proof,purpose='ready',later_grasp_feasible=False),current))
+        self.assertFalse(view.blue_tip_ready(dict(proof,purpose='ready',target='unconfirmed'),current))
+
     def test_translation_is_clockwise_and_outward_with_only_r1_base_translation(self):
         current = obs()
         action,plan = view.allow(GEOMETRY,current,view.TRANSLATE,2,directive(view.TRANSLATE),**RATES)

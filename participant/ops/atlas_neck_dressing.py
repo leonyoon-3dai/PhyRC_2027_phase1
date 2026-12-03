@@ -2203,6 +2203,141 @@ def _run_repeated_r0_axis(folder, source, actor, sim, obs, report, actions, on_u
         publish()
 
 
+def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_update):
+    from participant.ops import atlas_branch, atlas_plan_hold
+    from participant.ops import atlas_r1_hem_regrasp as hem, atlas_r1_left_arm_view as view
+
+    geometry = source['source_r0_rear_geometry']
+    scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
+    neutral = np.zeros((2,9),dtype=np.float32)
+    boundary, next_review = 0, AUTONOMOUS_CADENCE
+    checked, valid = set(), {}
+    report.update(source_guidance_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,working_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,
+                  working_robot=1,r0_rear_geometry=geometry,next_review_step=next_review,
+                  autonomous_active_transitions=0,autonomous_neutral_transitions=0)
+
+    def publish():
+        practice.write(folder/'actions.json',actions)
+        gates.write_report(folder,report,on_update)
+
+    def finish(note):
+        report.update(closure_reason='r1_blue_edge_operator_feedback',operator_plan_feedback=note,
+                      closure_evidence=note['observation'])
+        publish()
+        return 'operator_feedback'
+
+    def notes():
+        return atlas_plan_hold.live_frame_notes(folder,sim.observation_step,checked=checked,valid=valid)
+
+    def hold(reason, *, ready=False):
+        report['r1_blue_edge_position'] = dict(ready_for_operator=ready,step=sim.observation_step,evidence=reason)
+        publish()
+        if current_notes := notes():
+            return finish(current_notes[-1])
+
+        def accept_note():
+            note = report['plan_hold']['operator_feedback'][-1]
+            return dict(outcome='continue',evidence=note['observation'],cue=note)
+
+        reply = atlas_plan_hold.reassessment_hold(folder,report,sim,reason,accept_note,publish,operator_only=True)
+        return finish(reply['cue'])
+
+    def observe(*, independent=False):
+        step = sim.observation_step
+        report['activity'] = 'independent_review' if independent else 'model_request'
+        publish()
+        reviewer = practice.make_actor(folder/f'blue-edge-review-{step:06d}') if independent else actor
+        try:
+            return view.observe_blue_tip(folder,reviewer,obs,
+                                         previous_panel=folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None,
+                                         judging=independent)
+        finally:
+            if independent:
+                reviewer.close()
+
+    while True:
+        practice.check_window()
+        if current_notes := notes():
+            return finish(current_notes[-1])
+        if atlas_skills.closed_grips(obs)!=[True,False]:
+            return hold('R0 파지 또는 R1 열린 집게 상태가 바뀌었습니다.')
+        try:
+            directive = observe()
+        except (ActorError,TimeoutError,TimeoutExpired) as exc:
+            return hold(f'현재 파란 끝단과 접근 경로 판독을 완료하지 못했습니다. {exc}')
+        report['r1_blue_edge_plan'] = directive
+        report['actor_calls'] = report.get('actor_calls',0)+1
+        report['last_actor_wall_s'] = directive['reviewer_wall_s']
+        if view.blue_tip_ready(directive,obs):
+            try:
+                proof = observe(independent=True)
+            except (ActorError,TimeoutError,TimeoutExpired) as exc:
+                return hold(f'열린 집게의 대기 위치를 독립적으로 확인하지 못했습니다. {exc}')
+            report['r1_blue_edge_review'] = proof
+            return hold(proof['evidence'],ready=view.blue_tip_ready(proof,obs))
+        if directive['purpose'] in ('ready','hold'):
+            return hold(directive['evidence'])
+
+        # Reobserve after a short measured batch. R1 yaw and arm movements near the
+        # fabric use a single pulse, while a clear floor translation can use three.
+        for _ in range(3 if directive['purpose']=='shift' else 1):
+            practice.check_window()
+            if current_notes := notes():
+                return finish(current_notes[-1])
+            start = sim.observation_step
+            count = gates.batched_draw_steps(next_review-start,gates.SETTLE)
+            try:
+                action,plan = view.blue_tip_action(geometry,obs,directive,scales,count)
+            except ValueError as exc:
+                return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
+            if np.any(action[0]) or action[1,8]!=0:
+                raise RuntimeError('R1 blue-tip positioning cannot move R0 or command either gripper')
+            phase = plan.get('motion_phase',campaign.R1_BLUE_EDGE_VIEW_PHASE)
+            item = dict(index=len(actions),start_step=start,phase=phase,model=directive.get('model'),
+                        effort=directive.get('effort'),decision=dict(worker=1,steps=count,**plan))
+            actions.append(item)
+            report.update(decision_count=len(actions),activity='executing_action')
+            publish()
+            before = obs
+            obs, active = _dispatch(sim,action,count,report,item,settling=False)
+            if not active:
+                raise RuntimeError('Open R1 positioning did not reach its native acknowledgement')
+            obs, active = _dispatch(sim,neutral,gates.SETTLE,report,item,settling=True)
+            if not active:
+                raise RuntimeError('Open R1 positioning did not reach its settled acknowledgement')
+            report['autonomous_active_transitions'] += count
+            report['autonomous_neutral_transitions'] += gates.SETTLE
+            motion = (view.measure(geometry,before,obs,phase,plan) if phase in view.PHASES
+                      else hem.measure(geometry,before,obs,hem.APPROACH,plan))
+            r0_drift = float(1000*np.linalg.norm(hem._world_pad(obs,0)-hem._world_pad(before,0)))
+            motion['r0_pad_world_drift_mm'] = round(r0_drift,3)
+            direction_ok = motion['verified_direction'] and r0_drift < 5. and atlas_skills.closed_grips(obs)==[True,False]
+            item['measured_motion'] = report['last_r1_blue_edge_motion'] = motion
+            if sim.observation_step==next_review:
+                report['activity'] = 'saving_review_slot'
+                publish()
+                slot = atlas_branch.capture_review_slot(folder,sim,next_review,obs,source['source_group'])
+                report.setdefault('review_slots',[]).append(slot)
+                item['review_slot'] = slot
+                try:
+                    proof = observe(independent=True)
+                except (ActorError,TimeoutError,TimeoutExpired) as exc:
+                    return hold(f'R1 위치 이동의 정기 판독을 완료하지 못했습니다. {exc}')
+                item['independent_review'] = report['last_review'] = dict(
+                    proof,review_kind=campaign.R1_BLUE_EDGE_VIEW_PHASE,settled_step=next_review,
+                    review_span=[boundary,next_review],start_step=start,action_end_step=item['action_end_step'])
+                boundary, next_review = next_review, next_review+AUTONOMOUS_CADENCE
+                report['next_review_step'] = next_review
+                if (not direction_ok or view.blue_tip_ready(proof,obs) or not proof['anchor_retained']
+                        or proof['route'] in ('blocked','unsafe')):
+                    return hold(proof['evidence'],ready=direction_ok and view.blue_tip_ready(proof,obs))
+                publish()
+                break
+            if not direction_ok:
+                return hold('R1의 안전한 이동 방향이나 열린 집게 상태를 정착 관측에서 확인하지 못했습니다.')
+            publish()
+
+
 def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update, *, actor=None):
     from participant.ops import atlas_branch, atlas_plan_hold, atlas_r1_hem_regrasp as hem
 
@@ -2569,6 +2704,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             raise ValueError('Autonomous guidance requires the resumed R0-only dressing profile')
         if any(source.get(key) is True for key in ('source_continuous_r0_lower','source_continuous_r0_retract','source_forward_slacken')):
             return _run_repeated_r0_axis(folder,source,actor,sim,obs,report,actions,on_update)
+        if source.get('source_guidance_phase')==campaign.R1_BLUE_EDGE_VIEW_PHASE:
+            return _run_r1_blue_edge_view(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
                                                    campaign.FIXED_BASE_BLUE_HEM_PROBE_PHASE,
                                                    campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE):

@@ -21,7 +21,7 @@ DESCRIPTOR = re.compile(r'(atlas-demo[0-9]{4,}-a[0-9]{2,})-step-([0-9]{6,})-for-
 STRAIGHT_AFTER_LOWER_SOURCES = campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES | campaign.R0_STRAIGHT_REAR_RETRY_SOURCES
 BASE_YAW_REAR_SOURCES = campaign.R0_BASE_YAW_REAR_SOURCES | campaign.R0_BASE_YAW_REAR_RETRY_SOURCES
 TRACKED_REAR_SOURCES = (BASE_YAW_REAR_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
-                       | campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES)
+                       | campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES | campaign.R1_BLUE_EDGE_VIEW_SOURCES)
 TRACKED_REAR_DONORS = campaign.R0_STRAIGHT_REAR_RETRY_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
@@ -138,6 +138,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     faster_straight_rear = campaign.R0_FASTER_STRAIGHT_REAR_SOURCES.get(target_run)
     tracked_rear = TRACKED_REAR_SOURCES.get(target_run)
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
+    faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
     donor_speed_scale = TRACKED_REAR_DONORS.get(donor_run,{}).get('straight_rear_speed_scale',1.)
     descent_boundary = descent_orbit or straight_after_lower
     orbit_boundary = retraction or straight_rear or lower_after_orbit
@@ -165,7 +166,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                        or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                        or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or tracked_rear and report.get('source_straight_rear_track_line') is not True
-                            or clockwise_after_straight and report.get('source_straight_rear_speed_scale')!=donor_speed_scale
+                            or faster_straight_donor and report.get('source_straight_rear_speed_scale')!=donor_speed_scale
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                             or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original reviewed run and displayed boundary')
@@ -182,7 +183,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     closure = (report.get('status'),report.get('closure_reason'))
     controlled_stop = closure==('stopped_by_window',None) and report.get('reason')=='campaign_drain_requested'
     closed_as_expected = (closure==('operator_feedback','continuous_r0_lower_operator_feedback') if descent_orbit
-                          else controlled_stop or clockwise_after_straight and closure==('operator_feedback','straight_rear_operator_feedback'))
+                          else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
@@ -201,12 +202,12 @@ def _evidence(out, donor_run, step, target_run, lane):
     changed_motion = orbit_boundary or straight_boundary
     if changed_motion and record.get('slot_sha256')!=changed_motion['slot_sha256']:
         raise ValueError('The changed R0 motion requires the selected native reviewed slot')
-    if clockwise_after_straight and closure[0]=='operator_feedback':
+    if faster_straight_donor and closure[0]=='operator_feedback':
         feedback=report.get('operator_plan_feedback') or {}
         if (feedback.get('step')!=step or feedback.get('frame_sha256')!=record['frame_sha256']
                 or feedback.get('observation')!=report.get('closure_evidence')
                 or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))):
-            raise ValueError('The clockwise continuation requires feedback attached to the exact selected source frame')
+            raise ValueError('The continuation requires feedback attached to the exact selected source frame')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
     if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
@@ -428,7 +429,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                  or parent.get('source_straight_rear') is not True
                                                  or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                       or tracked_rear and parent.get('source_straight_rear_track_line') is not True
-                      or clockwise_after_straight and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
+                      or faster_straight_donor and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                       or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original geometry and displayed review cadence')
@@ -465,7 +466,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     if shoulder_view:
         data['source_r0_motion'] = r0_motion
     if motion_profile:
-        phase = yaw_after_straight['phase'] if yaw_after_straight else (
+        phase = tracked_rear['phase'] if tracked_rear else (
             hem_phase or (campaign.FIXED_BASE_REAR_ARM_PHASE if fixed_base else campaign.REAR_ORBIT_PHASE))
         data.update(r0_autonomous_review=True,display_step_offset=0,source_guidance_phase=phase,
                     source_display_step=step+offset,source_r0_rear_geometry=parent['source_r0_rear_geometry'])
