@@ -21,6 +21,7 @@ from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from participant.ops.atlas_groups import PILOT2_RUN
+from participant.ops.atlas_evidence_hash import reuse_evidence_hashes, sha256 as digest
 BASE = '21e3f8c256144cba65fbcd9dda56c94e23600a0e'
 REPO = 'leonayoon/phyrc-dressing-atlas'
 RUN = r'atlas-demo[0-9]{4,}-a[0-9]{2,}'
@@ -241,11 +242,6 @@ RECONSTRUCTED = re.compile(re.escape(RECONSTRUCTED_DIR) + r'/(?:source\.json|att
 
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT)
-
-
-def digest(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def safe(name):
@@ -1017,7 +1013,7 @@ def sync():
             intent.unlink()
         else:
             raise ValueError('Remote snapshot advanced. Restore its revision before writing from this host.')
-    with tempfile.TemporaryDirectory(dir=WORK) as directory:
+    with tempfile.TemporaryDirectory(dir=WORK) as directory, reuse_evidence_hashes():
         tmp = Path(directory)
         files, ops = snapshot(prev, tmp)
         # Publish the ledger and reviewed media even when a closed capture fails archival checks.

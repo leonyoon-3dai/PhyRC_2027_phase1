@@ -2,9 +2,9 @@
 
 Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 주고 **“Atlas 클린 서버 복원과 검증을 진행하고, 시연은 내 재개 요청을 기다려 주세요”**라고 요청할 수 있습니다. 아래 진입점은 현재 Git checkout의 수집 코드와 비공개 Hugging Face 데이터셋의 고정 revision을 조합합니다. 복원한 두 레인에는 시작 보류 표시가 생깁니다. [GitHub 저장소](https://github.com/leonyoon-3dai/PhyRC_2027_phase1) · [비공개 HF 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
 
-## 12월 2일 마감 복원
+## 12월 3일 마감 복원
 
-최신 Git checkout에서 비공개 데이터셋 `main`을 복원합니다. 첫 복원에서 원격의 현재 SHA를 고정합니다. 12월 2일 저녁 마감의 확인 대상은 `drained` 원장과 107·108번의 240·212전이 종료 슬롯, HDF5, 40전이 정기 슬롯입니다. 다음 시연은 출발점과 방법을 승인한 뒤 배정합니다. [12월 2일 마감과 12월 3일 인계](20261202-atlas-review.ko.md#12월-2일-저녁-마감과-12월-3일-인계) · [비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/main)
+최신 Git checkout에서 비공개 데이터셋을 복원합니다. 첫 복원에서 원격의 현재 SHA를 고정합니다. 12월 3일 마감의 확인 대상은 `drained` 원장, 좌측 179번의 **사용자 지정 40전이 정기 슬롯과 실제 64전이 종료 슬롯**, 우측 182번의 **40전이 종료 슬롯**, 양쪽 HDF5와 `output/atlas/next-session.json`입니다. [12월 3일 마감과 서버 인계](20261203-atlas-review.ko.md) · [비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/main)
 
 ```bash
 python3 participant/ops/atlas_clean_server.py plan
@@ -12,7 +12,11 @@ python3 participant/ops/atlas_clean_server.py restore --data-only
 python3 participant/ops/atlas_clean_server.py verify
 ```
 
-HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종료 원장과 두 시연의 해시·전이 수를 확인한 뒤 사용자 결정을 기다립니다. 실행 준비용 GPU와 터널을 나중에 구성할 때는 기존 비공개 Site에 새 원본을 연결합니다. 원장, 정기 슬롯, 백업은 Site와 독립적으로 복원할 수 있습니다. 105·106번은 15:58에 따로 마감한 1차 스냅샷에도 있습니다. [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결) · [1차 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/224068185ded3ca7e63be40564d23fca01aca1e8)
+HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종료 원장과 두 시연의 해시·전이 수를 확인합니다. 다음 시연 계획은 비워 두었으므로, 새 서버에서는 사용자가 시작점과 동작을 입력할 때까지 수집 대기 상태를 유지합니다. 실행 준비용 GPU와 터널을 나중에 구성할 때는 기존 비공개 Site에 새 원본을 연결합니다. 원장, 정기 슬롯, 백업은 Site와 독립적으로 복원할 수 있습니다. [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결) · [12월 2일 이전 마감 기록](20261202-atlas-review.ko.md)
+
+### 12월 2일 마감 복원
+
+12월 2일의 종료 시연과 당시 고정 revision은 별도 마감 기록에서 확인합니다. [12월 2일 기록](20261202-atlas-review.ko.md)
 
 ## 새 서버에서 실행
 

@@ -10,11 +10,39 @@ import h5py
 import numpy as np
 
 from participant.ops import atlas_clean_server as clean
+from participant.ops import atlas_evidence_hash
 from participant.ops.atlas_daily_review import earned_parent, table_row
 from scripts import atlas_backup as backup
 
 
 class ContinuationEvidence(unittest.TestCase):
+    def test_backup_digest_reuses_old_unchanged_files_only_within_one_pass(self):
+        with TemporaryDirectory() as tmp, patch.object(atlas_evidence_hash,'_sha256',
+                                                       wraps=atlas_evidence_hash._sha256) as read_hash:
+            evidence = Path(tmp)/'policy.hdf5'
+            evidence.write_bytes(b'first')
+            older = evidence.stat().st_ctime_ns+atlas_evidence_hash.RECENT_CTIME_NS+1
+            self.enterContext(patch.object(atlas_evidence_hash,'time_ns',return_value=older))
+            with backup.reuse_evidence_hashes():
+                first = backup.digest(evidence)
+                self.assertEqual(backup.digest(evidence),first)
+                self.assertEqual(read_hash.call_count,1)
+            with backup.reuse_evidence_hashes():
+                self.assertEqual(backup.digest(evidence),first)
+                self.assertEqual(read_hash.call_count,2)
+
+    def test_backup_rehashes_fresh_evidence_even_when_rewrite_repeats_the_stat(self):
+        with TemporaryDirectory() as tmp:
+            evidence = Path(tmp)/'policy.hdf5'
+            evidence.write_bytes(b'first')
+            identity = atlas_evidence_hash._identity(evidence)
+            self.enterContext(patch.object(atlas_evidence_hash,'_identity',return_value=identity))
+            self.enterContext(patch.object(atlas_evidence_hash,'time_ns',return_value=identity[-1]))
+            with backup.reuse_evidence_hashes():
+                first = backup.digest(evidence)
+                evidence.write_bytes(b'other')
+                self.assertNotEqual(backup.digest(evidence),first)
+
     def test_periodic_slot_archives_its_checkpoint_receipt_and_exact_frame(self):
         from participant.ops import atlas_branch
 

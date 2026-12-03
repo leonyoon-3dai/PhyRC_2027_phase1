@@ -8,7 +8,7 @@ import h5py
 import numpy as np
 
 from participant.collection import atlas_forearm_draw as forearm, named_actions
-from participant.collection.checkpoint import sha256
+from participant.ops.atlas_evidence_hash import sha256
 from participant.collection.codex_actor import SOL_MODEL
 from participant.ops import atlas_branch, atlas_branch_campaign as campaign, atlas_branch_source as sources
 from participant.ops import atlas_restore_practice as practice

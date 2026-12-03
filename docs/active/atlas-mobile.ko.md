@@ -1,5 +1,7 @@
 # 관제실
 
+**12월 3일 15:55 KST에 수집을 마감했습니다.** 좌측 179번은 40전이 저장 자세를 보존했고 실제 실행은 64전이에서 종료했습니다. 우측 182번은 40전이에서 종료했습니다. 새 서버에서는 복원과 검증을 마친 뒤 사용자가 다음 계획을 입력할 때까지 대기합니다. [12월 3일 마감과 서버 인계](20261203-atlas-review.ko.md)
+
 **12월 2일 20:45 KST에 수집을 마감했습니다.** 107번 240전이와 108번 212전이의 종료 슬롯을 저장했고 모두 전수 QC를 통과했습니다. R0는 노란 주름을 유지했고 R1은 열린 채로 마감했습니다. 클린 서버에서는 종료 상태를 복원한 뒤 시작점과 방법에 대한 운영자 결정을 기다립니다. [12월 2일 저녁 마감과 12월 3일 인계](20261202-atlas-review.ko.md#12월-2일-저녁-마감과-12월-3일-인계) · [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
 
 15:58의 1차 마감에서는 105·106번을 각각 160전이에 저장했습니다. [1차 마감 화면](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/closeout-20261202.html) · [105번 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0105-a01) · [106번 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0106-a01)

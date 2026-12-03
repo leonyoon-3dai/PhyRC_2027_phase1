@@ -14,7 +14,8 @@ from participant.collection import atlas_garment_entry as garment
 from participant.collection import atlas_forearm_draw as forearm
 from participant.collection import atlas_wrist_micro as micro, atlas_wrist_candidates as candidates, named_actions
 from participant.collection.atlas import CAMERAS,GATES
-from participant.collection.checkpoint import sha256,verify_checkpoint
+from participant.collection.checkpoint import verify_checkpoint
+from participant.ops.atlas_evidence_hash import sha256
 from participant.collection.codex_actor import ActorError, SOL_MODEL
 from participant.collection.continuation import load_replay_prefix
 from participant.collection.validate_capture import validate_capture

@@ -12,7 +12,8 @@ import numpy as np
 from participant.collection import atlas_forearm_draw as forearm, atlas_skills, named_actions
 from participant.collection.codex_actor import SOL_MODEL
 
-from participant.collection.checkpoint import sha256, verify_checkpoint
+from participant.collection.checkpoint import verify_checkpoint
+from participant.ops.atlas_evidence_hash import sha256
 from participant.ops import atlas_branch_source as sources, atlas_restore_practice as practice
 from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_CONTINUOUS_LOWER_PAIR, R0_FASTER_ORBIT_PAIR,
                                                    R0_FORWARD_SLACKEN_RUN, R0_FORWARD_SLACKEN_SOURCE,

@@ -7,7 +7,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from participant.collection.checkpoint import sha256, verify_checkpoint
+from participant.collection.checkpoint import verify_checkpoint
+from participant.ops.atlas_evidence_hash import sha256
 from participant.collection.continuation import load_replay_prefix
 from participant.collection.validate_capture import validate_capture
 from participant.ops import atlas_branch_source as sources, atlas_restore_practice as practice

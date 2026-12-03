@@ -11,7 +11,8 @@ import numpy as np
 from participant.collection.atlas_garment_entry import EMPTY as NO_ENTRY
 from participant.collection.atlas_forearm_draw import EMPTY as NO_FOREARM
 from participant.collection import atlas_white_stripe as stripe
-from participant.collection.checkpoint import verify_checkpoint, sha256
+from participant.collection.checkpoint import verify_checkpoint
+from participant.ops.atlas_evidence_hash import sha256
 from participant.collection.continuation import load_replay_prefix
 from participant.ops import atlas_restore_practice as practice
 
