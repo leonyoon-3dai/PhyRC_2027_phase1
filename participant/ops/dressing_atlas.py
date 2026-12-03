@@ -572,6 +572,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_straight_rear'] = selection['source_straight_rear'] = True
         if guided.get('straight_rear_track_line'):
             child['source_straight_rear_track_line'] = selection['source_straight_rear_track_line'] = True
+        if 'straight_rear_speed_scale' in guided:
+            child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
             child['source_base_yaw_first_sign'] = selection['source_base_yaw_first_sign'] = guided['source_base_yaw_first_sign']
         if 'source_base_yaw_command_magnitude' in guided:
@@ -757,6 +759,11 @@ def request_r0_base_yaw_rear():
 def request_r0_base_yaw_rear_retry():
     request_drained_pair(branches.R0_BASE_YAW_REAR_RETRY_SOURCES,
                          'Retry from the original reviewed poses. Keep R1 open and retain the R0 grip. Rotate only the R0 base with the revised yaw pulse and verify settled rearward gripper travel.')
+
+
+def request_faster_r0_straight_rear():
+    request_drained_pair(branches.R0_FASTER_STRAIGHT_REAR_SOURCES,
+                         'Restore the selected reviewed poses. Keep R1 open and retain the R0 grip. Continue straight rearward dressing along the verified rear axis at the revised slightly faster speed.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1980,6 +1987,8 @@ def main():
                            help='Stage Atlas 131/132 for an in-place R0 base turn from the reviewed Atlas 129-a02 and 130-a02 poses')
     migration.add_argument('--stage-r0-base-yaw-rear-retry', action='store_true',
                            help='Retry Atlas 131/132 from their exact original poses with the revised yaw pulse')
+    migration.add_argument('--stage-faster-r0-straight-rear', action='store_true',
+                           help='Stage Atlas 133/134 for slightly faster straight rearward dressing from the selected 129-a02 and 130-a02 poses')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2115,6 +2124,13 @@ def main():
             parser.error(str(exc) or 'The original reviewed R0 base turn poses are missing')
         print('Atlas 131-a02 and 132-a02 staged from their original reviewed poses.')
         return
+    if args.stage_faster_r0_straight_rear:
+        try:
+            request_faster_r0_straight_rear()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The reviewed tracked rear-line poses for the faster continuation are missing')
+        print('Atlas 133/134 staged from Atlas 129-a02 step 40 and 130-a02 step 120.')
+        return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
         if not (DRAIN.is_file() or (ATLAS / 'defer-launch').is_file()):
@@ -2248,6 +2264,7 @@ def main():
                     or report.get('source_continuous_r0_lower') is True
                     or report.get('source_forward_slacken') is True
                     or report.get('source_orbit_until_feedback') is True
+                    or report.get('source_straight_rear_speed_scale') == 1.10
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
                                           branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):

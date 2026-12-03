@@ -1165,7 +1165,7 @@ def _clockwise_rear_action(geometry, obs, *, alternate=False, outward_correction
     return action
 
 
-def _straight_rear_action(geometry, obs, *, steering_rad=0.):
+def _straight_rear_action(geometry, obs, *, steering_rad=0., speed_scale=1.):
     """Translate R0 parallel to the wearer rear axis with its arm and heading fixed."""
     from participant.ops.atlas_overview_orbit import project_base_motion
 
@@ -1180,7 +1180,7 @@ def _straight_rear_action(geometry, obs, *, steering_rad=0.):
         raise ValueError('The public base orientation does not resolve a planar rear axis')
     local = np.linalg.solve(axes,direction)
     action = np.zeros((2,9),dtype=np.float32)
-    action[0,:2] = .055*local/np.linalg.norm(local)
+    action[0,:2] = (.055*speed_scale)*local/np.linalg.norm(local)
     motion = project_base_motion(geometry,obs,0,action[0,:2])
     world = np.asarray(motion['motion_world_xy'])
     if motion['radial_projection']< -1e-6 or float(world@direction)/np.linalg.norm(world)<.999:
@@ -1203,12 +1203,12 @@ def _measured_straight_rear(geometry, before, after):
                 and abs(base_cross)<=max(.25,.30*base_rear) and abs(pad_cross)<=max(.25,.30*pad_rear))
 
 
-def _straight_rear_tracking_action(geometry, origin, obs, bias_rad):
+def _straight_rear_tracking_action(geometry, origin, obs, bias_rad, *, speed_scale=1.):
     cross_mm = _measured_straight_rear(geometry,origin,obs)['base_cross_mm']
     if abs(cross_mm) > STRAIGHT_REAR_LINE_LIMIT_MM:
         raise ValueError('The measured R0 base is outside the straight rear corridor')
     steering_rad = float(np.clip(-bias_rad-.16*cross_mm,-STRAIGHT_REAR_MAX_STEERING_RAD,STRAIGHT_REAR_MAX_STEERING_RAD))
-    action = _straight_rear_action(geometry,obs,steering_rad=steering_rad)
+    action = _straight_rear_action(geometry,obs,steering_rad=steering_rad,speed_scale=speed_scale)
     return action, dict(steering_rad=steering_rad, bias_rad=bias_rad, cross_before_mm=cross_mm)
 
 
@@ -1452,6 +1452,11 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     phase = source.get('source_guidance_phase') or source.get('source_r0_resume_phase')
     straight_rear = source.get('source_straight_rear') is True
     track_rear_line = source.get('source_straight_rear_track_line') is True
+    straight_speed_scale = source.get('source_straight_rear_speed_scale',1.)
+    if 'source_straight_rear_speed_scale' in source and (
+            not (straight_rear and track_rear_line) or type(straight_speed_scale) is not float
+            or straight_speed_scale != 1.10):
+        raise ValueError('The straight rear speed must match the approved line-tracking profile')
     # Native straight and orbit pulses bracket the retry heading. Start near
     # their estimated correction and refine it using each settled displacement.
     initial_cross_ratio = {'left': .15, 'right': .18}.get(source.get('branch_lane'))
@@ -1524,6 +1529,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         report['source_orbit_speed_scale'] = orbit_speed_scale
     if straight_rear:
         report['source_straight_rear'] = True
+    if straight_speed_scale != 1.:
+        report['source_straight_rear_speed_scale'] = straight_speed_scale
     if track_rear_line:
         rear_axis,_ = _rear_directions(geometry,obs)
         line_origin = obs
@@ -1560,7 +1567,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         return atlas_plan_hold.live_frame_notes(folder,sim.observation_step,checked=checked_notes,valid=valid_notes)
 
     def close_on_feedback(note):
-        report.update(closure_reason='clockwise_orbit_operator_feedback',closure_evidence=note['observation'],
+        feedback_reason = 'straight_rear_operator_feedback' if straight_rear else 'clockwise_orbit_operator_feedback'
+        report.update(closure_reason=feedback_reason,closure_evidence=note['observation'],
                       operator_plan_feedback=note)
         publish(save_actions=True)
         return 'operator_feedback'
@@ -1585,7 +1593,7 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
 
     while True:
         practice.check_window()
-        if user_closes and (notes := feedback_notes()):
+        if (user_closes or straight_speed_scale != 1.) and (notes := feedback_notes()):
             return close_on_feedback(notes[-1])
         if atlas_skills.closed_grips(obs) != [True,False]:
             if user_closes:
@@ -1621,7 +1629,7 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 elif execute_phase == GUIDE_STRAIGHT_REAR:
                     if track_rear_line:
                         action,track_plan = _straight_rear_tracking_action(
-                            geometry,line_origin,obs,line_tracking['bias_rad'])
+                            geometry,line_origin,obs,line_tracking['bias_rad'],speed_scale=straight_speed_scale)
                     else:
                         action = _straight_rear_action(geometry,obs)
                     count = min(count,2)

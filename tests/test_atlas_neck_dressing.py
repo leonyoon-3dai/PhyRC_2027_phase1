@@ -836,13 +836,14 @@ class CrownLeadTests(unittest.TestCase):
         self.assertFalse(neck._measured_straight_rear(geometry,before,dict(before,base_pose_world=after_bases))['verified_direction'])
 
     def test_tracked_straight_rear_corrects_actual_cross_drift_in_both_lanes(self):
-        from participant.ops import atlas_branch
+        from participant.ops import atlas_branch, atlas_plan_hold
 
         geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[.8,.6]}
         rear = np.array([.8,.6])
         cross = np.array([-.6,.8])
-        for lane, actual_ratio in (('left', .27), ('right', .22)):
-            with self.subTest(lane=lane), TemporaryDirectory() as tmp:
+        cases = (('left',.27,1.),('right',.22,1.),('left',.27,1.10),('right',.22,1.10))
+        for lane, actual_ratio, speed_scale in cases:
+            with self.subTest(lane=lane,speed_scale=speed_scale), TemporaryDirectory() as tmp:
                 bases = np.array([[1.,.4,0.,math.cos(.3),0.,0.,math.sin(.3)],[1.,-1.,0.,1.,0.,0.,0.]])
                 pads = np.array([[.25,0.,1.,1.,0.,0.,0.],[.25,0.,1.,1.,0.,0.,0.]])
                 base_origin = bases[0,:2].copy()
@@ -859,6 +860,7 @@ class CrownLeadTests(unittest.TestCase):
                     self.assertFalse(np.any(action[0,2:]))
                     self.assertFalse(np.any(action[1]))
                     if np.any(action):
+                        self.assertAlmostEqual(np.linalg.norm(action[0,:2]),.055*speed_scale)
                         world = atlas_overview_orbit.project_base_motion(geometry,observe(),0,action[0,:2])['motion_world_xy']
                         bases[0,:2] += .05*(plant @ world)
                         if sim.observation_step == 4:
@@ -870,23 +872,43 @@ class CrownLeadTests(unittest.TestCase):
                 source = dict(branch_lane=lane,display_step_offset=0,source_group='group',r0_autonomous_review=True,
                               source_guidance_phase=neck.GUIDE_ORBIT,source_r0_rear_geometry=geometry,
                               source_straight_rear=True,source_orbit_dress_over_head=True,source_straight_rear_track_line=True)
+                if speed_scale != 1.:
+                    source['source_straight_rear_speed_scale'] = speed_scale
                 report, actions = dict(display_step_offset=0), []
+                faster = speed_scale != 1.
                 review = dict(anchor_retained=True,source_anchor_lost=False,contact_issue='uncertain',
-                              route='blocked',evidence='Hold at the periodic boundary')
+                              route='clear' if faster else 'blocked',evidence='Observe the periodic boundary')
+                def notes(_folder, step, **_kwargs):
+                    return [{'observation':'천이 걸리는 위치가 보입니다.'}] if faster and step == 40 else []
+
                 with (patch.object(neck.practice,'check_window'),patch.object(neck.practice,'wait_for_fresh'),
                       patch.object(atlas_branch,'capture_review_slot',return_value={'step':40}),
+                      patch.object(atlas_plan_hold,'live_frame_notes',side_effect=notes),
                       patch.object(neck,'_review',return_value=review)):
                     result = neck._run_autonomous_guidance(Path(tmp),source,sim,observe(),report,actions,None)
 
-                self.assertEqual(result,'uncertain')
+                self.assertEqual(result,'operator_feedback' if faster else 'uncertain')
+                if faster:
+                    self.assertEqual(report['closure_reason'],'straight_rear_operator_feedback')
                 self.assertEqual(sim.observation_step,40)
                 self.assertEqual(len(actions),10)
                 self.assertTrue(all(item['straight_rear_line_plan']['steering_rad'] < 0. for item in actions))
                 line = report['r0_straight_rear_line']
+                self.assertEqual(report.get('source_straight_rear_speed_scale',1.),speed_scale)
                 self.assertTrue(line['within_line'])
                 self.assertLess(abs(line['cross_mm']),.15)
                 self.assertGreater(float((bases[0,:2]-base_origin) @ rear),.025)
                 self.assertAlmostEqual(line['bias_rad'],angle,places=2)
+                self.assertTrue(all(item['measured_motion']['base_rear_mm']>0
+                                    and item['measured_motion']['pad_rear_mm']>0 for item in actions))
+
+    def test_faster_straight_rear_requires_the_approved_tracking_profile(self):
+        for scale, track in ((1.20,True),(1.10,False)):
+            with self.subTest(scale=scale,track=track):
+                source = dict(source_guidance_phase=neck.GUIDE_ORBIT,source_straight_rear=True,
+                              source_straight_rear_track_line=track,source_straight_rear_speed_scale=scale)
+                with self.assertRaisesRegex(ValueError,'speed must match the approved line-tracking profile'):
+                    neck._run_autonomous_guidance(None,source,None,None,{},[],None)
 
     def test_rear_yaw_moves_pad_with_only_r0_rotation_and_holds_on_center_drift(self):
         from participant.ops import atlas_branch
