@@ -1,4 +1,6 @@
 """Freeze operator-selected periodic checkpoints with exact settled review evidence."""
+from hashlib import sha256 as hash_bytes
+import json
 from pathlib import Path
 import re
 
@@ -427,10 +429,10 @@ def _evidence(out, donor_run, step, target_run, lane):
         data.update(source_straight_rear=True,source_orbit_dress_over_head=True)
     if straight_after_lower and straight_after_lower.get('straight_rear_track_line'):
         axis_reference=campaign.R0_STRAIGHT_REAR_AXIS_REFERENCE
-        reference_path=out/axis_reference['path']
-        if sha256(reference_path)!=axis_reference['sha256']:
+        reference_bytes=(out/axis_reference['path']).read_bytes()
+        if hash_bytes(reference_bytes).hexdigest()!=axis_reference['sha256']:
             raise ValueError('The approved public rear-axis reference has changed')
-        reference=sources.read_source(reference_path)['source_r0_rear_geometry']
+        reference=json.loads(reference_bytes)['source_r0_rear_geometry']
         rear_axis=np.subtract(reference['rear_world_xy'],reference['center_world_xy'])
         geometry=data['source_r0_rear_geometry']
         center=geometry['center_world_xy']
