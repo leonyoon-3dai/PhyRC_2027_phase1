@@ -113,7 +113,7 @@ def _gap_depths(obs,proof,*,target_kind=TARGET):
     return za,zb,zt,fraction
 
 
-def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at_pose=False):
+def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at_pose=False,operator_local_step=False):
     """Ground a single local motion or settled capture in the same public RGB-D views."""
     if phase not in (ROLL,EXTEND,CLOSE,VERIFY) or phase==VERIFY and previous_panel is None:
         raise ValueError('Vertical R1 capture review requires the actual before-close reference')
@@ -121,6 +121,9 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at
         raise ValueError('Straight R1 capture preserves its restored wrist orientation')
     if grasp_at_pose and (straight or phase not in (CLOSE,VERIFY)):
         raise ValueError('At-pose R1 capture allows closure and settled verification only')
+    if operator_local_step and (not straight or phase!=EXTEND):
+        raise ValueError('A local operator extension review requires the straight approach phase')
+    review_views = VIEWS|{'robot_0_head'} if operator_local_step else VIEWS
     target = STRAIGHT_TARGET if straight or grasp_at_pose else TARGET
     target_description = 'connected shirt patch' if target==STRAIGHT_TARGET else 'selected yellow V branch'
     options = {ROLL:('roll','hold'),EXTEND:('extend','correct','close','hold'),
@@ -134,7 +137,7 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at
                   same_fold=dict(type='boolean'),axis=_enum('none',*axes),
                   sign=dict(type='integer',enum=[0] if grasp_at_pose else [-1,0,1]),
                   target_pixel=_pixel_schema(),pad_a=_pixel_schema(),pad_b=_pixel_schema(),
-                  views=dict(type='array',items=_enum(*sorted(VIEWS))),evidence=dict(type='string'))
+                  views=dict(type='array',items=_enum(*sorted(review_views))),evidence=dict(type='string'))
     if phase==EXTEND:
         fields.update(near_docking=dict(type='boolean'),batch_clear=dict(type='boolean'))
     schema = dict(type='object',properties=fields,required=list(fields),additionalProperties=False)
@@ -184,6 +187,16 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at
                    'cloth edge beyond the pads, or cloth resting outside one pad is not enough. Corroborate '
                    'in head or overview. Choose hold if the required current evidence is absent. Use '
                    'axis=none and sign=0. ')
+    elif operator_local_step:
+        prompt += ('The operator requests one short positive telescope pulse of roughly 7 mm with the chassis, '
+                   'lift, wrists and open jaws unchanged. Assess only that immediate movement, not the whole '
+                   'path to the shirt. Mark the current two visible open contact faces in the R1 wrist image '
+                   'even when the shirt target is unconfirmed. Use registered pad depths, both head images and '
+                   'overview to assess the local swept volume. Use blocked or unsafe if the pad or attached arm '
+                   'would meet a visible obstacle. Use unclear when leftover depth gaps leave the route uncertain '
+                   'and state whether actual contact, an immediate obstacle or neither is visible. Never propose '
+                   'alignment. Close is eligible only if exact current RGB-D shows the same connected shirt '
+                   'already between both pad faces at their measured contact depth. Set batch_clear=false. ')
     elif straight:
         prompt += ('Only forward R1 arm extension is permitted, in its native horizontal telescope direction. '
                    'The chassis, height, wrist and open jaw spacing stay fixed. Choose extend only if the '
@@ -223,7 +236,7 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at
     with TemporaryDirectory(dir=folder) as temporary:
         root = Path(temporary)/'current'
         _,staged = gates.prepare_observation(obs,root)
-        images = [path for path in staged if path.stem in VIEWS]
+        images = [path for path in staged if path.stem in review_views]
         prompt += 'Current RGB attachments: '+', '.join(path.stem for path in images)+'. '
         for camera in ('robot_1_wrist','robot_1_head'):
             index = CONTRACT['competition_access']['allowed_cameras'].index(camera)
@@ -239,7 +252,7 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at
             images.append(Path(previous_panel))
         result = actor.invoke(prompt,images,schema)
     proof = dict(result['decision'])
-    grounded = set(proof['views'])==VIEWS and bool(proof['evidence'].strip())
+    grounded = VIEWS<=set(proof['views'])<=review_views and bool(proof['evidence'].strip())
     if not grounded:
         proof.update(route='unclear',purpose='hold')
     grips = atlas_skills.closed_grips(obs)
@@ -257,6 +270,8 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at
         if depths := _gap_depths(obs,proof,target_kind=target):
             za,zb,zt,_ = depths
             proof['forward_gap_mm'] = round(1000*(zt-max(za,zb)),3)
+    if operator_local_step:
+        proof['operator_local_step'] = True
     return proof
 
 
@@ -281,6 +296,60 @@ def grip_verified(proof,obs,*,straight=False,grasp_at_pose=False):
                 and (not (straight or grasp_at_pose) or proof.get('target')==STRAIGHT_TARGET)
                 and atlas_skills.closed_grips(obs)==[True,True]
                 and abs(_clock(obs)-proof['simulation_time_s'])<=1e-6)
+
+
+def operator_extension_candidate(geometry,obs,proof,*,steps,rate,speed):
+    """Check one authorized local telescope pulse against public clearance evidence."""
+    from participant.ops import atlas_r1_left_arm_view as view
+
+    if (proof.get('operator_local_step') is not True or proof.get('anchor_retained') is not True
+            or proof.get('support')!='anchor_only' or proof.get('route') not in ('clear','unclear')
+            or proof.get('purpose') not in ('extend','hold') or proof.get('contact') not in ('separate','unconfirmed')
+            or abs(_clock(obs)-proof['simulation_time_s'])>1e-6 or not 1<=steps<=2
+            or not 0.<rate<=2. or not 0.<speed<=.055
+            or atlas_skills.closed_grips(obs)!=[True,False] or not vertical(obs)):
+        raise ValueError('The local pulse requires current R0 support and settled open R1 pads without confirmed contact')
+
+    travel = 1.4*rate*.05*steps*speed
+    camera = 'robot_1_wrist'
+    index = CONTRACT['competition_access']['allowed_cameras'].index(camera)
+    rgb = np.asarray(obs['rgb'],dtype=int)[index]
+    depth = np.asarray(obs['depth'],dtype=float)[index,:,:,0]
+    valid = np.asarray(obs['depth_valid'],dtype=bool)[index,:,:,0] & (depth>0.)
+    v,u = np.indices(depth.shape)
+    fov = next(spec['horizontal_fov_deg'] for spec in CONTRACT['cameras'] if spec['id']==camera)
+    focal = 128/np.tan(np.deg2rad(fov)/2)
+    xyz = np.stack(((u-128)*depth/focal,(v-128)*depth/focal,depth),axis=-1)
+    red,green,blue = np.moveaxis(rgb,-1,0)
+    cloth = valid & (((blue>=95)&(blue>red+40)&(blue>green+40))
+                     | ((red>=95)&(green>=85)&(red>blue+45)&(green>blue+38)&(red<=green+90)))
+    neutral = valid & (np.ptp(rgb,axis=-1)<=45)
+    pad_centers = []
+    for key in ('pad_a','pad_b'):
+        pixel = proof[key]
+        neighborhood = (np.abs(u-pixel['u'])<=3)&(np.abs(v-pixel['v'])<=3)
+        pad = neutral & neighborhood & (depth>.08) & (depth<.40)
+        if not pad.any():
+            raise ValueError('The reviewed open pad faces require valid current registered depth')
+        pad_centers.append(np.median(xyz[pad],axis=0))
+    if np.linalg.norm(pad_centers[0]-pad_centers[1])<.06:
+        raise ValueError('The local pulse requires two distinct open pad faces')
+    closest = min((float(np.linalg.norm(xyz[cloth]-center,axis=1).min()) for center in pad_centers),default=None) if cloth.any() else None
+    if closest is not None and closest<=travel:
+        raise ValueError('Current registered depth shows cloth within the local forward pulse range')
+
+    projected = dict(obs,grasp_pose_base=np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7).copy(),
+                     fingertip_position_base=np.asarray(obs['fingertip_position_base'],dtype=float).reshape(2,2,3).copy())
+    projected['grasp_pose_base'][1,0] += travel
+    projected['fingertip_position_base'][1,:,0] += travel
+    if not (view._clear(view._clearance(geometry,obs)) and view._clear(view._clearance(geometry,projected))):
+        raise ValueError('The next local pulse lacks native wearer, chair or robot clearance')
+
+    action = np.zeros((2,9),dtype=np.float32)
+    action[1,4] = speed
+    return validate_action(action,steps),dict(purpose='operator_local_extend',axis='arm_extension',sign=1,
+                                             expected_grips=[True,False],steps=steps,authorized_pulses=1,
+                                             visible_fabric_pad_distance_mm=None if closest is None else round(1000*closest,3))
 
 
 def candidate(geometry,obs,phase,proof,*,steps=2,straight=False,grasp_at_pose=False):

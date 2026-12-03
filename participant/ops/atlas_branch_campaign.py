@@ -378,6 +378,18 @@ R1_GRASP_AT_POSE_SOURCES = {
         operator_note_id='c8c3adb5eff9b26be9a94b404599dbcae280ab721062e55f67c43b023a41778f',
         slot_sha256='139049cbfc7ed6b352a6e57bdc68e99c1eb55d24c9bb8ab1361b21dcd46a88d8'),
 }
+R1_OPERATOR_GRASP_CONTINUATION_SOURCES = {
+    'atlas-demo0165-a01': dict(lane='left',previous='atlas-demo0163-a01',donor='atlas-demo0163-a01',step=0,
+        path='atlas-branches/continuity/atlas-demo0163-a01-for-0165-a01.json',phase=R1_VERTICAL_YELLOW_GRASP_PHASE,
+        source_display_step=0,r1_vertical_yellow_grasp=True,r1_straight_cloth_grasp=True,
+        r1_operator_extend_and_grasp=True,zero_motion_terminal=True,
+        slot_sha256='3975fc1558d7aeb26c646d28f9706730028f7f5de2ab360aaad5dd4f02dfb256'),
+    'atlas-demo0168-a01': dict(lane='right',previous='atlas-demo0166-a01',donor='atlas-demo0166-a01',step=0,
+        path='atlas-branches/continuity/atlas-demo0166-a01-for-0168-a01.json',phase=R1_VERTICAL_YELLOW_GRASP_PHASE,
+        source_display_step=0,r1_vertical_yellow_grasp=True,r1_straight_cloth_grasp=True,
+        r1_operator_yaw_and_grasp=True,zero_motion_terminal=True,
+        slot_sha256='35858ea36696fe458ba68a61c631a43c428b082a5bde544563461bb148578d3b'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -454,6 +466,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_STRAIGHT_CLOTH_GRASP_AFTER_SLOW_YAW_SOURCES,
     **R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES,
     **R1_GRASP_AT_POSE_SOURCES,
+    **R1_OPERATOR_GRASP_CONTINUATION_SOURCES,
 }
 
 
@@ -535,6 +548,8 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_vertical_yellow_grasp') is True)!=(profile.get('r1_vertical_yellow_grasp') is True)
             or (source.get('source_r1_straight_cloth_grasp') is True)!=(profile.get('r1_straight_cloth_grasp') is True)
             or (source.get('source_r1_grasp_at_pose') is True)!=(profile.get('r1_grasp_at_pose') is True)
+            or (source.get('source_r1_operator_extend_and_grasp') is True)!=(profile.get('r1_operator_extend_and_grasp') is True)
+            or (source.get('source_r1_operator_yaw_and_grasp') is True)!=(profile.get('r1_operator_yaw_and_grasp') is True)
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)
             or profile.get('zero_motion_terminal') and source.get('source_capture_qc') is not False

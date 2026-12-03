@@ -2704,10 +2704,14 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         raise ValueError('R1 vertical yellow grasp requires its immutable source profile')
     straight = source.get('source_r1_straight_cloth_grasp') is True
     grasp_at_pose = source.get('source_r1_grasp_at_pose') is True
-    if straight and grasp_at_pose:
-        raise ValueError('At-pose R1 capture excludes the approach profile')
+    operator_extend = source.get('source_r1_operator_extend_and_grasp') is True
+    operator_yaw = source.get('source_r1_operator_yaw_and_grasp') is True
+    operator_decides = operator_extend or operator_yaw
+    if (straight and grasp_at_pose) or (operator_decides and not straight) or (operator_extend and operator_yaw):
+        raise ValueError('R1 capture requires one approved approach or at-pose profile')
+    capture_only = grasp_at_pose or operator_yaw
     hold_r1_joints = straight or grasp_at_pose
-    skill_options = {'grasp_at_pose':True} if grasp_at_pose else {'straight':True} if straight else {}
+    skill_options = {'grasp_at_pose':True} if capture_only else {'straight':True} if straight else {}
     geometry = source['source_r0_rear_geometry']
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     neutral = np.zeros((2,9),dtype=np.float32)
@@ -2719,7 +2723,7 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
     origin_alignment = initial_joints[list(alignment_joints)]
     fixed_joints = (*alignment_joints,10)
     origin_base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1,:3]
-    phase = skill.CLOSE if grasp_at_pose else skill.EXTEND if straight or skill.vertical(obs) else skill.ROLL
+    phase = skill.CLOSE if capture_only else skill.EXTEND if straight or skill.vertical(obs) else skill.ROLL
     boundary, next_review = 0, AUTONOMOUS_CADENCE
     before_close, verify_at, directive = None, None, None
     approach_pulses = 0
@@ -2731,6 +2735,10 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         report['source_r1_straight_cloth_grasp'] = True
     if grasp_at_pose:
         report['source_r1_grasp_at_pose'] = True
+    if operator_extend:
+        report['source_r1_operator_extend_and_grasp'] = True
+    if operator_yaw:
+        report['source_r1_operator_yaw_and_grasp'] = True
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2749,6 +2757,22 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         report['operator_plan_feedback'] = notes[-1]
         return finish('operator_feedback',notes[-1]['observation'],status='operator_feedback')
 
+    def decision_pause(cause,evidence):
+        if not operator_decides:
+            return finish(cause,evidence)
+        report['r1_grasp_operator_decision'] = dict(step=sim.observation_step,cause=cause,evidence=evidence)
+        publish()
+        if result := operator_note():
+            return result
+
+        def accept_note():
+            note = report['plan_hold']['operator_feedback'][-1]
+            return dict(outcome='continue',evidence=note['observation'],cue=note)
+
+        result = atlas_plan_hold.reassessment_hold(folder,report,sim,evidence,accept_note,publish,operator_only=True)
+        report['operator_plan_feedback'] = result['cue']
+        return finish('operator_feedback',result['cue']['observation'],status='operator_feedback')
+
     def review(stage, *, independent, retry=False):
         step = sim.observation_step
         activity = 'replanning_on_same_frame' if retry else 'independent_review' if independent else 'model_request'
@@ -2756,9 +2780,12 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         publish()
         key = f'vertical-yellow-review-{step:06d}' + ('-recheck' if retry else '')
         reviewer = practice.make_actor(folder/key) if independent else actor
+        options = dict(skill_options)
+        if operator_extend and stage==skill.EXTEND and step==0:
+            options['operator_local_step'] = True
         try:
             previous = before_close if stage==skill.VERIFY else folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None
-            result = skill.observe(folder,reviewer,obs,phase=stage,previous_panel=previous,**skill_options)
+            result = skill.observe(folder,reviewer,obs,phase=stage,previous_panel=previous,**options)
         finally:
             if independent:
                 reviewer.close()
@@ -2827,12 +2854,24 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         publish()
         return motion['verified_direction']
 
+    if operator_yaw:
+        from participant.ops import atlas_r1_operator_yaw_grasp as yaw_grasp
+
+        report['working_phase'] = yaw_grasp.PHASE
+        obs,outcome,evidence = yaw_grasp.run(folder,actor,sim,obs,report,actions,publish,_dispatch,operator_note)
+        if outcome=='operator_feedback':
+            return outcome
+        if outcome=='hold':
+            return decision_pause('yaw_unconfirmed',evidence)
+        if outcome!='rotated':
+            raise RuntimeError('Unexpected completion of R1 clockwise grasp prelude')
+
     while True:
         practice.check_window()
         if result := operator_note():
             return result
         if hold_r1_joints and phase!=skill.VERIFY and not skill.vertical(obs):
-            return finish('source_posture_unverified','R1의 열린 집게가 위아래 자세인지 확인되지 않아 동작을 시작하지 않았습니다.')
+            return decision_pause('source_posture_unverified','R1의 열린 집게가 위아래 자세인지 확인되지 않아 동작을 시작하지 않았습니다.')
         start = sim.observation_step
         periodic = start==next_review
         final_review = phase==skill.VERIFY and start==verify_at
@@ -2852,9 +2891,9 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
                 directive = review(phase,independent=True) if settling_grip else assess(phase,independent=bool(start))
             except (ActorError,TimeoutError,TimeoutExpired) as exc:
                 if not settling_grip:
-                    subject = ('현재 자세의 천 파지' if grasp_at_pose else
+                    subject = ('현재 자세의 천 파지' if capture_only else
                                '천의 직진 파지' if straight else '노란 V자 파지')
-                    return finish('review_unavailable',f'현재 {subject} 경로 또는 파지 상태를 판독하지 못했습니다. {exc}')
+                    return decision_pause('review_unavailable',f'현재 {subject} 경로 또는 파지 상태를 판독하지 못했습니다. {exc}')
                 directive = None
                 report['last_r1_vertical_yellow_review_error'] = dict(step=start,error=str(exc))
             approach_pulses = 0
@@ -2868,20 +2907,20 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
             if result := operator_note():
                 return result
             if directive and (directive['route'] in ('blocked','unsafe') or directive.get('support')=='lost'):
-                return finish('safety_stop',directive['evidence'])
+                return decision_pause('safety_stop',directive['evidence'])
             if directive and not settling_grip and not final_review and not directive['anchor_retained']:
-                return finish('target_unconfirmed',directive['evidence'])
+                return decision_pause('target_unconfirmed',directive['evidence'])
         if final_review:
             report['r1_vertical_yellow_capture_review'] = directive
             if skill.grip_verified(directive,obs,**skill_options):
                 return finish('verified',directive['evidence'],status='goal_reached')
-            if not grasp_at_pose and directive.get('capture_missed') is True and directive['route']=='clear':
+            if not capture_only and not operator_decides and directive.get('capture_missed') is True and directive['route']=='clear':
                 release = neutral.copy()
                 release[1,8] = -1.
                 if not execute(skill.VERIFY,release,1,dict(purpose='reopen_missed_capture',expected_grips=[True,False]),
                                directive,settle_steps=min(gates.SETTLE,next_review-start-1)):
                     return finish('safety_stop','놓친 파지 이후 R1 집게를 열었으나 정착 상태를 확인하지 못했습니다.')
-            return finish('capture_unverified',directive['evidence'])
+            return decision_pause('capture_unverified',directive['evidence'])
         if phase==skill.VERIFY:
             count = min(4,next_review-start,verify_at-start)
             if not execute(phase,neutral,count,dict(purpose='verify_settle',expected_grips=[True,True]),directive or {}):
@@ -2891,10 +2930,14 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
             phase = skill.CLOSE
         try:
             count = gates.batched_draw_steps(next_review-start,gates.SETTLE)
-            action,plan = skill.candidate(geometry,obs,phase,directive,steps=count,**skill_options)
+            if operator_extend and phase==skill.EXTEND and start==0 and directive.get('operator_local_step'):
+                action,plan = skill.operator_extension_candidate(geometry,obs,directive,steps=count,
+                                                                rate=scales['ARM_RATE'],speed=R1_EXTENSION_SPEED)
+            else:
+                action,plan = skill.candidate(geometry,obs,phase,directive,steps=count,**skill_options)
             count = plan['steps']
         except ValueError as exc:
-            return finish('target_unconfirmed',f"{directive['evidence']} {exc}")
+            return decision_pause('target_unconfirmed',f"{directive['evidence']} {exc}")
         allowed = {skill.ROLL:{7},skill.EXTEND:{4} if straight else {3,4,5,6},skill.CLOSE:{8}}[phase]
         channels = set(np.flatnonzero(action[1]))
         if (np.any(action[0]) or len(channels)!=1 or not channels<=allowed or not 1<=count<=2

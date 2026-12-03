@@ -300,6 +300,9 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_r1_straight_cloth_grasp']=True
                 if profile.get('r1_grasp_at_pose'):
                     source['source_r1_grasp_at_pose']=True
+                for flag in ('r1_operator_extend_and_grasp','r1_operator_yaw_and_grasp'):
+                    if profile.get(flag):
+                        source['source_'+flag]=True
                 if profile.get('r1_continuous_arm_extension'):
                     source['source_r1_continuous_arm_extension']=True
                 if zero_motion_terminal:
@@ -361,6 +364,8 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_vertical_yellow_grasp'),profile.get('r1_vertical_yellow_grasp'))
                     self.assertEqual(staged.get('source_r1_straight_cloth_grasp'),profile.get('r1_straight_cloth_grasp'))
                     self.assertEqual(staged.get('source_r1_grasp_at_pose'),profile.get('r1_grasp_at_pose'))
+                    for flag in ('r1_operator_extend_and_grasp','r1_operator_yaw_and_grasp'):
+                        self.assertEqual(staged.get('source_'+flag),profile.get(flag))
                     self.assertEqual(staged.get('source_r1_continuous_arm_extension'),profile.get('r1_continuous_arm_extension'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
@@ -495,6 +500,11 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_r1_grasp_at_pose=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    for flag in ('r1_operator_extend_and_grasp','r1_operator_yaw_and_grasp'):
+                        if profile.get(flag):
+                            atlas.write(out/relative,dict(source,**{'source_'+flag:False}))
+                            with self.assertRaisesRegex(ValueError,'exact approved source'):
+                                atlas.stage_independent_lane(data,row,request)
                     if profile.get('r1_continuous_arm_extension'):
                         atlas.write(out/relative,dict(source,source_r1_continuous_arm_extension=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):

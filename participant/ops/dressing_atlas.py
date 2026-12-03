@@ -665,6 +665,10 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_straight_cloth_grasp'] = selection['source_r1_straight_cloth_grasp'] = True
         if guided.get('r1_grasp_at_pose'):
             child['source_r1_grasp_at_pose'] = selection['source_r1_grasp_at_pose'] = True
+        if guided.get('r1_operator_extend_and_grasp'):
+            child['source_r1_operator_extend_and_grasp'] = selection['source_r1_operator_extend_and_grasp'] = True
+        if guided.get('r1_operator_yaw_and_grasp'):
+            child['source_r1_operator_yaw_and_grasp'] = selection['source_r1_operator_yaw_and_grasp'] = True
         if guided.get('r1_continuous_arm_extension'):
             child['source_r1_continuous_arm_extension'] = selection['source_r1_continuous_arm_extension'] = True
         if 'straight_rear_speed_scale' in guided:
@@ -954,6 +958,11 @@ def request_r1_grasp_from_selected_reviews():
                              'Restore each selected review pose and preserve the R0 hold and both bases. Keep the R1 wrist and lift fixed. Check for cloth inside the open jaw gap, extend only along the current arm axis if there is a verified short approach, and close only upon an observed capture geometry.')
 
 
+def request_r1_operator_grasp_continuation():
+    request_live_guided_runs(branches.R1_OPERATOR_GRASP_CONTINUATION_SOURCES,
+                             'Restore the exact prior pose and preserve the R0 hold. Perform the selected R1 positioning motion with jaws open. Close if the current view confirms cloth between the pads. If grasp remains uncertain, wait for the operator to decide.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal, select_zero_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -980,6 +989,7 @@ def request_live_guided_runs(profiles, guidance):
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
             or profile.get('r1_continuous_arm_extension') or profile.get('r1_grasp_at_pose')
+            or target in branches.R1_OPERATOR_GRASP_CONTINUATION_SOURCES
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
                                                   or profile.get('r1_vertical_yellow_grasp')))
@@ -1438,6 +1448,10 @@ def project_continuation(row):
                                   '두 차체 고정 · R0 파지 유지 · R1 집게를 위아래로 돌리고 팔을 뻗어 정면 영상의 왼쪽 노란 V넥 가장자리 파지')
                     if row.get('source_r1_grasp_at_pose'):
                         info['plan']='R0 파지와 R1 자세 유지 · 현재 집게 사이에 천이 있는지 판독한 뒤 R1 집게만 닫기'
+                    if row.get('source_r1_operator_extend_and_grasp'):
+                        info['plan']='R0 파지 유지 · R1 팔 연장 후 파지 확인 · 불확실하면 사용자 결정 대기'
+                    if row.get('source_r1_operator_yaw_and_grasp'):
+                        info['plan']='R0 파지 유지 · R1 차체를 시계 방향으로 더 회전한 뒤 파지 확인 · 불확실하면 사용자 결정 대기'
                 elif row.get('source_guidance_phase')==branches.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
                     info['plan']='두 차체와 R1 손목·높이 고정 · R0 파지 유지 · 열린 R1 팔 전진 · 피드백까지 진행'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
@@ -2265,6 +2279,8 @@ def main():
                            help='Stage right Atlas 164 for immediate R1 grasp from the exact Atlas 162 terminal')
     migration.add_argument('--stage-r1-grasp-from-selected-reviews', action='store_true',
                            help='Stage Atlas 163/166 from the exact Atlas 161 and 162 step 80 review slots')
+    migration.add_argument('--stage-r1-operator-grasp-continuation', action='store_true',
+                           help='Stage Atlas 165/168 from the exact Atlas 163/166 native terminal poses')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2523,6 +2539,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact R1 grasp source review poses are missing')
         print('Atlas 163/166 staged from the exact Atlas 161 and 162 step 80 review slots.')
+        return
+    if args.stage_r1_operator_grasp_continuation:
+        try:
+            request_r1_operator_grasp_continuation()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact prior R1 terminal poses are missing')
+        print('Atlas 165/168 staged from the exact Atlas 163/166 zero-motion terminal poses.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
