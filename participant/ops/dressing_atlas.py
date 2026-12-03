@@ -619,12 +619,16 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_clockwise_yaw'] = selection['source_r1_clockwise_yaw'] = True
         if guided.get('r1_clockwise_yaw_continue'):
             child['source_r1_clockwise_yaw_continue'] = selection['source_r1_clockwise_yaw_continue'] = True
+        if guided.get('r1_slow_clockwise_yaw'):
+            child['source_r1_slow_clockwise_yaw'] = selection['source_r1_slow_clockwise_yaw'] = True
         if guided.get('r1_gripper_forward'):
             child['source_r1_gripper_forward'] = selection['source_r1_gripper_forward'] = True
         if guided.get('r1_vertical_yellow_grasp'):
             child['source_r1_vertical_yellow_grasp'] = selection['source_r1_vertical_yellow_grasp'] = True
         if guided.get('r1_straight_cloth_grasp'):
             child['source_r1_straight_cloth_grasp'] = selection['source_r1_straight_cloth_grasp'] = True
+        if guided.get('r1_grasp_at_pose'):
+            child['source_r1_grasp_at_pose'] = selection['source_r1_grasp_at_pose'] = True
         if guided.get('r1_continuous_arm_extension'):
             child['source_r1_continuous_arm_extension'] = selection['source_r1_continuous_arm_extension'] = True
         if 'straight_rear_speed_scale' in guided:
@@ -895,6 +899,16 @@ def request_r1_continuous_arm_extension():
                              'Restore the exact terminal poses. Preserve the R0 hold and the open R1 jaws. Keep both chassis, the R1 wrist and lift still. Continue to extend only the R1 arm along its current axis until operator feedback.')
 
 
+def request_r1_slow_clockwise_yaw():
+    request_live_guided_runs(branches.R1_SLOW_CLOCKWISE_YAW_SOURCES,
+                             'Restore the exact selected pose. Keep R0 stationary with its original grip. Hold the restored R1 arm length, wrist, lift and open jaws. Slowly rotate only the R1 base clockwise in place and continue after periodic review until operator feedback.')
+
+
+def request_r1_grasp_at_pose():
+    request_live_guided_runs(branches.R1_GRASP_AT_POSE_SOURCES,
+                             'Restore the exact stopped pose. Keep R0 stationary with its original grip. Hold both chassis and the R1 lift, wrist and arm length. Verify the cloth inside the current R1 jaw gap and close only if the current view confirms capture geometry.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal, select_zero_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -920,7 +934,7 @@ def request_live_guided_runs(profiles, guidance):
         source=OUT/profile['path']
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
-            or profile.get('r1_continuous_arm_extension')
+            or profile.get('r1_continuous_arm_extension') or profile.get('r1_grasp_at_pose')
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
                                                   or profile.get('r1_vertical_yellow_grasp')))
@@ -1377,6 +1391,8 @@ def project_continuation(row):
                     info['plan']=('두 차체와 R1 손목·높이 고정 · R1 팔 전진 · 천이 집게 사이에 들어오면 파지 확인'
                                   if row.get('source_r1_straight_cloth_grasp') else
                                   '두 차체 고정 · R0 파지 유지 · R1 집게를 위아래로 돌리고 팔을 뻗어 정면 영상의 왼쪽 노란 V넥 가장자리 파지')
+                    if row.get('source_r1_grasp_at_pose'):
+                        info['plan']='R0 파지와 R1 자세 유지 · 현재 집게 사이에 천이 있는지 판독한 뒤 R1 집게만 닫기'
                 elif row.get('source_guidance_phase')==branches.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
                     info['plan']='두 차체와 R1 손목·높이 고정 · R0 파지 유지 · 열린 R1 팔 전진 · 피드백까지 진행'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
@@ -1388,7 +1404,9 @@ def project_continuation(row):
                     if row.get('source_r1_forward_line'):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 착용자 정면과 평행하게 직진 · 피드백까지 계속'
                     elif row.get('source_r1_clockwise_yaw'):
-                        info['plan']='R0 파지 유지 · 열린 R1 차체를 제자리에서 시계 방향 회전 · 피드백까지 계속'
+                        info['plan']=('R0 파지와 R1 팔 길이·열린 집게 유지 · R1 차체를 제자리에서 천천히 시계 방향 회전 · 피드백까지 진행'
+                                      if row.get('source_r1_slow_clockwise_yaw') else
+                                      'R0 파지 유지 · 열린 R1 차체를 제자리에서 시계 방향 회전 · 피드백까지 계속')
                     elif row.get('source_r1_gripper_forward'):
                         info['plan']='R0 파지 유지 · 열린 R1 그리퍼가 향하는 방향으로 차체 직진 · 피드백까지 계속'
                     elif row.get('source_r1_outward_until_feedback'):
@@ -2196,6 +2214,10 @@ def main():
                            help='Stage right Atlas 160 for direct R1 extension and cloth grasp from the exact Atlas 158 review slot')
     migration.add_argument('--stage-r1-continuous-arm-extension', action='store_true',
                            help='Stage Atlas 159/162 for continuous open R1 arm extension from the exact prior terminals')
+    migration.add_argument('--stage-r1-slow-clockwise-yaw', action='store_true',
+                           help='Stage left Atlas 161 to slowly rotate the R1 base from the exact Atlas 159 review slot')
+    migration.add_argument('--stage-r1-grasp-at-pose', action='store_true',
+                           help='Stage right Atlas 164 for immediate R1 grasp from the exact Atlas 162 terminal')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2433,6 +2455,20 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact open R1 extension starting poses are missing')
         print('Atlas 159/162 staged from the exact Atlas 157 step 164 and Atlas 160 step zero terminal poses.')
+        return
+    if args.stage_r1_slow_clockwise_yaw:
+        try:
+            request_r1_slow_clockwise_yaw()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact open R1 extension review slot for slow clockwise yaw is missing')
+        print('Left Atlas 161 staged from the exact Atlas 159 step 40 review slot.')
+        return
+    if args.stage_r1_grasp_at_pose:
+        try:
+            request_r1_grasp_at_pose()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact open R1 terminal pose for immediate grasp is missing')
+        print('Right Atlas 164 staged from the exact Atlas 162 step 132 terminal.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

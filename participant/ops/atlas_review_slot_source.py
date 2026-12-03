@@ -77,6 +77,8 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_CONTINUOUS_ARM_EXTENSION_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R1_SLOW_CLOCKWISE_YAW_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -162,6 +164,57 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
             raise ValueError('The selected R1 review differs from its native movement')
 
 
+def verify_r1_extension_motion(episode, history, step):
+    """Replay the signed public telescope and fixed-pose measurements through the selected slot."""
+    from participant.ops import atlas_neck_dressing as neck
+    from participant.ops import atlas_r1_hem_regrasp as hem
+
+    phase = campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE
+    command = np.zeros((2,9),dtype=np.float32)
+    command[1,4] = neck.R1_EXTENSION_SPEED
+    fields = ('base_pose_world','grasp_pose_base','joint_position','fingertip_position_base','gripper_close_command')
+    origin = {key:episode['obs'][key][0] for key in fields}
+    origin_base = origin['base_pose_world'].astype(float).reshape(2,7)[1]
+    forward_axis = neck._rotated_public_vector(origin_base[3:],np.array([1.,0.,0.]))
+    fixed = [0,2,3,4]
+    fixed_origin = hem._r1_joint_values(origin)[fixed]
+    pulses = [pulse for pulse in history if 0<=pulse.get('start_step',-1)<step]
+    if [pulse['start_step'] for pulse in pulses]!=list(range(0,step,4)):
+        raise ValueError('The selected R1 extension requires its full native settled pulse history')
+    for pulse in pulses:
+        start = pulse['start_step']
+        end,settled = start+2,start+4
+        before = {key:episode['obs'][key][start] for key in fields}
+        after = {key:episode['next_obs'][key][settled-1] for key in fields}
+        joints = hem._r1_joint_values(after)
+        travel = 1000*(joints[1]-hem._r1_joint_values(before)[1])
+        pad = 1000*(hem._world_pad(after,1)-hem._world_pad(before,1))
+        forward = float(pad@forward_axis)
+        cross = float(np.linalg.norm(pad-forward*forward_axis))
+        first,last = (np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7) for obs in (before,after))
+        chassis = 1000*np.linalg.norm(last[:,:3]-first[:,:3],axis=1)
+        rotations = [pose[:,3:]/np.linalg.norm(pose[:,3:],axis=1,keepdims=True) for pose in (first,last)]
+        angle = np.degrees(2*np.arccos(np.clip(np.abs(np.sum(rotations[0]*rotations[1],axis=1)),0.,1.)))
+        anchor = 1000*float(np.linalg.norm(hem._world_pad(after,0)-hem._world_pad(before,0)))
+        joint_drift = np.abs(joints[fixed]-fixed_origin)
+        drift = 1000*float(np.linalg.norm(last[1,:3]-origin_base[:3]))
+        direction = bool(min(travel,forward)>.20 and cross<max(2.5,.5*forward)
+                         and np.max(chassis)<5. and np.max(angle)<.35 and anchor<5.
+                         and np.all(joint_drift<np.array([.007,.05,.05,.05])))
+        expected = dict(telescope_delta_mm=round(travel,3),pad_forward_mm=round(forward,3),pad_cross_mm=round(cross,3),
+                        r0_pad_drift_mm=round(anchor,3),chassis_drift_mm=chassis.round(3).tolist(),
+                        chassis_rotation_deg=angle.round(4).tolist(),r1_fixed_joint_drift=joint_drift.round(6).tolist(),
+                        r1_base_offset_mm=round(drift,3),verified_direction=direction)
+        decision = dict(purpose=phase,worker=1,axis='arm_extension',sign=1,steps=2,expected_grips=[True,False])
+        if (pulse.get('phase')!=phase or pulse.get('operator_authorized') is not True
+                or (pulse.get('action_end_step'),pulse.get('settled_step'))!=(end,settled)
+                or pulse.get('decision')!=decision
+                or not np.array_equal(np.asarray(pulse.get('applied_action'),dtype=np.float32),command)
+                or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=(True,False))
+                or not direction or pulse.get('measured_motion')!=expected):
+            raise ValueError('The selected R1 extension slot differs from the native position and open-grip motion')
+
+
 def _evidence(out, donor_run, step, target_run, lane):
     folder = out / 'atlas-continuations' / donor_run
     capture = folder / 'rollout'
@@ -194,8 +247,11 @@ def _evidence(out, donor_run, step, target_run, lane):
     clockwise_after_gripper = campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES.get(target_run)
     vertical_yellow_grasp = campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.get(target_run)
     straight_cloth_grasp = campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.get(target_run)
+    slow_yaw_after_extension = campaign.R1_SLOW_CLOCKWISE_YAW_SOURCES.get(target_run)
     r1_yaw_donor = gripper_forward or vertical_yellow_grasp or straight_cloth_grasp
-    r1_periodic = r1_yaw_donor or clockwise_after_gripper
+    r1_periodic = r1_yaw_donor or clockwise_after_gripper or slow_yaw_after_extension
+    r1_parent_phase = (campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE if slow_yaw_after_extension
+                       else campaign.R1_BLUE_EDGE_VIEW_PHASE)
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
     faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
     donor_speed_scale = TRACKED_REAR_DONORS.get(donor_run,{}).get('straight_rear_speed_scale',1.)
@@ -229,7 +285,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or r1_yaw_donor and (report.get('source_r1_clockwise_yaw_continue') is not True
                                                     or report.get('source_r1_clockwise_yaw') is not True)
                             or clockwise_after_gripper and report.get('source_r1_gripper_forward') is not True
-                            or r1_periodic and (report.get('source_guidance_phase')!=campaign.R1_BLUE_EDGE_VIEW_PHASE
+                            or slow_yaw_after_extension and report.get('source_r1_continuous_arm_extension') is not True
+                            or r1_periodic and (report.get('source_guidance_phase')!=r1_parent_phase
                                                 or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                 or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or faster_straight_donor and report.get('source_straight_rear_speed_scale')!=donor_speed_scale
@@ -251,7 +308,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     closed_as_expected = (closure==('operator_feedback','continuous_r0_lower_operator_feedback') if descent_orbit
                           else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback')
                           or r1_yaw_donor and closure==('operator_feedback','r1_blue_edge_operator_feedback')
-                          or clockwise_after_gripper and closure==('operator_feedback','r1_gripper_forward_operator_feedback'))
+                          or clockwise_after_gripper and closure==('operator_feedback','r1_gripper_forward_operator_feedback')
+                          or slow_yaw_after_extension and closure==('operator_feedback','r1_continuous_arm_extension_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
@@ -314,7 +372,17 @@ def _evidence(out, donor_run, step, target_run, lane):
             or not original_hem_review and (start,end) != review_action_bounds
             or not r1_periodic and review.get('source_anchor_lost') is not False or not review.get('evidence')):
         raise ValueError('Periodic slot lacks independent evidence at its exact settled action')
-    if r1_periodic:
+    if slow_yaw_after_extension:
+        from participant.ops import atlas_r1_left_arm_view as view
+
+        if (action.get('review_status')!='completed' or report.get('last_review')!=review
+                or review.get('review_kind')!=r1_parent_phase or review.get('support')!='retained'
+                or review.get('contact')!='none' or review.get('source_anchor_lost') is not False
+                or review.get('verified_obstruction') is not False or review.get('review_span')!=[step-cadence,step]
+                or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+                or set(review.get('views',()))!=view.REQUIRED_VIEWS):
+            raise ValueError('Slow clockwise yaw requires the exact completed unobstructed R1 extension review')
+    elif r1_periodic:
         from participant.ops import atlas_r1_left_arm_view as view
 
         if (review.get('review_kind')!=campaign.R1_BLUE_EDGE_VIEW_PHASE or review.get('support')!='anchor_only'
@@ -418,7 +486,9 @@ def _evidence(out, donor_run, step, target_run, lane):
             native_r0 = episode['actions'][start].reshape(2, 9)[0]
             axis = int(np.flatnonzero(native_r0)[0])
             r0_motion = dict(axis=named_actions.CHANNELS[axis], amount=float(native_r0[axis]))
-        if r1_periodic:
+        if slow_yaw_after_extension:
+            verify_r1_extension_motion(episode,history,step)
+        elif r1_periodic:
             verify_r1_periodic_motion(capture,episode,report,history,step,gripper_forward=bool(clockwise_after_gripper))
             if straight_cloth_grasp:
                 from participant.ops import atlas_r1_vertical_yellow as skill
@@ -507,7 +577,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Periodic one-anchor source requires the original same-lane R0 source')
     if motion_profile and (parent.get('r0_autonomous_review') is not True or parent.get('display_step_offset') != offset
                       or not parent.get('source_r0_rear_geometry')
-                      or not descent_boundary and parent['source_r0_rear_geometry'] != report.get('r0_rear_geometry')
+                      or not descent_boundary and parent['source_r0_rear_geometry'] != report.get(
+                          'r0_rear_geometry',parent['source_r0_rear_geometry'] if slow_yaw_after_extension else None)
                       or descent_orbit and (parent.get('source_continuous_r0_lower') is not True
                                             or parent.get('source_reconstruct_r0_lower') is not True
                                             or parent.get('source_guidance_phase')!=campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE)
@@ -525,7 +596,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or r1_yaw_donor and (parent.get('source_r1_clockwise_yaw_continue') is not True
                                               or parent.get('source_r1_clockwise_yaw') is not True)
                       or clockwise_after_gripper and parent.get('source_r1_gripper_forward') is not True
-                      or r1_periodic and parent.get('source_guidance_phase')!=campaign.R1_BLUE_EDGE_VIEW_PHASE
+                      or slow_yaw_after_extension and parent.get('source_r1_continuous_arm_extension') is not True
+                      or r1_periodic and parent.get('source_guidance_phase')!=r1_parent_phase
                       or faster_straight_donor and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                       or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
@@ -611,9 +683,11 @@ def _evidence(out, donor_run, step, target_run, lane):
         data['source_r1_blue_sleeve_side_view']=True
     if gripper_forward:
         data.update(source_r1_gripper_forward=True,source_r1_outward_view_only=True,source_r1_outward_until_feedback=True)
-    if clockwise_after_gripper:
+    if clockwise_after_gripper or slow_yaw_after_extension:
         data.update(source_r1_clockwise_yaw=True,source_r1_clockwise_yaw_continue=True,
                     source_r1_outward_view_only=True,source_r1_outward_until_feedback=True)
+    if slow_yaw_after_extension:
+        data['source_r1_slow_clockwise_yaw']=True
     if vertical_yellow_grasp or straight_cloth_grasp:
         data['source_r1_vertical_yellow_grasp']=True
     if straight_cloth_grasp:

@@ -288,12 +288,16 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_r1_clockwise_yaw']=True
                 if profile.get('r1_clockwise_yaw_continue'):
                     source['source_r1_clockwise_yaw_continue']=True
+                if profile.get('r1_slow_clockwise_yaw'):
+                    source['source_r1_slow_clockwise_yaw']=True
                 if profile.get('r1_gripper_forward'):
                     source['source_r1_gripper_forward']=True
                 if profile.get('r1_vertical_yellow_grasp'):
                     source['source_r1_vertical_yellow_grasp']=True
                 if profile.get('r1_straight_cloth_grasp'):
                     source['source_r1_straight_cloth_grasp']=True
+                if profile.get('r1_grasp_at_pose'):
+                    source['source_r1_grasp_at_pose']=True
                 if profile.get('r1_continuous_arm_extension'):
                     source['source_r1_continuous_arm_extension']=True
                 if zero_motion_terminal:
@@ -347,9 +351,11 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_forward_line'),profile.get('r1_forward_line'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw'),profile.get('r1_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw_continue'),profile.get('r1_clockwise_yaw_continue'))
+                    self.assertEqual(staged.get('source_r1_slow_clockwise_yaw'),profile.get('r1_slow_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_gripper_forward'),profile.get('r1_gripper_forward'))
                     self.assertEqual(staged.get('source_r1_vertical_yellow_grasp'),profile.get('r1_vertical_yellow_grasp'))
                     self.assertEqual(staged.get('source_r1_straight_cloth_grasp'),profile.get('r1_straight_cloth_grasp'))
+                    self.assertEqual(staged.get('source_r1_grasp_at_pose'),profile.get('r1_grasp_at_pose'))
                     self.assertEqual(staged.get('source_r1_continuous_arm_extension'),profile.get('r1_continuous_arm_extension'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
@@ -458,6 +464,10 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_r1_clockwise_yaw_continue=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_slow_clockwise_yaw'):
+                        atlas.write(out/relative,dict(source,source_r1_slow_clockwise_yaw=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
                     if profile.get('r1_gripper_forward'):
                         atlas.write(out/relative,dict(source,source_r1_gripper_forward=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
@@ -468,6 +478,10 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('r1_straight_cloth_grasp'):
                         atlas.write(out/relative,dict(source,source_r1_straight_cloth_grasp=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_grasp_at_pose'):
+                        atlas.write(out/relative,dict(source,source_r1_grasp_at_pose=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('r1_continuous_arm_extension'):

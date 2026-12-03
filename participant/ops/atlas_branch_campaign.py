@@ -347,6 +347,20 @@ R1_CONTINUOUS_ARM_EXTENSION_SOURCES = {
         source_display_step=0,r1_continuous_arm_extension=True,zero_motion_terminal=True,
         slot_sha256='d1771a3f25c5eee03c1a8b0758af22cb993fc6acf63c4b7d3e3d90135d3ab279'),
 }
+R1_SLOW_CLOCKWISE_YAW_SOURCES = {
+    'atlas-demo0161-a01': dict(lane='left',previous='atlas-demo0159-a01',donor='atlas-demo0159-a01',step=40,
+        path='atlas-branches/review-slots/atlas-demo0159-a01-step-000040-for-0161-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        periodic_source=True,source_display_step=40,r1_outward_view_only=True,r1_outward_until_feedback=True,
+        r1_clockwise_yaw=True,r1_clockwise_yaw_continue=True,r1_slow_clockwise_yaw=True,
+        slot_sha256='8708150bcbd3b20766e8b94c97d63a964f4b7216b50db604dc6428e0b31e55f0'),
+}
+R1_GRASP_AT_POSE_SOURCES = {
+    'atlas-demo0164-a01': dict(lane='right',previous='atlas-demo0162-a01',donor='atlas-demo0162-a01',step=132,
+        path='atlas-branches/continuity/atlas-demo0162-a01-for-0164-a01.json',phase=R1_VERTICAL_YELLOW_GRASP_PHASE,
+        source_display_step=132,r1_vertical_yellow_grasp=True,r1_grasp_at_pose=True,operator_note_step=128,
+        operator_note_id='c8c3adb5eff9b26be9a94b404599dbcae280ab721062e55f67c43b023a41778f',
+        slot_sha256='139049cbfc7ed6b352a6e57bdc68e99c1eb55d24c9bb8ab1361b21dcd46a88d8'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -419,6 +433,8 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
     **R1_STRAIGHT_CLOTH_GRASP_SOURCES,
     **R1_CONTINUOUS_ARM_EXTENSION_SOURCES,
+    **R1_SLOW_CLOCKWISE_YAW_SOURCES,
+    **R1_GRASP_AT_POSE_SOURCES,
 }
 
 
@@ -495,9 +511,11 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_forward_line') is True)!=(profile.get('r1_forward_line') is True)
             or (source.get('source_r1_clockwise_yaw') is True)!=(profile.get('r1_clockwise_yaw') is True)
             or (source.get('source_r1_clockwise_yaw_continue') is True)!=(profile.get('r1_clockwise_yaw_continue') is True)
+            or (source.get('source_r1_slow_clockwise_yaw') is True)!=(profile.get('r1_slow_clockwise_yaw') is True)
             or (source.get('source_r1_gripper_forward') is True)!=(profile.get('r1_gripper_forward') is True)
             or (source.get('source_r1_vertical_yellow_grasp') is True)!=(profile.get('r1_vertical_yellow_grasp') is True)
             or (source.get('source_r1_straight_cloth_grasp') is True)!=(profile.get('r1_straight_cloth_grasp') is True)
+            or (source.get('source_r1_grasp_at_pose') is True)!=(profile.get('r1_grasp_at_pose') is True)
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)
             or profile.get('zero_motion_terminal') and source.get('source_capture_qc') is not False

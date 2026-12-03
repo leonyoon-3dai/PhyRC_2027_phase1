@@ -2220,6 +2220,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
     forward_line = source.get('source_r1_forward_line') is True
     clockwise_yaw = source.get('source_r1_clockwise_yaw') is True
     yaw_continue = source.get('source_r1_clockwise_yaw_continue') is True
+    slow_clockwise_yaw = source.get('source_r1_slow_clockwise_yaw') is True
     gripper_forward = source.get('source_r1_gripper_forward') is True
     if outward_until_feedback and not outward_view_only:
         raise ValueError('Continuous R1 viewing requires the outward-only motion profile')
@@ -2229,11 +2230,14 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         raise ValueError('R1 clockwise yaw requires the continuous yaw-only profile')
     if yaw_continue and not clockwise_yaw:
         raise ValueError('Continued R1 yaw requires the clockwise yaw-only profile')
+    if slow_clockwise_yaw and not yaw_continue:
+        raise ValueError('Slow clockwise yaw requires the continued R1 yaw-only profile')
     if gripper_forward and (not outward_until_feedback or forward_line or clockwise_yaw or sleeve_side_view):
         raise ValueError('R1 gripper-forward translation requires its continuous translation-only profile')
     line_tracking = (view.gripper_forward_start(obs) if gripper_forward else
                      view.forward_line_start(geometry,obs) if forward_line else None)
-    yaw_tracking = view.clockwise_yaw_start(obs) if clockwise_yaw else None
+    yaw_tracking = view.clockwise_yaw_start(obs,hold_current_arm=slow_clockwise_yaw) if clockwise_yaw else None
+    held_arm = yaw_tracking['held_r1_joints'] if slow_clockwise_yaw else None
     continuous_purpose = 'yaw' if clockwise_yaw else 'shift'
     depth_reassessment = yaw_continue or gripper_forward
     reassessment_phase = view.GRIPPER_FORWARD if gripper_forward else view.CLOCKWISE_YAW
@@ -2263,6 +2267,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report.update(source_r1_forward_line=True,r1_forward_line_tracking=line_tracking)
     if yaw_continue:
         report['source_r1_clockwise_yaw_continue'] = True
+    if slow_clockwise_yaw:
+        report['source_r1_slow_clockwise_yaw'] = True
     if gripper_forward:
         report.update(source_r1_gripper_forward=True,working_phase=view.GRIPPER_FORWARD,
                       r1_gripper_forward_tracking=line_tracking)
@@ -2312,7 +2318,9 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                                          side_view_pending=side_view_pending,outward_view_only=outward_view_only,
                                          outward_until_feedback=outward_until_feedback,forward_line=forward_line,
                                          clockwise_yaw=clockwise_yaw,yaw_depth=yaw_continue,
-                                         gripper_forward=gripper_forward,reassess=reassess)
+                                         gripper_forward=gripper_forward,reassess=reassess,
+                                         slow_clockwise_yaw=slow_clockwise_yaw,
+                                         single_yaw_pulse=slow_clockwise_yaw and reassess is not None)
         finally:
             if independent:
                 reviewer.close()
@@ -2398,7 +2406,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             return hold(directive['evidence'])
 
         # A clear outward corridor can use the full measured positioning batch.
-        pulses = (AUTONOMOUS_CADENCE if outward_until_feedback else R1_OUTWARD_VIEW_MAX_PULSES if outward_bounded
+        pulses = (1 if directive.get('single_yaw_pulse') else AUTONOMOUS_CADENCE if outward_until_feedback
+                  else R1_OUTWARD_VIEW_MAX_PULSES if outward_bounded
                   else 3 if directive['purpose']=='shift' else 1)
         for _ in range(pulses):
             practice.check_window()
@@ -2411,7 +2420,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                                                    outward_view_only=outward_view_only,
                                                    outward_until_feedback=outward_until_feedback,
                                                    forward_line=line_tracking,clockwise_yaw=clockwise_yaw,
-                                                   gripper_forward=gripper_forward)
+                                                   gripper_forward=gripper_forward,clockwise_held_arm=held_arm)
             except ValueError as exc:
                 return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
             if np.any(action[0]) or action[1,8]!=0:
@@ -2423,6 +2432,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             phase = plan.get('motion_phase',campaign.R1_BLUE_EDGE_VIEW_PHASE)
             item = dict(index=len(actions),start_step=start,phase=phase,model=directive.get('model'),
                         effort=directive.get('effort'),decision=dict(worker=1,steps=count,**plan))
+            if directive.get('single_yaw_pulse'):
+                item['single_yaw_authorization'] = True
             actions.append(item)
             report.update(decision_count=len(actions),activity='executing_action')
             publish()
@@ -2692,7 +2703,11 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
     if source.get('source_r1_vertical_yellow_grasp') is not True:
         raise ValueError('R1 vertical yellow grasp requires its immutable source profile')
     straight = source.get('source_r1_straight_cloth_grasp') is True
-    skill_options = {'straight':True} if straight else {}
+    grasp_at_pose = source.get('source_r1_grasp_at_pose') is True
+    if straight and grasp_at_pose:
+        raise ValueError('At-pose R1 capture excludes the approach profile')
+    hold_r1_joints = straight or grasp_at_pose
+    skill_options = {'grasp_at_pose':True} if grasp_at_pose else {'straight':True} if straight else {}
     geometry = source['source_r0_rear_geometry']
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     neutral = np.zeros((2,9),dtype=np.float32)
@@ -2704,7 +2719,7 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
     origin_alignment = initial_joints[list(alignment_joints)]
     fixed_joints = (*alignment_joints,10)
     origin_base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1,:3]
-    phase = skill.EXTEND if straight or skill.vertical(obs) else skill.ROLL
+    phase = skill.CLOSE if grasp_at_pose else skill.EXTEND if straight or skill.vertical(obs) else skill.ROLL
     boundary, next_review = 0, AUTONOMOUS_CADENCE
     before_close, verify_at, directive = None, None, None
     approach_pulses = 0
@@ -2714,6 +2729,8 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
                   autonomous_active_transitions=0,autonomous_neutral_transitions=0)
     if straight:
         report['source_r1_straight_cloth_grasp'] = True
+    if grasp_at_pose:
+        report['source_r1_grasp_at_pose'] = True
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2800,7 +2817,7 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         motion.update(r1_base_offset_mm=round(drift,3),grippers_after=atlas_skills.closed_grips(obs))
         motion['verified_direction'] = bool(motion['verified_direction'] and drift<10.
                                             and motion['grippers_after']==plan['expected_grips'])
-        if straight:
+        if hold_r1_joints:
             current = np.asarray(obs['joint_position'],dtype=float).reshape(2,13)[1,list(fixed_joints)]
             change = np.abs(current-initial_joints[list(fixed_joints)])
             motion['r1_fixed_joint_drift'] = change.round(6).tolist()
@@ -2814,8 +2831,8 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         practice.check_window()
         if result := operator_note():
             return result
-        if straight and phase==skill.EXTEND and not skill.vertical(obs):
-            return finish('source_posture_unverified','R1의 열린 집게가 위아래 자세인지 확인되지 않아 직진을 시작하지 않았습니다.')
+        if hold_r1_joints and phase!=skill.VERIFY and not skill.vertical(obs):
+            return finish('source_posture_unverified','R1의 열린 집게가 위아래 자세인지 확인되지 않아 동작을 시작하지 않았습니다.')
         start = sim.observation_step
         periodic = start==next_review
         final_review = phase==skill.VERIFY and start==verify_at
@@ -2835,7 +2852,8 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
                 directive = review(phase,independent=True) if settling_grip else assess(phase,independent=bool(start))
             except (ActorError,TimeoutError,TimeoutExpired) as exc:
                 if not settling_grip:
-                    subject = '천의 직진 파지' if straight else '노란 V자 파지'
+                    subject = ('현재 자세의 천 파지' if grasp_at_pose else
+                               '천의 직진 파지' if straight else '노란 V자 파지')
                     return finish('review_unavailable',f'현재 {subject} 경로 또는 파지 상태를 판독하지 못했습니다. {exc}')
                 directive = None
                 report['last_r1_vertical_yellow_review_error'] = dict(step=start,error=str(exc))
@@ -2857,7 +2875,7 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
             report['r1_vertical_yellow_capture_review'] = directive
             if skill.grip_verified(directive,obs,**skill_options):
                 return finish('verified',directive['evidence'],status='goal_reached')
-            if directive.get('capture_missed') is True and directive['route']=='clear':
+            if not grasp_at_pose and directive.get('capture_missed') is True and directive['route']=='clear':
                 release = neutral.copy()
                 release[1,8] = -1.
                 if not execute(skill.VERIFY,release,1,dict(purpose='reopen_missed_capture',expected_grips=[True,False]),

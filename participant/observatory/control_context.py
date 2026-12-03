@@ -41,6 +41,7 @@ R1_CLOCKWISE_YAW_GOAL = 'R0 파지와 R1의 열린 집게를 유지하면서 R1 
 R1_GRIPPER_FORWARD_GOAL = 'R0 파지를 유지하면서 R1 베이스를 열린 그리퍼가 향하는 정면 방향으로 이동합니다.'
 R1_VERTICAL_YELLOW_GOAL = 'R0가 기존 파지를 유지하는 동안 R1이 그리퍼를 위아래로 정렬하고 팔을 뻗어 노란 V자 왼쪽 가장자리를 잡습니다.'
 R1_STRAIGHT_CLOTH_GOAL = 'R0의 파지를 유지하며 R1 팔을 정면으로 뻗고, 앞의 옷감이 열린 패드 사이에 들어오면 잡습니다.'
+R1_GRASP_AT_POSE_GOAL = 'R0 파지를 유지하며 현재 열린 R1 집게 사이의 옷감을 확인하고 잡습니다.'
 R1_CONTINUOUS_ARM_GOAL = 'R0의 파지와 R1의 열린 집게를 유지하며 피드백이 올 때까지 R1 팔을 계속 뻗습니다.'
 FIXED_BASE_FIRST_AXES = {'arm_extension': '팔을 뻗거나 수축하는 축을 먼저 확인합니다.',
                          'wrist_yaw': '손목 좌우 회전 축을 먼저 확인합니다.'}
@@ -225,8 +226,11 @@ def lane_context(out, lane, approval=None):
     vertical_yellow = (phase or '').startswith('r1_vertical_yellow_') or lane.get('source_r1_vertical_yellow_grasp') is True
     straight_cloth = (report.get('source_r1_straight_cloth_grasp') is True
                       or lane.get('source_r1_straight_cloth_grasp') is True)
+    grasp_at_pose = (report.get('source_r1_grasp_at_pose') is True or lane.get('source_r1_grasp_at_pose') is True)
     continuous_extension = (phase == 'r1_continuous_arm_extension'
                             or lane.get('source_r1_continuous_arm_extension') is True)
+    slow_clockwise = (report.get('source_r1_slow_clockwise_yaw') is True
+                      or lane.get('source_r1_slow_clockwise_yaw') is True)
     review = report.get('last_review') or report.get('source_check') or {}
     target = '다음 당김 방향 확인 전'
     if activity == 'waiting_plan_review':
@@ -254,7 +258,9 @@ def lane_context(out, lane, approval=None):
     if (activity not in ('waiting_plan_review','plan_reassessment') and (report.get('neck_dressing') or lane.get('neck_dressing'))
             and phase in NECK_PHASE):
         target=NECK_PHASE[phase]
-        if straight_cloth:
+        if phase=='r1_clockwise_yaw' and slow_clockwise:
+            target='팔 길이를 유지하며 베이스를 천천히 시계 방향으로 회전하기'
+        if straight_cloth or grasp_at_pose:
             target={'r1_vertical_yellow_extend':'팔을 정면으로 뻗어 열린 패드 사이에 옷감 넣기',
                     'r1_vertical_yellow_close':'열린 패드 사이에 들어온 옷감 잡기',
                     'r1_vertical_yellow_verify':'같은 옷감이 두 패드 사이에 잡혔는지 확인하기'}.get(phase,target)
@@ -273,7 +279,9 @@ def lane_context(out, lane, approval=None):
         status_label, current_state = motion
         if continuous_extension and type(report.get('r1_extension_mm')) in (int,float):
             current_state = f'출발 자세에서 팔이 {report["r1_extension_mm"]/10:.1f}cm 늘어났습니다.'
-        if straight_cloth:
+        if phase=='r1_clockwise_yaw' and slow_clockwise:
+            current_state = '현재 팔 길이와 열린 집게를 유지하며 차체를 천천히 시계 방향으로 돌립니다.'
+        if straight_cloth or grasp_at_pose:
             current_state={'r1_vertical_yellow_extend':'그리퍼 방향을 유지하며 팔만 정면으로 뻗습니다.',
                            'r1_vertical_yellow_close':'열린 패드 사이에 들어온 옷감을 잡습니다.',
                            'r1_vertical_yellow_verify':'R0 파지와 R1의 새 옷감 파지를 확인합니다.'}.get(phase,current_state)
@@ -329,6 +337,7 @@ def lane_context(out, lane, approval=None):
     lowering = report.get('r0_arm_lower') or report.get('working_phase') in ('r0_arm_lower','r0_arm_lower_check')
     goal = (REAR_ORBIT_VIEW_GOAL if orbit_view
             else R1_CONTINUOUS_ARM_GOAL if continuous_extension
+            else R1_GRASP_AT_POSE_GOAL if grasp_at_pose
             else R1_STRAIGHT_CLOTH_GOAL if straight_cloth
             else R1_VERTICAL_YELLOW_GOAL if vertical_yellow
             else R1_GRIPPER_FORWARD_GOAL if gripper_forward

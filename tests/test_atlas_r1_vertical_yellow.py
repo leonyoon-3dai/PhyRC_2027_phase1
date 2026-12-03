@@ -88,6 +88,23 @@ class VerticalYellowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             skill.candidate({},obs,skill.EXTEND,proof,straight=True)
 
+    def test_at_pose_scope_checks_the_same_plane_and_emits_only_close(self):
+        obs = self.observation()
+        proof = self.proof(target=skill.STRAIGHT_TARGET)
+        wrist = CONTRACT['competition_access']['allowed_cameras'].index('robot_1_wrist')
+        obs['rgb'][wrist,119:122,99:102] = [16,22,221]
+        obs['depth'][wrist,119:122,99:102,0] = .222
+        self.assertTrue(skill.close_ready(proof,obs,straight=True))
+        self.assertFalse(skill.close_ready(proof,obs,grasp_at_pose=True))
+        obs['depth'][wrist,119:122,99:102,0] = .204
+        action,plan = skill.candidate({},obs,skill.CLOSE,proof,grasp_at_pose=True)
+        self.assertEqual(np.count_nonzero(action),1)
+        self.assertEqual(action[1,8],1.)
+        self.assertEqual(plan['steps'],1)
+        self.assertEqual(plan['minimum_capture_transitions'],28)
+        with self.assertRaisesRegex(ValueError,'closure and settled verification only'):
+            skill.candidate({},obs,skill.EXTEND,proof,grasp_at_pose=True)
+
 
 if __name__=='__main__':
     unittest.main()

@@ -1,6 +1,7 @@
 """Freeze eligible native endpoints for an independent start review."""
 import argparse
 from datetime import datetime, timezone
+from functools import partial
 import json
 from pathlib import Path
 import re
@@ -24,6 +25,7 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R1_CONTINUOUS_ARM_EXTENSION_PHASE, R1_CONTINUOUS_ARM_EXTENSION_SOURCES,
                                                    R1_CONTINUED_CLOCKWISE_YAW_SOURCES, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
                                                    R1_FORWARD_LINE_SOURCES,
+                                                   R1_GRASP_AT_POSE_SOURCES,
                                                    R1_OUTWARD_UNTIL_FEEDBACK_SOURCES, R1_OUTWARD_VIEW_SOURCES,
                                                    R1_VERTICAL_YELLOW_GRASP_PHASE,
                                                    REAR_ORBIT_PHASE)
@@ -260,7 +262,8 @@ FINAL_HANDOFFS = {
                                | R1_FORWARD_LINE_SOURCES | R1_CLOCKWISE_YAW_SOURCES
                                | R1_CONTINUED_CLOCKWISE_YAW_SOURCES | R1_CLOCKWISE_YAW_START_RETRY_SOURCES
                                | R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
-                               | R1_CONTINUOUS_ARM_EXTENSION_SOURCES).items() if target not in ZERO_HANDOFFS
+                               | R1_CONTINUOUS_ARM_EXTENSION_SOURCES
+                               | R1_GRASP_AT_POSE_SOURCES).items() if target not in ZERO_HANDOFFS
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1517,6 +1520,46 @@ def pending_r1_vertical_grasp_boundary(report, actions, episode, *, continuous_e
                 source_r1_outward_until_feedback=True,source_r1_clockwise_yaw=True,source_r1_clockwise_yaw_continue=True)
 
 
+def pending_r1_grasp_at_pose_boundary(report, actions, episode, *, profile):
+    """Verify the complete native R1 extension and frame-scoped operator termination."""
+    from participant.ops import atlas_branch, atlas_r1_left_arm_view as view, atlas_r1_vertical_yellow as skill
+    from participant.ops.atlas_review_slot_source import verify_r1_extension_motion
+
+    run = report['run_id']
+    step = report['acknowledged_steps']
+    note = report.get('operator_plan_feedback') or {}
+    note_step = profile['operator_note_step']
+    frame = practice.OUT/'atlas-continuations'/run/'frames'/f'{note_step:06d}.jpg'
+    if (note.get('id')!=profile['operator_note_id'] or note.get('step')!=note_step or not 0<note_step<=step
+            or note.get('observation')!=report.get('closure_evidence') or not note.get('observation')
+            or frame.resolve()!=frame or sha256(frame)!=note.get('frame_sha256')
+            or step%4 or len(actions)!=step//4
+            or (report.get('source_check') or {}).get('anchor_retained') is not True):
+        raise ValueError('Close-only R1 grasp requires the actual stopped terminal and its frame-scoped authorization')
+    reviewed = [item for item in actions if item.get('review_status')=='completed']
+    saved = reviewed[-1] if reviewed else {}
+    review = saved.get('independent_review') or {}
+    review_step = review.get('settled_step')
+    slots = [slot for slot in report['review_slots'] if slot.get('step')==review_step]
+    if (type(review_step) is not int or not 0<review_step<=step or not review==report.get('last_review')
+            or len(slots)!=1 or saved.get('review_slot')!=slots[0] or saved.get('settled_step')!=review_step
+            or review.get('review_kind')!=R1_CONTINUOUS_ARM_EXTENSION_PHASE or review.get('support')!='retained'
+            or review.get('contact')!='none' or review.get('verified_obstruction') is not False
+            or review.get('source_anchor_lost') is not False or review.get('review_span')!=[review_step-40,review_step]
+            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or not review.get('evidence') or set(review.get('views',()))!=view.REQUIRED_VIEWS):
+        raise ValueError('Close-only R1 grasp requires the latest completed retained-anchor extension review')
+    atlas_branch.review_slot_members(practice.OUT,run,report['source_group'],slots[0])
+    verify_r1_extension_motion(episode,actions,step)
+    pose = {key:episode['next_obs'][key][step-1] for key in
+            ('base_pose_world','grasp_pose_base','fingertip_position_base','gripper_close_command')}
+    if not skill.vertical(pose) or atlas_skills.closed_grips(pose)!=[True,False]:
+        raise ValueError('Close-only R1 grasp requires the settled above/below open-jaw terminal')
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,anchor_robot=0,r0_autonomous_review=True,
+                display_step_offset=0,source_guidance_phase=R1_VERTICAL_YELLOW_GRASP_PHASE,source_display_step=step,
+                source_last_reviewed_step=review_step,source_r1_vertical_yellow_grasp=True,source_r1_grasp_at_pose=True)
+
+
 def _automatic_stem(donor_run,target_run):
     return f'{donor_run}-auto-for-{target_run.removeprefix("atlas-demo")}'
 
@@ -1550,6 +1593,7 @@ def _continuity_evidence(out,run,*,selection=None):
     orbit_after_forward=R0_ORBIT_UNTIL_FEEDBACK_SOURCES.get(final_target)
     yaw_after_vertical=R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES.get(final_target)
     continuous_arm_extension=R1_CONTINUOUS_ARM_EXTENSION_SOURCES.get(final_target)
+    grasp_at_pose=R1_GRASP_AT_POSE_SOURCES.get(final_target)
     continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
                             or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target)
                             or R1_FORWARD_LINE_SOURCES.get(final_target)
@@ -1600,10 +1644,12 @@ def _continuity_evidence(out,run,*,selection=None):
                                            1,'r0_approach_and_lower')
     elif yaw_after_vertical or continuous_arm_extension:
         from participant.ops import atlas_r1_vertical_yellow as skill
-        from functools import partial
 
         pending_check=partial(pending_r1_vertical_grasp_boundary,continuous_extension=bool(continuous_arm_extension))
         phase,worker,profile=(skill.EXTEND,1,'r0_approach_and_lower')
+    elif grasp_at_pose:
+        pending_check=partial(pending_r1_grasp_at_pose_boundary,profile=grasp_at_pose)
+        phase,worker,profile=(R1_CONTINUOUS_ARM_EXTENSION_PHASE,1,'r0_approach_and_lower')
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1715,6 +1761,10 @@ def _continuity_evidence(out,run,*,selection=None):
                 or report.get('source_r1_vertical_yellow_grasp') is not True
                 or report.get('r0_crown_continue') is not True or report.get('terminal_r1_gripper_closed') is not False):
             raise ValueError('The R1 handoff requires the exact open-jaw vertical grasp endpoint')
+    elif grasp_at_pose:
+        if (closure!=('operator_feedback','r1_continuous_arm_extension_operator_feedback') or report.get('error') is not None
+                or report.get('source_r1_continuous_arm_extension') is not True or report.get('r0_crown_continue') is not True):
+            raise ValueError('Close-only R1 grasp requires its exact operator-closed arm-extension terminal')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -1863,6 +1913,14 @@ def _continuity_evidence(out,run,*,selection=None):
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=vertical_parent['slot_sha256']):
         raise ValueError('The vertical R1 endpoint differs from the approved terminal and inherited geometry')
+    if grasp_at_pose and (base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get('source_r1_continuous_arm_extension') is not True
+            or any(item.get('source_guidance_phase')!=R1_CONTINUOUS_ARM_EXTENSION_PHASE for item in (base,report))
+            or not base.get('source_r0_rear_geometry') or report.get('review_every_transitions')!=40
+            or report.get('display_step_offset')!=0 or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or (report.get('terminal_slot') or {}).get('sha256')!=grasp_at_pose['slot_sha256']):
+        raise ValueError('The extension endpoint differs from the exact approved R1 close-only handoff')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -1884,7 +1942,7 @@ def _continuity_evidence(out,run,*,selection=None):
         motion_step=prior['source_step']-2 if lane=='left' else prior['source_step']
         data.update(source_r0_rear_geometry=base['source_r0_rear_geometry'],
                     source_guidance_motion=prior_alternate_orbit_motion(out,prior,step=motion_step))
-    if outward_view or vertical_parent:
+    if outward_view or vertical_parent or grasp_at_pose:
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
     if pending_wrist:
         if report['plan_hold'].get('frame_sha256')!=data['source_frame_sha256']:

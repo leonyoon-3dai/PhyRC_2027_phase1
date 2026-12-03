@@ -203,6 +203,31 @@ class R1LeftArmViewTests(unittest.TestCase):
         measured = view.measure_clockwise_yaw(GEOMETRY,before,active,settled,{'yaw_sign':-1},track,continuous=True)
         self.assertFalse(measured['verified_direction'])
 
+    def test_slow_clockwise_yaw_keeps_extended_arm_and_checks_active_pose(self):
+        current = obs(x=.68,y=-.7)
+        current['joint_position'][1,4:8] = .0608/4
+        proof = directive(view.YAW,purpose='yaw')
+        scales = dict(BASE_ANGULAR_RATE=2.86)
+        profile = dict(outward_view_only=True,outward_until_feedback=True,clockwise_yaw=True)
+        with self.assertRaisesRegex(ValueError,'retracted arm'):
+            view.blue_tip_action(GEOMETRY,current,proof,scales,2,**profile)
+        tracking = view.clockwise_yaw_start(current,hold_current_arm=True)
+        self.assertAlmostEqual(tracking['held_arm_extension_m'],.0608)
+        profile['clockwise_held_arm'] = tracking['held_r1_joints']
+        action,plan = view.blue_tip_action(GEOMETRY,current,proof,scales,2,**profile)
+        self.assertEqual(np.argwhere(action).tolist(),[[1,2]])
+        self.assertAlmostEqual(float(action[1,2]),-.025)
+        self.assertAlmostEqual(plan['nominal_yaw_deg'],-.4097)
+        moved = dict(obs(x=.6802,y=-.7,yaw=179.6),joint_position=current['joint_position'].copy())
+        settled = dict(obs(x=.6803,y=-.7,yaw=179.59),joint_position=current['joint_position'].copy())
+        motion = view.measure_clockwise_yaw(GEOMETRY,current,moved,settled,plan,tracking,continuous=True)
+        self.assertTrue(motion['verified_direction'])
+        moved['joint_position'][1,4] += .005
+        motion = view.measure_clockwise_yaw(GEOMETRY,current,moved,settled,plan,tracking,continuous=True)
+        self.assertFalse(motion['verified_direction'])
+        with self.assertRaisesRegex(ValueError,'restored lift, arm length and wrist joints'):
+            view.blue_tip_action(GEOMETRY,moved,proof,scales,2,**profile)
+
     def test_clockwise_reassessment_gets_only_current_r1_depth_and_public_rgb(self):
         current = obs()
         current.update(depth=np.zeros((5,256,256,1),dtype=np.float32).tolist(),
@@ -217,13 +242,34 @@ class R1LeftArmViewTests(unittest.TestCase):
         with (TemporaryDirectory() as tmp,patch.object(view.gates,'prepare_observation',side_effect=prepare)):
             proof = view.observe_blue_tip(Path(tmp),actor,current,previous_panel=Path('previous.jpg'),
                                           outward_view_only=True,outward_until_feedback=True,
-                                          clockwise_yaw=True,yaw_depth=True,reassess='box depth unclear')
+                                          clockwise_yaw=True,yaw_depth=True,reassess='box depth unclear',slow_clockwise_yaw=True)
         prompt,images,_schema = actor.invoke.call_args.args
         self.assertEqual([image.stem for image in images[-3:]],['previous','robot_1_wrist_depth','robot_1_head_depth'])
         self.assertIn('Attachment 5 is the previous settled reference.',prompt)
         self.assertIn('box depth unclear',prompt)
+        self.assertIn('4.1 degrees',prompt)
+        self.assertIn('current extended length',prompt)
         self.assertTrue(view.continuous_motion_approved(proof,'yaw'))
         self.assertFalse(view.continuous_motion_approved(dict(proof,route='unsafe',outward_image_overlap_only=True),'yaw'))
+
+    def test_slow_yaw_one_pulse_reassessment_requires_explicit_clear(self):
+        current = obs()
+        current.update(depth=np.zeros((5,256,256,1),dtype=np.float32),
+                       depth_valid=np.zeros((5,256,256,1),dtype=bool))
+        actor = Mock()
+        actor.invoke.return_value = dict(decision=directive(view.YAW,purpose='yaw',route='unclear',outward_image_overlap_only=True))
+
+        def prepare(_obs,folder):
+            folder.mkdir()
+            return {},[folder/f'{name}.png' for name in sorted(view.REQUIRED_VIEWS)]
+
+        with (TemporaryDirectory() as tmp,patch.object(view.gates,'prepare_observation',side_effect=prepare)):
+            proof = view.observe_blue_tip(Path(tmp),actor,current,outward_view_only=True,outward_until_feedback=True,
+                                          clockwise_yaw=True,yaw_depth=True,slow_clockwise_yaw=True,single_yaw_pulse=True)
+        self.assertTrue(proof['single_yaw_pulse'])
+        self.assertIn('0.41 degrees',actor.invoke.call_args.args[0])
+        self.assertFalse(view.continuous_motion_approved(proof,'yaw'))
+        self.assertTrue(view.continuous_motion_approved(dict(proof,route='clear'),'yaw'))
 
     def test_yaw_spends_an_image_budget_and_blocks_a_near_fingertip_sweep(self):
         current = obs()

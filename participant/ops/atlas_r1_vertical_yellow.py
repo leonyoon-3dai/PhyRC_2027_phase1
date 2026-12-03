@@ -110,32 +110,41 @@ def _gap_depths(obs,proof,*,target_kind=TARGET):
                 for i,point in enumerate(pixels))
     if None in (za,zb,zt) or abs(za-zb)>.085:
         return None
-    return za,zb,zt
+    return za,zb,zt,fraction
 
 
-def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False):
+def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False,grasp_at_pose=False):
     """Ground a single local motion or settled capture in the same public RGB-D views."""
     if phase not in (ROLL,EXTEND,CLOSE,VERIFY) or phase==VERIFY and previous_panel is None:
         raise ValueError('Vertical R1 capture review requires the actual before-close reference')
     if straight and phase==ROLL:
         raise ValueError('Straight R1 capture preserves its restored wrist orientation')
-    target = STRAIGHT_TARGET if straight else TARGET
-    target_description = 'connected shirt patch' if straight else 'selected yellow V branch'
+    if grasp_at_pose and (straight or phase not in (CLOSE,VERIFY)):
+        raise ValueError('At-pose R1 capture allows closure and settled verification only')
+    target = STRAIGHT_TARGET if straight or grasp_at_pose else TARGET
+    target_description = 'connected shirt patch' if target==STRAIGHT_TARGET else 'selected yellow V branch'
     options = {ROLL:('roll','hold'),EXTEND:('extend','correct','close','hold'),
                CLOSE:('close','hold'),VERIFY:('verify','hold')}
     if straight:
         options[EXTEND] = ('extend','close','hold')
-    axes = ('arm_extension',) if straight else AXES
+    axes = () if grasp_at_pose else ('arm_extension',) if straight else AXES
     fields = dict(purpose=_enum(*options[phase]),support=_enum('anchor_only','both','lost','unclear'),
                   route=_enum('clear','blocked','unsafe','unclear'),target=_enum(target,'unconfirmed'),
                   contact=_enum('separate','between_open_pads','held_same_branch','outside_closed_pads','unconfirmed'),
-                  same_fold=dict(type='boolean'),axis=_enum('none',*axes),sign=dict(type='integer',enum=[-1,0,1]),
+                  same_fold=dict(type='boolean'),axis=_enum('none',*axes),
+                  sign=dict(type='integer',enum=[0] if grasp_at_pose else [-1,0,1]),
                   target_pixel=_pixel_schema(),pad_a=_pixel_schema(),pad_b=_pixel_schema(),
                   views=dict(type='array',items=_enum(*sorted(VIEWS))),evidence=dict(type='string'))
     if phase==EXTEND:
         fields.update(near_docking=dict(type='boolean'),batch_clear=dict(type='boolean'))
     schema = dict(type='object',properties=fields,required=list(fields),additionalProperties=False)
-    target_prompt = ('Follow the actual blue or yellow piece of the same front-facing shirt in the straight '
+    if grasp_at_pose:
+        target_prompt = ('Identify only an actual blue or yellow piece of the connected shirt already physically '
+                         'in the current open R1 pad gap. It can be any visible connected shirt patch at the '
+                         'gripping faces. Distinguish a folded patch already in the gap from cloth in front '
+                         'of, behind or to one side of the pads, and from the original R0 grip. ')
+    else:
+        target_prompt = ('Follow the actual blue or yellow piece of the same front-facing shirt in the straight '
                      'path of the open R1 pad gap. Trace visible shirt continuity and distinguish the intended '
                      'patch from the more distant panel, wearer, furniture and R0’s grasp. ' if straight else
                      'The target is the viewer-left branch of the visible frontal yellow V beside the dark '
@@ -164,6 +173,17 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False):
                    'is visibly outside both pads and is free of any contact. Mark route=clear only if these '
                    'closed jaws can reopen locally without contacting the cloth or wearer. An occluded '
                    'capture is not a missed capture. There is no pull. Use axis=none and sign=0. ')
+    elif grasp_at_pose:
+        prompt += ('The only proposed action is one R1 jaw closure at this exact current pose. No telescope, '
+                   'lift, wrist, base, approach or alignment changes are allowed. Choose close only when '
+                   'an actual connected piece of shirt is already between both inner gripping surfaces '
+                   'at their depth, and closing would capture that piece with no body or other obstruction. '
+                   'Produce pixel coordinates of both inner gripping faces at the same grasp cross-section '
+                   'and the intervening fabric in this exact R1 wrist RGB-D image. Both pads and the target '
+                   'must have valid registered depth and genuine visible geometry; projected overlap, a '
+                   'cloth edge beyond the pads, or cloth resting outside one pad is not enough. Corroborate '
+                   'in head or overview. Choose hold if the required current evidence is absent. Use '
+                   'axis=none and sign=0. ')
     elif straight:
         prompt += ('Only forward R1 arm extension is permitted, in its native horizontal telescope direction. '
                    'The chassis, height, wrist and open jaw spacing stay fixed. Choose extend only if the '
@@ -235,13 +255,13 @@ def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False):
     if (straight and phase==EXTEND and grounded and proof['purpose']=='extend' and proof['route']=='clear'
             and proof['target']==target and proof['near_docking'] is False and proof['batch_clear'] is True):
         if depths := _gap_depths(obs,proof,target_kind=target):
-            za,zb,zt = depths
+            za,zb,zt,_ = depths
             proof['forward_gap_mm'] = round(1000*(zt-max(za,zb)),3)
     return proof
 
 
-def close_ready(proof,obs,*,straight=False):
-    target = STRAIGHT_TARGET if straight else TARGET
+def close_ready(proof,obs,*,straight=False,grasp_at_pose=False):
+    target = STRAIGHT_TARGET if straight or grasp_at_pose else TARGET
     eligible = (proof.get('anchor_retained') is True and proof.get('support')=='anchor_only'
                 and proof.get('route')=='clear' and proof.get('purpose')=='close'
                 and proof.get('target')==target and proof.get('contact')=='between_open_pads'
@@ -249,21 +269,26 @@ def close_ready(proof,obs,*,straight=False):
                 and atlas_skills.closed_grips(obs)==[True,False] and vertical(obs))
     if not eligible or not (depths := _gap_depths(obs,proof,target_kind=target)):
         return False
-    za,zb,zt = depths
+    za,zb,zt,fraction = depths
+    if grasp_at_pose:
+        pad_depth = za+fraction*(zb-za)
+        return abs(zt-pad_depth)<=.018
     return min(za,zb)-.028<=zt<=max(za,zb)+.028
 
 
-def grip_verified(proof,obs,*,straight=False):
+def grip_verified(proof,obs,*,straight=False,grasp_at_pose=False):
     return bool(proof.get('capture_verified') is True and proof.get('anchor_retained') is True
-                and (not straight or proof.get('target')==STRAIGHT_TARGET)
+                and (not (straight or grasp_at_pose) or proof.get('target')==STRAIGHT_TARGET)
                 and atlas_skills.closed_grips(obs)==[True,True]
                 and abs(_clock(obs)-proof['simulation_time_s'])<=1e-6)
 
 
-def candidate(geometry,obs,phase,proof,*,steps=2,straight=False):
+def candidate(geometry,obs,phase,proof,*,steps=2,straight=False,grasp_at_pose=False):
     """Pack only one R1 channel, with exact-boundary closure authorization."""
     action = np.zeros((2,9),dtype=np.float32)
     grips = atlas_skills.closed_grips(obs)
+    if grasp_at_pose and (straight or phase not in (CLOSE,VERIFY)):
+        raise ValueError('At-pose R1 capture allows closure and settled verification only')
     if phase==VERIFY and grips==[True,True]:
         return action,dict(purpose='verify',expected_grips=grips,steps=steps)
     age = _clock(obs)-proof.get('simulation_time_s',-100.)
@@ -272,7 +297,7 @@ def candidate(geometry,obs,phase,proof,*,steps=2,straight=False):
             or type(steps) is not int or not 1<=steps<=2):
         raise ValueError('R1 motion requires supported cloth, open jaws and a clear current sweep')
     if phase==CLOSE:
-        if not close_ready(proof,obs,straight=straight):
+        if not close_ready(proof,obs,straight=straight,grasp_at_pose=grasp_at_pose):
             raise ValueError('The same shirt target must be measured between the current open pads before closing')
         action[1,named_actions.CHANNELS.index('gripper')] = 1.
         return validate_action(action,1),dict(purpose='close',expected_grips=[True,True],steps=1,
