@@ -540,6 +540,9 @@ def verify_recorded_sources(root, files, ledger_path):
             if 'output/'+selected.get('source_reused_start','') != ORBIT_REUSED_START:
                 raise ValueError('Rear orbit source differs from the earlier approved starting pose')
             evidence[ORBIT_REUSED_START] = selected['source_reused_start_sha256']
+        if selected.get('source_straight_rear_track_line') is True:
+            axis_reference=selected['source_straight_rear_axis_reference']
+            evidence['output/'+axis_reference['path']]=axis_reference['sha256']
         if selected.get('verified_gain_source'):
             gain = 'output/' + selected['verified_gain_source']
             if gain != f'{folder}/end-source.json':

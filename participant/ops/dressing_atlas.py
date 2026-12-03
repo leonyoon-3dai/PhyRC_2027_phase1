@@ -333,6 +333,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     retry=request.get('retry') is True
     recheck=retry and request.get('recheck_uncertain_start') is True
     same_source=retry and r0_rear_guide
+    guided_retry=bool(guided and guided.get('retry'))
     donor = previous
     reused_start = None
     operator_lower_retry = target_id == branches.R0_LOWER_RETRY_RUN
@@ -349,10 +350,14 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                 or terminal_slot['sha256']!=guided['slot_sha256']):
             raise ValueError('The operator retry requires the original verified 240-transition slot')
     elif guided:
-        if (retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
+        if (retry!=guided_retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
                 or previous.get('r0_autonomous_review') is not True or previous.get('qc') is not True
                 or not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
             raise ValueError('Guided motion requires its prior lane to close at a validated native terminal')
+        if guided_retry and (recheck or automatic or request.get('method')!=previous.get('continuation_method')
+                or previous.get('source_run')!=guided['donor'] or previous.get('source_checkpoint_step')!=guided['step']
+                or previous.get('source_slot_sha256')!=guided['slot_sha256']):
+            raise ValueError('Guided retry requires the original approved start slot and continuation method')
         terminal_slot=terminal.archive_record(OUT,previous)
         if not terminal_slot or not terminal_slot['saved'] or terminal_slot['step']<=0:
             raise ValueError('Guided motion requires a positive saved terminal for the preceding lane run')
@@ -454,7 +459,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                 and source['source_step'] == report.get('source_step')
                 and source.get('slot_sha256') == report.get('source_slot_sha256')):
             raise ValueError('A start recheck requires the same donor and a closed zero-motion restore rejection')
-    elif retry and not (resume or operator_lower_retry) and not groups.technical_only(previous):
+    elif retry and not (resume or operator_lower_retry or guided_retry) and not groups.technical_only(previous):
         raise ValueError('Only an interrupted zero-motion demonstration can be retried here')
     number = previous['branch_round'] if retry or resume else previous['branch_round'] + 1
     attempt = previous['attempt'] + 1 if retry or resume else 1
@@ -565,6 +570,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_orbit_dress_over_head'] = selection['source_orbit_dress_over_head'] = True
         if guided.get('straight_rear'):
             child['source_straight_rear'] = selection['source_straight_rear'] = True
+        if guided.get('straight_rear_track_line'):
+            child['source_straight_rear_track_line'] = selection['source_straight_rear_track_line'] = True
         if guided.get('forward_slacken'):
             child['source_forward_slacken'] = selection['source_forward_slacken'] = True
         if guided.get('orbit_until_feedback'):
@@ -684,6 +691,8 @@ def request_drained_pair(profiles, guidance):
         request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),method=row['continuation_method'],
                      r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,
                      guidance=guidance)
+        if profile.get('retry'):
+            request['retry']=True
         if stage_independent_lane(verification,row,request) is row:
             raise ValueError(f'{lane} cannot stage the approved successor')
         requests[lane]=request
@@ -729,6 +738,11 @@ def request_r0_lower_after_orbit():
 def request_r0_straight_rear_after_lower():
     request_drained_pair(branches.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES,
                          'Restore the reviewed 40-transition descent poses. Keep R1 open and retain the R0 grip. Move R0 straight behind the wearer parallel to the head rear axis and guide the neckline over the crown.')
+
+
+def request_r0_straight_rear_retry():
+    request_drained_pair(branches.R0_STRAIGHT_REAR_RETRY_SOURCES,
+                         'Retry from the original reviewed 40-transition descent poses. Keep R1 open and retain the R0 grip. Track the line parallel to the wearer head rear axis while guiding the neckline over the crown.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1944,6 +1958,8 @@ def main():
                            help='Stage Atlas 127/128 to slowly lower R0 from the exact Atlas 125/126 40-transition review slots')
     migration.add_argument('--stage-r0-straight-rear-after-lower', action='store_true',
                            help='Stage Atlas 129/130 for straight rearward dressing from the exact Atlas 127/128 40-transition review slots')
+    migration.add_argument('--stage-r0-straight-rear-retry', action='store_true',
+                           help='Retry Atlas 129/130 from their exact original Atlas 127/128 40-transition review slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2057,6 +2073,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The reviewed descent source evidence for straight rear movement is missing')
         print('Atlas 129/130 staged from the exact Atlas 127/128 40-transition review slots.')
+        return
+    if args.stage_r0_straight_rear_retry:
+        try:
+            request_r0_straight_rear_retry()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The original Atlas 129/130 start evidence is missing')
+        print('Atlas 129-a02 and 130-a02 staged from their original 40-transition review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

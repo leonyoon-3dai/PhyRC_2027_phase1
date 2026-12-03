@@ -835,6 +835,59 @@ class CrownLeadTests(unittest.TestCase):
         after_bases[0,:2] += np.array([-.6,.8])*.001
         self.assertFalse(neck._measured_straight_rear(geometry,before,dict(before,base_pose_world=after_bases))['verified_direction'])
 
+    def test_tracked_straight_rear_corrects_actual_cross_drift_in_both_lanes(self):
+        from participant.ops import atlas_branch
+
+        geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[.8,.6]}
+        rear = np.array([.8,.6])
+        cross = np.array([-.6,.8])
+        for lane, actual_ratio in (('left', .27), ('right', .22)):
+            with self.subTest(lane=lane), TemporaryDirectory() as tmp:
+                bases = np.array([[1.,.4,0.,math.cos(.3),0.,0.,math.sin(.3)],[1.,-1.,0.,1.,0.,0.,0.]])
+                pads = np.array([[.25,0.,1.,1.,0.,0.,0.],[.25,0.,1.,1.,0.,0.,0.]])
+                base_origin = bases[0,:2].copy()
+                angle = math.atan(actual_ratio)
+                plant = np.array([[math.cos(angle),-math.sin(angle)],[math.sin(angle),math.cos(angle)]])
+                sim = Mock(observation_step=0)
+
+                def observe():
+                    return dict(base_pose_world=bases.copy(),grasp_pose_base=pads,gripper_close_command=[True,False],
+                                simulation_time_s=.05*sim.observation_step)
+
+                def dispatch(_method,args):
+                    action = np.asarray(args['action'])
+                    self.assertFalse(np.any(action[0,2:]))
+                    self.assertFalse(np.any(action[1]))
+                    if np.any(action):
+                        world = atlas_overview_orbit.project_base_motion(geometry,observe(),0,action[0,:2])['motion_world_xy']
+                        bases[0,:2] += .05*(plant @ world)
+                        if sim.observation_step == 4:
+                            bases[0,:2] += .00045*cross
+                    sim.observation_step += args['steps']
+                    return dict(active=True,observation=observe())
+
+                sim.dispatch.side_effect = dispatch
+                source = dict(branch_lane=lane,display_step_offset=0,source_group='group',r0_autonomous_review=True,
+                              source_guidance_phase=neck.GUIDE_ORBIT,source_r0_rear_geometry=geometry,
+                              source_straight_rear=True,source_orbit_dress_over_head=True,source_straight_rear_track_line=True)
+                report, actions = dict(display_step_offset=0), []
+                review = dict(anchor_retained=True,source_anchor_lost=False,contact_issue='uncertain',
+                              route='blocked',evidence='Hold at the periodic boundary')
+                with (patch.object(neck.practice,'check_window'),patch.object(neck.practice,'wait_for_fresh'),
+                      patch.object(atlas_branch,'capture_review_slot',return_value={'step':40}),
+                      patch.object(neck,'_review',return_value=review)):
+                    result = neck._run_autonomous_guidance(Path(tmp),source,sim,observe(),report,actions,None)
+
+                self.assertEqual(result,'uncertain')
+                self.assertEqual(sim.observation_step,40)
+                self.assertEqual(len(actions),10)
+                self.assertTrue(all(item['straight_rear_line_plan']['steering_rad'] < 0. for item in actions))
+                line = report['r0_straight_rear_line']
+                self.assertTrue(line['within_line'])
+                self.assertLess(abs(line['cross_mm']),.15)
+                self.assertGreater(float((bases[0,:2]-base_origin) @ rear),.025)
+                self.assertAlmostEqual(line['bias_rad'],angle,places=2)
+
     def test_autonomous_resume_measures_real_pulses_and_reviews_at_displayed_40s(self):
         for offset, phase, turn_hint, first_review in ((8, neck.GUIDE_LOWER, None, 'clear'),
                 (44, neck.GUIDE_TURN, -1, 'clear'), (12, neck.GUIDE_TURN, None, 'clear'),

@@ -41,6 +41,9 @@ GUIDE_LOWER = 'r0_lower_arm_and_wrist'
 GUIDE_PHASES = (GUIDE_APPROACH, GUIDE_TURN, GUIDE_LOWER)
 GUIDE_ORBIT = 'r0_clockwise_rear_orbit'
 GUIDE_STRAIGHT_REAR = 'r0_straight_rear'
+STRAIGHT_REAR_MAX_STEERING_RAD = .40
+STRAIGHT_REAR_LINE_LIMIT_MM = 2.
+STRAIGHT_REAR_LINE_TOLERANCE_MM = 1.
 GUIDE_FORWARD_SLACKEN = 'r0_forward_slacken'
 GUIDE_FIXED_REAR = 'r0_fixed_base_rear_arm'
 GUIDE_RETRACT = 'r0_retract_toward_rear'
@@ -1150,21 +1153,25 @@ def _clockwise_rear_action(geometry, obs, *, alternate=False, outward_correction
     return action
 
 
-def _straight_rear_action(geometry, obs):
+def _straight_rear_action(geometry, obs, *, steering_rad=0.):
     """Translate R0 parallel to the wearer rear axis with its arm and heading fixed."""
     from participant.ops.atlas_overview_orbit import project_base_motion
 
     rear,_ = _rear_directions(geometry,obs)
+    if not -STRAIGHT_REAR_MAX_STEERING_RAD <= steering_rad <= STRAIGHT_REAR_MAX_STEERING_RAD:
+        raise ValueError('The straight rear correction exceeds its steering bound')
+    cross = np.array([-rear[1],rear[0]])
+    direction = np.cos(steering_rad)*rear + np.sin(steering_rad)*cross
     axes = np.column_stack([project_base_motion(geometry,obs,0,axis)['motion_world_xy']
                             for axis in ((1,0),(0,1))])
     if abs(np.linalg.det(axes)) < .5:
         raise ValueError('The public base orientation does not resolve a planar rear axis')
-    local = np.linalg.solve(axes,rear)
+    local = np.linalg.solve(axes,direction)
     action = np.zeros((2,9),dtype=np.float32)
     action[0,:2] = .055*local/np.linalg.norm(local)
     motion = project_base_motion(geometry,obs,0,action[0,:2])
     world = np.asarray(motion['motion_world_xy'])
-    if motion['radial_projection']< -1e-6 or float(world@rear)/np.linalg.norm(world)<.999:
+    if motion['radial_projection']< -1e-6 or float(world@direction)/np.linalg.norm(world)<.999:
         raise ValueError('The straight rearward command would approach the wearer or leave the rear axis')
     return action
 
@@ -1182,6 +1189,32 @@ def _measured_straight_rear(geometry, before, after):
                 r0_pad_change_world_mm=pad.round(3).tolist(),
                 verified_direction=base_rear>.15 and pad_rear>.15
                 and abs(base_cross)<=max(.25,.30*base_rear) and abs(pad_cross)<=max(.25,.30*pad_rear))
+
+
+def _straight_rear_tracking_action(geometry, origin, obs, bias_rad):
+    cross_mm = _measured_straight_rear(geometry,origin,obs)['base_cross_mm']
+    if abs(cross_mm) > STRAIGHT_REAR_LINE_LIMIT_MM:
+        raise ValueError('The measured R0 base is outside the straight rear corridor')
+    steering_rad = float(np.clip(-bias_rad-.16*cross_mm,-STRAIGHT_REAR_MAX_STEERING_RAD,STRAIGHT_REAR_MAX_STEERING_RAD))
+    action = _straight_rear_action(geometry,obs,steering_rad=steering_rad)
+    return action, dict(steering_rad=steering_rad, bias_rad=bias_rad, cross_before_mm=cross_mm)
+
+
+def _straight_rear_tracking_result(geometry, origin, moved, obs, plan, motion, peak_mm):
+    net = _measured_straight_rear(geometry,origin,obs)
+    active_cross = _measured_straight_rear(geometry,origin,moved)['base_cross_mm']
+    measured_angle = np.arctan2(motion['base_cross_mm'],motion['base_rear_mm'])
+    bias = plan['bias_rad']
+    if motion['base_rear_mm'] > .15:
+        observed_bias = measured_angle - plan['steering_rad']
+        bias = float(np.clip(bias+.45*(observed_bias-bias),-STRAIGHT_REAR_MAX_STEERING_RAD,STRAIGHT_REAR_MAX_STEERING_RAD))
+    peak_mm = max(peak_mm,abs(active_cross),abs(net['base_cross_mm']))
+    return dict(rear_mm=net['base_rear_mm'], cross_mm=net['base_cross_mm'],
+                pad_rear_mm=net['pad_rear_mm'], pad_cross_mm=net['pad_cross_mm'],
+                active_end_cross_mm=active_cross,
+                peak_absolute_base_cross_mm=peak_mm, bias_rad=bias,
+                within_line=peak_mm <= STRAIGHT_REAR_LINE_TOLERANCE_MM,
+                within_corridor=peak_mm <= STRAIGHT_REAR_LINE_LIMIT_MM)
 
 
 def _measured_clockwise_rear(report, before, after):
@@ -1376,6 +1409,10 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     offset = report.get('display_step_offset')
     phase = source.get('source_guidance_phase') or source.get('source_r0_resume_phase')
     straight_rear = source.get('source_straight_rear') is True
+    track_rear_line = source.get('source_straight_rear_track_line') is True
+    # Native straight and orbit pulses bracket the retry heading. Start near
+    # their estimated correction and refine it using each settled displacement.
+    initial_cross_ratio = {'left': .15, 'right': .18}.get(source.get('branch_lane'))
     over_head = phase == GUIDE_ORBIT and source.get('source_orbit_dress_over_head') is True
     clockwise_orbit = phase == GUIDE_ORBIT and not straight_rear
     user_closes = source.get('source_orbit_until_feedback') is True
@@ -1391,7 +1428,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     fixed_base_arm = phase == GUIDE_FIXED_REAR
     if (type(offset) is not int or offset < 0 or offset != source.get('display_step_offset')
             or phase not in (*GUIDE_PHASES,GUIDE_ORBIT,GUIDE_FIXED_REAR) or source.get('r0_autonomous_review') is not True
-            or r1_orbit_view and not clockwise_orbit or straight_rear and not over_head):
+            or r1_orbit_view and not clockwise_orbit or straight_rear and not over_head
+            or track_rear_line and (not straight_rear or initial_cross_ratio is None)):
         raise ValueError('Autonomous guidance requires its validated source phase and displayed offset')
     if straight_rear:
         phase = GUIDE_STRAIGHT_REAR
@@ -1432,6 +1470,14 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         report['source_orbit_speed_scale'] = orbit_speed_scale
     if straight_rear:
         report['source_straight_rear'] = True
+    if track_rear_line:
+        rear_axis,_ = _rear_directions(geometry,obs)
+        line_origin = obs
+        base_origin = np.asarray(obs['base_pose_world']).reshape(2,7)[0,:2]
+        line_tracking = dict(origin_world_xy=base_origin.tolist(), rear_axis_world_xy=rear_axis.tolist(),
+                             bias_rad=float(np.arctan(initial_cross_ratio)), rear_mm=0., cross_mm=0.,
+                             peak_absolute_base_cross_mm=0., within_line=True, within_corridor=True)
+        report.update(source_straight_rear_track_line=True,r0_straight_rear_line=line_tracking)
     if user_closes:
         report['source_orbit_until_feedback'] = True
     if 'source_guidance_motion' in source:
@@ -1502,6 +1548,7 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         used_orbit_outward = orbit_outward
         fixed_plan = None
         view_plan = None
+        track_plan = None
         if execute_phase != GUIDE_SETTLE:
             count = gates.batched_draw_steps(remaining,gates.SETTLE)
             try:
@@ -1514,7 +1561,11 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                             and np.sign(action[0,FIXED_ARM_CHANNELS[fixed_axis]])!=fixed_first_sign):
                         raise ValueError('The measured pose no longer supports the approved first sign')
                 elif execute_phase == GUIDE_STRAIGHT_REAR:
-                    action = _straight_rear_action(geometry,obs)
+                    if track_rear_line:
+                        action,track_plan = _straight_rear_tracking_action(
+                            geometry,line_origin,obs,line_tracking['bias_rad'])
+                    else:
+                        action = _straight_rear_action(geometry,obs)
                     count = min(count,2)
                 elif execute_phase == GUIDE_ORBIT and used_orbit_outward:
                     action = _clockwise_rear_action(geometry,obs,outward_correction=True)
@@ -1557,6 +1608,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             item['fixed_arm_plan'] = fixed_plan
         if view_plan is not None:
             item['r1_orbit_view_plan'] = view_plan
+        if track_plan is not None:
+            item['straight_rear_line_plan'] = track_plan
         report.update(decision_count=len(actions),working_phase=execute_phase,activity='executing_action',
                       working_robot=1 if viewing else 0,autonomous_recovery=reason)
         publish(save_actions=True)
@@ -1658,7 +1711,14 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                     ('base_rear_mm','base_cross_mm','pad_rear_mm','pad_cross_mm'),0.))
                 for key in totals:
                     totals[key] = round(totals[key]+motion[key],3)
-                if not motion['verified_direction']:
+                if track_plan is not None:
+                    result = _straight_rear_tracking_result(geometry,line_origin,moved,obs,track_plan,motion,
+                                                            line_tracking['peak_absolute_base_cross_mm'])
+                    item['straight_rear_line_result'] = result
+                    line_tracking.update(result)
+                    if not result['within_corridor'] or min(motion['base_rear_mm'],motion['pad_rear_mm']) <= .15:
+                        phase = GUIDE_SETTLE
+                elif not motion['verified_direction']:
                     phase = GUIDE_SETTLE
             elif execute_phase == GUIDE_RETRACT:
                 motion = _measured_rear_motion(report,before,obs)
@@ -1744,7 +1804,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 return 'neck_through_visual'
             if straight_rear:
                 phase = (GUIDE_STRAIGHT_REAR if evidence['anchor_retained'] and evidence.get('fabric_slack')!='taut'
-                         and evidence.get('fabric_motion')!='bunched' else GUIDE_SETTLE)
+                         and evidence.get('fabric_motion')!='bunched'
+                         and (not track_rear_line or line_tracking['within_corridor']) else GUIDE_SETTLE)
             elif fixed_base_arm:
                 adverse = evidence.get('fabric_slack')=='taut' or evidence.get('fabric_motion')=='bunched'
                 if adverse:

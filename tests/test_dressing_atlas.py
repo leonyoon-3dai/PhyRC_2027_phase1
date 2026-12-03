@@ -216,6 +216,9 @@ class ApproachRestartTests(unittest.TestCase):
                 row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
                          status='waiting_peer',branch_round=branch_round,
                          step=final_step,qc=True,terminal_slot=old_slot,r0_autonomous_review=True)
+                if profile.get('retry'):
+                    row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash,
+                               continuation_method='trace_cuff_edge')
                 terminal_path=out/'atlas-continuations'/previous/'terminal-slot.json'
                 terminal_path.parent.mkdir(parents=True)
                 atlas.write(terminal_path,old_slot)
@@ -241,6 +244,9 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_orbit_dress_over_head']=True
                 if profile.get('straight_rear'):
                     source['source_straight_rear']=True
+                if profile.get('straight_rear_track_line'):
+                    source.update(source_straight_rear_track_line=True,
+                                  source_straight_rear_axis_reference=atlas.branches.R0_STRAIGHT_REAR_AXIS_REFERENCE)
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -265,6 +271,8 @@ class ApproachRestartTests(unittest.TestCase):
                 data=dict(completed=completed)
                 request=dict(after_run=previous,run_id=target,source=relative,r0_crown_lead=True,
                              r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True)
+                if profile.get('retry'):
+                    request.update(retry=True,method=row['continuation_method'])
                 with patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read), \
                      patch.object(atlas.terminal,'archive_record',return_value=old_slot):
                     staged=atlas.stage_independent_lane(data,row,request)
@@ -278,10 +286,18 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_reconstruct_r0_lower'),profile.get('reconstruct_r0_lower'))
                     self.assertEqual(staged.get('source_orbit_dress_over_head'),profile.get('orbit_dress_over_head'))
                     self.assertEqual(staged.get('source_straight_rear'),profile.get('straight_rear'))
+                    self.assertEqual(staged.get('source_straight_rear_track_line'),profile.get('straight_rear_track_line'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
                     self.assertEqual(staged.get('source_orbit_speed_scale'),profile.get('orbit_speed_scale'))
                     self.assertEqual(staged['display_step_offset'],0)
+                    if profile.get('retry'):
+                        self.assertEqual(staged['branch_round'],branch_round)
+                        self.assertEqual(staged['attempt'],row['attempt']+1)
+                        completed[0]['source_slot_sha256']='e'*64
+                        with self.assertRaisesRegex(ValueError,'original approved start slot'):
+                            atlas.stage_independent_lane(data,row,request)
+                        completed[0]['source_slot_sha256']=source_hash
                     if periodic and donor!=previous:
                         completed[-1]['step']=step-1
                         with self.assertRaisesRegex(ValueError,'verified donor closed before'):
@@ -317,6 +333,13 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('straight_rear'):
                         atlas.write(out/relative,dict(source,source_straight_rear=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('straight_rear_track_line'):
+                        atlas.write(out/relative,dict(source,source_straight_rear_track_line=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,dict(source,source_straight_rear_axis_reference=None))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('forward_slacken'):

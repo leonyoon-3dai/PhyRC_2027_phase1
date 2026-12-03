@@ -151,6 +151,14 @@ R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES = {
         periodic_source=True,source_display_step=40,orbit_dress_over_head=True,straight_rear=True,
         slot_sha256='ab907b9a065abe86ca5eb255ff614b30e0bb7aceb6a82efdce0b8aa0de1d0c8f'),
 }
+R0_STRAIGHT_REAR_RETRY_SOURCES = {
+    target.removesuffix('-a01')+'-a02': dict(profile,previous=target,
+        path=profile['path'].removesuffix('-a01.json')+'-a02.json',retry=True,straight_rear_track_line=True)
+    for target,profile in R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES.items()
+}
+R0_STRAIGHT_REAR_AXIS_REFERENCE = dict(
+    path=R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES['atlas-demo0130-a01']['path'],
+    sha256='314d4890a5d413ffbddef051855e5ca32acf3e2e6556251ed4f76d8b3de19049')
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -203,6 +211,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
     **R0_LOWER_AFTER_ORBIT_SOURCES,
     **R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES,
+    **R0_STRAIGHT_REAR_RETRY_SOURCES,
 }
 
 
@@ -272,6 +281,8 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_reconstruct_r0_lower') is True)!=(profile.get('reconstruct_r0_lower') is True)
             or (source.get('source_orbit_dress_over_head') is True)!=(profile.get('orbit_dress_over_head') is True)
             or (source.get('source_straight_rear') is True)!=(profile.get('straight_rear') is True)
+            or (source.get('source_straight_rear_track_line') is True)!=(profile.get('straight_rear_track_line') is True)
+            or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)
             or (source.get('source_orbit_until_feedback') is True)!=(profile.get('orbit_until_feedback') is True)
             or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')

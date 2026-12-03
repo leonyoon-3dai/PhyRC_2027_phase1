@@ -16,6 +16,7 @@ from participant.ops.atlas_recorded_terminal import CONTINUITY_DIR, matches_nati
 DIRECTORY = Path('atlas-branches/review-slots')
 RUN = re.compile(r'atlas-demo([0-9]{4,})-a([0-9]{2,})')
 DESCRIPTOR = re.compile(r'(atlas-demo[0-9]{4,}-a[0-9]{2,})-step-([0-9]{6,})-for-([0-9]{4,}-a[0-9]{2,})\.json')
+STRAIGHT_AFTER_LOWER_SOURCES = campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES | campaign.R0_STRAIGHT_REAR_RETRY_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
                          'r0_continue_with_retreat'),
@@ -58,7 +59,7 @@ ONE_ANCHOR_HANDOFFS = {
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_ORBIT_UNTIL_FEEDBACK_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R0_LOWER_AFTER_ORBIT_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_LOWER_AFTER_ORBIT_SOURCES[profile['donor']]['path']),
-               'r0_approach_and_lower') for target,profile in campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES.items()},
+               'r0_approach_and_lower') for target,profile in STRAIGHT_AFTER_LOWER_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -124,7 +125,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     forward_slacken = (campaign.R0_FORWARD_SLACKEN_RIGHT_SOURCE
                        if target_run==campaign.R0_FORWARD_SLACKEN_RIGHT_RUN else None)
     lower_after_orbit = campaign.R0_LOWER_AFTER_ORBIT_SOURCES.get(target_run)
-    straight_after_lower = campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES.get(target_run)
+    straight_after_lower = STRAIGHT_AFTER_LOWER_SOURCES.get(target_run)
     descent_boundary = descent_orbit or straight_after_lower
     orbit_boundary = retraction or straight_rear or lower_after_orbit
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
@@ -424,6 +425,22 @@ def _evidence(out, donor_run, step, target_run, lane):
         data['source_continuous_r0_retract']=True
     if straight_rear or straight_after_lower:
         data.update(source_straight_rear=True,source_orbit_dress_over_head=True)
+    if straight_after_lower and straight_after_lower.get('straight_rear_track_line'):
+        axis_reference=campaign.R0_STRAIGHT_REAR_AXIS_REFERENCE
+        reference_path=out/axis_reference['path']
+        if sha256(reference_path)!=axis_reference['sha256']:
+            raise ValueError('The approved public rear-axis reference has changed')
+        reference=sources.read_source(reference_path)['source_r0_rear_geometry']
+        rear_axis=np.subtract(reference['rear_world_xy'],reference['center_world_xy'])
+        geometry=data['source_r0_rear_geometry']
+        center=geometry['center_world_xy']
+        lane_radius=np.linalg.norm(np.subtract(geometry['rear_world_xy'],center))
+        axis_length=np.linalg.norm(rear_axis)
+        if not np.isfinite([axis_length,lane_radius]).all() or min(axis_length,lane_radius)<=0.:
+            raise ValueError('The approved public rear-axis geometry is degenerate')
+        corrected_rear=np.add(center,rear_axis*(lane_radius/axis_length)).tolist()
+        data.update(source_straight_rear_track_line=True,source_straight_rear_axis_reference=axis_reference,
+                    source_r0_rear_geometry=dict(center_world_xy=center,rear_world_xy=corrected_rear))
     if lower_after_orbit:
         data.update(source_continuous_r0_lower=True,source_orbit_dress_over_head=True)
     if forward_slacken:
