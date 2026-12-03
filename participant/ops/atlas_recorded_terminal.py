@@ -16,6 +16,7 @@ from participant.ops import atlas_branch_source as sources, atlas_restore_practi
 from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R0_CONTINUOUS_LOWER_PAIR, R0_FASTER_ORBIT_PAIR,
                                                    R0_FORWARD_SLACKEN_RUN, R0_FORWARD_SLACKEN_SOURCE,
                                                    R0_LOWER_PAIR, R0_LOWER_RETRY, R0_LOWER_RETRY_RUN,
+                                                   R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
                                                    REAR_ORBIT_PHASE)
 
@@ -241,7 +242,8 @@ FINAL_HANDOFFS = {
                  Path(AUTONOMOUS_GUIDANCE_STARTS[profile['donor']]['path']), profile['step'])
         for target,profile in (R0_LOWER_PAIR | {R0_LOWER_RETRY_RUN: R0_LOWER_RETRY} | R0_CONTINUOUS_LOWER_PAIR
                                | {R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE} | R0_RESUMED_ORBIT_SOURCES
-                               | R0_FASTER_ORBIT_PAIR | {R0_FORWARD_SLACKEN_RUN: R0_FORWARD_SLACKEN_SOURCE}).items()
+                               | R0_FASTER_ORBIT_PAIR | {R0_FORWARD_SLACKEN_RUN:R0_FORWARD_SLACKEN_SOURCE}
+                               | R0_ORBIT_UNTIL_FEEDBACK_SOURCES).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1151,15 +1153,45 @@ def pending_forward_slacken_boundary(report, actions, episode):
                 source_terminal_action_unsettled=True)
 
 
-def prior_retraction_orbit_motion(out, source):
-    """Recover the exact last qualified clockwise mode pinned to the retraction source."""
+def pending_orbit_after_forward_boundary(report, actions, episode):
+    """Require the final native forward pulse and its retained-anchor review."""
+    from participant.ops import atlas_branch
+
+    profile=next(source for source in R0_ORBIT_UNTIL_FEEDBACK_SOURCES.values() if source['donor']==report['run_id'])
+    step=profile['step']
+    slot,=report['review_slots']
+    item=actions[-1]
+    review=item.get('independent_review') or {}
+    expected=np.zeros((2,9),dtype=np.float32)
+    expected[0,0]=.035
+    if (slot.get('step')!=step or slot.get('slot_sha256')!=profile['slot_sha256']
+            or item.get('review_slot')!=slot or report.get('last_review')!=review
+            or item.get('phase')!='r0_forward_slacken'
+            or (item.get('start_step'),item.get('action_end_step'),item.get('settled_step'))!=(step-4,step-2,step)
+            or not np.array_equal(np.asarray(item.get('applied_action'),dtype=np.float32),expected)
+            or not matches_native_settle(episode,item,step-4,step-2,step,expected_grips=(True,False))
+            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or review.get('review_span')!=[0,step] or review.get('settled_step')!=step
+            or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
+            or review.get('route') not in ('clear','unclear') or review.get('contact_issue') not in ('stable','uncertain')
+            or not {'overview','robot_0_wrist'}<=set(review.get('views',()))):
+        raise ValueError('Clockwise overhead continuation requires the exact settled forward terminal with the original R0 grip')
+    atlas_branch.review_slot_members(practice.OUT,report['run_id'],report['source_group'],slot)
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
+                display_step_offset=0,source_display_step=step,source_guidance_phase=REAR_ORBIT_PHASE,
+                source_last_reviewed_step=step,source_orbit_dress_over_head=True,source_orbit_speed_scale=1.10,
+                source_orbit_until_feedback=True)
+
+
+def prior_alternate_orbit_motion(out, source, *, step=None):
+    """Read the qualified clockwise mode from a pinned action history."""
     actions_path=out/'atlas-continuations'/source['source_run']/'actions.json'
     if sha256(actions_path)!=source['source_actions_sha256']:
         raise ValueError('The previous clockwise action history changed')
-    step=source['source_step']
+    step=source['source_step'] if step is None else step
     actions=[item for item in practice.read(actions_path) if item.get('settled_step')==step and 'applied_action' in item]
     if len(actions)!=1:
-        raise ValueError('Missing the previous clockwise boundary at the retraction start')
+        raise ValueError('Missing the previous qualified clockwise boundary')
     item=actions[0]
     motion=item.get('measured_motion') or {}
     action=np.asarray(item.get('applied_action'))
@@ -1278,6 +1310,7 @@ def _continuity_evidence(out,run,*,selection=None):
     faster_orbit=R0_FASTER_ORBIT_PAIR.get(final_target)
     resumed_orbit=R0_RESUMED_ORBIT_SOURCES.get(final_target)
     forward_slacken=final_target==R0_FORWARD_SLACKEN_RUN
+    orbit_after_forward=R0_ORBIT_UNTIL_FEEDBACK_SOURCES.get(final_target)
     rear_orbit_after_lower=final_target==R0_REAR_ORBIT_RUN
     native_lower=continuous_lower and not continuous_lower.get('reconstruct_r0_lower')
     hem_lower=(R0_LOWER_RETRY if final_target==R0_LOWER_RETRY_RUN else R0_LOWER_PAIR.get(final_target)
@@ -1310,6 +1343,8 @@ def _continuity_evidence(out,run,*,selection=None):
         pending_check,phase,worker,profile=pending_resumed_orbit_boundary,'r0_retract_toward_rear',0,'r0_approach_and_lower'
     elif forward_slacken:
         pending_check,phase,worker,profile=pending_forward_slacken_boundary,REAR_ORBIT_PHASE,0,'r0_approach_and_lower'
+    elif orbit_after_forward:
+        pending_check,phase,worker,profile=pending_orbit_after_forward_boundary,'r0_forward_slacken',0,'r0_approach_and_lower'
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1407,6 +1442,10 @@ def _continuity_evidence(out,run,*,selection=None):
     elif forward_slacken:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Forward tension relief requires the closed left orbit terminal')
+    elif orbit_after_forward:
+        if (not controlled_stop or report.get('source_forward_slacken') is not True
+                or report.get('r0_crown_continue') is not True):
+            raise ValueError('Clockwise overhead continuation requires the closed forward tension relief terminal')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -1514,6 +1553,16 @@ def _continuity_evidence(out,run,*,selection=None):
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=R0_FORWARD_SLACKEN_SOURCE['slot_sha256']):
         raise ValueError('The forward relief source differs from the selected left terminal or its inherited geometry')
+    if orbit_after_forward and (
+            base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get('source_orbit_dress_over_head') is not True or base.get('source_forward_slacken') is not True
+            or not base.get('source_r0_rear_geometry')
+            or base.get('source_guidance_phase')!=REAR_ORBIT_PHASE or report.get('source_guidance_phase')!=REAR_ORBIT_PHASE
+            or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
+            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or (report.get('terminal_slot') or {}).get('sha256')!=orbit_after_forward['slot_sha256']):
+        raise ValueError('Clockwise overhead continuation requires the approved same-lane forward terminal and geometry')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -1526,9 +1575,15 @@ def _continuity_evidence(out,run,*,selection=None):
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
     if resumed_orbit:
         data.update(source_r0_rear_geometry=base['source_r0_rear_geometry'],
-                    source_guidance_motion=prior_retraction_orbit_motion(out,base))
+                    source_guidance_motion=prior_alternate_orbit_motion(out,base))
     if forward_slacken:
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
+    if orbit_after_forward:
+        # Left 119 stopped mid-pulse. Its preceding settled action is the latest qualified orbit motion.
+        prior=base if lane=='left' else sources.read_source(out/base['parent_source'])
+        motion_step=prior['source_step']-2 if lane=='left' else prior['source_step']
+        data.update(source_r0_rear_geometry=base['source_r0_rear_geometry'],
+                    source_guidance_motion=prior_alternate_orbit_motion(out,prior,step=motion_step))
     if pending_wrist:
         if report['plan_hold'].get('frame_sha256')!=data['source_frame_sha256']:
             raise ValueError('Pending wrist terminal differs from the exact held frame')

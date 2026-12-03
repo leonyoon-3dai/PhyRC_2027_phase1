@@ -121,6 +121,16 @@ R0_FORWARD_SLACKEN_RIGHT_SOURCE = dict(lane='right',previous='atlas-demo0122-a01
     slot_sha256='b1e746cf6f6e99b595522f1b4a76dd39a7a88c5560b1ffe05fea96008d50f0b8')
 R0_FORWARD_SLACKEN_SOURCES = {R0_FORWARD_SLACKEN_RUN:R0_FORWARD_SLACKEN_SOURCE,
                               R0_FORWARD_SLACKEN_RIGHT_RUN:R0_FORWARD_SLACKEN_RIGHT_SOURCE}
+R0_ORBIT_UNTIL_FEEDBACK_SOURCES = {
+    'atlas-demo0125-a01': dict(lane='left',previous='atlas-demo0123-a01',donor='atlas-demo0123-a01',step=40,
+        path='atlas-branches/continuity/atlas-demo0123-a01-for-0125-a01.json',phase=REAR_ORBIT_PHASE,
+        source_display_step=40,orbit_dress_over_head=True,orbit_until_feedback=True,orbit_speed_scale=1.10,
+        slot_sha256='3c7d504c741ae345e2e710b3e068a7e2ea97bc4c237b44bbc5b5d0f0c95cf019'),
+    'atlas-demo0126-a01': dict(lane='right',previous='atlas-demo0124-a01',donor='atlas-demo0124-a01',step=40,
+        path='atlas-branches/continuity/atlas-demo0124-a01-for-0126-a01.json',phase=REAR_ORBIT_PHASE,
+        source_display_step=40,orbit_dress_over_head=True,orbit_until_feedback=True,orbit_speed_scale=1.10,
+        slot_sha256='d632f8eb0d8d3f98fb0136e7f466a4c4e8badb01abaad5d8af216d4ac82f4507'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -170,6 +180,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_RESUMED_ORBIT_SOURCES,
     **R0_STRAIGHT_REAR_SOURCES,
     **R0_FORWARD_SLACKEN_SOURCES,
+    **R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
 }
 
 
@@ -240,6 +251,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_orbit_dress_over_head') is True)!=(profile.get('orbit_dress_over_head') is True)
             or (source.get('source_straight_rear') is True)!=(profile.get('straight_rear') is True)
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)
+            or (source.get('source_orbit_until_feedback') is True)!=(profile.get('orbit_until_feedback') is True)
             or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')

@@ -782,6 +782,40 @@ class CrownLeadTests(unittest.TestCase):
         np.testing.assert_allclose(action,previous*1.10,rtol=1e-6)
         self.assertAlmostEqual(np.linalg.norm(action),.055)
 
+    def test_clockwise_orbit_closes_at_settled_operator_feedback(self):
+        flags = dict(r0_crown_lead=True,r0_crown_continue=True,r0_approach_and_lower=True,
+                     r0_autonomous_review=True,display_step_offset=0)
+        geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[0.,.4]}
+        source = dict(flags,source_group='group',source_guidance_phase=neck.GUIDE_ORBIT,
+                      source_r0_rear_geometry=geometry,source_orbit_dress_over_head=True,
+                      source_orbit_until_feedback=True)
+        report = dict(flags,max_transitions=None,review_every_transitions=40,save_review_slots=True,
+                      source_check={'anchor_retained':True,'anchor_robot':0})
+        bases = np.array([[-1.,0.,0.,1.,0.,0.,0.],[1.,0.,0.,1.,0.,0.,0.]])
+        pads = np.array([[.6,0.,1.,1.,0.,0.,0.],[.5,0.,1.,1.,0.,0.,0.]])
+        sim = Mock(observation_step=0)
+
+        def observe():
+            return dict(base_pose_world=bases.copy(),grasp_pose_base=pads,gripper_close_command=[True,False],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(_method,args):
+            bases[0,:2] += .05*args['steps']*np.asarray(args['action'])[0,:2]
+            sim.observation_step += args['steps']
+            return dict(active=True,observation=observe())
+
+        sim.dispatch.side_effect = dispatch
+        actions = []
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),
+              patch.object(atlas_plan_hold,'live_frame_notes',side_effect=[[],[{'observation':'종료'}]])):
+            outcome = neck.run_decisions(Path(tmp),source,Mock(),sim,observe(),report,actions)
+
+        self.assertEqual(outcome,'operator_feedback')
+        self.assertEqual(len(actions),1)
+        self.assertEqual(sim.observation_step,actions[0]['settled_step'])
+        self.assertEqual(report['closure_reason'],'clockwise_orbit_operator_feedback')
+
     def test_straight_rear_command_aligns_world_base_and_pad_motion(self):
         geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[.8,.6]}
         bases = np.array([[1.,.4,0.,math.cos(.3),0.,0.,math.sin(.3)],[1.,-1.,0.,1.,0.,0.,0.]])

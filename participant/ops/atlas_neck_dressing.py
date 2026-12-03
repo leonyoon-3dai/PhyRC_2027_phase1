@@ -1371,13 +1371,16 @@ def _autonomous_guide_action(geometry, obs, phase, turn_sign, *, alternate_orbit
 
 def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_update):
     """Execute bounded, measured motions and invoke the reviewer only at the display cadence."""
-    from participant.ops import atlas_branch, atlas_recorded_terminal
+    from participant.ops import atlas_branch, atlas_plan_hold, atlas_recorded_terminal
 
     offset = report.get('display_step_offset')
     phase = source.get('source_guidance_phase') or source.get('source_r0_resume_phase')
     straight_rear = source.get('source_straight_rear') is True
     over_head = phase == GUIDE_ORBIT and source.get('source_orbit_dress_over_head') is True
     clockwise_orbit = phase == GUIDE_ORBIT and not straight_rear
+    user_closes = source.get('source_orbit_until_feedback') is True
+    if user_closes and not (clockwise_orbit and over_head):
+        raise ValueError('Feedback-controlled closure requires the approved clockwise dressing profile')
     orbit_speed_scale = source.get('source_orbit_speed_scale', 1.)
     if type(orbit_speed_scale) not in (float, int) or orbit_speed_scale not in (1., 1.10) or (
             orbit_speed_scale != 1. and not over_head):
@@ -1429,6 +1432,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         report['source_orbit_speed_scale'] = orbit_speed_scale
     if straight_rear:
         report['source_straight_rear'] = True
+    if user_closes:
+        report['source_orbit_until_feedback'] = True
     if 'source_guidance_motion' in source:
         report['source_guidance_motion'] = source['source_guidance_motion']
     if 'source_r1_parked' in source:
@@ -1445,6 +1450,29 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             practice.write(folder/'actions.json',actions)
         gates.write_report(folder,report,on_update)
 
+    checked_notes, valid_notes = set(), {}
+
+    def feedback_notes():
+        return atlas_plan_hold.live_frame_notes(folder,sim.observation_step,checked=checked_notes,valid=valid_notes)
+
+    def close_on_feedback(note):
+        report.update(closure_reason='clockwise_orbit_operator_feedback',closure_evidence=note['observation'],
+                      operator_plan_feedback=note)
+        publish(save_actions=True)
+        return 'operator_feedback'
+
+    def wait_for_user(cause):
+        if notes := feedback_notes():
+            return close_on_feedback(notes[-1])
+
+        def accept_note():
+            note = report['plan_hold']['operator_feedback'][-1]
+            return dict(outcome='continue',evidence=note['observation'],cue=note)
+
+        reply = atlas_plan_hold.reassessment_hold(folder,report,sim,cause,accept_note,
+                                                 lambda: publish(save_actions=True),operator_only=True)
+        return close_on_feedback(reply['cue'])
+
     def park_view(reason):
         nonlocal view_phase
         view_phase = None
@@ -1453,7 +1481,11 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
 
     while True:
         practice.check_window()
+        if user_closes and (notes := feedback_notes()):
+            return close_on_feedback(notes[-1])
         if atlas_skills.closed_grips(obs) != [True,False]:
+            if user_closes:
+                return wait_for_user('그리퍼 상태가 바뀌어 정착 자세에서 사용자 피드백을 기다립니다.')
             report.update(closure_reason='neck_dressing_gripper_ack_mismatch',closure_evidence=reason)
             publish(save_actions=True)
             return 'lost' if atlas_skills.closed_grips(obs)[:1] != [True] else 'uncertain'
@@ -1543,6 +1575,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             item.update(neutral_steps=count,settled_step=sim.observation_step)
             report['autonomous_neutral_transitions'] += count
         if atlas_skills.closed_grips(moved) != [True,False] or atlas_skills.closed_grips(obs) != [True,False]:
+            if user_closes:
+                return wait_for_user('동작 후 그리퍼 상태가 바뀌어 사용자 피드백을 기다립니다.')
             report.update(closure_reason='neck_dressing_gripper_ack_mismatch',
                           closure_evidence='동작 뒤 R0 닫힘과 R1 열림이 유지되지 않았습니다.')
             publish(save_actions=True)
@@ -1680,7 +1714,7 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                                anchor_robot=0,autonomous=True,**options)
         except (ActorError,TimeoutError,TimeoutExpired) as exc:
             report['last_autonomous_review_error'] = dict(step=review_step,error=str(exc))
-            phase = GUIDE_SETTLE if straight_rear else GUIDE_ORBIT if clockwise_orbit else GUIDE_RETRACT
+            phase = GUIDE_SETTLE if straight_rear or user_closes else GUIDE_ORBIT if clockwise_orbit else GUIDE_RETRACT
             orbit_alternate = clockwise_orbit
             reason = '독립 판독 응답을 받지 못해 현재 공개 자세에서 더 작은 바깥·뒤쪽 동작을 확인합니다.'
             if fixed_base_arm:
@@ -1695,12 +1729,16 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 if view_phase and view_state['last_reviewed_view'] in ('grip_and_cloth','obstructed'):
                     park_view(evidence['evidence'])
             if evidence['source_anchor_lost'] or evidence['contact_issue']=='unsafe' or evidence['route']=='blocked':
+                if user_closes:
+                    return wait_for_user(evidence['evidence'])
                 report.update(closure_reason='neck_dressing_review_hazard',closure_evidence=evidence['evidence'])
                 publish(save_actions=True)
                 return 'lost' if evidence['source_anchor_lost'] else 'uncertain'
             supported_route = evidence['anchor_retained'] and evidence['route']=='clear'
             if (over_head and supported_route and evidence.get('overhead_step')=='head_through'
                     and evidence.get('working_landmark') in ('neck_through','shoulders')):
+                if user_closes:
+                    return wait_for_user(evidence['evidence'])
                 report.update(closure_reason='neck_through_visual',closure_evidence=evidence['evidence'])
                 publish(save_actions=True)
                 return 'neck_through_visual'
