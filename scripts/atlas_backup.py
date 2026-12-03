@@ -81,6 +81,7 @@ CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:0
                                r'0146-a01-for-0148-a01|0147-a01-for-0149-a01|'
                                r'0148-a01-for-0150-a0[12]|0149-a01-for-0151-a0[12]|'
                                r'0156-a01-for-0158-a01|'
+                               r'0157-a01-for-0159-a01|0160-a01-for-0162-a01|'
                                r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
 PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
@@ -168,7 +169,9 @@ TERMINAL_SELECTIONS = ('output/atlas-continuations/atlas-demo0050-a01/operator-s
                        'output/atlas-continuations/atlas-demo0149-a01/operator-select-terminal-0151-a01.json',
                        'output/atlas-continuations/atlas-demo0148-a01/operator-select-terminal-0150-a02.json',
                        'output/atlas-continuations/atlas-demo0149-a01/operator-select-terminal-0151-a02.json',
-                       'output/atlas-continuations/atlas-demo0156-a01/operator-select-terminal-0158-a01.json')
+                       'output/atlas-continuations/atlas-demo0156-a01/operator-select-terminal-0158-a01.json',
+                       'output/atlas-continuations/atlas-demo0157-a01/operator-select-terminal-0159-a01.json',
+                       'output/atlas-continuations/atlas-demo0160-a01/operator-select-terminal-0162-a01.json')
 ORBIT_SOURCE_97 = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json'
 ORBIT_REUSED_START = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'
 OPERATOR_REVIEW_96 = 'output/atlas-continuations/atlas-demo0096-a01/operator-review-000040.json'
@@ -178,7 +181,7 @@ VERIFIED_APPROACH_MANIFEST = f'{VERIFIED_APPROACH_DIR}/manifest.json'
 VERIFIED_APPROACH_FILES = (VERIFIED_APPROACH_MANIFEST,*(f'{VERIFIED_APPROACH_DIR}/{name}' for name in VERIFIED_APPROACH_PAYLOAD))
 VERIFIED_APPROACH_REPORT = 'output/atlas-continuations/atlas-demo0095-a01/report.json'
 ZERO_TERMINAL_ROLLOUTS = tuple(f'output/atlas-continuations/{run}/rollout'
-                               for run in ('atlas-demo0053-a01','atlas-demo0054-a01'))
+                               for run in ('atlas-demo0053-a01','atlas-demo0054-a01','atlas-demo0160-a01'))
 ZERO_TERMINAL_EVIDENCE = {'source_observation':'slot_reset/after_settle.npz','source_protocol':'operator.jsonl',
                           'source_capture':'capture.json','source_metadata':'run_metadata.json'}
 ZERO_TERMINAL_EXTRAS = tuple(f'{rollout}/{ZERO_TERMINAL_EVIDENCE[k]}' for rollout in ZERO_TERMINAL_ROLLOUTS

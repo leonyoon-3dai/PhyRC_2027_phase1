@@ -1,7 +1,9 @@
 import json
 import math
+from concurrent.futures import Future
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -33,6 +35,109 @@ def crown_plan(purpose, steps=2):
         decision['collar_followed'] = False
         decision['action']['robot_1'].update(gripper=-1., base_forward=.06)
     return decision
+
+
+class ContinuousR1ExtensionTests(unittest.TestCase):
+    def run_extension(self, mode):
+        sim = Mock(observation_step=0)
+        source = dict(source_r1_continuous_arm_extension=True,source_group='test')
+        report,actions,slots,reviews = {},[],[],[]
+        moved_past_review = Event()
+        extension = .516 if mode=='limit' else 0.
+        target = extension
+        base_x = 1.
+
+        def observation():
+            joints = np.zeros((2,13))
+            joints[1,4:8] = extension/4
+            control = np.zeros((2,9))
+            control[1,1] = target
+            return dict(joint_position=joints,controller_target=control,gripper_close_command=[True,False],
+                        base_pose_world=[[-1,0,0,1,0,0,0],[base_x,0,0,1,0,0,0]],
+                        grasp_pose_base=[[.2,0,1,1,0,0,0],[.2+extension,0,1,1,0,0,0]],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(method,arguments):
+            nonlocal extension,target,base_x
+            self.assertEqual(method,'act')
+            command = np.asarray(arguments['action'])
+            if np.any(command):
+                self.assertEqual(np.argwhere(command).tolist(),[[1,4]])
+                self.assertGreater(command[1,4],0.)
+                target = min(.52,target+.0066)
+                if mode!='stall':
+                    extension = target
+                    base_x += .0008
+            sim.observation_step += arguments['steps']
+            if sim.observation_step>=44:
+                moved_past_review.set()
+            return dict(active=True,observation=observation())
+
+        def review(_folder,_phase,_boundary,step,_item):
+            continued = moved_past_review.wait(1.) if mode=='feedback' and step==40 else None
+            reviews.append((step,continued))
+            return dict(settled_step=step,source_anchor_lost=False,verified_obstruction=mode=='obstruction',
+                        contact='obstruction' if mode=='obstruction' else 'unclear',evidence='grounded visual review')
+
+        class ImmediateReview:
+            def shutdown(self,*,wait,cancel_futures):
+                if mode=='pending_stop':
+                    self_test.assertFalse(wait)
+                    self_test.assertTrue(cancel_futures)
+
+            def submit(self,action,*args):
+                future = Future()
+                if mode=='pending_stop':
+                    if args[3]==40:
+                        future.set_running_or_notify_cancel()
+                else:
+                    future.set_result(action(*args))
+                return future
+
+        self_test = self
+        fake_review = mode in ('obstruction','pending_stop')
+        model_pool = ImmediateReview if fake_review else neck.ThreadPoolExecutor
+        stop_step = {'feedback':84,'pending_stop':124}.get(mode)
+        sim.dispatch.side_effect = dispatch
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),patch.object(neck,'_review_r1_extension',side_effect=review),
+              patch.object(neck,'ThreadPoolExecutor',side_effect=lambda **opts: model_pool(**({} if fake_review else opts))),
+              patch.object(atlas_branch,'capture_review_slot',side_effect=lambda _,__,step,*args: slots.append(step) or {'step':step}),
+              patch.object(atlas_plan_hold,'live_frame_notes',side_effect=lambda _folder,step,**k:
+                           [{'observation':'stop'}] if step==stop_step else [])):
+            status = neck._run_r1_continuous_arm_extension(Path(tmp),source,sim,observation(),report,actions,None)
+        return status,report,actions,slots,reviews
+
+    def test_extends_through_unclear_background_review_and_normal_base_creep_until_feedback(self):
+        status,report,actions,slots,reviews = self.run_extension('feedback')
+        self.assertEqual(status,'operator_feedback')
+        self.assertEqual(slots,[40,80])
+        self.assertIn((40,True),reviews)
+        self.assertEqual(len(actions),21)
+        self.assertGreater(report['last_r1_extension_motion']['r1_base_offset_mm'],10.)
+        self.assertAlmostEqual(report['r1_extension_mm'],138.6)
+
+    def test_stops_for_grounded_obstruction_not_for_an_unclear_view(self):
+        status,report,actions,slots,_ = self.run_extension('obstruction')
+        self.assertEqual(status,'uncertain')
+        self.assertTrue(report['closure_reason'].endswith('_obstruction'))
+        self.assertEqual(slots,[40])
+        self.assertEqual(len(actions),10)
+
+    def test_operator_stop_does_not_wait_for_running_or_queued_review(self):
+        status,_report,actions,slots,_ = self.run_extension('pending_stop')
+        self.assertEqual(status,'operator_feedback')
+        self.assertEqual(slots,[40,80,120])
+        self.assertEqual([item['review_status'] for item in actions if 'review_slot' in item],
+                         ['in_progress_at_stop','cancelled_after_stop','cancelled_after_stop'])
+
+    def test_rotates_no_joints_and_distinguishes_native_stop_from_stall(self):
+        for case,status,cause in (('limit','completed','physical_limit'),('stall','uncertain','motion_unverified')):
+            with self.subTest(case=case):
+                actual,report,actions,_,_ = self.run_extension(case)
+                self.assertEqual(actual,status)
+                self.assertTrue(report['closure_reason'].endswith(cause))
+                self.assertEqual(len(actions),1)
 
 
 class VerticalYellowGraspTests(unittest.TestCase):

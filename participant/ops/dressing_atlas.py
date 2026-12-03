@@ -363,6 +363,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     same_source=retry and r0_rear_guide
     guided_retry=bool(guided and guided.get('retry'))
     zero_motion_retry=bool(guided and guided.get('zero_motion_retry'))
+    zero_motion_terminal=bool(guided and guided.get('zero_motion_terminal'))
+    expected_donor_qc=not zero_motion_terminal
     donor = previous
     reused_start = None
     operator_lower_retry = target_id == branches.R0_LOWER_RETRY_RUN
@@ -381,7 +383,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     elif guided:
         if (retry!=guided_retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
                 or previous.get('r0_autonomous_review') is not True
-                or not zero_motion_retry and previous.get('qc') is not True
+                or not zero_motion_retry and previous.get('qc') is not expected_donor_qc
                 or not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
             raise ValueError('Guided motion requires its prior lane to close at a validated native terminal')
         if guided_retry and (recheck or automatic or request.get('method')!=previous.get('continuation_method')
@@ -390,7 +392,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             raise ValueError('Guided retry requires the original approved start slot and continuation method')
         terminal_slot=terminal.archive_record(OUT,previous)
         if (not terminal_slot or not terminal_slot['saved']
-                or (terminal_slot['step']!=0 if zero_motion_retry else terminal_slot['step']<=0)):
+                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal else terminal_slot['step']<=0)):
             raise ValueError('Guided motion requires its approved saved terminal for the preceding lane run')
         if zero_motion_retry:
             retry_report_hash=validate_r1_clockwise_yaw_start_retry(previous,guided)
@@ -448,7 +450,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                 raise ValueError(f'G5 continuation requires the preceding same-lane {source_boundary}-transition review slot')
         if (r0_wrist_probe or r0_arm_lower or r0_approach_and_lower) and not (guided and source.get('periodic_source')):
             slot=donor.get('terminal_slot') or {}
-            if (donor.get('qc') is not True or slot.get('saved') is not True or not slot.get('sha256')
+            if (donor.get('qc') is not expected_donor_qc or slot.get('saved') is not True or not slot.get('sha256')
                     or source.get('source_run')!=donor['run_id'] or source.get('periodic_source') is True
                     or not source.get('terminal_record') or source.get('slot_sha256')!=slot['sha256']
                     or not donor.get('step')==slot.get('step')==source.get('source_step')==source.get('slot_observation_step')):
@@ -623,6 +625,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_vertical_yellow_grasp'] = selection['source_r1_vertical_yellow_grasp'] = True
         if guided.get('r1_straight_cloth_grasp'):
             child['source_r1_straight_cloth_grasp'] = selection['source_r1_straight_cloth_grasp'] = True
+        if guided.get('r1_continuous_arm_extension'):
+            child['source_r1_continuous_arm_extension'] = selection['source_r1_continuous_arm_extension'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -886,8 +890,13 @@ def request_r1_straight_cloth_grasp():
                              'Restore the exact selected pose with R0 holding its cloth and the R1 jaws open. Keep both bases and the R1 wrist and lift fixed. Telescope R1 forward along its existing axis and close only when the garment is verified inside its open jaw gap.')
 
 
+def request_r1_continuous_arm_extension():
+    request_live_guided_runs(branches.R1_CONTINUOUS_ARM_EXTENSION_SOURCES,
+                             'Restore the exact terminal poses. Preserve the R0 hold and the open R1 jaws. Keep both chassis, the R1 wrist and lift still. Continue to extend only the R1 arm along its current axis until operator feedback.')
+
+
 def request_live_guided_runs(profiles, guidance):
-    from participant.ops.atlas_recorded_terminal import select_final_terminal
+    from participant.ops.atlas_recorded_terminal import select_final_terminal, select_zero_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
 
     data=read(LEDGER)
@@ -911,11 +920,14 @@ def request_live_guided_runs(profiles, guidance):
         source=OUT/profile['path']
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
+            or profile.get('r1_continuous_arm_extension')
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
                                                   or profile.get('r1_vertical_yellow_grasp')))
         if not reuse_frozen and profile.get('periodic_source'):
             source=freeze_periodic_source(OUT,profile['donor'],profile['step'],target)
+        elif not reuse_frozen and profile.get('zero_motion_terminal'):
+            source=select_zero_terminal(target)
         elif not reuse_frozen:
             source=select_final_terminal(target)
         request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
@@ -1365,6 +1377,8 @@ def project_continuation(row):
                     info['plan']=('두 차체와 R1 손목·높이 고정 · R1 팔 전진 · 천이 집게 사이에 들어오면 파지 확인'
                                   if row.get('source_r1_straight_cloth_grasp') else
                                   '두 차체 고정 · R0 파지 유지 · R1 집게를 위아래로 돌리고 팔을 뻗어 정면 영상의 왼쪽 노란 V넥 가장자리 파지')
+                elif row.get('source_guidance_phase')==branches.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
+                    info['plan']='두 차체와 R1 손목·높이 고정 · R0 파지 유지 · 열린 R1 팔 전진 · 피드백까지 진행'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
                     info['plan']='R0 고정 · 열린 R1을 착용자 왼쪽으로 이동 · 왼손목 옆 파란 옷 가장자리 확인'
                     if row.get('source_r1_blue_sleeve_side_view'):
@@ -1420,7 +1434,7 @@ def project_continuation(row):
         if notice:
             info['reason'] = notice
         if row['status'] == 'waiting_peer' and (state.get('closure_reason') or '').startswith(
-                ('r1_clockwise_yaw_', 'r1_gripper_forward_', 'r1_vertical_yellow_grasp_')):
+                ('r1_clockwise_yaw_', 'r1_gripper_forward_', 'r1_vertical_yellow_grasp_', 'r1_continuous_arm_extension_')):
             info['status'] = 'goal_reached' if state['closure_reason']=='r1_vertical_yellow_grasp_verified' else 'closed'
     return public_branch_row(info)
 
@@ -1433,6 +1447,8 @@ def continuation_notice(folder, state):
         return state.get('closure_evidence') or 'R1 그리퍼 방향 이동 중단 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_vertical_yellow_grasp_'):
         return state.get('closure_evidence') or 'R1 노란 V넥 파지 시도 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_continuous_arm_extension_'):
+        return state.get('closure_evidence') or 'R1 팔 전진 시연 종료 · 종료 자세 기록'
     if reason=='operator_transition_limit':
         return '시연 최대 전이 수 도달 · 정착 자세에서 시연 종료'
     if reason in ('gripper_alignment_no_safe_path', 'gripper_alignment_declined',
@@ -2178,6 +2194,8 @@ def main():
                            help='Stage right Atlas 158 for continuous clockwise R1 base rotation from the exact Atlas 156 terminal')
     migration.add_argument('--stage-r1-straight-cloth-grasp', action='store_true',
                            help='Stage right Atlas 160 for direct R1 extension and cloth grasp from the exact Atlas 158 review slot')
+    migration.add_argument('--stage-r1-continuous-arm-extension', action='store_true',
+                           help='Stage Atlas 159/162 for continuous open R1 arm extension from the exact prior terminals')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2409,6 +2427,13 @@ def main():
             parser.error(str(exc) or 'The exact R1 clockwise review slot for the direct cloth grasp is missing')
         print('Right Atlas 160 staged from the exact Atlas 158 step 40 review slot.')
         return
+    if args.stage_r1_continuous_arm_extension:
+        try:
+            request_r1_continuous_arm_extension()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact open R1 extension starting poses are missing')
+        print('Atlas 159/162 staged from the exact Atlas 157 step 164 and Atlas 160 step zero terminal poses.')
+        return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
         if not (DRAIN.is_file() or (ATLAS / 'defer-launch').is_file()):
@@ -2545,6 +2570,7 @@ def main():
                     or report.get('source_straight_rear_speed_scale') == 1.10
                     or report.get('source_r1_outward_until_feedback') is True
                     or report.get('source_r1_vertical_yellow_grasp') is True
+                    or report.get('source_r1_continuous_arm_extension') is True
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
                                           branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):

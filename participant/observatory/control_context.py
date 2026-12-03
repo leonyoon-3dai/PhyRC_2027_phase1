@@ -41,6 +41,7 @@ R1_CLOCKWISE_YAW_GOAL = 'R0 파지와 R1의 열린 집게를 유지하면서 R1 
 R1_GRIPPER_FORWARD_GOAL = 'R0 파지를 유지하면서 R1 베이스를 열린 그리퍼가 향하는 정면 방향으로 이동합니다.'
 R1_VERTICAL_YELLOW_GOAL = 'R0가 기존 파지를 유지하는 동안 R1이 그리퍼를 위아래로 정렬하고 팔을 뻗어 노란 V자 왼쪽 가장자리를 잡습니다.'
 R1_STRAIGHT_CLOTH_GOAL = 'R0의 파지를 유지하며 R1 팔을 정면으로 뻗고, 앞의 옷감이 열린 패드 사이에 들어오면 잡습니다.'
+R1_CONTINUOUS_ARM_GOAL = 'R0의 파지와 R1의 열린 집게를 유지하며 피드백이 올 때까지 R1 팔을 계속 뻗습니다.'
 FIXED_BASE_FIRST_AXES = {'arm_extension': '팔을 뻗거나 수축하는 축을 먼저 확인합니다.',
                          'wrist_yaw': '손목 좌우 회전 축을 먼저 확인합니다.'}
 NECK_PHASE = {
@@ -73,6 +74,7 @@ NECK_PHASE = {
     'r1_vertical_yellow_extend': '노란 V자 왼쪽 가장자리 쪽으로 열린 그리퍼 내밀기',
     'r1_vertical_yellow_close': '노란 가장자리를 위아래 패드 사이에서 닫기',
     'r1_vertical_yellow_verify': '같은 노란 가장자리가 두 패드 사이에 잡혔는지 확인하기',
+    'r1_continuous_arm_extension': '열린 집게 자세로 팔을 계속 뻗기',
     'r1_hem_approach': 'R0 파지를 유지하고 R1 집게를 파란 옷단의 파지점으로 이동하기',
     'r1_hem_close': '파란 옷단이 R1 패드 사이에 있는지 보고 집게 닫기',
     'r1_hem_verify': 'R1에 잡힌 파란 옷단이 정착 뒤에도 유지되는지 확인하기',
@@ -119,6 +121,7 @@ MOTION_STATUS = {
     'r1_vertical_yellow_extend': ('R1 팔 접근 중', '열린 그리퍼를 유지한 채 노란 가장자리로 접근합니다.'),
     'r1_vertical_yellow_close': ('R1 그리퍼 닫는 중', '위아래 패드 사이에 들어온 노란 가장자리를 잡습니다.'),
     'r1_vertical_yellow_verify': ('R1 파지 확인 중', 'R0 파지와 R1에 잡힌 노란 가장자리를 확인합니다.'),
+    'r1_continuous_arm_extension': ('R1 팔 연장 중', 'R0가 천을 잡고 있는 동안 R1 팔을 앞으로 조금씩 뻗습니다.'),
 }
 STAGE_STATUS = {
     'loading_source': '출발 자세 복원 중',
@@ -222,6 +225,8 @@ def lane_context(out, lane, approval=None):
     vertical_yellow = (phase or '').startswith('r1_vertical_yellow_') or lane.get('source_r1_vertical_yellow_grasp') is True
     straight_cloth = (report.get('source_r1_straight_cloth_grasp') is True
                       or lane.get('source_r1_straight_cloth_grasp') is True)
+    continuous_extension = (phase == 'r1_continuous_arm_extension'
+                            or lane.get('source_r1_continuous_arm_extension') is True)
     review = report.get('last_review') or report.get('source_check') or {}
     target = '다음 당김 방향 확인 전'
     if activity == 'waiting_plan_review':
@@ -241,7 +246,8 @@ def lane_context(out, lane, approval=None):
             target = ' / '.join(moves)
     reason = PHASE.get(activity)
     if activity == 'source_review':
-        if vertical_yellow or gripper_forward or phase == 'r1_clockwise_yaw' or lane.get('source_r1_clockwise_yaw'):
+        if (continuous_extension or vertical_yellow or gripper_forward or phase == 'r1_clockwise_yaw'
+                or lane.get('source_r1_clockwise_yaw')):
             reason = '저장 자세를 복원해 R0의 파지와 R1의 열린 집게를 확인 중입니다.'
         elif report.get('r0_crown_continue'):
             reason = '저장 자세를 복원해 R0가 같은 천을 계속 받치는지 확인 중입니다.'
@@ -265,6 +271,8 @@ def lane_context(out, lane, approval=None):
     next_review, transitions_until_review = None, None
     if (activity=='executing_action' or activity=='independent_review' and phase=='r1_hem_verify') and (motion := MOTION_STATUS.get(phase)):
         status_label, current_state = motion
+        if continuous_extension and type(report.get('r1_extension_mm')) in (int,float):
+            current_state = f'출발 자세에서 팔이 {report["r1_extension_mm"]/10:.1f}cm 늘어났습니다.'
         if straight_cloth:
             current_state={'r1_vertical_yellow_extend':'그리퍼 방향을 유지하며 팔만 정면으로 뻗습니다.',
                            'r1_vertical_yellow_close':'열린 패드 사이에 들어온 옷감을 잡습니다.',
@@ -302,7 +310,8 @@ def lane_context(out, lane, approval=None):
         current_state = '종료 자세가 저장됐습니다.' if slot.get('saved') is True else '시연이 종료됐습니다.'
         target, reason = '종료 자세', None
         if (report.get('closure_reason') or '').startswith(('r1_clockwise_yaw_', 'r1_gripper_forward_',
-                                                            'r1_vertical_yellow_grasp_', 'r1_straight_cloth_grasp_')):
+                                                            'r1_vertical_yellow_grasp_', 'r1_straight_cloth_grasp_',
+                                                            'r1_continuous_arm_extension_')):
             reason = report.get('closure_evidence') or lane.get('closure_evidence')
     elif waiting_operator:
         status_label = '다음 지시 필요'
@@ -319,6 +328,7 @@ def lane_context(out, lane, approval=None):
         current_state, reason = '현재 자세에서 다음 검토를 준비하고 있습니다.', None
     lowering = report.get('r0_arm_lower') or report.get('working_phase') in ('r0_arm_lower','r0_arm_lower_check')
     goal = (REAR_ORBIT_VIEW_GOAL if orbit_view
+            else R1_CONTINUOUS_ARM_GOAL if continuous_extension
             else R1_STRAIGHT_CLOTH_GOAL if straight_cloth
             else R1_VERTICAL_YELLOW_GOAL if vertical_yellow
             else R1_GRIPPER_FORWARD_GOAL if gripper_forward

@@ -1,6 +1,7 @@
 """Supported regrasp and V-neck positioning from a reviewed slot."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
@@ -20,6 +21,8 @@ CADENCE = 50
 AUTONOMOUS_CADENCE = 40
 R1_OUTWARD_VIEW_TRAVEL_MM = 25.
 R1_OUTWARD_VIEW_MAX_PULSES = 5
+R1_EXTENSION_SPEED = .055
+R1_EXTENSION_LIMIT_M = .52
 VELOCITY_LIMIT = .12
 GRASP_TEST_LIMIT = .06
 BASE_AXES = named_actions.CHANNELS[:2]
@@ -2494,6 +2497,194 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 break
 
 
+def _review_r1_extension(folder, phase, previous, step, item):
+    from participant.ops import atlas_branch
+
+    fields = dict(support=_enum('retained','lost','unclear'),
+                  contact=_enum('none','obstruction','snag','unclear'),
+                  views=_views(),evidence={'type':'string'})
+    prompt = (f'Compare the two five-camera public panels at transitions {previous} and {step}. R0 holds '
+              'its original fold. R1 only lengthens its arm with an open gripper, unchanged lift and wrist '
+              'settings and no chassis command. Using current geometry and wrist views, report obstruction '
+              'only for directly visible interference with the wearer, chair, other robot or arm mechanism. '
+              'Report snag only for visibly caught, dragged or tensed cloth. While the open pads approach '
+              'fabric, projected overlap, a cropped object, missing depth, or simple proximity do not show '
+              'actual obstruction or lost support. Use unclear when visibility is insufficient. Identify '
+              'actual loss of the original R0 fold only if confirmed in the R0 wrist, and describe the '
+              'visible scene in Korean. No grasp or target identification is needed.')
+    panels = [folder/'frames'/f'{value:06d}.jpg' for value in (previous,step)]
+    result = atlas_branch._fast_visual_call(folder/f'r1-extension-review-{step:06d}',panels,prompt,fields,())
+    proof = dict(result['decision'])
+    views = set(proof['views'])
+    grounded = views<=set(CAMERAS) and bool(proof['evidence'].strip())
+    obstruction = (grounded and proof['contact'] in ('obstruction','snag') and 'robot_1_wrist' in views
+                   and bool(views & GEOMETRY_VIEWS))
+    lost = grounded and proof['support']=='lost' and 'robot_0_wrist' in views
+    return dict(proof,review_kind=phase,settled_step=step,start_step=item['start_step'],
+                action_end_step=item['action_end_step'],review_span=[previous,step],
+                verified_obstruction=bool(obstruction),source_anchor_lost=bool(lost),
+                model=result.get('model'),effort=result.get('effort'))
+
+
+def _run_r1_continuous_arm_extension(folder, source, sim, obs, report, actions, on_update):
+    from participant.ops import atlas_branch, atlas_plan_hold
+    from participant.ops.atlas_r1_hem_regrasp import _r1_joint_values, _world_pad
+
+    if source.get('source_r1_continuous_arm_extension') is not True:
+        raise ValueError('R1 continuous extension requires its approved source configuration')
+    phase = campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE
+    steps = 2
+    neutral = np.zeros((2,9),dtype=np.float32)
+    action = neutral.copy()
+    action[1,4] = R1_EXTENSION_SPEED
+    action = validate_action(action,steps)
+    origin = _r1_joint_values(obs)
+    bases = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)
+    origin_base = bases[1,:3]
+    axis = _rotated_public_vector(bases[1,3:],np.array([1.,0.,0.]))
+    joints_to_keep = [0,2,3,4]
+    fixed_limits = np.array([.007,.05,.05,.05])
+    checked, valid = set(), {}
+    boundary, next_review = 0, AUTONOMOUS_CADENCE
+    report.update(source_r1_continuous_arm_extension=True,source_guidance_phase=phase,working_phase=phase,
+                  working_robot=1,next_review_step=next_review,r1_extension_mm=0.,
+                  autonomous_active_transitions=0,autonomous_neutral_transitions=0)
+
+    def publish():
+        practice.write(folder/'actions.json',actions)
+        gates.write_report(folder,report,on_update)
+
+    def finish(cause,evidence,*,status='uncertain'):
+        report.update(closure_reason=f'{phase}_{cause}',closure_evidence=evidence)
+        publish()
+        return status
+
+    pending = {}
+    deferred = None
+    reviewer = ThreadPoolExecutor(max_workers=2,thread_name_prefix='r1-extension-review')
+
+    def collect_reviews():
+        hazard = None
+        for job,item in tuple(pending.items()):
+            if not job.done():
+                continue
+            del pending[job]
+            try:
+                proof = job.result()
+            except Exception as exc:
+                item['review_error'] = f'{type(exc).__name__}: {exc}'
+                item['review_status'] = 'unavailable'
+                continue
+            item['independent_review'] = proof
+            item['review_status'] = 'completed'
+            if proof['settled_step'] >= report.get('last_review',{}).get('settled_step',-1):
+                report['last_review'] = proof
+            if proof['source_anchor_lost'] or proof['verified_obstruction']:
+                hazard = proof
+        return hazard
+
+    def schedule_review():
+        nonlocal deferred
+        if deferred is not None and len(pending)<2:
+            previous,step,item = deferred
+            deferred = None
+            job = reviewer.submit(_review_r1_extension,folder,phase,previous,step,item.copy())
+            pending[job] = item
+            item['review_status'] = 'running'
+
+    try:
+        try:
+            while True:
+                practice.check_window()
+                start = sim.observation_step
+                notes = atlas_plan_hold.live_frame_notes(folder,start,checked=checked,valid=valid)
+                if notes:
+                    report['operator_plan_feedback'] = notes[-1]
+                    return finish('operator_feedback',notes[-1]['observation'],status='operator_feedback')
+                if proof := collect_reviews():
+                    cause = 'anchor_lost' if proof['source_anchor_lost'] else 'obstruction'
+                    return finish(cause,proof['evidence'])
+                schedule_review()
+                if atlas_skills.closed_grips(obs)!=[True,False]:
+                    return finish('grip_changed','R0 파지 또는 R1 열린 집게 상태가 바뀌었습니다.')
+                control = np.asarray(obs['controller_target'],dtype=float).reshape(2,9)[1,1]
+                if control>=R1_EXTENSION_LIMIT_M-1e-4:
+                    if _r1_joint_values(obs)[1]<R1_EXTENSION_LIMIT_M-.008:
+                        return finish('motion_unverified','팔의 연장 목표는 한계에 도달했으나 실측 위치는 따라가지 못했습니다.')
+                    return finish('physical_limit','R1 팔이 네이티브 최대 연장 목표에 도달했습니다.',status='completed')
+                before = obs
+                item = dict(index=len(actions),start_step=start,phase=phase,operator_authorized=True,model=None,effort=None,
+                            decision=dict(purpose=phase,worker=1,axis='arm_extension',sign=1,steps=steps,
+                                          expected_grips=[True,False]))
+                actions.append(item)
+                report.update(decision_count=len(actions),activity='executing_action')
+                publish()
+                moved,active = _dispatch(sim,action,steps,report,item,settling=False)
+                if not active:
+                    raise RuntimeError('R1 telescope pulse was not acknowledged')
+                obs,active = _dispatch(sim,neutral,gates.SETTLE,report,item,settling=True)
+                if not active:
+                    raise RuntimeError('R1 telescope settling was not acknowledged')
+                report['autonomous_active_transitions'] += steps
+                report['autonomous_neutral_transitions'] += gates.SETTLE
+
+                joints = _r1_joint_values(obs)
+                delta = 1000*(joints[1]-_r1_joint_values(before)[1])
+                pad = 1000*(_world_pad(obs,1)-_world_pad(before,1))
+                forward = float(pad@axis)
+                side = float(np.linalg.norm(pad-forward*axis))
+                base,settled = (np.asarray(frame['base_pose_world'],dtype=float).reshape(2,7) for frame in (before,obs))
+                chassis = 1000*np.linalg.norm(settled[:,:3]-base[:,:3],axis=1)
+                unit = [value[:,3:]/np.linalg.norm(value[:,3:],axis=1,keepdims=True) for value in (base,settled)]
+                rotation = np.degrees(2*np.arccos(np.clip(np.abs(np.sum(unit[0]*unit[1],axis=1)),0.,1.)))
+                joint_drift = np.abs(joints[joints_to_keep]-origin[joints_to_keep])
+                anchor = 1000*float(np.linalg.norm(_world_pad(obs,0)-_world_pad(before,0)))
+                center_drift = 1000*float(np.linalg.norm(settled[1,:3]-origin_base))
+                fixed = (atlas_skills.closed_grips(moved)==atlas_skills.closed_grips(obs)==[True,False]
+                         and np.max(chassis)<5. and np.max(rotation)<.35 and anchor<5.
+                         and np.all(joint_drift<fixed_limits))
+                progress = min(delta,forward)>.20 and side<max(2.5,.5*forward)
+                motion = dict(telescope_delta_mm=round(delta,3),pad_forward_mm=round(forward,3),
+                              pad_cross_mm=round(side,3),r0_pad_drift_mm=round(anchor,3),
+                              chassis_drift_mm=chassis.round(3).tolist(),chassis_rotation_deg=rotation.round(4).tolist(),
+                              r1_fixed_joint_drift=joint_drift.round(6).tolist(),r1_base_offset_mm=round(center_drift,3),
+                              verified_direction=bool(fixed and progress))
+                item['measured_motion'] = report['last_r1_extension_motion'] = motion
+                report.update(r1_extension_mm=round(1000*(joints[1]-origin[1]),3),
+                              r1_telescope_position_mm=round(1000*joints[1],3))
+                step = sim.observation_step
+                if step==next_review:
+                    report['activity'] = 'saving_review_slot'
+                    publish()
+                    slot = atlas_branch.capture_review_slot(folder,sim,step,obs,source['source_group'])
+                    report.setdefault('review_slots',[]).append(slot)
+                    item['review_slot'] = slot
+                    if deferred is not None:
+                        deferred[2]['review_status'] = 'superseded'
+                    deferred = (boundary,step,item)
+                    item['review_status'] = 'queued'
+                    schedule_review()
+                    boundary, next_review = step,step+AUTONOMOUS_CADENCE
+                    report['next_review_step'] = next_review
+                if not fixed:
+                    return finish('fixed_pose_fault','정착 관측에서 집게 상태, R0 파지 자세 또는 고정한 관절을 유지하지 못했습니다.')
+                if not progress:
+                    target = np.asarray(obs['controller_target'],dtype=float).reshape(2,9)[1,1]
+                    if target>=R1_EXTENSION_LIMIT_M-1e-4 and joints[1]>=R1_EXTENSION_LIMIT_M-.008:
+                        return finish('physical_limit','R1 팔의 네이티브 연장 한계에 도달했습니다.',status='completed')
+                    return finish('motion_unverified','전진 명령 뒤 R1 팔과 열린 집게의 실제 전진을 확인하지 못했습니다.')
+                publish()
+        finally:
+            collect_reviews()
+            if deferred is not None:
+                deferred[2]['review_status'] = 'cancelled_after_stop'
+            for job,item in pending.items():
+                item['review_status'] = 'cancelled_after_stop' if job.cancel() else 'in_progress_at_stop'
+            publish()
+    finally:
+        reviewer.shutdown(wait=False,cancel_futures=True)
+
+
 def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on_update):
     from participant.ops import atlas_branch, atlas_plan_hold, atlas_r1_vertical_yellow as skill
     from participant.ops.atlas_r1_hem_regrasp import CLOSE_CAPTURE_STEPS
@@ -3082,6 +3273,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
             return _run_repeated_r0_axis(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase')==campaign.R1_BLUE_EDGE_VIEW_PHASE:
             return _run_r1_blue_edge_view(folder,source,actor,sim,obs,report,actions,on_update)
+        if source.get('source_guidance_phase')==campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
+            return _run_r1_continuous_arm_extension(folder,source,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase')==campaign.R1_VERTICAL_YELLOW_GRASP_PHASE:
             return _run_r1_vertical_yellow(folder,source,actor,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase') in (campaign.BLUE_HEM_REGRASP_PHASE, campaign.LEFT_FRONT_REGRASP_PHASE,
