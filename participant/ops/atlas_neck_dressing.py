@@ -23,6 +23,8 @@ R1_OUTWARD_VIEW_TRAVEL_MM = 25.
 R1_OUTWARD_VIEW_MAX_PULSES = 5
 R1_EXTENSION_SPEED = .055
 R1_EXTENSION_LIMIT_M = .52
+R1_PRE_CLOSE_EXTENSION_SPEED = .070
+R1_PRE_CLOSE_TRANSITIONS = 20
 VELOCITY_LIMIT = .12
 GRASP_TEST_LIMIT = .06
 BASE_AXES = named_actions.CHANNELS[:2]
@@ -2707,12 +2709,15 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
     operator_extend = source.get('source_r1_operator_extend_and_grasp') is True
     operator_yaw = source.get('source_r1_operator_yaw_and_grasp') is True
     operator_close = source.get('source_r1_operator_close') is True
+    operator_extend_before_close = source.get('source_r1_operator_extend_before_close') is True
+    native_close = operator_close or operator_extend_before_close
     operator_decides = operator_extend or operator_yaw
     if ((straight and grasp_at_pose) or (operator_decides and not straight) or (operator_extend and operator_yaw)
-            or (operator_close and (straight or grasp_at_pose or operator_decides))):
+            or (native_close and (straight or grasp_at_pose or operator_decides))
+            or (operator_close and operator_extend_before_close)):
         raise ValueError('R1 capture requires one approved approach or at-pose profile')
-    capture_only = grasp_at_pose or operator_yaw or operator_close
-    hold_r1_joints = straight or grasp_at_pose or operator_close
+    capture_only = grasp_at_pose or operator_yaw or native_close
+    hold_r1_joints = straight or grasp_at_pose or native_close
     skill_options = {'grasp_at_pose':True} if capture_only else {'straight':True} if straight else {}
     geometry = source['source_r0_rear_geometry']
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
@@ -2743,6 +2748,8 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         report['source_r1_operator_yaw_and_grasp'] = True
     if operator_close:
         report['source_r1_operator_close'] = True
+    if operator_extend_before_close:
+        report['source_r1_operator_extend_before_close'] = True
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2825,7 +2832,7 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         start = sim.observation_step
         item = dict(index=len(actions),start_step=start,phase=stage,model=proof.get('model'),effort=proof.get('effort'),
                     decision=dict(plan,worker=1,steps=count))
-        if operator_close and stage==skill.CLOSE:
+        if native_close and stage in (skill.EXTEND,skill.CLOSE):
             item['operator_authorized'] = True
         actions.append(item)
         report.update(decision_count=len(actions),activity='executing_action',working_phase=stage)
@@ -2860,20 +2867,53 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         publish()
         return motion['verified_direction']
 
-    if operator_close:
+    if native_close:
         practice.check_window()
         if result := operator_note():
             return result
         if sim.observation_step!=0 or atlas_skills.closed_grips(obs)!=[True,False] or not skill.vertical(obs):
             return finish('source_posture_unverified','복원한 R0 닫힘과 R1의 열린 위아래 집게 자세가 일치하지 않습니다.')
-        before_close = folder/'frames/000000.jpg'
-        report.update(r1_vertical_yellow_close_step=0,operator_close_before_review=True)
+        if operator_extend_before_close:
+            from participant.ops import atlas_r1_left_arm_view as view
+
+            steps = 2
+            rate = float(scales['ARM_RATE'])
+            if not np.isfinite(rate) or rate<=0.:
+                raise ValueError('The native R1 extension rate must be finite and positive')
+            extension_plan = dict(purpose='operator_extend_before_close',axis='arm_extension',sign=1,
+                                  expected_grips=[True,False])
+            while sim.observation_step<R1_PRE_CLOSE_TRANSITIONS:
+                practice.check_window()
+                if result := operator_note():
+                    return result
+                target = np.asarray(obs['controller_target'],dtype=float).reshape(2,9)[1,1]
+                speed = min(R1_PRE_CLOSE_EXTENSION_SPEED,(R1_EXTENSION_LIMIT_M-target)/(rate*.05*steps))
+                length = speed*rate*.05*steps
+                if not np.isfinite(length) or length<=.0002:
+                    return finish('physical_limit','R1 팔의 남은 네이티브 연장 범위가 부족해 닫기 전에 정지했습니다.')
+                projected = dict(obs,grasp_pose_base=np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7).copy(),
+                                 fingertip_position_base=np.asarray(obs['fingertip_position_base'],dtype=float).reshape(2,2,3).copy())
+                projected['grasp_pose_base'][1,0] += 1.4*length
+                projected['fingertip_position_base'][1,:,0] += 1.4*length
+                if not (view._clear(view._clearance(geometry,obs)) and view._clear(view._clearance(geometry,projected))):
+                    return finish('safety_stop','R1 팔을 더 내밀 때 착용자, 의자 또는 로봇과의 네이티브 여유가 부족합니다.')
+                action = neutral.copy()
+                action[1,named_actions.CHANNELS.index('arm_extension')] = speed
+                if not execute(skill.EXTEND,validate_action(action,steps),steps,extension_plan,{},settle_steps=gates.SETTLE):
+                    return finish('safety_stop','R1 팔의 실제 전진 또는 고정한 자세가 정착 관측에서 확인되지 않아 닫지 않았습니다.')
+            if sim.observation_step!=R1_PRE_CLOSE_TRANSITIONS:
+                raise RuntimeError('The operator R1 closing sequence missed exactly 20 recorded extension transitions')
+        if result := operator_note():
+            return result
+        close_step = sim.observation_step
+        before_close = folder/'frames'/f'{close_step:06d}.jpg'
+        report.update(r1_vertical_yellow_close_step=close_step,operator_close_before_review=True)
         action = neutral.copy()
         action[1,named_actions.CHANNELS.index('gripper')] = 1.
         plan = dict(purpose='operator_direct_close',expected_grips=[True,True],minimum_capture_transitions=CLOSE_CAPTURE_STEPS)
         if not execute(skill.CLOSE,validate_action(action,1),1,plan,{},settle_steps=gates.SETTLE):
             return finish('safety_stop','R1 닫힘 또는 고정한 로봇 자세가 네이티브 정착 관측에서 확인되지 않았습니다.')
-        phase, verify_at = skill.VERIFY,CLOSE_CAPTURE_STEPS
+        phase, verify_at = skill.VERIFY,close_step+CLOSE_CAPTURE_STEPS
 
     if operator_yaw:
         from participant.ops import atlas_r1_operator_yaw_grasp as yaw_grasp
@@ -2906,6 +2946,9 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
             actions[-1]['review_slot'] = slot
             next_review += AUTONOMOUS_CADENCE
             report['next_review_step'] = next_review
+            if operator_extend_before_close and phase==skill.VERIFY and not final_review:
+                actions[-1]['review_deferred_to_capture_step'] = verify_at
+                boundary, periodic = start,False
         if periodic or final_review or (directive is None and phase!=skill.VERIFY):
             settling_grip = phase==skill.VERIFY and not final_review
             try:
@@ -3343,7 +3386,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     initial_anchor_only=(open_orbit and source_check.get('anchor_retained') is True
                          and source_check.get('anchor_robot')==0 and not source_check.get('verified_support'))
     if crown_continue:
-        direct_close_restore = (source.get('source_r1_operator_close') is True
+        direct_close_restore = ((source.get('source_r1_operator_close') is True
+                                 or source.get('source_r1_operator_extend_before_close') is True)
                                 and source_check.get('native_restore_checked') is True
                                 and source_check.get('review_kind')=='operator_close_native_restore')
         if not (crown_lead and source.get('r0_crown_continue') is True and atlas_skills.closed_grips(obs) == [True, False]

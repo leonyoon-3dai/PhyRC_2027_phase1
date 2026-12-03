@@ -671,6 +671,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_operator_yaw_and_grasp'] = selection['source_r1_operator_yaw_and_grasp'] = True
         if guided.get('r1_operator_close'):
             child['source_r1_operator_close'] = selection['source_r1_operator_close'] = True
+        if guided.get('r1_operator_extend_before_close'):
+            child['source_r1_operator_extend_before_close'] = selection['source_r1_operator_extend_before_close'] = True
         if guided.get('r1_continuous_arm_extension'):
             child['source_r1_continuous_arm_extension'] = selection['source_r1_continuous_arm_extension'] = True
         if 'straight_rear_speed_scale' in guided:
@@ -970,6 +972,11 @@ def request_r1_operator_close():
                              'Restore the exact stopped pose. Preserve the R0 hold, both bases and the R1 arm and wrist. Immediately close only the R1 jaws as instructed. After settling, review whether the gripper captured cloth.')
 
 
+def request_r1_operator_extend_then_close():
+    request_live_guided_runs(branches.R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES,
+                             'Restore the exact stopped pose and preserve the R0 hold, both bases and the R1 wrist and lift. Extend only the R1 arm in its prior direction for 20 transitions, then immediately close only the R1 jaws. Review whether the gripper captured cloth after the action settles.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal, select_zero_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -996,7 +1003,7 @@ def request_live_guided_runs(profiles, guidance):
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
             or profile.get('r1_continuous_arm_extension') or profile.get('r1_grasp_at_pose')
-            or profile.get('r1_operator_close')
+            or profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
             or target in branches.R1_OPERATOR_GRASP_CONTINUATION_SOURCES
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
@@ -1462,6 +1469,8 @@ def project_continuation(row):
                         info['plan']='R0 파지 유지 · R1 차체를 시계 방향으로 더 회전한 뒤 파지 확인 · 불확실하면 사용자 결정 대기'
                     if row.get('source_r1_operator_close'):
                         info['plan']='R0 파지와 R1 자세 유지 · 사용자 지시에 따라 R1 집게만 바로 닫고 정착 후 파지 판독'
+                    if row.get('source_r1_operator_extend_before_close'):
+                        info['plan']='R0 파지 유지 · R1 팔을 같은 방향으로 20전이 더 뻗고 곧바로 R1 집게 닫기 · 정착 후 파지 판독'
                 elif row.get('source_guidance_phase')==branches.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
                     info['plan']='두 차체와 R1 손목·높이 고정 · R0 파지 유지 · 열린 R1 팔 전진 · 피드백까지 진행'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
@@ -2293,6 +2302,8 @@ def main():
                            help='Stage Atlas 165/168 from the exact Atlas 163/166 native terminal poses')
     migration.add_argument('--stage-r1-operator-close', action='store_true',
                            help='Stage right Atlas 170 to close only R1 from the exact Atlas 168 terminal')
+    migration.add_argument('--stage-r1-operator-extend-then-close', action='store_true',
+                           help='Stage left Atlas 167 for 20 R1 extension transitions and immediate close from Atlas 165')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2565,6 +2576,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact operator-selected terminal for immediate R1 closing is missing')
         print('Right Atlas 170 staged from the exact Atlas 168 step 4 terminal.')
+        return
+    if args.stage_r1_operator_extend_then_close:
+        try:
+            request_r1_operator_extend_then_close()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact operator-selected left terminal for extension then close is missing')
+        print('Left Atlas 167 staged from the exact Atlas 165 step 12 terminal.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

@@ -397,6 +397,13 @@ R1_OPERATOR_CLOSE_SOURCES = {
         operator_note_id='9d25e39964148643f5c66c9a9dfd4d6d42c458c3789e1470cb6cc92d9462d54b',
         slot_sha256='29b9d003dd890816ad41114fe3c979083d9d1710e162319632aa1118469265ef'),
 }
+R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES = {
+    'atlas-demo0167-a01': dict(lane='left',previous='atlas-demo0165-a01',donor='atlas-demo0165-a01',step=12,
+        path='atlas-branches/continuity/atlas-demo0165-a01-for-0167-a01.json',phase=R1_VERTICAL_YELLOW_GRASP_PHASE,
+        source_display_step=12,r1_vertical_yellow_grasp=True,r1_operator_extend_before_close=True,
+        operator_note_id='e315a29ac4fecbe014a2b306f749fd2c3638efcb4f06e56cd7f0c42ec757a20e',
+        slot_sha256='7c7eaae4f1fcc99106d8b35e6e5b1aa3990550e20b648183467a330cd629a4d5'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -475,6 +482,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_GRASP_AT_POSE_SOURCES,
     **R1_OPERATOR_GRASP_CONTINUATION_SOURCES,
     **R1_OPERATOR_CLOSE_SOURCES,
+    **R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES,
 }
 
 
@@ -559,7 +567,9 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_operator_extend_and_grasp') is True)!=(profile.get('r1_operator_extend_and_grasp') is True)
             or (source.get('source_r1_operator_yaw_and_grasp') is True)!=(profile.get('r1_operator_yaw_and_grasp') is True)
             or (source.get('source_r1_operator_close') is True)!=(profile.get('r1_operator_close') is True)
-            or profile.get('r1_operator_close') and source.get('source_operator_visual_selection')!=profile['operator_note_id']
+            or (source.get('source_r1_operator_extend_before_close') is True)!=(profile.get('r1_operator_extend_before_close') is True)
+            or (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close'))
+            and source.get('source_operator_visual_selection')!=profile['operator_note_id']
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)
             or profile.get('zero_motion_terminal') and source.get('source_capture_qc') is not False

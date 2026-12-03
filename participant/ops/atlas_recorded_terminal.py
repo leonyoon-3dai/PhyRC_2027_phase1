@@ -28,6 +28,7 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R1_GRASP_AT_POSE_SOURCES,
                                                    R1_OPERATOR_GRASP_CONTINUATION_SOURCES,
                                                    R1_OPERATOR_CLOSE_SOURCES,
+                                                   R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES,
                                                    R1_OUTWARD_UNTIL_FEEDBACK_SOURCES, R1_OUTWARD_VIEW_SOURCES,
                                                    R1_VERTICAL_YELLOW_GRASP_PHASE,
                                                    REAR_ORBIT_PHASE)
@@ -266,7 +267,8 @@ FINAL_HANDOFFS = {
                                | R1_CONTINUED_CLOCKWISE_YAW_SOURCES | R1_CLOCKWISE_YAW_START_RETRY_SOURCES
                                | R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
                                | R1_CONTINUOUS_ARM_EXTENSION_SOURCES
-                               | R1_GRASP_AT_POSE_SOURCES | R1_OPERATOR_CLOSE_SOURCES).items() if target not in ZERO_HANDOFFS
+                               | R1_GRASP_AT_POSE_SOURCES | R1_OPERATOR_CLOSE_SOURCES
+                               | R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES).items() if target not in ZERO_HANDOFFS
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1563,10 +1565,8 @@ def pending_r1_grasp_at_pose_boundary(report, actions, episode, *, profile):
                 source_last_reviewed_step=review_step,source_r1_vertical_yellow_grasp=True,source_r1_grasp_at_pose=True)
 
 
-def pending_r1_operator_close_boundary(report, actions, episode, *, profile):
-    """Require the exact operator-selected settled yaw and the original open-jaw pose."""
-    from participant.ops import atlas_r1_left_arm_view as view, atlas_r1_vertical_yellow as skill
-    from participant.ops import atlas_r1_hem_regrasp as hem, atlas_visual_feedback as feedback
+def operator_r1_terminal_selection(report, profile):
+    from participant.ops import atlas_visual_feedback as feedback
 
     step = profile['step']
     folder = practice.OUT/'atlas-continuations'/report['run_id']
@@ -1574,14 +1574,27 @@ def pending_r1_operator_close_boundary(report, actions, episode, *, profile):
     selection = feedback.validate_record(selected)
     note = report.get('operator_plan_feedback') or {}
     hold = report.get('plan_hold') or {}
-    if (len(actions)!=1 or step!=4 or selection.get('run_id')!=report['run_id'] or selection.get('step')!=step
+    if (selection.get('run_id')!=report['run_id'] or selection.get('step')!=step
             or selection.get('phase')!='suffix' or selection.get('id')!=note.get('id')
             or selection.get('observation')!=note.get('observation') or note.get('observation')!=report.get('closure_evidence')
             or selection.get('frame_sha256')!=sha256(folder/'frames'/f'{step:06d}.jpg')
             or selection.get('frame_sha256')!=hold.get('frame_sha256') or hold.get('step')!=step
             or hold.get('status')!='released' or hold.get('outcome')!='continue'
             or (report.get('source_check') or {}).get('anchor_retained') is not True):
-        raise ValueError('The R1 close requires the exact released hold and frame-scoped operator authorization')
+        raise ValueError('The R1 handoff requires the exact released hold and frame-scoped operator authorization')
+    return dict(source_operator_visual_selection=selection['id'],source_operator_visual_selection_sha256=sha256(selected/'record.json'))
+
+
+def pending_r1_operator_close_boundary(report, actions, episode, *, profile):
+    """Require the exact operator-selected settled yaw and the original open-jaw pose."""
+    from participant.ops import atlas_r1_left_arm_view as view, atlas_r1_vertical_yellow as skill
+    from participant.ops import atlas_r1_hem_regrasp as hem
+
+    authorization = operator_r1_terminal_selection(report,profile)
+    step = profile['step']
+    if len(actions)!=1 or step!=4:
+        raise ValueError('The R1 close requires the single native yaw pulse before its exact terminal')
+    folder = practice.OUT/'atlas-continuations'/report['run_id']
     action = actions[0]
     public = dict(base_pose_world=(2,7),grasp_pose_base=(2,7),joint_position=(2,13),
                   fingertip_position_base=(2,2,3),gripper_close_command=(2,1))
@@ -1608,7 +1621,51 @@ def pending_r1_operator_close_boundary(report, actions, episode, *, profile):
     return dict(r0_crown_continue=True,r0_approach_and_lower=True,anchor_robot=0,r0_autonomous_review=True,
                 display_step_offset=0,source_guidance_phase=R1_VERTICAL_YELLOW_GRASP_PHASE,source_display_step=step,
                 source_r1_vertical_yellow_grasp=True,source_r1_operator_close=True,
-                source_operator_visual_selection=selection['id'],source_operator_visual_selection_sha256=sha256(selected/'record.json'))
+                **authorization)
+
+
+def pending_r1_operator_extend_then_close_boundary(report, actions, episode, *, profile):
+    """Reproduce the three native extension pulses before the authorized next sequence."""
+    from participant.ops import atlas_r1_vertical_yellow as skill
+
+    authorization = operator_r1_terminal_selection(report,profile)
+    step = profile['step']
+    if len(actions)!=3 or step!=12:
+        raise ValueError('The R1 sequence requires its exact three prior native telescope pulses')
+    public = ('base_pose_world','grasp_pose_base','joint_position',
+              'fingertip_position_base','gripper_close_command')
+    geometry = report['r0_rear_geometry']
+    fixed_joints = [3,8,9,10]
+    origin_base = episode['obs/base_pose_world'][0].astype(float).reshape(2,7)[1,:3]
+    origin_joints = episode['obs/joint_position'][0].astype(float).reshape(2,13)[1,fixed_joints]
+    for start,speed,action in zip((0,4,8),(.055,.070,.070),actions):
+        end,settled = start+2,start+4
+        command=np.zeros((2,9),dtype=np.float32)
+        command[1,4]=speed
+        plan=action.get('decision') or {}
+        if (action.get('phase')!=skill.EXTEND or plan.get('axis')!='arm_extension' or plan.get('sign')!=1
+                or plan.get('worker')!=1 or plan.get('steps')!=2 or plan.get('expected_grips')!=[True,False]
+                or [action.get(key) for key in ('start_step','action_end_step','settled_step','neutral_steps')]!=[start,end,settled,2]
+                or not np.array_equal(np.asarray(action.get('applied_action'),dtype=np.float32),command)
+                or not matches_native_settle(episode,action,start,end,settled,expected_grips=(True,False))):
+            raise ValueError('The prior R1 motion must match all three native positive telescope-only pulses')
+        before={key:episode['obs'][key][start] for key in public}
+        after={key:episode['next_obs'][key][settled-1] for key in public}
+        motion=skill.measure(geometry,before,after,skill.EXTEND,plan)
+        current=np.asarray(after['base_pose_world'],dtype=float).reshape(2,7)[1,:3]
+        base_drift=1000*float(np.linalg.norm(current-origin_base))
+        joints=np.asarray(after['joint_position'],dtype=float).reshape(2,13)[1,fixed_joints]
+        deviation=np.abs(joints-origin_joints)
+        motion.update(r1_base_offset_mm=round(base_drift,3),grippers_after=atlas_skills.closed_grips(after),
+                      r1_fixed_joint_drift=deviation.round(6).tolist())
+        if (not motion['verified_direction'] or base_drift>=10. or not skill.vertical(after)
+                or np.any(deviation>=[.004,.035,.035,.035]) or motion!=action.get('measured_motion')):
+            raise ValueError('The prior positive R1 extension and settled held joints differ from native evidence')
+    if motion!=report.get('last_r1_vertical_yellow_motion'):
+        raise ValueError('The R1 sequence requires the exact final positive telescope measurement')
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,anchor_robot=0,r0_autonomous_review=True,
+                display_step_offset=0,source_guidance_phase=R1_VERTICAL_YELLOW_GRASP_PHASE,source_display_step=step,
+                source_r1_vertical_yellow_grasp=True,source_r1_operator_extend_before_close=True,**authorization)
 
 
 def _automatic_stem(donor_run,target_run):
@@ -1646,6 +1703,9 @@ def _continuity_evidence(out,run,*,selection=None):
     continuous_arm_extension=R1_CONTINUOUS_ARM_EXTENSION_SOURCES.get(final_target)
     grasp_at_pose=R1_GRASP_AT_POSE_SOURCES.get(final_target)
     operator_close=R1_OPERATOR_CLOSE_SOURCES.get(final_target)
+    operator_extend_then_close=R1_OPERATOR_EXTEND_THEN_CLOSE_SOURCES.get(final_target)
+    direct_operator_grasp=operator_close or operator_extend_then_close
+    direct_operator_parent_flag=('source_r1_operator_yaw_and_grasp' if operator_close else 'source_r1_operator_extend_and_grasp')
     continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
                             or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target)
                             or R1_FORWARD_LINE_SOURCES.get(final_target)
@@ -1707,6 +1767,11 @@ def _continuity_evidence(out,run,*,selection=None):
 
         pending_check=partial(pending_r1_operator_close_boundary,profile=operator_close)
         phase,worker,profile=(skill.CLOSE,1,'r0_approach_and_lower')
+    elif operator_extend_then_close:
+        from participant.ops import atlas_r1_vertical_yellow as skill
+
+        pending_check=partial(pending_r1_operator_extend_then_close_boundary,profile=operator_extend_then_close)
+        phase,worker,profile=(skill.EXTEND,1,'r0_approach_and_lower')
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1822,9 +1887,9 @@ def _continuity_evidence(out,run,*,selection=None):
         if (closure!=('operator_feedback','r1_continuous_arm_extension_operator_feedback') or report.get('error') is not None
                 or report.get('source_r1_continuous_arm_extension') is not True or report.get('r0_crown_continue') is not True):
             raise ValueError('Close-only R1 grasp requires its exact operator-closed arm-extension terminal')
-    elif operator_close:
+    elif direct_operator_grasp:
         if (closure!=('operator_feedback','r1_vertical_yellow_grasp_operator_feedback') or report.get('error') is not None
-                or report.get('source_r1_operator_yaw_and_grasp') is not True or report.get('r0_crown_continue') is not True
+                or report.get(direct_operator_parent_flag) is not True or report.get('r0_crown_continue') is not True
                 or report.get('terminal_r1_gripper_closed') is not False):
             raise ValueError('The operator-authorized R1 close requires its exact open-jaw terminal')
     elif pending_guidance or pending_guided_orbit or hem_lower:
@@ -1983,15 +2048,15 @@ def _continuity_evidence(out,run,*,selection=None):
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=grasp_at_pose['slot_sha256']):
         raise ValueError('The extension endpoint differs from the exact approved R1 close-only handoff')
-    if operator_close and (base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
-            or base.get('source_r1_operator_yaw_and_grasp') is not True
+    if direct_operator_grasp and (base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
+            or base.get(direct_operator_parent_flag) is not True
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
             or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
-            or (report.get('terminal_slot') or {}).get('sha256')!=operator_close['slot_sha256']):
-        raise ValueError('The operator-authorized R1 close differs from its exact yaw endpoint or original geometry')
+            or (report.get('terminal_slot') or {}).get('sha256')!=direct_operator_grasp['slot_sha256']):
+        raise ValueError('The operator-authorized R1 close differs from its exact endpoint or original geometry')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -2013,7 +2078,7 @@ def _continuity_evidence(out,run,*,selection=None):
         motion_step=prior['source_step']-2 if lane=='left' else prior['source_step']
         data.update(source_r0_rear_geometry=base['source_r0_rear_geometry'],
                     source_guidance_motion=prior_alternate_orbit_motion(out,prior,step=motion_step))
-    if outward_view or vertical_parent or grasp_at_pose or operator_close:
+    if outward_view or vertical_parent or grasp_at_pose or direct_operator_grasp:
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
     if pending_wrist:
         if report['plan_hold'].get('frame_sha256')!=data['source_frame_sha256']:

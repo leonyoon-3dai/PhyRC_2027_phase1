@@ -1128,13 +1128,17 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     offset=atlas_branch_campaign.review_display_offset(folder.name,source,autonomous)
     guided=atlas_branch_campaign.guided_start_source(folder.name,lane,relative,source)
     operator_close=source.get('source_r1_operator_close') is True
-    if operator_close and not (guided and autonomous and neck_dressing and r0_crown_continue
-            and folder.name=='atlas-demo0170-a01' and lane=='right'
-            and source.get('source_run')=='atlas-demo0168-a01' and source.get('source_step')==4
-            and source.get('slot_observation_step')==4 and source.get('periodic_source') is not True
-            and source.get('source_r1_vertical_yellow_grasp') is True
-            and source.get('source_guidance_phase')==atlas_branch_campaign.R1_VERTICAL_YELLOW_GRASP_PHASE):
-        raise ValueError('Direct R1 closure requires the exact approved right terminal and native continuation')
+    operator_extend_before_close=source.get('source_r1_operator_extend_before_close') is True
+    native_close=operator_close or operator_extend_before_close
+    if native_close:
+        approved = (('atlas-demo0167-a01','left','atlas-demo0165-a01',12,12) if operator_extend_before_close
+                    else ('atlas-demo0170-a01','right','atlas-demo0168-a01',4,4))
+        actual = (folder.name,lane,source.get('source_run'),source.get('source_step'),source.get('slot_observation_step'))
+        if (operator_close and operator_extend_before_close or not (guided and autonomous and neck_dressing and r0_crown_continue)
+                or actual!=approved or source.get('periodic_source') is True
+                or source.get('source_r1_vertical_yellow_grasp') is not True
+                or source.get('source_guidance_phase')!=atlas_branch_campaign.R1_VERTICAL_YELLOW_GRASP_PHASE):
+            raise ValueError('Operator R1 closure requires its exact approved lane and native terminal')
     if source.get('target_run') and (folder.name!=source['target_run'] or lane!=source['branch_lane']):
         raise ValueError('Operator-selected terminal is reserved for its approved run and lane')
     if (source.get('r0_crown_continue') is True)!=r0_crown_continue:
@@ -1319,17 +1323,23 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                               source_review_skipped='restore_pose_or_gripper_check_failed',
                               reason='restored pose or gripper command failed the local check before video review')
                 return 'uncertain'
-            if not operator_close:
+            if not native_close:
                 report['activity']='source_review'
                 gates.write_report(folder,report,publish)
-            if operator_close:
+            if native_close:
+                instruction = ('사용자가 R1 팔을 20전이 동안 같은 방향으로 내민 뒤 닫도록 지시했습니다.'
+                               if operator_extend_before_close else '사용자가 현재 자세에서 R1을 닫도록 지시했습니다.')
                 proof=dict(review_kind='operator_close_native_restore',native_restore_checked=True,
                            anchor_robot=0,verified_support=False,views=[],wrist_levels=source['wrist_levels'],
                            garment_entry_levels=source.get('garment_entry_levels',garment.EMPTY),
                            forearm_positions=source.get('forearm_positions',forearm.EMPTY),
-                           evidence='저장 자세와 집게 명령이 네이티브 복원 검사에 일치합니다. 사용자가 현재 자세에서 R1을 닫도록 지시했습니다.')
+                           evidence='저장 자세와 집게 명령이 네이티브 복원 검사에 일치합니다. '+instruction)
                 accepted=True
-                report.update(source_r1_operator_close=True,source_review_skipped='operator_direct_close_native_restore')
+                if operator_extend_before_close:
+                    report.update(source_r1_operator_extend_before_close=True,
+                                  source_review_skipped='operator_extend_before_close_native_restore')
+                else:
+                    report.update(source_r1_operator_close=True,source_review_skipped='operator_direct_close_native_restore')
             elif neck_dressing:
                 from participant.ops.atlas_plan_hold import frame_notes
                 proof=review_neck_restore(folder/'source-reviewer',[reference,frames/'000000.jpg'],
@@ -1373,7 +1383,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 if source.get('recheck_terminal_support'):
                     from participant.ops.atlas_recorded_terminal import supported_boundary
                     accepted=accepted and supported_boundary(proof,obs.get('gripper_close_command'))
-            verdict=('uncertain' if not accepted else 'native_pose_and_jaws_match' if operator_close
+            verdict=('uncertain' if not accepted else 'native_pose_and_jaws_match' if native_close
                      else 'retained' if proof['verified_support'] else 'anchor_retained')
             report.update(source_check=dict(proof,verdict=verdict),
                           start_levels=proof['wrist_levels'],
@@ -1385,7 +1395,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 confirmed=effective_gate(stage,proof['wrist_levels'])
                 report['target']=goal='collar_at_crown' if neck_dressing else STAGES[min(STAGES.index(confirmed)+1,len(STAGES)-1)]
                 report['start_gate']=report['active_gate']=confirmed
-                if operator_close:
+                if native_close:
                     report['correction']+='\n'+proof['evidence']
                 else:
                     report['correction']+=('\nCurrent reference-to-branch comparison: '+proof['evidence']+
@@ -1398,9 +1408,9 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                                   correction=report['correction']+' '+micro.GUIDE+garment.GUIDE+forearm.GUIDE)
                 elif not neck_dressing:
                     report['max_decisions']=gates.MAX_DECISIONS
-                report['activity']='executing_action' if operator_close else 'model_request'
+                report['activity']='executing_action' if native_close else 'model_request'
                 gates.write_report(folder,report,publish)
-                actor=None if operator_close else practice.make_actor(folder/'actor',model=action_model)
+                actor=None if native_close else practice.make_actor(folder/'actor',model=action_model)
                 try:
                     runtime_source=dict(source,gate=confirmed,slot_sha256=source.get('slot_sha256'))
                     if neck_dressing:
