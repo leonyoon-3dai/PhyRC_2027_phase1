@@ -137,6 +137,33 @@ class R1LeftArmViewTests(unittest.TestCase):
         self.assertGreater(measured['clockwise_travel_mm'],3.9)
         self.assertGreater(measured['radial_change_mm'],0.)
 
+    def test_r1_clockwise_yaw_needs_no_image_target_and_tracks_fixed_center(self):
+        current = obs(x=.68,y=-.7)
+        proof = directive(view.YAW,purpose='yaw',target='unconfirmed')
+        scales = dict(BASE_ANGULAR_RATE=2.86)
+        profile = dict(outward_view_only=True,outward_until_feedback=True,clockwise_yaw=True)
+        action,plan = view.blue_tip_action(GEOMETRY,current,proof,scales,2,**profile)
+        self.assertEqual(np.count_nonzero(action),1)
+        self.assertAlmostEqual(float(action[1,2]),-.045)
+        self.assertEqual(plan['motion_phase'],view.CLOCKWISE_YAW)
+        self.assertEqual(plan['expected_grips'],[True,False])
+        self.assertAlmostEqual(plan['nominal_yaw_deg'],-.7374,places=4)
+        track = view.clockwise_yaw_start(current)
+        for pulse in range(2):
+            after = obs(x=.6802,y=-.7,yaw=179.-pulse)
+            measured = view.measure_clockwise_yaw(GEOMETRY,current,after,after,plan,track)
+            self.assertTrue(measured['verified_direction'])
+            current = after
+        self.assertAlmostEqual(track['clockwise_deg'],2.)
+        self.assertAlmostEqual(track['center_slip_mm'],.2)
+        active = obs(x=.6851,y=-.7,yaw=177.25)
+        settled = obs(x=.6803,y=-.7,yaw=177.)
+        measured = view.measure_clockwise_yaw(GEOMETRY,current,active,settled,plan,track)
+        self.assertFalse(measured['verified_direction'])
+        self.assertAlmostEqual(track['peak_center_slip_mm'],5.1)
+        with self.assertRaisesRegex(ValueError,'yaw-only'):
+            view.blue_tip_action(GEOMETRY,current,dict(proof,purpose='shift'),scales,2,**profile)
+
     def test_yaw_spends_an_image_budget_and_blocks_a_near_fingertip_sweep(self):
         current = obs()
         action,plan = view.allow(GEOMETRY,current,view.YAW,2,directive(view.YAW),**RATES)

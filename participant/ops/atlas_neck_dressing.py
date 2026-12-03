@@ -2215,11 +2215,16 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
     outward_view_only = source.get('source_r1_outward_view_only') is True
     outward_until_feedback = source.get('source_r1_outward_until_feedback') is True
     forward_line = source.get('source_r1_forward_line') is True
+    clockwise_yaw = source.get('source_r1_clockwise_yaw') is True
     if outward_until_feedback and not outward_view_only:
         raise ValueError('Continuous R1 viewing requires the outward-only motion profile')
     if forward_line and not outward_until_feedback:
         raise ValueError('R1 front-line motion requires continued outward viewing')
+    if clockwise_yaw and (not outward_until_feedback or forward_line or sleeve_side_view):
+        raise ValueError('R1 clockwise yaw requires the continuous yaw-only profile')
     line_tracking = view.forward_line_start(geometry,obs) if forward_line else None
+    yaw_tracking = view.clockwise_yaw_start(obs) if clockwise_yaw else None
+    continuous_purpose = 'yaw' if clockwise_yaw else 'shift'
     outward_bounded = outward_view_only and not outward_until_feedback
     side_view_pending = sleeve_side_view
     neutral = np.zeros((2,9),dtype=np.float32)
@@ -2232,7 +2237,10 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                   autonomous_active_transitions=0,autonomous_neutral_transitions=0)
     if sleeve_side_view:
         report['source_r1_blue_sleeve_side_view'] = True
-    if outward_view_only:
+    if outward_view_only and clockwise_yaw:
+        report.update(source_r1_outward_view_only=True,source_r1_clockwise_yaw=True,
+                      working_phase=view.CLOCKWISE_YAW,r1_clockwise_yaw_tracking=yaw_tracking)
+    elif outward_view_only:
         report.update(source_r1_outward_view_only=True,r1_outward_view_travel_mm=0.,r1_outward_view_pulses=0)
     if outward_until_feedback:
         report['source_r1_outward_until_feedback'] = True
@@ -2275,7 +2283,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                                          previous_panel=folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None,
                                          judging=independent,sleeve_side_view=sleeve_side_view,
                                          side_view_pending=side_view_pending,outward_view_only=outward_view_only,
-                                         outward_until_feedback=outward_until_feedback,forward_line=forward_line)
+                                         outward_until_feedback=outward_until_feedback,forward_line=forward_line,
+                                         clockwise_yaw=clockwise_yaw)
         finally:
             if independent:
                 reviewer.close()
@@ -2304,12 +2313,14 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         else:
             directive, pending_outward_review = pending_outward_review, None
         report['r1_blue_edge_plan'] = directive
-        if (outward_until_feedback and directive['anchor_retained']
+        if (outward_until_feedback and not clockwise_yaw and directive['anchor_retained']
                 and (directive['route']=='clear' or view.outward_overlap_only(directive))):
             directive = dict(directive,purpose='shift')
         if side_view_pending and directive['purpose'] not in ('shift','yaw'):
             return hold(f"왼쪽 소매 끝의 측면 시야를 확보할 안전한 이동을 확인하지 못했습니다. {directive['evidence']}")
-        if outward_view_only and directive['purpose']!='shift':
+        if clockwise_yaw and directive['purpose']!='yaw':
+            return hold(f"R1의 다음 제자리 시계방향 회전 경로를 확인하지 못했습니다. {directive['evidence']}")
+        if outward_view_only and directive['purpose']!=continuous_purpose:
             return hold(f"천과 열린 집게의 간격을 유지하는 다음 바깥쪽 이동을 확인하지 못했습니다. {directive['evidence']}")
         if not outward_view_only and view.blue_tip_ready(directive,obs):
             try:
@@ -2334,12 +2345,14 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 action,plan = view.blue_tip_action(geometry,obs,directive,scales,count,
                                                    outward_view_only=outward_view_only,
                                                    outward_until_feedback=outward_until_feedback,
-                                                   forward_line=line_tracking)
+                                                   forward_line=line_tracking,clockwise_yaw=clockwise_yaw)
             except ValueError as exc:
                 return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
             if np.any(action[0]) or action[1,8]!=0:
                 raise RuntimeError('R1 blue-tip positioning cannot move R0 or command either gripper')
-            if outward_view_only and np.any(action[1,2:]):
+            if clockwise_yaw and (np.any(action[1,:2]) or np.any(action[1,3:]) or action[1,2]>=0):
+                raise RuntimeError('R1 clockwise viewing requires only negative chassis yaw')
+            if outward_view_only and not clockwise_yaw and np.any(action[1,2:]):
                 raise RuntimeError('R1 outward viewing cannot turn or move arm joints')
             phase = plan.get('motion_phase',campaign.R1_BLUE_EDGE_VIEW_PHASE)
             item = dict(index=len(actions),start_step=start,phase=phase,model=directive.get('model'),
@@ -2356,7 +2369,9 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 raise RuntimeError('Open R1 positioning did not reach its settled acknowledgement')
             report['autonomous_active_transitions'] += count
             report['autonomous_neutral_transitions'] += gates.SETTLE
-            if forward_line:
+            if clockwise_yaw:
+                motion = view.measure_clockwise_yaw(geometry,before,moved,obs,plan,yaw_tracking)
+            elif forward_line:
                 motion = view.measure_forward_line(geometry,before,moved,obs,plan,line_tracking)
             elif phase in view.PHASES:
                 motion = view.measure(geometry,before,obs,phase,plan)
@@ -2365,7 +2380,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             r0_drift = float(1000*np.linalg.norm(hem._world_pad(obs,0)-hem._world_pad(before,0)))
             motion['r0_pad_world_drift_mm'] = round(r0_drift,3)
             direction_ok = motion['verified_direction'] and r0_drift < 5. and atlas_skills.closed_grips(obs)==[True,False]
-            if outward_view_only:
+            if outward_view_only and not clockwise_yaw:
                 start_clearance = view._clearance(geometry,before)
                 measured = motion['measured_clearance']
                 separation_increased = all(measured[key]>start_clearance[key] for key in
@@ -2404,6 +2419,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 publish()
                 break
             if not direction_ok:
+                if clockwise_yaw:
+                    return hold('R1의 시계방향 회전, 회전 중심 또는 열린 집게 간격을 정착 관측에서 확인하지 못했습니다.')
                 return hold('R1의 안전한 이동 방향이나 열린 집게 상태를 정착 관측에서 확인하지 못했습니다.')
             publish()
             if outward_bounded and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):

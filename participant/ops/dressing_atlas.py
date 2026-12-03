@@ -580,6 +580,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_outward_until_feedback'] = selection['source_r1_outward_until_feedback'] = True
         if guided.get('r1_forward_line'):
             child['source_r1_forward_line'] = selection['source_r1_forward_line'] = True
+        if guided.get('r1_clockwise_yaw'):
+            child['source_r1_clockwise_yaw'] = selection['source_r1_clockwise_yaw'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -802,6 +804,11 @@ def request_r1_outward_until_feedback():
 def request_r1_forward_line():
     request_live_guided_runs(branches.R1_FORWARD_LINE_SOURCES,
                              'Restore the exact selected pose. Keep R0 stationary and retain its grip. Move the open R1 base quickly along a straight line parallel to the wearer’s forward axis until operator feedback.')
+
+
+def request_r1_clockwise_yaw():
+    request_live_guided_runs(branches.R1_CLOCKWISE_YAW_SOURCES,
+                             'Restore the exact selected endpoints. Keep R0 fixed and holding its original grip. Keep R1 open and rotate only its base clockwise in place until operator feedback.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1277,6 +1284,8 @@ def project_continuation(row):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 왼쪽 앞 바깥으로 이동 · 천과 간격 확보'
                     if row.get('source_r1_forward_line'):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 착용자 정면과 평행하게 직진 · 피드백까지 계속'
+                    elif row.get('source_r1_clockwise_yaw'):
+                        info['plan']='R0 파지 유지 · 열린 R1 차체를 제자리에서 시계 방향 회전 · 피드백까지 계속'
                     elif row.get('source_r1_outward_until_feedback'):
                         info['plan']+=' · 피드백까지 계속'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
@@ -2053,6 +2062,8 @@ def main():
                            help='Stage Atlas 145/146 from the exact Atlas 143/144 poses to continue R1 outward until feedback')
     migration.add_argument('--stage-left-r1-forward-line', action='store_true',
                            help='Stage left Atlas 147 from the exact Atlas 145 terminal for straight R1 movement parallel to wearer forward')
+    migration.add_argument('--stage-r1-clockwise-yaw', action='store_true',
+                           help='Stage Atlas 148/149 for in-place clockwise R1 base rotation from the actual Atlas 146/147 terminals')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2233,6 +2244,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact left R1 positioning terminal is missing')
         print('Left Atlas 147 staged from the exact Atlas 145 terminal.')
+        return
+    if args.stage_r1_clockwise_yaw:
+        try:
+            request_r1_clockwise_yaw()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact R1 terminal poses for clockwise yaw are missing')
+        print('Atlas 148/149 staged from the exact Atlas 146/147 terminals.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
