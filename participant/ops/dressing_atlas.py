@@ -726,6 +726,11 @@ def request_r0_lower_after_orbit():
                          'Restore the reviewed 40-transition clockwise poses. Keep R1 open and retain the R0 grip. Lower R0 slowly and independently review every 40 transitions until operator feedback.')
 
 
+def request_r0_straight_rear_after_lower():
+    request_drained_pair(branches.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES,
+                         'Restore the reviewed 40-transition descent poses. Keep R1 open and retain the R0 grip. Move R0 straight behind the wearer parallel to the head rear axis and guide the neckline over the crown.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -1937,6 +1942,8 @@ def main():
                            help='Stage Atlas 125/126 for clockwise overhead dressing from the exact Atlas 123/124 terminals')
     migration.add_argument('--stage-r0-lower-after-orbit', action='store_true',
                            help='Stage Atlas 127/128 to slowly lower R0 from the exact Atlas 125/126 40-transition review slots')
+    migration.add_argument('--stage-r0-straight-rear-after-lower', action='store_true',
+                           help='Stage Atlas 129/130 for straight rearward dressing from the exact Atlas 127/128 40-transition review slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2043,6 +2050,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The reviewed clockwise source evidence for lowering is missing')
         print('Atlas 127/128 staged from the exact Atlas 125/126 40-transition review slots.')
+        return
+    if args.stage_r0_straight_rear_after_lower:
+        try:
+            request_r0_straight_rear_after_lower()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The reviewed descent source evidence for straight rear movement is missing')
+        print('Atlas 129/130 staged from the exact Atlas 127/128 40-transition review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
