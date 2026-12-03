@@ -141,7 +141,7 @@ class ContinuousR1ExtensionTests(unittest.TestCase):
 
 
 class VerticalYellowGraspTests(unittest.TestCase):
-    def run_grasp(self, outcome, *, aligned=False, straight=False, at_pose=False, operator_extend=False):
+    def run_grasp(self, outcome, *, aligned=False, straight=False, at_pose=False, operator_extend=False, operator_close=False):
         sim = Mock(observation_step=0)
         report,actions,slots,reviews = {},[],[],[]
         joints = np.zeros((2,13))
@@ -154,7 +154,9 @@ class VerticalYellowGraspTests(unittest.TestCase):
             source['source_r1_grasp_at_pose'] = True
         if operator_extend:
             source['source_r1_operator_extend_and_grasp'] = True
-        close_step = 0 if at_pose else 16 if straight else 60
+        if operator_close:
+            source['source_r1_operator_close'] = True
+        close_step = 0 if at_pose or operator_close else 16 if straight else 60
         capture_step = close_step+28
 
         def observation():
@@ -178,7 +180,7 @@ class VerticalYellowGraspTests(unittest.TestCase):
 
         def observe(_folder,_actor,_obs,*,phase,previous_panel,**options):
             self.assertEqual(options.get('straight',False),straight)
-            self.assertEqual(options.get('grasp_at_pose',False),at_pose)
+            self.assertEqual(options.get('grasp_at_pose',False),at_pose or operator_close)
             reviews.append((sim.observation_step,phase))
             if phase==yellow.VERIFY:
                 self.assertEqual(previous_panel.name,f'{close_step:06d}.jpg')
@@ -190,6 +192,7 @@ class VerticalYellowGraspTests(unittest.TestCase):
                         capture_verified=outcome=='success' and sim.observation_step==capture_step)
 
         def candidate(_geometry,_obs,phase,proof,*,steps,**options):
+            self.assertFalse(operator_close,'Direct closure cannot use a model-approved candidate')
             self.assertEqual(options.get('straight',False),straight)
             self.assertEqual(options.get('grasp_at_pose',False),at_pose)
             if proof['route']!='clear':
@@ -300,6 +303,19 @@ class VerticalYellowGraspTests(unittest.TestCase):
         self.assertEqual(report['r1_grasp_operator_decision']['step'],4)
         self.assertFalse(report['terminal_r1_gripper_closed'])
         self.assertEqual([np.argwhere(item['applied_action']).tolist() for item in actions],[[[1,4]]])
+
+    def test_operator_close_is_first_native_command_and_only_then_reviews_capture(self):
+        for outcome,expected in (('success','goal_reached'),('missed','uncertain')):
+            with self.subTest(outcome=outcome):
+                status,report,actions,_,reviews = self.run_grasp(outcome,aligned=True,operator_close=True)
+                self.assertEqual(status,expected)
+                self.assertTrue(report['operator_close_before_review'])
+                self.assertEqual(reviews,[(28,yellow.VERIFY)])
+                self.assertEqual(np.argwhere([item['applied_action'] for item in actions]).tolist(),[[0,1,8]])
+                self.assertTrue(actions[0]['operator_authorized'])
+                self.assertIsNone(actions[0]['model'])
+                self.assertEqual(actions[-1]['settled_step'],28)
+                self.assertTrue(report['terminal_r1_gripper_closed'])
 
 
 class HemProbeTests(unittest.TestCase):

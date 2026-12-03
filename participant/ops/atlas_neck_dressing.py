@@ -2706,11 +2706,13 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
     grasp_at_pose = source.get('source_r1_grasp_at_pose') is True
     operator_extend = source.get('source_r1_operator_extend_and_grasp') is True
     operator_yaw = source.get('source_r1_operator_yaw_and_grasp') is True
+    operator_close = source.get('source_r1_operator_close') is True
     operator_decides = operator_extend or operator_yaw
-    if (straight and grasp_at_pose) or (operator_decides and not straight) or (operator_extend and operator_yaw):
+    if ((straight and grasp_at_pose) or (operator_decides and not straight) or (operator_extend and operator_yaw)
+            or (operator_close and (straight or grasp_at_pose or operator_decides))):
         raise ValueError('R1 capture requires one approved approach or at-pose profile')
-    capture_only = grasp_at_pose or operator_yaw
-    hold_r1_joints = straight or grasp_at_pose
+    capture_only = grasp_at_pose or operator_yaw or operator_close
+    hold_r1_joints = straight or grasp_at_pose or operator_close
     skill_options = {'grasp_at_pose':True} if capture_only else {'straight':True} if straight else {}
     geometry = source['source_r0_rear_geometry']
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
@@ -2739,6 +2741,8 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         report['source_r1_operator_extend_and_grasp'] = True
     if operator_yaw:
         report['source_r1_operator_yaw_and_grasp'] = True
+    if operator_close:
+        report['source_r1_operator_close'] = True
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2821,6 +2825,8 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         start = sim.observation_step
         item = dict(index=len(actions),start_step=start,phase=stage,model=proof.get('model'),effort=proof.get('effort'),
                     decision=dict(plan,worker=1,steps=count))
+        if operator_close and stage==skill.CLOSE:
+            item['operator_authorized'] = True
         actions.append(item)
         report.update(decision_count=len(actions),activity='executing_action',working_phase=stage)
         publish()
@@ -2853,6 +2859,21 @@ def _run_r1_vertical_yellow(folder, source, actor, sim, obs, report, actions, on
         item['measured_motion'] = report['last_r1_vertical_yellow_motion'] = motion
         publish()
         return motion['verified_direction']
+
+    if operator_close:
+        practice.check_window()
+        if result := operator_note():
+            return result
+        if sim.observation_step!=0 or atlas_skills.closed_grips(obs)!=[True,False] or not skill.vertical(obs):
+            return finish('source_posture_unverified','복원한 R0 닫힘과 R1의 열린 위아래 집게 자세가 일치하지 않습니다.')
+        before_close = folder/'frames/000000.jpg'
+        report.update(r1_vertical_yellow_close_step=0,operator_close_before_review=True)
+        action = neutral.copy()
+        action[1,named_actions.CHANNELS.index('gripper')] = 1.
+        plan = dict(purpose='operator_direct_close',expected_grips=[True,True],minimum_capture_transitions=CLOSE_CAPTURE_STEPS)
+        if not execute(skill.CLOSE,validate_action(action,1),1,plan,{},settle_steps=gates.SETTLE):
+            return finish('safety_stop','R1 닫힘 또는 고정한 로봇 자세가 네이티브 정착 관측에서 확인되지 않았습니다.')
+        phase, verify_at = skill.VERIFY,CLOSE_CAPTURE_STEPS
 
     if operator_yaw:
         from participant.ops import atlas_r1_operator_yaw_grasp as yaw_grasp
@@ -3322,8 +3343,11 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     initial_anchor_only=(open_orbit and source_check.get('anchor_retained') is True
                          and source_check.get('anchor_robot')==0 and not source_check.get('verified_support'))
     if crown_continue:
+        direct_close_restore = (source.get('source_r1_operator_close') is True
+                                and source_check.get('native_restore_checked') is True
+                                and source_check.get('review_kind')=='operator_close_native_restore')
         if not (crown_lead and source.get('r0_crown_continue') is True and atlas_skills.closed_grips(obs) == [True, False]
-                and source_check.get('anchor_retained') is True and source_check.get('anchor_robot') == 0):
+                and (source_check.get('anchor_retained') is True or direct_close_restore) and source_check.get('anchor_robot') == 0):
             raise ValueError('G5 continuation requires the saved open R1 and the independently restored R0 support')
     elif atlas_skills.closed_grips(obs) != [True, True] or not (source_check.get('verified_support') or initial_anchor_only):
         raise ValueError('Neck dressing requires the reviewed starting support for this maneuver')

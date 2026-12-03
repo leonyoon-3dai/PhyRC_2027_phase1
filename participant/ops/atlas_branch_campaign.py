@@ -390,6 +390,13 @@ R1_OPERATOR_GRASP_CONTINUATION_SOURCES = {
         r1_operator_yaw_and_grasp=True,zero_motion_terminal=True,
         slot_sha256='35858ea36696fe458ba68a61c631a43c428b082a5bde544563461bb148578d3b'),
 }
+R1_OPERATOR_CLOSE_SOURCES = {
+    'atlas-demo0170-a01': dict(lane='right',previous='atlas-demo0168-a01',donor='atlas-demo0168-a01',step=4,
+        path='atlas-branches/continuity/atlas-demo0168-a01-for-0170-a01.json',phase=R1_VERTICAL_YELLOW_GRASP_PHASE,
+        source_display_step=4,r1_vertical_yellow_grasp=True,r1_operator_close=True,
+        operator_note_id='9d25e39964148643f5c66c9a9dfd4d6d42c458c3789e1470cb6cc92d9462d54b',
+        slot_sha256='29b9d003dd890816ad41114fe3c979083d9d1710e162319632aa1118469265ef'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -467,6 +474,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES,
     **R1_GRASP_AT_POSE_SOURCES,
     **R1_OPERATOR_GRASP_CONTINUATION_SOURCES,
+    **R1_OPERATOR_CLOSE_SOURCES,
 }
 
 
@@ -550,6 +558,8 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_grasp_at_pose') is True)!=(profile.get('r1_grasp_at_pose') is True)
             or (source.get('source_r1_operator_extend_and_grasp') is True)!=(profile.get('r1_operator_extend_and_grasp') is True)
             or (source.get('source_r1_operator_yaw_and_grasp') is True)!=(profile.get('r1_operator_yaw_and_grasp') is True)
+            or (source.get('source_r1_operator_close') is True)!=(profile.get('r1_operator_close') is True)
+            or profile.get('r1_operator_close') and source.get('source_operator_visual_selection')!=profile['operator_note_id']
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)
             or profile.get('zero_motion_terminal') and source.get('source_capture_qc') is not False
