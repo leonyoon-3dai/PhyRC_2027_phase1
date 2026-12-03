@@ -19,10 +19,12 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
                                                    R1_BLUE_EDGE_VIEW_PHASE, R1_CLOCKWISE_YAW_SOURCES,
+                                                   R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
                                                    R1_CLOCKWISE_YAW_START_RETRY_SOURCES,
                                                    R1_CONTINUED_CLOCKWISE_YAW_SOURCES, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
                                                    R1_FORWARD_LINE_SOURCES,
                                                    R1_OUTWARD_UNTIL_FEEDBACK_SOURCES, R1_OUTWARD_VIEW_SOURCES,
+                                                   R1_VERTICAL_YELLOW_GRASP_PHASE,
                                                    REAR_ORBIT_PHASE)
 
 
@@ -251,7 +253,8 @@ FINAL_HANDOFFS = {
                                | R0_ORBIT_UNTIL_FEEDBACK_SOURCES | R1_OUTWARD_VIEW_SOURCES
                                | R1_CONTINUED_OUTWARD_VIEW_SOURCES | R1_OUTWARD_UNTIL_FEEDBACK_SOURCES
                                | R1_FORWARD_LINE_SOURCES | R1_CLOCKWISE_YAW_SOURCES
-                               | R1_CONTINUED_CLOCKWISE_YAW_SOURCES | R1_CLOCKWISE_YAW_START_RETRY_SOURCES).items()
+                               | R1_CONTINUED_CLOCKWISE_YAW_SOURCES | R1_CLOCKWISE_YAW_START_RETRY_SOURCES
+                               | R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1428,6 +1431,70 @@ def timeout_evidence(out, selection=None, *, target_run=TIMEOUT_TARGET_RUN):
     return data
 
 
+def pending_r1_vertical_grasp_boundary(report, actions, episode):
+    """Verify the vertical open R1 at a settled terminal before starting base yaw."""
+    from participant.ops import atlas_branch, atlas_r1_vertical_yellow as skill
+
+    step = report['acknowledged_steps']
+    review_step = step - step % 40
+    review = report.get('last_review') or {}
+    final = report.get('last_r1_vertical_yellow_review') or {}
+    slots = [slot for slot in report['review_slots'] if slot.get('step') == review_step]
+    if (not step % 4 == 0 or review_step <= 0 or len(actions) != step // 4 or len(slots) != 1
+            or (report.get('source_check') or {}).get('anchor_retained') is not True
+            or review.get('review_kind') != R1_VERTICAL_YELLOW_GRASP_PHASE
+            or review.get('settled_step') != review_step or review.get('review_span') != [review_step-40, review_step]
+            or review.get('route') != 'clear' or final.get('route') != 'unclear'
+            or final.get('purpose') != 'hold' or final.get('contact') != 'separate'
+            or final.get('simulation_time_s') != report['acknowledged_simulation_time_s']
+            or not report.get('closure_evidence', '').startswith(final.get('evidence') or '\0')
+            or any(proof.get('anchor_retained') is not True or proof.get('support') != 'anchor_only'
+                   or proof.get('model') != SOL_MODEL or proof.get('effort') != 'ultra'
+                   or set(proof.get('views', ())) != skill.VIEWS for proof in (review, final))):
+        raise ValueError('A yaw handoff requires the settled open-gripper episode and both retained-anchor reviews')
+    reviewed_action = actions[review_step//4-1]
+    if reviewed_action.get('independent_review') != review or reviewed_action.get('review_slot') != slots[0]:
+        raise ValueError('A yaw handoff must retain the exact prior independent periodic checkpoint')
+    atlas_branch.review_slot_members(practice.OUT, report['run_id'], report['source_group'], slots[0])
+
+    public = ('base_pose_world', 'grasp_pose_base', 'joint_position',
+              'fingertip_position_base', 'gripper_close_command')
+    allowed = {'wrist_roll': skill.ROLL, 'lift': skill.EXTEND,
+               'wrist_yaw': skill.EXTEND, 'wrist_pitch': skill.EXTEND}
+    origin_base = episode['obs/base_pose_world'][0].reshape(2, 7)[1, :3].astype(float)
+    geometry = report['r0_rear_geometry']
+    final_pose = None
+    for start, action in zip(range(0, step, 4), actions):
+        end, settled = start+2, start+4
+        plan = action.get('decision') or {}
+        axis, phase = plan.get('axis'), action.get('phase')
+        command = np.asarray(action.get('applied_action'), dtype=np.float32)
+        if (axis not in allowed or phase != allowed[axis] or plan.get('sign') not in (-1, 1)
+                or plan.get('worker') != 1 or plan.get('steps') != 2 or plan.get('expected_grips') != [True, False]
+                or action.get('model') != SOL_MODEL or action.get('effort') != 'ultra'
+                or [action.get(k) for k in ('start_step','action_end_step','settled_step','neutral_steps')]
+                != [start,end,settled,2]
+                or command.shape != (2,9) or np.any(command[0])
+                or np.flatnonzero(command[1]).tolist() != [named_actions.CHANNELS.index(axis)]
+                or np.sign(command[1,named_actions.CHANNELS.index(axis)]) != plan['sign']
+                or not matches_native_settle(episode,action,start,end,settled,expected_grips=(True,False))):
+            raise ValueError('The vertical handoff donor must contain only settled R1 roll and alignment commands')
+        before = {field:episode['obs'][field][start] for field in public}
+        final_pose = {field:episode['next_obs'][field][settled-1] for field in public}
+        actual = skill.measure(geometry,before,final_pose,phase,plan)
+        base = final_pose['base_pose_world'].reshape(2,7)[1,:3].astype(float)
+        actual.update(r1_base_offset_mm=round(float(1000*np.linalg.norm(base-origin_base)),3),
+                      grippers_after=atlas_skills.closed_grips(final_pose))
+        if not actual['verified_direction'] or action.get('measured_motion') != actual:
+            raise ValueError('The vertical handoff donor motion must match its native settled public observation')
+    if not skill.vertical(final_pose) or report.get('last_r1_vertical_yellow_motion') != actions[-1]['measured_motion']:
+        raise ValueError('The yaw handoff requires the actual final above/below open-jaw pose')
+    return dict(r0_crown_continue=True,r0_approach_and_lower=True,anchor_robot=0,r0_autonomous_review=True,
+                display_step_offset=0,source_guidance_phase=R1_BLUE_EDGE_VIEW_PHASE,source_display_step=step,
+                source_last_reviewed_step=review_step,source_r1_outward_view_only=True,
+                source_r1_outward_until_feedback=True,source_r1_clockwise_yaw=True,source_r1_clockwise_yaw_continue=True)
+
+
 def _automatic_stem(donor_run,target_run):
     return f'{donor_run}-auto-for-{target_run.removeprefix("atlas-demo")}'
 
@@ -1459,6 +1526,7 @@ def _continuity_evidence(out,run,*,selection=None):
     resumed_orbit=R0_RESUMED_ORBIT_SOURCES.get(final_target)
     forward_slacken=final_target==R0_FORWARD_SLACKEN_RUN
     orbit_after_forward=R0_ORBIT_UNTIL_FEEDBACK_SOURCES.get(final_target)
+    yaw_after_vertical=R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES.get(final_target)
     continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
                             or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target)
                             or R1_FORWARD_LINE_SOURCES.get(final_target)
@@ -1507,6 +1575,10 @@ def _continuity_evidence(out,run,*,selection=None):
         pending_check,phase,worker,profile=(pending_r1_outward_view_boundary,
                                            'r1_clockwise_yaw' if yaw_continuation else R1_BLUE_EDGE_VIEW_PHASE,
                                            1,'r0_approach_and_lower')
+    elif yaw_after_vertical:
+        from participant.ops import atlas_r1_vertical_yellow as skill
+
+        pending_check,phase,worker,profile=(pending_r1_vertical_grasp_boundary,skill.EXTEND,1,'r0_approach_and_lower')
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1612,6 +1684,11 @@ def _continuity_evidence(out,run,*,selection=None):
         if (closure!=('operator_feedback','r1_blue_edge_operator_feedback') or report.get('error') is not None
                 or report.get('r0_crown_continue') is not True or report.get(outward_parent_flag) is not True):
             raise ValueError('Outward R1 movement requires its exact operator-closed terminal')
+    elif yaw_after_vertical:
+        if (closure!=('uncertain','r1_vertical_yellow_grasp_target_unconfirmed') or report.get('error') is not None
+                or report.get('source_r1_vertical_yellow_grasp') is not True
+                or report.get('r0_crown_continue') is not True or report.get('terminal_r1_gripper_closed') is not False):
+            raise ValueError('Clockwise R1 yaw requires the exact open-jaw vertical grasp endpoint')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -1750,6 +1827,15 @@ def _continuity_evidence(out,run,*,selection=None):
         expected_forward=AUTONOMOUS_GUIDANCE_STARTS[run].get('r1_forward_line') is True
         if any((evidence.get('source_r1_forward_line') is True)!=expected_forward for evidence in (base,report)):
             raise ValueError('The held endpoint does not match the original R1 movement profile')
+    if yaw_after_vertical and (base.get('target_run')!=run or base.get('branch_lane')!=lane
+            or base.get('anchor_robot')!=0 or base.get('source_r1_vertical_yellow_grasp') is not True
+            or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
+            or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
+            or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
+            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
+            or (report.get('terminal_slot') or {}).get('sha256')!=yaw_after_vertical['slot_sha256']):
+        raise ValueError('The vertical R1 endpoint differs from the approved terminal and inherited geometry')
     if (report.get('source_run')!=base['source_run'] or report.get('source_step')!=base['source_step']
             or report.get('source_slot_sha256')!=base['slot_sha256'] or report.get('source_gate')!=base['source_gate']):
         raise ValueError('Lane terminal originates from a different source')
@@ -1771,7 +1857,7 @@ def _continuity_evidence(out,run,*,selection=None):
         motion_step=prior['source_step']-2 if lane=='left' else prior['source_step']
         data.update(source_r0_rear_geometry=base['source_r0_rear_geometry'],
                     source_guidance_motion=prior_alternate_orbit_motion(out,prior,step=motion_step))
-    if outward_view:
+    if outward_view or yaw_after_vertical:
         data['source_r0_rear_geometry']=base['source_r0_rear_geometry']
     if pending_wrist:
         if report['plan_hold'].get('frame_sha256')!=data['source_frame_sha256']:

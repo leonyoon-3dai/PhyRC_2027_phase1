@@ -118,3 +118,13 @@ main:not(.mobile-guide){
 @media(max-width:750px),(orientation:landscape) and (max-height:500px){
  .lane-activity{margin:0 6px 4px;padding:2px 4px;font-size:.66rem}
 }
+
+#lanes .panel,.lane-top{grid-template-columns:minmax(0,1fr);min-inline-size:0}
+.lane-top{display:grid;grid-template-rows:auto minmax(1.9rem,auto)}
+#lanes .viewport{min-inline-size:0;align-self:start}
+@supports (grid-template-rows:subgrid){
+ @media(min-width:751px){
+  #lanes{row-gap:0}
+  #lanes .panel{grid-row:span 5;grid-template-rows:subgrid;align-self:stretch}
+ }
+}

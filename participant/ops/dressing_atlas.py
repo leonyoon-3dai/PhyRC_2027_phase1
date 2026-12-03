@@ -874,6 +874,11 @@ def request_r1_vertical_yellow_grasp():
                              'Restore the exact selected review poses. Keep both bases fixed and preserve the R0 hold. In the forward R1 view, identify the left yellow V-neck edge, orient the R1 wrist with one jaw above and one below, then extend the arm to grasp that edge.')
 
 
+def request_r1_clockwise_after_vertical_grasp():
+    request_live_guided_runs(branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
+                             'Restore the exact closed pose. Keep R0 stationary with its original grip, and keep the R1 arm and vertically oriented jaws fixed and open. Rotate only the R1 base clockwise in place and continue after periodic review until operator feedback.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -899,6 +904,7 @@ def request_live_guided_runs(profiles, guidance):
         source=OUT/profile['path']
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
+            or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
                                                   or profile.get('r1_vertical_yellow_grasp')))
         if not reuse_frozen and profile.get('periodic_source'):
@@ -2159,6 +2165,8 @@ def main():
                            help='Stage Atlas 154/155 for clockwise R1 rotation from the selected Atlas 152/153 review slots')
     migration.add_argument('--stage-r1-vertical-yellow-grasp', action='store_true',
                            help='Stage Atlas 156/157 for fixed-base R1 yellow V-neck grasp from the selected Atlas 154/155 review slots')
+    migration.add_argument('--stage-r1-clockwise-after-vertical-grasp', action='store_true',
+                           help='Stage right Atlas 158 for continuous clockwise R1 base rotation from the exact Atlas 156 terminal')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2375,6 +2383,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact R1 clockwise review slots for the yellow V-neck grasp are missing')
         print('Atlas 156/157 staged from the exact Atlas 154 step 120 and 155 step 160 review slots.')
+        return
+    if args.stage_r1_clockwise_after_vertical_grasp:
+        try:
+            request_r1_clockwise_after_vertical_grasp()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact above/below open R1 yaw starting pose is missing')
+        print('Right Atlas 158 staged from the exact Atlas 156 step 136 terminal pose.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

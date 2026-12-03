@@ -322,6 +322,13 @@ R1_VERTICAL_YELLOW_GRASP_SOURCES = {
         r1_vertical_yellow_grasp=True,
         slot_sha256='9841f1e0aa28471478e74dafbe0aa01cb85f890bd5d49a9d63c1ab127de4d958'),
 }
+R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES = {
+    'atlas-demo0158-a01': dict(lane='right',previous='atlas-demo0156-a01',donor='atlas-demo0156-a01',step=136,
+        path='atlas-branches/continuity/atlas-demo0156-a01-for-0158-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        source_display_step=136,r1_outward_view_only=True,r1_outward_until_feedback=True,
+        r1_clockwise_yaw=True,r1_clockwise_yaw_continue=True,
+        slot_sha256='3a72f9f7fa8fd6762873ce7618f0ce7b584740147b3c633310acd8cb92fb1a87'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -391,6 +398,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_GRIPPER_FORWARD_SOURCES,
     **R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES,
     **R1_VERTICAL_YELLOW_GRASP_SOURCES,
+    **R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
 }
 
 

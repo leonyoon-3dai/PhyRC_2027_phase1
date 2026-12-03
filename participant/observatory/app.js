@@ -92,7 +92,7 @@ function displayedLanes(){
 const panels=new Map();
 for(const side of ['left','right']){
  const el=document.createElement('article');el.className='panel';
- el.innerHTML='<div><div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status">연결 중</b></div><div class="lane-activity" hidden><span class="activity-label" role="status"></span><span class="activity-elapsed" hidden></span></div></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows lane-context"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
+ el.innerHTML='<div class="lane-top"><div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status">연결 중</b></div><div class="lane-activity" hidden><span class="activity-label" role="status"></span><span class="activity-elapsed" hidden></span></div></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows lane-context"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
  el.querySelector('.lane').textContent=side==='left'?'왼쪽':'오른쪽';el.querySelector('h2').textContent='시연 확인 중';
  for(const [key,title] of [['elapsed','경과 시간'],['step','전이'],['rate','전이/분'],['latency','모델 응답 (초)']]){
   const box=document.createElement('div');box.className='stat';box.innerHTML='<small></small><b>—</b>';box.querySelector('small').textContent=title;box.querySelector('b').dataset.key=key;el.querySelector('.stats').append(box);
