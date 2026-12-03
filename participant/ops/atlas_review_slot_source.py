@@ -73,6 +73,8 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in campaign.R1_GRIPPER_FORWARD_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_GRIPPER_FORWARD_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -188,7 +190,9 @@ def _evidence(out, donor_run, step, target_run, lane):
     tracked_rear = TRACKED_REAR_SOURCES.get(target_run)
     gripper_forward = campaign.R1_GRIPPER_FORWARD_SOURCES.get(target_run)
     clockwise_after_gripper = campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES.get(target_run)
-    r1_periodic = gripper_forward or clockwise_after_gripper
+    vertical_yellow_grasp = campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.get(target_run)
+    r1_yaw_donor = gripper_forward or vertical_yellow_grasp
+    r1_periodic = r1_yaw_donor or clockwise_after_gripper
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
     faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
     donor_speed_scale = TRACKED_REAR_DONORS.get(donor_run,{}).get('straight_rear_speed_scale',1.)
@@ -219,7 +223,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                        or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                        or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or tracked_rear and report.get('source_straight_rear_track_line') is not True
-                            or gripper_forward and (report.get('source_r1_clockwise_yaw_continue') is not True
+                            or r1_yaw_donor and (report.get('source_r1_clockwise_yaw_continue') is not True
                                                     or report.get('source_r1_clockwise_yaw') is not True)
                             or clockwise_after_gripper and report.get('source_r1_gripper_forward') is not True
                             or r1_periodic and (report.get('source_guidance_phase')!=campaign.R1_BLUE_EDGE_VIEW_PHASE
@@ -243,7 +247,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     controlled_stop = closure==('stopped_by_window',None) and report.get('reason')=='campaign_drain_requested'
     closed_as_expected = (closure==('operator_feedback','continuous_r0_lower_operator_feedback') if descent_orbit
                           else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback')
-                          or gripper_forward and closure==('operator_feedback','r1_blue_edge_operator_feedback')
+                          or r1_yaw_donor and closure==('operator_feedback','r1_blue_edge_operator_feedback')
                           or clockwise_after_gripper and closure==('operator_feedback','r1_gripper_forward_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
@@ -508,7 +512,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                  or parent.get('source_straight_rear') is not True
                                                  or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                       or tracked_rear and parent.get('source_straight_rear_track_line') is not True
-                      or gripper_forward and (parent.get('source_r1_clockwise_yaw_continue') is not True
+                      or r1_yaw_donor and (parent.get('source_r1_clockwise_yaw_continue') is not True
                                               or parent.get('source_r1_clockwise_yaw') is not True)
                       or clockwise_after_gripper and parent.get('source_r1_gripper_forward') is not True
                       or r1_periodic and parent.get('source_guidance_phase')!=campaign.R1_BLUE_EDGE_VIEW_PHASE
@@ -600,6 +604,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     if clockwise_after_gripper:
         data.update(source_r1_clockwise_yaw=True,source_r1_clockwise_yaw_continue=True,
                     source_r1_outward_view_only=True,source_r1_outward_until_feedback=True)
+    if vertical_yellow_grasp:
+        data['source_r1_vertical_yellow_grasp']=True
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':

@@ -10,6 +10,7 @@ import numpy as np
 from participant.collection import named_actions
 from participant.ops import atlas_branch, atlas_neck_dressing as neck, atlas_overview_orbit, atlas_plan_hold
 from participant.ops import atlas_r1_hem_regrasp as hem
+from participant.ops import atlas_r1_vertical_yellow as yellow
 
 
 VIEWS = ['overview', 'robot_1_head', 'robot_0_wrist', 'robot_1_wrist']
@@ -32,6 +33,99 @@ def crown_plan(purpose, steps=2):
         decision['collar_followed'] = False
         decision['action']['robot_1'].update(gripper=-1., base_forward=.06)
     return decision
+
+
+class VerticalYellowGraspTests(unittest.TestCase):
+    def run_grasp(self, outcome, *, aligned=False):
+        sim = Mock(observation_step=0)
+        report,actions,slots,reviews = {},[],[],[]
+        joints = np.zeros((2,13))
+        grips = [True,False]
+        scales = dict(public_interface=dict(action_scales=dict(LIFT_RATE=1.54,WRIST_RATE=5.5)))
+        source = dict(source_r1_vertical_yellow_grasp=True,source_group='test',source_r0_rear_geometry={})
+
+        def observation():
+            return dict(joint_position=joints.copy(),gripper_close_command=grips.copy(),
+                        base_pose_world=[[-1,0,0,1,0,0,0],[1,0,0,1,0,0,0]],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(method, arguments):
+            if method=='observe':
+                return observation()
+            self.assertEqual(method,'act')
+            command = np.asarray(arguments['action'])
+            if command[1,7]:
+                joints[1,10] += 1
+            if command[1,4]:
+                joints[1,4] += 1
+            if command[1,8]:
+                grips[1] = command[1,8]>0
+            sim.observation_step += arguments['steps']
+            return dict(active=True,observation=observation())
+
+        def observe(_folder,_actor,_obs,*,phase,previous_panel):
+            reviews.append((sim.observation_step,phase))
+            if phase==yellow.VERIFY:
+                self.assertEqual(previous_panel.name,'000060.jpg')
+            blocked = outcome=='unresolved' and phase==yellow.EXTEND
+            return dict(route='unclear' if blocked else 'clear',anchor_retained=True,support='anchor_only',
+                        purpose='hold' if blocked else 'inspect',evidence='grounded result',
+                        capture_missed=outcome=='missed' and sim.observation_step==88,
+                        capture_verified=outcome=='success' and sim.observation_step==88)
+
+        def candidate(_geometry,_obs,phase,proof,*,steps):
+            if proof['route']!='clear':
+                raise ValueError('No safe target')
+            action = np.zeros((2,9),dtype=np.float32)
+            column = {yellow.ROLL:7,yellow.EXTEND:4,yellow.CLOSE:8}[phase]
+            action[1,column] = 1. if phase==yellow.CLOSE else .04
+            return action,dict(expected_grips=[True,phase==yellow.CLOSE],steps=1 if phase==yellow.CLOSE else steps,
+                               authorized_pulses=2)
+
+        sim.dispatch.side_effect = dispatch
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'read',return_value=scales),
+              patch.object(neck.practice,'check_window'),patch.object(neck.practice,'wait_for_fresh'),
+              patch.object(neck.practice,'make_actor',return_value=Mock()),
+              patch.object(atlas_plan_hold,'live_frame_notes',return_value=[]),
+              patch.object(atlas_plan_hold,'reassessment_hold',side_effect=AssertionError('Operator wait')),
+              patch.object(atlas_branch,'capture_review_slot',side_effect=lambda _,__,step,*args: slots.append(step) or {'step':step}),
+              patch.object(yellow,'vertical',side_effect=lambda obs: aligned or obs['joint_position'][1,10]>=11),
+              patch.object(yellow,'observe',side_effect=observe),patch.object(yellow,'candidate',side_effect=candidate),
+              patch.object(yellow,'close_ready',side_effect=lambda proof,obs: joints[1,4]>=4 and proof['route']=='clear'),
+              patch.object(yellow,'grip_verified',side_effect=lambda proof,obs: proof['capture_verified']),
+              patch.object(yellow,'measure',return_value={'verified_direction':True})):
+            status = neck._run_r1_vertical_yellow(Path(tmp),source,Mock(),sim,observation(),report,actions,None)
+        return status,report,actions,slots,reviews
+
+    def test_roll_extend_close_and_verify_without_pulling(self):
+        status,report,actions,slots,reviews = self.run_grasp('success')
+        self.assertEqual(status,'goal_reached')
+        self.assertEqual(slots,[40,80])
+        self.assertIn((88,yellow.VERIFY),reviews)
+        self.assertTrue(report['terminal_r1_gripper_closed'])
+        self.assertEqual(report['r1_vertical_yellow_close_step'],60)
+        commands = np.asarray([item['applied_action'] for item in actions])
+        self.assertFalse(np.any(commands[:,0]))
+        self.assertFalse(np.any(commands[:,1,:3]))
+        self.assertEqual(np.count_nonzero(commands[:,1,8]),1)
+        close = next(i for i,item in enumerate(actions) if item['phase']==yellow.CLOSE)
+        self.assertFalse(np.any(commands[close+1:]))
+        self.assertEqual(actions[-1]['settled_step'],88)
+
+    def test_unclear_approach_rechecks_stationary_and_keeps_gripper_open(self):
+        status,report,actions,_,reviews = self.run_grasp('unresolved',aligned=True)
+        self.assertEqual(status,'uncertain')
+        self.assertEqual(reviews,[(0,yellow.EXTEND),(0,yellow.EXTEND)])
+        self.assertFalse(actions)
+        self.assertFalse(report['terminal_r1_gripper_closed'])
+
+    def test_visible_missed_capture_reopens_without_pulling(self):
+        status,report,actions,_,_ = self.run_grasp('missed')
+        self.assertEqual(status,'uncertain')
+        self.assertFalse(report['terminal_r1_gripper_closed'])
+        action = np.asarray(actions[-1]['applied_action'])
+        self.assertEqual(np.count_nonzero(action),1)
+        self.assertEqual(action[1,8],-1.)
 
 
 class HemProbeTests(unittest.TestCase):

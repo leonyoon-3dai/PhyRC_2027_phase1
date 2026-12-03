@@ -1,0 +1,290 @@
+"""Roll R1's open jaws vertically and grasp the camera-selected yellow V branch."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+
+import numpy as np
+from PIL import Image
+
+from participant.collection import atlas_skills, named_actions
+from participant.collection.boundary import CONTRACT, validate_action
+from participant.collection.wrist_depth import render_depth
+from participant.ops import atlas_gate_practice as gates
+from participant.ops.atlas_r1_hem_regrasp import _clock, _enum, _r1_joint_values, _rotate, _world_pad
+
+
+ROLL = 'r1_vertical_yellow_roll'
+EXTEND = 'r1_vertical_yellow_extend'
+CLOSE = 'r1_vertical_yellow_close'
+VERIFY = 'r1_vertical_yellow_verify'
+TARGET = 'viewer_left_yellow_v_branch'
+VIEWS = frozenset(('overview','robot_0_wrist','robot_1_head','robot_1_wrist'))
+VERTICAL_COS = np.cos(np.deg2rad(13.))
+AXES = ('arm_extension','lift','wrist_yaw','wrist_pitch')
+VELOCITY = dict(arm_extension=.070,lift=.055,wrist_yaw=.080,wrist_pitch=.065,wrist_roll=.10)
+DOCKING_VELOCITY = dict(arm_extension=.033,lift=.022,wrist_yaw=.028,wrist_pitch=.028)
+
+
+def _jaw_geometry(obs):
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1]
+    grasp = np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7)[1]
+    tips = np.asarray(obs['fingertip_position_base'],dtype=float).reshape(2,2,3)[1]
+    if not np.isfinite(np.r_[base,grasp,tips.ravel()]).all():
+        raise ValueError('R1 public jaw and chassis poses must be finite')
+    axis = _rotate(base[3:],_rotate(grasp[3:],np.array([1.,0.,0.])))
+    span = _rotate(base[3:],tips[0]-tips[1])
+    return axis,span
+
+
+def vertical(obs):
+    """Judge above/below in world Z, independent of the rotating wrist camera."""
+    _,span = _jaw_geometry(obs)
+    width = np.linalg.norm(span)
+    return bool(width>.06 and abs(span[2])/width >= VERTICAL_COS)
+
+
+def _roll_direction(obs):
+    axis,span = _jaw_geometry(obs)
+    up = np.array([0.,0.,1.])
+    span -= (span@axis)*axis
+    up -= (up@axis)*axis
+    if min(np.linalg.norm(up),np.linalg.norm(span)) < .05:
+        raise ValueError('Open R1 jaw axis cannot be oriented vertically at this wrist pitch')
+    angle = np.arctan2(np.cross(span,up)@axis,span@up)
+    # Either jaw can be the upper pad. Choose the smaller rotation.
+    if angle>np.pi/2:
+        angle -= np.pi
+    elif angle< -np.pi/2:
+        angle += np.pi
+    return float(angle)
+
+
+def _pitch_preserves_vertical(obs,velocity,steps):
+    axis,span = _jaw_geometry(obs)
+    side = np.cross(np.array([0.,0.,1.]),axis)
+    side /= np.linalg.norm(side)
+    angle = velocity*5.5*.05*steps
+    predicted = (span*np.cos(angle)+np.cross(side,span)*np.sin(angle)
+                 +side*(side@span)*(1.-np.cos(angle)))
+    return abs(predicted[2])/np.linalg.norm(predicted)>=VERTICAL_COS
+
+
+def _pixel_schema():
+    values = dict(type='integer',minimum=0,maximum=255)
+    return dict(type='object',properties={'u':values,'v':values},required=['u','v'],additionalProperties=False)
+
+
+def _wrist_sample(rgb,depth,valid,pixel,*,require_yellow=False):
+    u,v = pixel['u'],pixel['v']
+    rows,cols = slice(max(0,v-1),min(256,v+2)),slice(max(0,u-1),min(256,u+2))
+    depth = depth[rows,cols]
+    valid = valid[rows,cols] & (depth>0)
+    r,g,b = np.moveaxis(rgb[rows,cols],-1,0)
+    yellow = (r>=95)&(g>=85)&(r>b+45)&(g>b+38)&(r<=g+90)
+    if require_yellow:
+        valid &= yellow
+    return float(np.median(depth[valid])) if valid.any() else None
+
+
+def _between_pixels(obs,proof):
+    pixels = [proof[key] for key in ('pad_a','pad_b','target_pixel')]
+    a,b,target = (np.array([point['u'],point['v']],dtype=float) for point in pixels)
+    axis = b-a
+    size = np.linalg.norm(axis)
+    if size<10.:
+        return False
+    fraction = float((target-a)@axis/(size*size))
+    off_axis = float(np.linalg.norm(target-a-fraction*axis))
+    index = CONTRACT['competition_access']['allowed_cameras'].index('robot_1_wrist')
+    rgb = np.asarray(obs['rgb'],dtype=int)[index]
+    depth = np.asarray(obs['depth'],dtype=np.float32)[index,:,:,0]
+    valid = np.asarray(obs['depth_valid'],dtype=bool)[index,:,:,0]
+    za,zb,zt = (_wrist_sample(rgb,depth,valid,point,require_yellow=i==2) for i,point in enumerate(pixels))
+    return bool(.08<=fraction<=.92 and off_axis<=max(7.,.18*size)
+                and None not in (za,zb,zt) and min(za,zb)-.028<=zt<=max(za,zb)+.028
+                and abs(za-zb)<=.085)
+
+
+def observe(folder,actor,obs,*,phase,previous_panel=None):
+    """Ground a single local motion or settled capture in the same public RGB-D views."""
+    if phase not in (ROLL,EXTEND,CLOSE,VERIFY) or phase==VERIFY and previous_panel is None:
+        raise ValueError('Vertical R1 capture review requires the actual before-close reference')
+    options = {ROLL:('roll','hold'),EXTEND:('extend','correct','close','hold'),
+               CLOSE:('close','hold'),VERIFY:('verify','hold')}
+    fields = dict(purpose=_enum(*options[phase]),support=_enum('anchor_only','both','lost','unclear'),
+                  route=_enum('clear','blocked','unsafe','unclear'),target=_enum(TARGET,'unconfirmed'),
+                  contact=_enum('separate','between_open_pads','held_same_branch','outside_closed_pads','unconfirmed'),
+                  same_fold=dict(type='boolean'),axis=_enum('none',*AXES),sign=dict(type='integer',enum=[-1,0,1]),
+                  target_pixel=_pixel_schema(),pad_a=_pixel_schema(),pad_b=_pixel_schema(),
+                  views=dict(type='array',items=_enum(*sorted(VIEWS))),evidence=dict(type='string'))
+    if phase==EXTEND:
+        fields.update(near_docking=dict(type='boolean'),batch_clear=dict(type='boolean'))
+    schema = dict(type='object',properties=fields,required=list(fields),additionalProperties=False)
+    prompt = ('Use only the current registered public images. R0 stays fixed and holds its original yellow fold. '
+              'R1 chassis remains fixed. The target is the viewer-left branch of the visible frontal yellow V '
+              'beside the dark opening, as seen from R1, distinguished by tracing its visible continuation. '
+              'Do not substitute the yellow logo, a disconnected bright patch, or R0’s yellow grip. Do not '
+              'infer the garment anatomy when the connection is hidden. Use R0 wrist for R0 support and use '
+              'overview, R1 head and R1 wrist to corroborate geometry. The wrist camera rotates with the jaws: '
+              'above/below means world vertical and can appear side-by-side in the wrist image. '
+              'Use the RGB-D alignment to distinguish physically separate surfaces from projected overlap. '
+              'Invalid depth or occlusion gives no observed clearance. Give concise Korean camera evidence. ')
+    if phase==ROLL:
+        direction = 'positive' if _roll_direction(obs)>=0 else 'negative'
+        prompt += (f'Only the still-open R1 wrist rolls {direction} around its own tool axis. Assess the next '
+                   'roughly 32 degrees of open fingertip sweep, or the remaining smaller angle to vertical. '
+                   'No extension, lift, or approach. Choose roll only if the entire short swept volume is clear '
+                   'of cloth, person, chair and robots. An unconfirmed V target alone need not prevent a clear '
+                   'roll. Use axis=none and sign=0. ')
+    elif phase==VERIFY:
+        prompt += ('Compare the current settled closed jaws with the earlier exact before-close frame. Choose '
+                   'verify only if the same selected yellow branch is visibly clamped between the two closed '
+                   'pads and R0 retains its own fold. Check the pad faces and fabric contact in R1 wrist and '
+                   'corroborate with R1 head or overview. A similar patch nearby or grip command is not '
+                   'evidence. Report outside_closed_pads and same_fold=true only if the exact selected branch '
+                   'is visibly outside both pads and is free of any contact. Mark route=clear only if these '
+                   'closed jaws can reopen locally without contacting the cloth or wearer. An occluded '
+                   'capture is not a missed capture. There is no pull. Use axis=none and sign=0. ')
+    else:
+        prompt += ('The open pad pair is above/below in world. Choose extend only if the same visible V branch '
+                   'is ahead of the open gap and the next local positive telescoping arm travel is clear '
+                   'before contact. If it is clearly off that line or above/below the reachable gap, '
+                   'choose correct on one clear needed R1 lift, wrist_yaw or wrist_pitch axis with ±1 sign '
+                   'to bring the selected branch toward the gap. The next small correction preserves the '
+                   'near-vertical jaws. When well separated, one pulse is 8.5 mm extension/lift, 2.5 degrees '
+                   'yaw, or 2.1 degrees pitch. Set batch_clear only when the full same-axis path of TWO of '
+                   'those pulses is visibly clear and the target stays separate throughout. Set near_docking '
+                   'when the cloth is close enough to merit a smaller 4 mm or 0.9 degree pulse. Assess that '
+                   'smaller pulse and set batch_clear=false in this case. If even that pulse is uncertain, '
+                   'choose hold. Never steer the chassis. Choose close only when that exact branch '
+                   'is already between the inner surfaces of both current open pads at their contact depth, '
+                   'with clear local closure. For close mark two pad contact-face pixels and one yellow target '
+                   'pixel between them in the current 256×256 R1 wrist view. For extend mark axis=arm_extension, '
+                   'sign=1. For close or hold mark axis=none, sign=0. Choose hold if visibility or clearance '
+                   'does not establish a safe step. ')
+    if previous_panel is not None:
+        prompt += ' The final attachment is the earlier settled reference image. '
+    began = time.monotonic()
+    with TemporaryDirectory(dir=folder) as temporary:
+        root = Path(temporary)/'current'
+        _,staged = gates.prepare_observation(obs,root)
+        images = [path for path in staged if path.stem in VIEWS]
+        prompt += 'Current RGB attachments: '+', '.join(path.stem for path in images)+'. '
+        for camera in ('robot_1_wrist','robot_1_head'):
+            index = CONTRACT['competition_access']['allowed_cameras'].index(camera)
+            depth = np.asarray(obs['depth'],dtype=np.float32)[index,:,:,0]
+            valid = np.asarray(obs['depth_valid'],dtype=bool)[index,:,:,0]
+            panel = root/f'{camera}_depth.png'
+            Image.fromarray(render_depth(depth,valid)).save(panel)
+            images.append(panel)
+            prompt += f'Attachment {len(images)} is the current {camera} depth. '
+        prompt += ('Depth is optical Z, grayscale white near 0.03 m to black at 1.20 m. '
+                   'Orange is valid farther, magenta invalid and cyan below the near range. ')
+        if previous_panel is not None:
+            images.append(Path(previous_panel))
+        result = actor.invoke(prompt,images,schema)
+    proof = dict(result['decision'])
+    grounded = set(proof['views'])==VIEWS and bool(proof['evidence'].strip())
+    if not grounded:
+        proof.update(route='unclear',purpose='hold')
+    grips = atlas_skills.closed_grips(obs)
+    anchor = grounded and grips[:1]==[True] and proof['support'] in ('anchor_only','both')
+    proof.update(anchor_retained=bool(anchor),simulation_time_s=_clock(obs),
+                 capture_verified=bool(phase==VERIFY and anchor and grips==[True,True]
+                    and proof['support']=='both' and proof['purpose']=='verify' and proof['target']==TARGET
+                    and proof['contact']=='held_same_branch' and proof['same_fold'] is True),
+                 capture_missed=bool(phase==VERIFY and anchor and grips==[True,True]
+                    and proof['support']=='anchor_only' and proof['route']=='clear' and proof['target']==TARGET
+                    and proof['contact']=='outside_closed_pads' and proof['same_fold'] is True),
+                 model=result.get('model'),effort=result.get('effort'),reviewer_wall_s=round(time.monotonic()-began,3))
+    return proof
+
+
+def close_ready(proof,obs):
+    return bool(proof.get('anchor_retained') is True and proof.get('support')=='anchor_only'
+                and proof.get('route')=='clear' and proof.get('purpose')=='close'
+                and proof.get('target')==TARGET and proof.get('contact')=='between_open_pads'
+                and abs(_clock(obs)-proof['simulation_time_s'])<=1e-6
+                and atlas_skills.closed_grips(obs)==[True,False] and vertical(obs)
+                and _between_pixels(obs,proof))
+
+
+def grip_verified(proof,obs):
+    return bool(proof.get('capture_verified') is True and proof.get('anchor_retained') is True
+                and atlas_skills.closed_grips(obs)==[True,True]
+                and abs(_clock(obs)-proof['simulation_time_s'])<=1e-6)
+
+
+def candidate(geometry,obs,phase,proof,*,steps=2):
+    """Pack only one R1 channel, with exact-boundary closure authorization."""
+    action = np.zeros((2,9),dtype=np.float32)
+    grips = atlas_skills.closed_grips(obs)
+    if phase==VERIFY and grips==[True,True]:
+        return action,dict(purpose='verify',expected_grips=grips,steps=steps)
+    age = _clock(obs)-proof.get('simulation_time_s',-100.)
+    if (grips!=[True,False] or proof.get('anchor_retained') is not True or proof.get('support')!='anchor_only'
+            or proof.get('route')!='clear' or set(proof.get('views',()))!=VIEWS or age < -1e-6
+            or type(steps) is not int or not 1<=steps<=2):
+        raise ValueError('R1 motion requires supported cloth, open jaws and a clear current sweep')
+    if phase==CLOSE:
+        if not close_ready(proof,obs):
+            raise ValueError('The same yellow V branch must be measured between the current open pads before closing')
+        action[1,named_actions.CHANNELS.index('gripper')] = 1.
+        return validate_action(action,1),dict(purpose='close',expected_grips=[True,True],steps=1,
+                                             minimum_capture_transitions=28)
+    if phase==ROLL and proof['purpose']=='roll' and age<=2.01 and not vertical(obs):
+        axis,sign = 'wrist_roll',1 if _roll_direction(obs)>=0 else -1
+        speed,authorized = VELOCITY[axis],10
+    elif (phase==EXTEND and vertical(obs) and proof.get('target')==TARGET
+            and proof['contact']=='separate' and proof['axis'] in AXES and proof['sign'] in (-1,1)):
+        axis,sign = proof['axis'],proof['sign']
+        near = proof.get('near_docking') is not False
+        speed = DOCKING_VELOCITY[axis] if near else VELOCITY[axis]
+        authorized = 2 if not near and proof.get('batch_clear') is True else 1
+        if age>(.21 if authorized==2 else 1e-6):
+            raise ValueError('The selected R1 pulse is outside its current visually cleared approach segment')
+        if axis=='arm_extension':
+            if proof['purpose']!='extend' or sign!=1 or _r1_joint_values(obs)[1]>.49:
+                raise ValueError('R1 extension requires a short clear forward corridor toward the same visible branch')
+        elif proof['purpose']!='correct':
+            raise ValueError('A wrist or lift correction requires its own visually cleared approach segment')
+        elif axis=='wrist_pitch' and not _pitch_preserves_vertical(obs,speed*sign,steps):
+            raise ValueError('The proposed R1 wrist pitch would tilt the above/below jaw pair out of tolerance')
+    else:
+        raise ValueError('Current evidence does not authorize a vertical-jaw approach action')
+    action[1,named_actions.CHANNELS.index(axis)] = speed*sign
+    return validate_action(action,steps),dict(purpose=proof['purpose'],axis=axis,sign=sign,
+                                             expected_grips=grips,steps=steps,authorized_pulses=authorized)
+
+
+def measure(geometry,before,after,phase,plan):
+    """Measure the commanded axis, fixed chassis, original grip pose and vertical jaw direction."""
+    first,last = (_r1_joint_values(obs) for obs in (before,after))
+    axis = plan.get('axis')
+    ordered = ('lift','arm_extension','wrist_yaw','wrist_pitch','wrist_roll')
+    index = ordered.index(axis) if axis in ordered else None
+    change = last-first
+    delta = float(change[index]) if index is not None else 0.
+    initial,final = (np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7) for obs in (before,after))
+    base_drift = np.linalg.norm(initial[:,:3]-final[:,:3],axis=1)
+    r0_drift = float(np.linalg.norm(_world_pad(after,0)-_world_pad(before,0)))
+    unit_q = [pose[:,3:]/np.linalg.norm(pose[:,3:],axis=1,keepdims=True) for pose in (initial,final)]
+    chassis_deg = np.degrees(2*np.arccos(np.clip(np.abs(np.sum(unit_q[0]*unit_q[1],axis=1)),0.,1.)))
+    still = max(base_drift)<.005 and max(chassis_deg)<.35 and r0_drift<.005
+    grips = atlas_skills.closed_grips(after)==plan['expected_grips']
+    complete = vertical(after)
+    if phase==ROLL:
+        direction = plan['sign']*delta>.002 and abs(_roll_direction(after))<abs(_roll_direction(before))+.01
+    elif phase==EXTEND:
+        moved = _world_pad(after,1)-_world_pad(before,1)
+        base_x = _rotate(initial[1,3:],np.array([1.,0.,0.]))
+        direction = plan['sign']*delta > (.0002 if index in (0,1) else .0015) and complete
+        if axis=='arm_extension':
+            direction = direction and moved@base_x>.00015
+    else:
+        direction = True
+    return dict(verified_direction=bool(still and grips and direction),roll_complete=complete,
+                measured_axis=axis,axis_delta=round(delta,6),r0_pad_drift_mm=round(1000*r0_drift,3),
+                chassis_drift_mm=[round(1000*value,3) for value in base_drift],
+                chassis_rotation_deg=chassis_deg.round(4).tolist())
