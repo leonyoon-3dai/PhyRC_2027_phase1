@@ -41,6 +41,8 @@ GUIDE_LOWER = 'r0_lower_arm_and_wrist'
 GUIDE_PHASES = (GUIDE_APPROACH, GUIDE_TURN, GUIDE_LOWER)
 GUIDE_ORBIT = 'r0_clockwise_rear_orbit'
 GUIDE_STRAIGHT_REAR = 'r0_straight_rear'
+GUIDE_BASE_YAW_REAR = 'r0_base_yaw_rear'
+BASE_YAW_CENTER_SLIP_LIMIT_MM = 5.
 STRAIGHT_REAR_MAX_STEERING_RAD = .40
 STRAIGHT_REAR_LINE_LIMIT_MM = 2.
 STRAIGHT_REAR_LINE_TOLERANCE_MM = 1.
@@ -261,6 +263,13 @@ def _r0_world_pad(obs):
     return base[:3]+rotated
 
 
+def _rear_yaw_projection(geometry, obs):
+    rear,_ = _rear_directions(geometry,obs)
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0,:2]
+    x,y = _r0_world_pad(obs)[:2]-base
+    return float(np.array([-y,x]) @ rear)
+
+
 def _measured_rear_motion(report, before, after):
     geometry = report['r0_rear_geometry']
     center = np.asarray(geometry['center_world_xy'],dtype=float)
@@ -362,10 +371,7 @@ def _r0_guidance_candidate(geometry, obs, phase):
         radial = np.array([project_base_motion(geometry,obs,0,v)['radial_projection'] for v in ((1,0),(0,1))])
         action[0,:2] = -.045*radial/np.linalg.norm(radial)
     elif phase == GUIDE_TURN:
-        rear, _ = _rear_directions(geometry,obs)
-        base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0,:2]
-        x,y = _r0_world_pad(obs)[:2]-base
-        rear_per_radian = float(np.array([-y,x]) @ rear)
+        rear_per_radian = _rear_yaw_projection(geometry,obs)
         if abs(rear_per_radian) < .05:
             raise ValueError('The public R0 pose does not give a useful rearward direction for a small turn')
         action[0,2] = .02*np.sign(rear_per_radian)
@@ -997,7 +1003,7 @@ def _dispatch(sim, action, count, report, item, *, settling):
 
 def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=None, autonomous=False,
             clockwise_orbit=False,fixed_base_arm=False,r1_orbit_view=False,lowering=False,over_head=False,
-            retracting=False,straight_rear=False,slackening=False):
+            retracting=False,straight_rear=False,slackening=False,base_yaw_rear=False):
     from participant.ops import atlas_branch, atlas_plan_hold
 
     fields = dict(support=_enum('both', 'anchor_only', 'lost', 'unclear'), views=_views(),
@@ -1005,7 +1011,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
                   observed=_enum('unconfirmed', 'crown', 'neck_through', 'shoulders'), evidence={'type': 'string'})
     if autonomous:
         fields['fabric_motion'] = _enum('rearward', 'down_clear', 'unchanged', 'bunched', 'unconfirmed')
-    if clockwise_orbit or fixed_base_arm or straight_rear or slackening:
+    if clockwise_orbit or fixed_base_arm or straight_rear or slackening or base_yaw_rear:
         fields['fabric_slack'] = _enum('slack', 'gently_straightened', 'taut', 'unconfirmed')
     if fixed_base_arm:
         fields['arm_recovery'] = _enum('small_reverse','none')
@@ -1048,18 +1054,23 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         prompt += (' Compare short R0 arm-extension retractions with the bases, lift, wrists and grippers fixed. '
                    'Look for a retained fold, new cloth tension, snagging or contact with the wearer. '
                    'Use blocked or unsafe for visible obstruction, contact or slipping and unclear for occlusion.')
+    if base_yaw_rear:
+        prompt += (' R0 turns its base in place so its extended arm and held fold sweep toward the wearer rear. '
+                   'There are no base translation, joint or gripper commands. Check the swept arm and cloth '
+                   'against the head, arms and chair, and distinguish cloth following from robot rotation.')
     if slackening:
         prompt += (' R0 is moving a little toward the wearer along its arm to ease fabric tension. Compare the '
                    'same held fold, visible slack, and space between the wearer and the pad or arm. Distinguish '
                    'looser fabric from visible new contact or bunching, and report unconfirmed when occluded.')
     if over_head:
-        route = 'straight to the rear, parallel to the wearer’s head-to-back axis' if straight_rear else 'clockwise toward the rear'
+        route = ('by rotating its base in place toward the rear' if base_yaw_rear else
+                 'straight to the rear, parallel to the wearer’s head-to-back axis' if straight_rear else 'clockwise toward the rear')
         prompt += (f' Trace the actual neckline while R0 guides it over the crown {route}. '
                    'Choose lift_once only if a short vertical lift of the held fold would help clear '
                    'the crown, with visible slack, retained support and space above the fold and gripper. Choose '
                    'head_through only if two geometry cameras show the head through the actual neckline. Choose '
                    'follow_arc for a visible path around the crown and unclear when the route is obscured.')
-    if clockwise_orbit or fixed_base_arm or straight_rear or slackening:
+    if clockwise_orbit or fixed_base_arm or straight_rear or slackening or base_yaw_rear:
         prompt += (' Compare visible folds, curvature and straightening between the same held fold and wearer. '
                    'Describe visible slack or tautness with the current wrist and geometry views. '
                    'Report unconfirmed when occluded. Do not infer grip force, contact load or garment stiffness. '
@@ -1067,7 +1078,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
                    'slip or collision.')
         if clockwise_orbit:
             prompt += ' Check fabric following independently of the R0 base motion.'
-        else:
+        elif not base_yaw_rear:
             prompt += (' Both bases were commanded stationary. Distinguish visible fabric movement toward the '
                        'wearer rear from a changed wrist angle or arm reach.')
             if recent := item.get('fixed_arm_review_recent_motion'):
@@ -1090,7 +1101,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
     views = set(raw['views'])
     wrists = {f'robot_{r}_wrist' for r in (0, 1) if grips[r]}
     grounded = bool(views <= set(CAMERAS) and views & GEOMETRY_VIEWS and raw['evidence'].strip())
-    if clockwise_orbit or fixed_base_arm or straight_rear or slackening:
+    if clockwise_orbit or fixed_base_arm or straight_rear or slackening or base_yaw_rear:
         if raw['route'] in ('blocked','unsafe') and not (grounded and len(views & GEOMETRY_VIEWS)>=2):
             raw = dict(raw,route='unclear')
         if raw['support']=='lost' and not (grounded and 'robot_0_wrist' in views):
@@ -1107,7 +1118,7 @@ def _review(folder, previous, step, item, grips, phase, worker, *, anchor_robot=
         proof['contact_issue'] = 'stable'
     if autonomous:
         proof['fabric_motion'] = raw['fabric_motion'] if grounded and len(views & GEOMETRY_VIEWS)>=2 else 'unconfirmed'
-    if clockwise_orbit or fixed_base_arm:
+    if clockwise_orbit or fixed_base_arm or base_yaw_rear:
         proof['fabric_slack'] = raw['fabric_slack'] if anchor and len(views & GEOMETRY_VIEWS)>=2 else 'unconfirmed'
     if fixed_base_arm:
         proof['arm_recovery'] = raw['arm_recovery'] if anchor and len(views & GEOMETRY_VIEWS)>=2 else 'none'
@@ -1353,6 +1364,36 @@ def _fixed_base_drift(before, after):
                 **{f'r{robot}_base_rotation_deg':round(float(np.degrees(rotations[robot])),4) for robot in (0,1)})
 
 
+def _base_yaw_rear_action(geometry, obs, sign, *, smaller=False):
+    """Turn R0 about its base center with its arm pose and jaw command held."""
+    gain = _rear_yaw_projection(geometry,obs)*sign
+    if not np.isfinite(gain) or gain <= .05:
+        raise ValueError('The approved R0 yaw no longer projects far enough toward the wearer rear')
+    action = np.zeros((2,9),dtype=np.float32)
+    action[0,2] = (.009 if smaller else .015)*sign
+    return action
+
+
+def _measure_base_yaw_rear(geometry, before, after, sign):
+    rear,_ = _rear_directions(geometry,before)
+    first,last = (np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[0] for obs in (before,after))
+    forward,bearing = (_rotated_public_vector(pose[3:],np.array([1.,0.,0.]))[:2] for pose in (first,last))
+    yaw = float(np.arctan2(forward[0]*bearing[1]-forward[1]*bearing[0],forward@bearing))
+    pad_before,pad_after = map(_r0_world_pad,(before,after))
+    x,y = pad_before[:2]-first[:2]
+    c,s = np.cos(yaw),np.sin(yaw)
+    yaw_delta = np.array([(c-1.)*x-s*y,s*x+(c-1.)*y])
+    slip = float(1000*np.linalg.norm(last[:2]-first[:2]))
+    yaw_deg = float(np.degrees(yaw))
+    yaw_gain = float(1000*(yaw_delta@rear))
+    pad_gain = float(1000*((pad_after[:2]-pad_before[:2])@rear))
+    drift = _fixed_base_drift(before,after)
+    return dict(**drift,r0_base_center_slip_mm=round(slip,3),r0_signed_yaw_deg=round(yaw_deg,4),
+                r0_yaw_only_pad_rear_gain_mm=round(yaw_gain,3),r0_pad_rear_gain_mm=round(pad_gain,3),
+                verified_direction=slip < 2.5 and drift['r1_base_drift_mm'] < 2.5
+                and yaw_deg*sign > .015 and yaw_gain > .15 and pad_gain > .15)
+
+
 def _measure_fixed_rear_arm(report, before, after, action):
     geometry = report['r0_rear_geometry']
     motion = _measured_rear_motion(report,before,after)
@@ -1413,7 +1454,9 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     # Native straight and orbit pulses bracket the retry heading. Start near
     # their estimated correction and refine it using each settled displacement.
     initial_cross_ratio = {'left': .15, 'right': .18}.get(source.get('branch_lane'))
-    over_head = phase == GUIDE_ORBIT and source.get('source_orbit_dress_over_head') is True
+    base_yaw_rear = phase == GUIDE_BASE_YAW_REAR
+    base_yaw_sign = source.get('source_base_yaw_first_sign')
+    over_head = base_yaw_rear or phase == GUIDE_ORBIT and source.get('source_orbit_dress_over_head') is True
     clockwise_orbit = phase == GUIDE_ORBIT and not straight_rear
     user_closes = source.get('source_orbit_until_feedback') is True
     if user_closes and not (clockwise_orbit and over_head):
@@ -1427,8 +1470,10 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     continued_orbit = clockwise_orbit and (r1_orbit_view or source.get('target_run') in atlas_recorded_terminal.PENDING_ORBIT_RESUME_TARGETS)
     fixed_base_arm = phase == GUIDE_FIXED_REAR
     if (type(offset) is not int or offset < 0 or offset != source.get('display_step_offset')
-            or phase not in (*GUIDE_PHASES,GUIDE_ORBIT,GUIDE_FIXED_REAR) or source.get('r0_autonomous_review') is not True
+            or phase not in (*GUIDE_PHASES,GUIDE_ORBIT,GUIDE_FIXED_REAR,GUIDE_BASE_YAW_REAR)
+            or source.get('r0_autonomous_review') is not True
             or r1_orbit_view and not clockwise_orbit or straight_rear and not over_head
+            or base_yaw_rear and (straight_rear or type(base_yaw_sign) is not int or base_yaw_sign not in (-1,1))
             or track_rear_line and (not straight_rear or initial_cross_ratio is None)):
         raise ValueError('Autonomous guidance requires its validated source phase and displayed offset')
     if straight_rear:
@@ -1460,6 +1505,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
     fixed_relief_sign = None
     fixed_smaller = False
     fixed_stalled = False
+    base_yaw_smaller = False
+    base_yaw_at_limit = False
     boundary = 0
     neutral = np.zeros((2, 9), dtype=np.float32)
     reason = '승인된 출발 자세에서 작은 동작과 실제 변위를 확인합니다.'
@@ -1490,6 +1537,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
         report['source_fixed_base_first_axis'] = fixed_axis
         if fixed_first_sign is not None:
             report['source_fixed_base_first_sign'] = fixed_first_sign
+    if base_yaw_rear:
+        report['source_base_yaw_first_sign'] = base_yaw_sign
 
     def publish(*, save_actions=False):
         if save_actions:
@@ -1567,6 +1616,9 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                     else:
                         action = _straight_rear_action(geometry,obs)
                     count = min(count,2)
+                elif execute_phase == GUIDE_BASE_YAW_REAR:
+                    action = _base_yaw_rear_action(geometry,obs,base_yaw_sign,smaller=base_yaw_smaller)
+                    count = min(count,2)
                 elif execute_phase == GUIDE_ORBIT and used_orbit_outward:
                     action = _clockwise_rear_action(geometry,obs,outward_correction=True)
                 else:
@@ -1599,6 +1651,8 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             raise RuntimeError('Fixed-base guidance must keep both bases, R1 and the grip commands zero')
         if viewing and (np.any(action[0]) or np.any(action[1,3:])):
             raise RuntimeError('R1 viewing changes only its base while R0 and both grips stay commanded still')
+        if base_yaw_rear and np.count_nonzero(action) != bool(action[0,2]):
+            raise RuntimeError('In-place dressing must command only R0 base yaw')
         moving = bool(np.any(action))
         item = dict(index=len(actions),start_step=start,phase=execute_phase,model=None,effort=None,
                     decision=dict(worker=1 if viewing else 0,purpose='move' if moving else 'settle',steps=count,
@@ -1639,6 +1693,13 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
             report['r0_fixed_base_total_drift'] = _fixed_base_drift(fixed_origin,obs)
             if not moving:
                 item['measured_motion'] = _fixed_base_drift(before,obs)
+        if base_yaw_rear:
+            net = _measure_base_yaw_rear(geometry,fixed_origin,obs,base_yaw_sign)
+            peak = max(net['r0_base_center_slip_mm'],report.get('r0_base_yaw_peak_center_slip_mm',0.))
+            report.update(r0_base_yaw_rear_total_motion=net,r0_base_yaw_peak_center_slip_mm=peak)
+            base_yaw_at_limit = peak > BASE_YAW_CENTER_SLIP_LIMIT_MM
+            if base_yaw_at_limit:
+                phase = GUIDE_SETTLE
         if initial_orbit_settle:
             orbit_initial_settle -= count
             item['measured_motion'] = _fixed_base_drift(before,obs)
@@ -1720,6 +1781,12 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                         phase = GUIDE_SETTLE
                 elif not motion['verified_direction']:
                     phase = GUIDE_SETTLE
+            elif execute_phase == GUIDE_BASE_YAW_REAR:
+                motion = _measure_base_yaw_rear(geometry,before,obs,base_yaw_sign)
+                if not motion['verified_direction']:
+                    if base_yaw_smaller or motion['r0_base_center_slip_mm'] >= 2.5:
+                        phase = GUIDE_SETTLE
+                    base_yaw_smaller = True
             elif execute_phase == GUIDE_RETRACT:
                 motion = _measured_rear_motion(report,before,obs)
                 rear,_ = _rear_directions(geometry,before)
@@ -1770,11 +1837,13 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 options['over_head'] = True
             if straight_rear:
                 options['straight_rear'] = True
+            if base_yaw_rear:
+                options['base_yaw_rear'] = True
             evidence = _review(folder,boundary,review_step,item,[True,False],execute_phase,0,
                                anchor_robot=0,autonomous=True,**options)
         except (ActorError,TimeoutError,TimeoutExpired) as exc:
             report['last_autonomous_review_error'] = dict(step=review_step,error=str(exc))
-            phase = GUIDE_SETTLE if straight_rear or user_closes else GUIDE_ORBIT if clockwise_orbit else GUIDE_RETRACT
+            phase = GUIDE_SETTLE if straight_rear or user_closes or base_yaw_rear else GUIDE_ORBIT if clockwise_orbit else GUIDE_RETRACT
             orbit_alternate = clockwise_orbit
             reason = '독립 판독 응답을 받지 못해 현재 공개 자세에서 더 작은 바깥·뒤쪽 동작을 확인합니다.'
             if fixed_base_arm:
@@ -1806,6 +1875,9 @@ def _run_autonomous_guidance(folder, source, sim, obs, report, actions, on_updat
                 phase = (GUIDE_STRAIGHT_REAR if evidence['anchor_retained'] and evidence.get('fabric_slack')!='taut'
                          and evidence.get('fabric_motion')!='bunched'
                          and (not track_rear_line or line_tracking['within_corridor']) else GUIDE_SETTLE)
+            elif base_yaw_rear:
+                phase = (GUIDE_BASE_YAW_REAR if evidence['anchor_retained'] and evidence.get('fabric_slack')!='taut'
+                         and evidence.get('fabric_motion')!='bunched' and not base_yaw_at_limit else GUIDE_SETTLE)
             elif fixed_base_arm:
                 adverse = evidence.get('fabric_slack')=='taut' or evidence.get('fabric_motion')=='bunched'
                 if adverse:

@@ -572,6 +572,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_straight_rear'] = selection['source_straight_rear'] = True
         if guided.get('straight_rear_track_line'):
             child['source_straight_rear_track_line'] = selection['source_straight_rear_track_line'] = True
+        if 'source_base_yaw_first_sign' in guided:
+            child['source_base_yaw_first_sign'] = selection['source_base_yaw_first_sign'] = guided['source_base_yaw_first_sign']
         if guided.get('forward_slacken'):
             child['source_forward_slacken'] = selection['source_forward_slacken'] = True
         if guided.get('orbit_until_feedback'):
@@ -743,6 +745,11 @@ def request_r0_straight_rear_after_lower():
 def request_r0_straight_rear_retry():
     request_drained_pair(branches.R0_STRAIGHT_REAR_RETRY_SOURCES,
                          'Retry from the original reviewed 40-transition descent poses. Keep R1 open and retain the R0 grip. Track the line parallel to the wearer head rear axis while guiding the neckline over the crown.')
+
+
+def request_r0_base_yaw_rear():
+    request_drained_pair(branches.R0_BASE_YAW_REAR_SOURCES,
+                         'Restore the exact reviewed straight-rear poses. Keep R1 open and retain the R0 grip. Rotate the R0 base in place to sweep its arm and gripper toward the wearer rear.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1213,6 +1220,8 @@ def project_continuation(row):
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
                     motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
                     info['plan']=f'누적 {offset}전이에서 재개 · {motion}' if offset else motion
+                elif row.get('source_guidance_phase')==branches.BASE_YAW_REAR_PHASE:
+                    info['plan']='R0 차체 제자리 회전 · 기존 파지를 유지하며 팔과 집게를 착용자 등 뒤쪽으로 이동'
                 elif offset:
                     info['plan']=f'누적 {offset}전이의 저장 자세에서 이어서 진행 · 같은 천 파지 유지'
                 elif row.get('source_guidance_phase')==branches.REAR_ORBIT_PHASE:
@@ -1960,6 +1969,8 @@ def main():
                            help='Stage Atlas 129/130 for straight rearward dressing from the exact Atlas 127/128 40-transition review slots')
     migration.add_argument('--stage-r0-straight-rear-retry', action='store_true',
                            help='Retry Atlas 129/130 from their exact original Atlas 127/128 40-transition review slots')
+    migration.add_argument('--stage-r0-base-yaw-rear', action='store_true',
+                           help='Stage Atlas 131/132 for an in-place R0 base turn from the reviewed Atlas 129-a02 and 130-a02 poses')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2080,6 +2091,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The original Atlas 129/130 start evidence is missing')
         print('Atlas 129-a02 and 130-a02 staged from their original 40-transition review slots.')
+        return
+    if args.stage_r0_base_yaw_rear:
+        try:
+            request_r0_base_yaw_rear()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The reviewed straight rear pose for the R0 base turn is missing')
+        print('Atlas 131/132 staged from the exact Atlas 129-a02 step 40 and 130-a02 step 120 review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

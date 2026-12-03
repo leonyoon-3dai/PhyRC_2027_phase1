@@ -27,6 +27,7 @@ SAME_DEMO_REVIEW_RESUMES = {
 FIXED_BASE_RESUMES = frozenset(('atlas-demo0097-a02','atlas-demo0098-a02'))
 R1_ORBIT_VIEW_RESUMES = frozenset(('atlas-demo0101-a02','atlas-demo0102-a02'))
 FIXED_BASE_REAR_ARM_PHASE = 'r0_fixed_base_rear_arm'
+BASE_YAW_REAR_PHASE = 'r0_base_yaw_rear'
 REAR_ORBIT_PHASE = 'r0_clockwise_rear_orbit'
 BLUE_HEM_REGRASP_PHASE = 'r1_blue_hem_regrasp'
 LEFT_FRONT_REGRASP_PHASE = 'r1_left_front_regrasp'
@@ -159,6 +160,18 @@ R0_STRAIGHT_REAR_RETRY_SOURCES = {
 R0_STRAIGHT_REAR_AXIS_REFERENCE = dict(
     path=R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES['atlas-demo0130-a01']['path'],
     sha256='314d4890a5d413ffbddef051855e5ca32acf3e2e6556251ed4f76d8b3de19049')
+R0_BASE_YAW_REAR_RUN = 'atlas-demo0131-a01'
+R0_BASE_YAW_REAR_SOURCE = dict(lane='left',previous='atlas-demo0129-a02',donor='atlas-demo0129-a02',step=40,
+    path='atlas-branches/review-slots/atlas-demo0129-a02-step-000040-for-0131-a01.json',phase=BASE_YAW_REAR_PHASE,
+    periodic_source=True,source_display_step=40,source_base_yaw_first_sign=1,
+    slot_sha256='99dffe0b7d6fd309021a5101899b1da73ad716ccdd3c3380e6225f1eb2cf9089')
+R0_BASE_YAW_REAR_SOURCES = {
+    R0_BASE_YAW_REAR_RUN:R0_BASE_YAW_REAR_SOURCE,
+    'atlas-demo0132-a01': dict(lane='right',previous='atlas-demo0130-a02',donor='atlas-demo0130-a02',step=120,
+        path='atlas-branches/review-slots/atlas-demo0130-a02-step-000120-for-0132-a01.json',phase=BASE_YAW_REAR_PHASE,
+        periodic_source=True,source_display_step=120,source_base_yaw_first_sign=1,
+        slot_sha256='3943ada03f9ecd401de61b125eb616647e64e6d25bc8fc17d940333f1e61c812'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -212,6 +225,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_LOWER_AFTER_ORBIT_SOURCES,
     **R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES,
     **R0_STRAIGHT_REAR_RETRY_SOURCES,
+    **R0_BASE_YAW_REAR_SOURCES,
 }
 
 
@@ -288,7 +302,9 @@ def guided_start_source(run_id, lane, path, source):
             or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
-            or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')):
+            or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')
+            or source.get('source_base_yaw_first_sign')!=profile.get('source_base_yaw_first_sign')
+            or 'source_base_yaw_first_sign' in profile and type(source.get('source_base_yaw_first_sign')) is not int):
         raise ValueError('Guided motion requires its exact approved source and motion profile on the same lane')
     return profile
 

@@ -230,6 +230,8 @@ class ApproachRestartTests(unittest.TestCase):
                             source_guidance_phase=profile['phase'])
                 if 'source_fixed_base_first_axis' in profile:
                     source['source_fixed_base_first_axis']=profile['source_fixed_base_first_axis']
+                if 'source_base_yaw_first_sign' in profile:
+                    source['source_base_yaw_first_sign']=profile['source_base_yaw_first_sign']
                 if 'source_display_step' in profile:
                     source['source_display_step']=profile['source_display_step']
                 if profile.get('initial_r0_lower'):
@@ -280,6 +282,7 @@ class ApproachRestartTests(unittest.TestCase):
                                      (previous,donor,step))
                     self.assertEqual(staged.get('source_display_step'),profile.get('source_display_step'))
                     self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
+                    self.assertEqual(staged.get('source_base_yaw_first_sign'),profile.get('source_base_yaw_first_sign'))
                     self.assertEqual(staged.get('source_initial_r0_lower'),profile.get('initial_r0_lower'))
                     self.assertEqual(staged.get('source_continuous_r0_lower'),profile.get('continuous_r0_lower'))
                     self.assertEqual(staged.get('source_continuous_r0_retract'),profile.get('continuous_r0_retract'))
@@ -315,6 +318,11 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_fixed_base_first_axis='lift'))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if 'source_base_yaw_first_sign' in source:
+                        for invalid_sign in (-1,True):
+                            atlas.write(out/relative,dict(source,source_base_yaw_first_sign=invalid_sign))
+                            with self.assertRaisesRegex(ValueError,'exact approved source'):
+                                atlas.stage_independent_lane(data,row,request)
                     if profile.get('initial_r0_lower'):
                         atlas.write(out/relative,dict(source,source_initial_r0_lower=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):

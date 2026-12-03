@@ -888,6 +888,58 @@ class CrownLeadTests(unittest.TestCase):
                 self.assertGreater(float((bases[0,:2]-base_origin) @ rear),.025)
                 self.assertAlmostEqual(line['bias_rad'],angle,places=2)
 
+    def test_rear_yaw_moves_pad_with_only_r0_rotation_and_holds_on_center_drift(self):
+        from participant.ops import atlas_branch
+
+        geometry = {'center_world_xy':[0.,0.],'rear_world_xy':[0.,1.]}
+        bases = np.array([[1.,.25,0.,1.,0.,0.,0.],[1.,-1.,0.,1.,0.,0.,0.]])
+        pads = np.array([[.7,0.,1.,1.,0.,0.,0.],[.25,0.,1.,1.,0.,0.,0.]])
+        sim = Mock(observation_step=0)
+        commanded = []
+        angle = 0.
+
+        def observe():
+            return dict(base_pose_world=bases.copy(),grasp_pose_base=pads,gripper_close_command=[True,False],
+                        simulation_time_s=.05*sim.observation_step)
+
+        def dispatch(_method,args):
+            nonlocal angle
+            action = np.asarray(args['action'])
+            self.assertEqual(np.count_nonzero(action),bool(action[0,2]))
+            if action[0,2]:
+                commanded.append(float(action[0,2]))
+                self.assertEqual(args['steps'],2)
+                angle += .05*args['steps']*2.86*action[0,2]
+                bases[0,3:] = [math.cos(angle/2),0.,0.,math.sin(angle/2)]
+                bases[0,0] += .0011
+            sim.observation_step += args['steps']
+            return dict(active=True,observation=observe())
+
+        sim.dispatch.side_effect = dispatch
+        source = dict(display_step_offset=0,source_group='group',r0_autonomous_review=True,
+                      source_guidance_phase=neck.GUIDE_BASE_YAW_REAR,source_r0_rear_geometry=geometry,
+                      source_base_yaw_first_sign=1)
+        report, actions = dict(display_step_offset=0), []
+        review = dict(anchor_retained=True,source_anchor_lost=False,contact_issue='stable',
+                      route='clear',evidence='The held fold remains visible',fabric_slack='slack')
+        with (TemporaryDirectory() as tmp,patch.object(neck.practice,'check_window'),
+              patch.object(neck.practice,'wait_for_fresh'),
+              patch.object(atlas_branch,'capture_review_slot',side_effect=[{'step':40},{'step':80}]),
+              patch.object(neck,'_review',side_effect=[review,dict(review,route='blocked')]) as reviewer):
+            result = neck._run_autonomous_guidance(Path(tmp),source,sim,observe(),report,actions,None)
+
+        self.assertEqual(result,'uncertain')
+        self.assertEqual(sim.observation_step,80)
+        self.assertEqual(len(commanded),5)
+        np.testing.assert_allclose(commanded,[.015]*5)
+        self.assertTrue(all(call.kwargs['base_yaw_rear'] for call in reviewer.call_args_list))
+        first = actions[0]['measured_motion']
+        self.assertTrue(first['verified_direction'])
+        self.assertGreater(first['r0_yaw_only_pad_rear_gain_mm'],2.)
+        self.assertGreater(first['r0_pad_rear_gain_mm'],2.)
+        self.assertAlmostEqual(report['r0_base_yaw_peak_center_slip_mm'],5.5)
+        self.assertTrue(all(not np.any(item['applied_action']) for item in actions[5:]))
+
     def test_autonomous_resume_measures_real_pulses_and_reviews_at_displayed_40s(self):
         for offset, phase, turn_hint, first_review in ((8, neck.GUIDE_LOWER, None, 'clear'),
                 (44, neck.GUIDE_TURN, -1, 'clear'), (12, neck.GUIDE_TURN, None, 'clear'),

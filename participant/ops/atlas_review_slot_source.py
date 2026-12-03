@@ -62,6 +62,8 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in campaign.R0_LOWER_AFTER_ORBIT_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_LOWER_AFTER_ORBIT_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in STRAIGHT_AFTER_LOWER_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R0_STRAIGHT_REAR_RETRY_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R0_BASE_YAW_REAR_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -128,11 +130,13 @@ def _evidence(out, donor_run, step, target_run, lane):
                        if target_run==campaign.R0_FORWARD_SLACKEN_RIGHT_RUN else None)
     lower_after_orbit = campaign.R0_LOWER_AFTER_ORBIT_SOURCES.get(target_run)
     straight_after_lower = STRAIGHT_AFTER_LOWER_SOURCES.get(target_run)
+    yaw_after_straight = campaign.R0_BASE_YAW_REAR_SOURCES.get(target_run)
     descent_boundary = descent_orbit or straight_after_lower
     orbit_boundary = retraction or straight_rear or lower_after_orbit
+    straight_boundary = forward_slacken or yaw_after_straight
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
     hem_phase = HEM_HANDOFF_PHASES.get(target_run)
-    motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_boundary or orbit_boundary or forward_slacken
+    motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_boundary or orbit_boundary or straight_boundary
     offset = report.get('display_step_offset', 0) if motion_profile else 0
     origin = report.get('lower_review_origin',0) if descent_boundary else 0
     if motion_profile and (not one_anchor or offset != (44 if rear_orbit else 0) or cadence != 40
@@ -148,10 +152,11 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or lower_after_orbit and (report.get('source_orbit_until_feedback') is not True
                                                       or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                       or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
-                            or forward_slacken and (report.get('source_straight_rear') is not True
-                                                      or report.get('source_guidance_phase')!='r0_straight_rear'
-                                                      or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
-                                                      or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
+                            or straight_boundary and (report.get('source_straight_rear') is not True
+                                                       or report.get('source_guidance_phase')!='r0_straight_rear'
+                                                       or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
+                                                       or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
+                            or yaw_after_straight and report.get('source_straight_rear_track_line') is not True
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                             or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original reviewed run and displayed boundary')
@@ -183,7 +188,7 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Rear orbit requires the verified first 40-transition descent slot')
     if straight_after_lower and record.get('slot_sha256')!=straight_after_lower['slot_sha256']:
         raise ValueError('Straight rear movement requires the exact native 40-transition descent slot')
-    changed_motion = orbit_boundary or forward_slacken
+    changed_motion = orbit_boundary or straight_boundary
     if changed_motion and record.get('slot_sha256')!=changed_motion['slot_sha256']:
         raise ValueError('The changed R0 motion requires the selected native reviewed slot')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
@@ -198,7 +203,8 @@ def _evidence(out, donor_run, step, target_run, lane):
             or qc.get('total_transitions') != total or qc.get('validated_transitions') != total
             or any(capture_hashes.get(path.name) != sha256(path) for path in (policy, audit))):
         raise ValueError('Periodic source differs from the validated native capture or action history')
-    actions = [item for item in practice.read(actions_path) if item.get('settled_step') == step
+    history = practice.read(actions_path)
+    actions = [item for item in history if item.get('settled_step') == step
                and 'applied_action' in item and not item.get('held_without_motion')]
     if len(actions) != 1 or actions[0].get('review_slot') != record:
         raise ValueError('Periodic slot differs from its exact settled action')
@@ -220,14 +226,14 @@ def _evidence(out, donor_run, step, target_run, lane):
         phase = 'r0_guide_r1_left_view' if rear_guide else 'r0_crown_continue'
         expected_boundary = (step-3, step-2)
         if changed_motion:
-            phase='r0_straight_rear' if forward_slacken else campaign.REAR_ORBIT_PHASE
+            phase='r0_straight_rear' if straight_boundary else campaign.REAR_ORBIT_PHASE
             expected_boundary=(step-4,step-2)
             decision=action.get('decision') or {}
             motion=action.get('measured_motion') or {}
             saved_command=(applied.shape==(2,9) and np.isclose(np.linalg.norm(applied[0,:2]),.055,rtol=0,atol=1e-6)
                            and not np.any(applied[0,2:]) and not np.any(applied[1])
                            and decision.get('worker')==0 and decision.get('steps')==2 and decision.get('purpose')=='move'
-                           and (forward_slacken or motion.get('alternate_tangent') is True)
+                           and (straight_boundary or motion.get('alternate_tangent') is True)
                            and motion.get('verified_direction') is True
                            and review.get('model')==SOL_MODEL and review.get('effort')=='ultra'
                            and review.get('review_span')==[step-cadence,step])
@@ -316,7 +322,27 @@ def _evidence(out, donor_run, step, target_run, lane):
             keys = ('base_pose_world','grasp_pose_base')
             before = {key:episode['obs/'+key][start].reshape(2,7) for key in keys}
             after = {key:obs[key][step-1].reshape(2,7) for key in keys}
-            if forward_slacken:
+            if yaw_after_straight:
+                geometry=report['r0_rear_geometry']
+                origin_obs={key:episode['obs/'+key][0].reshape(2,7) for key in keys}
+                moved={key:obs[key][end-1].reshape(2,7) for key in keys}
+                plan=action.get('straight_rear_line_plan') or {}
+                result=action.get('straight_rear_line_result') or {}
+                earlier=next((item for item in reversed(history) if item.get('settled_step')==start),{})
+                preceding=earlier.get('straight_rear_line_result') or {}
+                expected_command,expected_plan=neck._straight_rear_tracking_action(geometry,origin_obs,before,preceding['bias_rad'])
+                measured=neck._measured_straight_rear(geometry,before,after)
+                expected_result=neck._straight_rear_tracking_result(
+                    geometry,origin_obs,moved,after,expected_plan,measured,preceding['peak_absolute_base_cross_mm'])
+                if (not np.array_equal(applied,expected_command) or plan!=expected_plan
+                        or result!=expected_result or result.get('within_line') is not True):
+                    raise ValueError('The checkpoint differs from its original tracked rear-line action and measured position')
+                pad_offset=neck._r0_world_pad(after)[:2]-after['base_pose_world'][0,:2]
+                rear,_=neck._rear_directions(geometry,after)
+                rear_derivative=float(np.array([-pad_offset[1],pad_offset[0]])@rear)
+                if rear_derivative*yaw_after_straight['source_base_yaw_first_sign']<=.15:
+                    raise ValueError('The selected checkpoint does not support the approved first base yaw direction')
+            elif forward_slacken:
                 geometry=report['r0_rear_geometry']
                 expected_command=neck._straight_rear_action(geometry,before)
                 if not np.array_equal(applied,expected_command):
@@ -379,9 +405,10 @@ def _evidence(out, donor_run, step, target_run, lane):
                                               or parent.get('source_orbit_speed_scale')!=1.10
                                               or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                       or lower_after_orbit and parent.get('source_orbit_until_feedback') is not True
-                      or forward_slacken and (parent.get('source_orbit_dress_over_head') is not True
-                                               or parent.get('source_straight_rear') is not True
-                                               or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
+                      or straight_boundary and (parent.get('source_orbit_dress_over_head') is not True
+                                                 or parent.get('source_straight_rear') is not True
+                                                 or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
+                      or yaw_after_straight and parent.get('source_straight_rear_track_line') is not True
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                       or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original geometry and displayed review cadence')
@@ -418,7 +445,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     if shoulder_view:
         data['source_r0_motion'] = r0_motion
     if motion_profile:
-        phase = hem_phase or (campaign.FIXED_BASE_REAR_ARM_PHASE if fixed_base else campaign.REAR_ORBIT_PHASE)
+        phase = yaw_after_straight['phase'] if yaw_after_straight else (
+            hem_phase or (campaign.FIXED_BASE_REAR_ARM_PHASE if fixed_base else campaign.REAR_ORBIT_PHASE))
         data.update(r0_autonomous_review=True,display_step_offset=0,source_guidance_phase=phase,
                     source_display_step=step+offset,source_r0_rear_geometry=parent['source_r0_rear_geometry'])
     if descent_orbit:
@@ -449,6 +477,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         data.update(source_forward_slacken=True,source_orbit_dress_over_head=True)
     if fixed_base:
         data.update(source_fixed_base_first_axis=fixed_base[1],source_fixed_base_first_sign=fixed_base[2])
+    if yaw_after_straight:
+        data['source_base_yaw_first_sign']=yaw_after_straight['source_base_yaw_first_sign']
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':
