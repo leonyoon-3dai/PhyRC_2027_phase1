@@ -187,7 +187,7 @@ function media(p,l){
  const phase=prefix?'prefix':l.start_mode==='checkpoint'?'suffix':'original';
  const fixedStep=l.frame_version?.startsWith(l.run_id+'-') ? Number(l.frame_version.split('-').at(-1)) : NaN;
  if(!replay && (!Number.isSafeInteger(fixedStep) || fixedStep<0))return;
- const url=replay?(l.status==='closed' && l.video?'/live/runs/'+l.run_id+'.mp4':'/live/replay/'+l.run_id+'/'+l.step+'.mp4') :AtlasVisualFeedback.path({run_id:l.run_id,phase,step:fixedStep});
+ const url=replay?'/live/replay/'+l.run_id+'/'+l.step+'.mp4?layout=balanced':AtlasVisualFeedback.path({run_id:l.run_id,phase,step:fixedStep});
  const node=document.createElement(replay?'video':'img');
  const item={node,stamp,replay,run:l.run_id,phase,fixedStep,lastStep:l.step,ready:false};
  if(prefix)item.prefixLabel='원본 재생 '+Number(l.frame_version.split('-').at(-1))+' / '+l.source_checkpoint_step;
@@ -214,9 +214,10 @@ function media(p,l){
   node.onload=()=>{
    // The source JPEG names a fixed transition. Match the video layout without fetching a mutable lane image.
    if(node.naturalWidth!==512 || node.naturalHeight!==828){ready();return}
-   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=552;
-   const ctx=canvas.getContext('2d');ctx.drawImage(node,128,0,256,276,0,0,512,552);
-   ctx.drawImage(node,0,0,100,20,312,0,200,40);ctx.drawImage(node,0,276,512,552,512,0,512,552);
+   const canvas=document.createElement('canvas');canvas.width=768;canvas.height=552;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#121821';ctx.fillRect(0,0,256,552);
+   ctx.drawImage(node,128,0,256,276,0,138,256,276);
+   ctx.drawImage(node,0,0,120,20,4,416,120,20);ctx.drawImage(node,0,276,512,552,256,0,512,552);
    node.onload=ready;node.src=canvas.toDataURL('image/jpeg',.95);
   };
  }

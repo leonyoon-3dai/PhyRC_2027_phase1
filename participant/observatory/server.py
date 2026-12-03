@@ -15,7 +15,7 @@ from aiohttp import web
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from participant.ops.atlas_media import replay
+from participant.ops.atlas_media import replay, replay_cache_prefix
 from participant.ops import atlas_visual_feedback as visual_feedback
 from participant.ops import atlas_draw_counts as draw_counts
 from participant.observatory.host_metrics import snapshot as host_snapshot
@@ -128,15 +128,16 @@ async def lifecycle(app):
         pass
 
 
-async def replay_file(run, step):
-    path = OUT / 'atlas-replay' / run / f'{step}.mp4'
+async def replay_file(run, step, *, balanced=False):
+    prefix = replay_cache_prefix(run, balanced=balanced)
+    path = OUT / 'atlas-replay' / run / f'{prefix}{step}.mp4'
     if path.is_file():
         return path
-    key = run, step
+    key = run, step, prefix
     async def render():
         try:
             async with REPLAY_LOCK:
-                return await asyncio.to_thread(replay, OUT, run, step)
+                return await asyncio.to_thread(replay, OUT, run, step, balanced=balanced)
         except KeyError:
             raise web.HTTPNotFound() from None
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -178,7 +179,7 @@ async def get(request):
     elif re.fullmatch(r"/live/runs/atlas-demo[0-9]{4,}-a[0-9]{2,}\.(mp4|gif)", route):
         path = OUT / "atlas-live/runs" / Path(route).name
     elif match := re.fullmatch(r"/live/replay/(atlas-demo[0-9]{4,}-a[0-9]{2,})/(0|[1-9][0-9]{0,5})\.mp4", route):
-        path = await replay_file(match[1], int(match[2]))
+        path = await replay_file(match[1], int(match[2]), balanced=request.query.get('layout') == 'balanced')
     elif re.fullmatch(r"/pilot45-media/[1-9][0-9]?\.(mp4|gif|json)", route):
         path = OUT / "pilot45-media" / Path(route).name
     elif route in ("/pilot45", "/pilot45/"):

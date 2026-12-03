@@ -43,18 +43,26 @@ def encode_frames(frames, first, last, target, *, appendable=False, layout=LAYOU
                    check=True, timeout=90)
 
 
-def replay(output, run, step):
-    """Serve an immutable, contiguous prefix. The origin serializes cache writers."""
+def replay_cache_prefix(run, *, balanced=False):
     match = re.fullmatch(r'atlas-demo([0-9]{4,})-a[0-9]{2,}', run)
-    if not match or step < 0:
+    if not match:
         raise KeyError(run)
-    wide_overview = int(match[1]) >= FIRST_WIDE_OVERVIEW_DEMO
-    layout = WIDE_OVERVIEW_LAYOUT if wide_overview else LAYOUT
+    if balanced:
+        return 'balanced-'
+    return 'overview-' if int(match[1]) >= FIRST_WIDE_OVERVIEW_DEMO else ''
+
+
+def replay(output, run, step, *, balanced=False):
+    """Serve an immutable, contiguous prefix. The origin serializes cache writers."""
+    if step < 0:
+        raise KeyError(run)
+    prefix = replay_cache_prefix(run, balanced=balanced)
+    layout = WIDE_OVERVIEW_LAYOUT if prefix == 'overview-' else LAYOUT
     cache = output / 'atlas-replay'
     cache.mkdir(exist_ok=True)
     directory = cache / run
-    # Keep the enlarged display independent of existing clips and their concat blocks.
-    target = directory / (f'overview-{step}.mp4' if wide_overview else f'{step}.mp4')
+    # Different compositions have separate immutable clips and concat blocks.
+    target = directory / f'{prefix}{step}.mp4'
     if target.is_file():
         return target
     state = json.loads((output / 'atlas-live/state.json').read_bytes())
@@ -80,7 +88,7 @@ def replay(output, run, step):
         # second only once; the last partial second can still grow.
         for first in range(0, step+1, 20):
             last = min(first+19, step)
-            block = directory / (f'overview-block-{first}.mp4' if wide_overview else f'block-{first}.mp4')
+            block = directory / f'{prefix}block-{first}.mp4'
             part = folder / f'part-{first}.mp4'
             if last == first+19 and block.is_file():
                 os.link(block, part)
@@ -101,7 +109,6 @@ def replay(output, run, step):
             parts[0].replace(target)
     # Keep recent ranges available to browsers which have opened them; an older
     # range requested later can be rebuilt from its original frames.
-    prefix = 'overview-' if wide_overview else ''
     previous = [p for p in directory.glob(f'{prefix}[0-9]*.mp4') if p != target]
     for old in sorted(previous, key=lambda p: int(p.stem.removeprefix(prefix)), reverse=True)[2:]:
         old.unlink()
