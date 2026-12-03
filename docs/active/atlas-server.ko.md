@@ -4,11 +4,11 @@ Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 �
 
 ## 12월 3일 마감 복원
 
-최신 Git checkout에서 비공개 데이터셋을 복원합니다. 첫 복원에서 원격의 현재 SHA를 고정합니다. 12월 3일 마감의 확인 대상은 `drained` 원장, 좌측 179번의 **사용자 지정 40전이 정기 슬롯과 실제 64전이 종료 슬롯**, 우측 182번의 **40전이 종료 슬롯**, 양쪽 HDF5와 `output/atlas/next-session.json`입니다. [12월 3일 마감과 서버 인계](20261203-atlas-review.ko.md) · [비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/main)
+최신 Git checkout에서 12월 3일 마감의 고정 비공개 백업을 복원합니다. 확인 대상은 `drained` 원장, 좌측 179번의 **사용자 지정 40전이 정기 슬롯과 실제 64전이 종료 슬롯**, 우측 182번의 **40전이 종료 슬롯**, 양쪽 HDF5와 `output/atlas/next-session.json`입니다. [12월 3일 마감과 서버 인계](20261203-atlas-review.ko.md) · [고정 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/90879cbdb6b8c568d7a67fc783fff3f12250ee5d)
 
 ```bash
 python3 participant/ops/atlas_clean_server.py plan
-python3 participant/ops/atlas_clean_server.py restore --data-only
+python3 participant/ops/atlas_clean_server.py restore --data-only --revision 90879cbdb6b8c568d7a67fc783fff3f12250ee5d
 python3 participant/ops/atlas_clean_server.py verify
 ```
 

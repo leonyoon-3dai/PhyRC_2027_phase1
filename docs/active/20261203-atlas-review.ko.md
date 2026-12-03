@@ -24,4 +24,4 @@
 - 클린 서버의 복원·로그인·재개 진입점은 Hugging Face CLI가 사용자 명령 경로에 없으면 설치합니다. 이 호스트에서 `hf` **2.5.0**과 `hf auth login --help` 실행을 확인했습니다.
 - 조작과 독립 영상 판독 모두 **GPT‑6.2 Sol Ultra**(`gpt-6.2-sol`, 추론 강도 `ultra`)로 고정합니다. 179번과 182번의 실행 보고서에 두 역할 모두 같은 모델과 추론 강도가 기록돼 있습니다.
 - `output/atlas/next-session.json`에는 확정된 보존 자세와 수집 대기 상태를 남깁니다. 다음 실행 번호, 출발점 승인, 동작 계획은 사용자가 복원 이후 지정합니다.
-- 최종 비공개 백업의 고정 revision과 읽기 검증 결과는 서버 종료 준비에서 확인합니다. [비공개 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
+- 최종 비공개 백업은 **16:02 KST**에 완료됐습니다. 고정 revision `90879cbdb6b8c568d7a67fc783fff3f12250ee5d`의 원격 업로드 목록 읽기까지 확인했습니다. 개별 슬롯의 원격 재다운로드 검증은 새 서버 복원 시 진행합니다. [고정 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/90879cbdb6b8c568d7a67fc783fff3f12250ee5d)
