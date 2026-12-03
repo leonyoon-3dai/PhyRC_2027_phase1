@@ -20,7 +20,9 @@ RUN = re.compile(r'atlas-demo([0-9]{4,})-a([0-9]{2,})')
 DESCRIPTOR = re.compile(r'(atlas-demo[0-9]{4,}-a[0-9]{2,})-step-([0-9]{6,})-for-([0-9]{4,}-a[0-9]{2,})\.json')
 STRAIGHT_AFTER_LOWER_SOURCES = campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES | campaign.R0_STRAIGHT_REAR_RETRY_SOURCES
 BASE_YAW_REAR_SOURCES = campaign.R0_BASE_YAW_REAR_SOURCES | campaign.R0_BASE_YAW_REAR_RETRY_SOURCES
-TRACKED_REAR_SOURCES = BASE_YAW_REAR_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
+TRACKED_REAR_SOURCES = (BASE_YAW_REAR_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
+                       | campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES)
+TRACKED_REAR_DONORS = campaign.R0_STRAIGHT_REAR_RETRY_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
                          'r0_continue_with_retreat'),
@@ -64,7 +66,7 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in campaign.R0_LOWER_AFTER_ORBIT_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R0_LOWER_AFTER_ORBIT_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in STRAIGHT_AFTER_LOWER_SOURCES.items()},
-    **{target:(profile['donor'],profile['step'],Path(campaign.R0_STRAIGHT_REAR_RETRY_SOURCES[profile['donor']]['path']),
+    **{target:(profile['donor'],profile['step'],Path(TRACKED_REAR_DONORS[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in TRACKED_REAR_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
@@ -135,6 +137,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     yaw_after_straight = BASE_YAW_REAR_SOURCES.get(target_run)
     faster_straight_rear = campaign.R0_FASTER_STRAIGHT_REAR_SOURCES.get(target_run)
     tracked_rear = TRACKED_REAR_SOURCES.get(target_run)
+    clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
+    donor_speed_scale = TRACKED_REAR_DONORS.get(donor_run,{}).get('straight_rear_speed_scale',1.)
     descent_boundary = descent_orbit or straight_after_lower
     orbit_boundary = retraction or straight_rear or lower_after_orbit
     straight_boundary = forward_slacken or tracked_rear
@@ -161,6 +165,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                        or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                        or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or tracked_rear and report.get('source_straight_rear_track_line') is not True
+                            or clockwise_after_straight and report.get('source_straight_rear_speed_scale')!=donor_speed_scale
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                             or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original reviewed run and displayed boundary')
@@ -174,9 +179,10 @@ def _evidence(out, donor_run, step, target_run, lane):
             or type(cadence) is not int or cadence <= 0 or (step+offset-origin) % cadence
             or limit is not None and (type(limit) is not int or step >= limit)):
         raise ValueError('Periodic source was not saved on a scheduled boundary of a closed lane')
-    closed_as_expected = ((report.get('status'),report.get('closure_reason'))==('operator_feedback','continuous_r0_lower_operator_feedback')
-                          if descent_orbit else report.get('status')=='stopped_by_window'
-                          and report.get('reason')=='campaign_drain_requested' and report.get('closure_reason') is None)
+    closure = (report.get('status'),report.get('closure_reason'))
+    controlled_stop = closure==('stopped_by_window',None) and report.get('reason')=='campaign_drain_requested'
+    closed_as_expected = (closure==('operator_feedback','continuous_r0_lower_operator_feedback') if descent_orbit
+                          else controlled_stop or clockwise_after_straight and closure==('operator_feedback','straight_rear_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
@@ -195,6 +201,12 @@ def _evidence(out, donor_run, step, target_run, lane):
     changed_motion = orbit_boundary or straight_boundary
     if changed_motion and record.get('slot_sha256')!=changed_motion['slot_sha256']:
         raise ValueError('The changed R0 motion requires the selected native reviewed slot')
+    if clockwise_after_straight and closure[0]=='operator_feedback':
+        feedback=report.get('operator_plan_feedback') or {}
+        if (feedback.get('step')!=step or feedback.get('frame_sha256')!=record['frame_sha256']
+                or feedback.get('observation')!=report.get('closure_evidence')
+                or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))):
+            raise ValueError('The clockwise continuation requires feedback attached to the exact selected source frame')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
     if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
@@ -234,7 +246,8 @@ def _evidence(out, donor_run, step, target_run, lane):
             expected_boundary=(step-4,step-2)
             decision=action.get('decision') or {}
             motion=action.get('measured_motion') or {}
-            saved_command=(applied.shape==(2,9) and np.isclose(np.linalg.norm(applied[0,:2]),.055,rtol=0,atol=1e-6)
+            saved_command=(applied.shape==(2,9)
+                           and np.isclose(np.linalg.norm(applied[0,:2]),.055*donor_speed_scale,rtol=0,atol=1e-6)
                            and not np.any(applied[0,2:]) and not np.any(applied[1])
                            and decision.get('worker')==0 and decision.get('steps')==2 and decision.get('purpose')=='move'
                            and (straight_boundary or motion.get('alternate_tangent') is True)
@@ -334,7 +347,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                 result=action.get('straight_rear_line_result') or {}
                 earlier=next((item for item in reversed(history) if item.get('settled_step')==start),{})
                 preceding=earlier.get('straight_rear_line_result') or {}
-                expected_command,expected_plan=neck._straight_rear_tracking_action(geometry,origin_obs,before,preceding['bias_rad'])
+                expected_command,expected_plan=neck._straight_rear_tracking_action(
+                    geometry,origin_obs,before,preceding['bias_rad'],speed_scale=donor_speed_scale)
                 measured=neck._measured_straight_rear(geometry,before,after)
                 expected_result=neck._straight_rear_tracking_result(
                     geometry,origin_obs,moved,after,expected_plan,measured,preceding['peak_absolute_base_cross_mm'])
@@ -414,6 +428,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                  or parent.get('source_straight_rear') is not True
                                                  or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                       or tracked_rear and parent.get('source_straight_rear_track_line') is not True
+                      or clockwise_after_straight and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                       or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
         raise ValueError('The one-anchor motion requires its original geometry and displayed review cadence')
@@ -491,6 +506,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                     source_straight_rear_axis_reference=parent['source_straight_rear_axis_reference'],
                     source_straight_rear_speed_scale=faster_straight_rear['straight_rear_speed_scale'],
                     source_orbit_dress_over_head=True)
+    if clockwise_after_straight:
+        data['source_orbit_dress_over_head']=True
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':
