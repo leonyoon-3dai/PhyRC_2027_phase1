@@ -721,6 +721,11 @@ def request_r0_orbit_until_feedback():
                          'Continue clockwise overhead dressing at the previous verified speed. Keep R1 open and retain the existing R0 grip until the operator provides feedback.')
 
 
+def request_r0_lower_after_orbit():
+    request_drained_pair(branches.R0_LOWER_AFTER_ORBIT_SOURCES,
+                         'Restore the reviewed 40-transition clockwise poses. Keep R1 open and retain the R0 grip. Lower R0 slowly and independently review every 40 transitions until operator feedback.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -1930,6 +1935,8 @@ def main():
                            help='Stage Atlas 123/124 to relieve tension from the left Atlas 119 terminal and right Atlas 122 review slot')
     migration.add_argument('--stage-r0-orbit-until-feedback', action='store_true',
                            help='Stage Atlas 125/126 for clockwise overhead dressing from the exact Atlas 123/124 terminals')
+    migration.add_argument('--stage-r0-lower-after-orbit', action='store_true',
+                           help='Stage Atlas 127/128 to slowly lower R0 from the exact Atlas 125/126 40-transition review slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2029,6 +2036,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The clockwise overhead continuation terminal evidence is missing')
         print('Atlas 125/126 staged from the exact Atlas 123/124 40-transition terminals.')
+        return
+    if args.stage_r0_lower_after_orbit:
+        try:
+            request_r0_lower_after_orbit()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The reviewed clockwise source evidence for lowering is missing')
+        print('Atlas 127/128 staged from the exact Atlas 125/126 40-transition review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
@@ -2160,6 +2174,7 @@ def main():
             step=report.get('acknowledged_steps')
             guidance_phase=report.get('source_guidance_phase',row.get('source_guidance_phase'))
             if (args.feedback and (report.get('source_continuous_r0_retract') is True
+                    or report.get('source_continuous_r0_lower') is True
                     or report.get('source_forward_slacken') is True
                     or report.get('source_orbit_until_feedback') is True
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,

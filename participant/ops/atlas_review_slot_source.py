@@ -55,6 +55,8 @@ ONE_ANCHOR_HANDOFFS = {
         campaign.R0_FORWARD_SLACKEN_RIGHT_SOURCE['donor'],campaign.R0_FORWARD_SLACKEN_RIGHT_SOURCE['step'],
         Path(campaign.R0_STRAIGHT_REAR_SOURCES[campaign.R0_FORWARD_SLACKEN_RIGHT_SOURCE['donor']]['path']),
         'r0_approach_and_lower'),
+    **{target:(profile['donor'],profile['step'],Path(campaign.R0_ORBIT_UNTIL_FEEDBACK_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R0_LOWER_AFTER_ORBIT_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -119,7 +121,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     straight_rear = campaign.R0_STRAIGHT_REAR_SOURCES.get(target_run)
     forward_slacken = (campaign.R0_FORWARD_SLACKEN_RIGHT_SOURCE
                        if target_run==campaign.R0_FORWARD_SLACKEN_RIGHT_RUN else None)
-    orbit_boundary = retraction or straight_rear
+    lower_after_orbit = campaign.R0_LOWER_AFTER_ORBIT_SOURCES.get(target_run)
+    orbit_boundary = retraction or straight_rear or lower_after_orbit
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
     hem_phase = HEM_HANDOFF_PHASES.get(target_run)
     motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_orbit or orbit_boundary or forward_slacken
@@ -131,6 +134,9 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                  or report.get('source_guidance_phase')!=campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE)
                             or orbit_boundary and (report.get('source_orbit_speed_scale')!=1.10
                                                     or report.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
+                            or lower_after_orbit and (report.get('source_orbit_until_feedback') is not True
+                                                      or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
+                                                      or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or forward_slacken and (report.get('source_straight_rear') is not True
                                                       or report.get('source_guidance_phase')!='r0_straight_rear'
                                                       or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
@@ -356,6 +362,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or orbit_boundary and (parent.get('source_orbit_dress_over_head') is not True
                                               or parent.get('source_orbit_speed_scale')!=1.10
                                               or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
+                      or lower_after_orbit and parent.get('source_orbit_until_feedback') is not True
                       or forward_slacken and (parent.get('source_orbit_dress_over_head') is not True
                                                or parent.get('source_straight_rear') is not True
                                                or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
@@ -404,6 +411,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         data['source_continuous_r0_retract']=True
     if straight_rear:
         data.update(source_straight_rear=True,source_orbit_dress_over_head=True)
+    if lower_after_orbit:
+        data.update(source_continuous_r0_lower=True,source_orbit_dress_over_head=True)
     if forward_slacken:
         data.update(source_forward_slacken=True,source_orbit_dress_over_head=True)
     if fixed_base:

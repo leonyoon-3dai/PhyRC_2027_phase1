@@ -311,6 +311,10 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_continuous_r0_retract=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if profile.get('continuous_r0_lower'):
+                        atlas.write(out/relative,dict(source,source_continuous_r0_lower=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
                     if profile.get('straight_rear'):
                         atlas.write(out/relative,dict(source,source_straight_rear=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):

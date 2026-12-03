@@ -131,6 +131,16 @@ R0_ORBIT_UNTIL_FEEDBACK_SOURCES = {
         source_display_step=40,orbit_dress_over_head=True,orbit_until_feedback=True,orbit_speed_scale=1.10,
         slot_sha256='d632f8eb0d8d3f98fb0136e7f466a4c4e8badb01abaad5d8af216d4ac82f4507'),
 }
+R0_LOWER_AFTER_ORBIT_SOURCES = {
+    'atlas-demo0127-a01': dict(lane='left',previous='atlas-demo0125-a01',donor='atlas-demo0125-a01',step=40,
+        path='atlas-branches/review-slots/atlas-demo0125-a01-step-000040-for-0127-a01.json',phase=REAR_ORBIT_PHASE,
+        periodic_source=True,source_display_step=40,continuous_r0_lower=True,orbit_dress_over_head=True,
+        slot_sha256='85582c163d09576b27c46136716d760e34a020777e8501679b0b88fd1d0c37c2'),
+    'atlas-demo0128-a01': dict(lane='right',previous='atlas-demo0126-a01',donor='atlas-demo0126-a01',step=40,
+        path='atlas-branches/review-slots/atlas-demo0126-a01-step-000040-for-0128-a01.json',phase=REAR_ORBIT_PHASE,
+        periodic_source=True,source_display_step=40,continuous_r0_lower=True,orbit_dress_over_head=True,
+        slot_sha256='254ccec6354acc1aec0c940fb3a93bfb5caba11743a573f21a739ca99e8e4e84'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -181,6 +191,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_STRAIGHT_REAR_SOURCES,
     **R0_FORWARD_SLACKEN_SOURCES,
     **R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
+    **R0_LOWER_AFTER_ORBIT_SOURCES,
 }
 
 
