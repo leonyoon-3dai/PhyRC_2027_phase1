@@ -1132,10 +1132,23 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     native_close=operator_close or operator_extend_before_close
     holding_yaw=source.get('source_r1_clockwise_yaw_while_holding') is True
     front_orbit=source.get('source_r1_clockwise_front_orbit') is True
-    both_closed=holding_yaw or front_orbit
+    backaway=source.get('source_r1_gripper_axis_backaway') is True
+    forward_then_yaw=source.get('source_r1_forward_then_clockwise_yaw') is True
+    view_left_then_yaw=source.get('source_r1_gripper_view_left_then_clockwise_yaw') is True
+    both_closed=holding_yaw or front_orbit or backaway or forward_then_yaw or view_left_then_yaw
     native_restore=native_close or both_closed
+    reconstructed=backaway and folder.name in ('atlas-demo0173-a01','atlas-demo0173-a02')
     if native_restore:
-        if front_orbit:
+        periodic = front_orbit or forward_then_yaw or view_left_then_yaw or (backaway and folder.name=='atlas-demo0176-a01')
+        if view_left_then_yaw:
+            approved = (('atlas-demo0175-a01','left','atlas-demo0173-a02',40,40),)
+        elif forward_then_yaw:
+            approved = (('atlas-demo0178-a01','right','atlas-demo0176-a01',40,40),)
+        elif backaway:
+            approved = (('atlas-demo0173-a01','left','atlas-demo0171-a01',4,4),
+                        ('atlas-demo0173-a02','left','atlas-demo0171-a01',4,4),
+                        ('atlas-demo0176-a01','right','atlas-demo0172-a01',40,40))
+        elif front_orbit:
             approved = (('atlas-demo0171-a01','left','atlas-demo0169-a01',160,160),
                         ('atlas-demo0174-a01','right','atlas-demo0172-a01',40,40))
         elif holding_yaw:
@@ -1145,9 +1158,10 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
             approved = ((('atlas-demo0167-a01','left','atlas-demo0165-a01',12,12) if operator_extend_before_close
                          else ('atlas-demo0170-a01','right','atlas-demo0168-a01',4,4)),)
         actual = (folder.name,lane,source.get('source_run'),source.get('source_step'),source.get('slot_observation_step'))
-        if (sum((operator_close,operator_extend_before_close,holding_yaw,front_orbit))!=1
+        if (sum((operator_close,operator_extend_before_close,holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw))!=1
                 or not (guided and autonomous and neck_dressing and r0_crown_continue)
-                or actual not in approved or (source.get('periodic_source') is True)!=front_orbit
+                or actual not in approved or (source.get('periodic_source') is True)!=periodic
+                or (source.get('reconstructed_source') is True)!=reconstructed
                 or source.get('source_r1_vertical_yellow_grasp') is not True
                 or source.get('source_guidance_phase')!=atlas_branch_campaign.R1_VERTICAL_YELLOW_GRASP_PHASE):
             raise ValueError('Operator R1 motion requires its exact approved lane and native checkpoint')
@@ -1179,7 +1193,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 or source.get('slot_observation_step')!=source_boundary):
             raise ValueError(f'G5 continuation requires the exact approved {source_boundary}-transition review slot')
     periodic_guidance = bool(guided and source.get('periodic_source') is True)
-    if (r0_wrist_probe or r0_arm_lower or r0_approach_and_lower) and not periodic_guidance and (
+    if (r0_wrist_probe or r0_arm_lower or r0_approach_and_lower) and not (periodic_guidance or reconstructed) and (
             source.get('operator_selected') is not True or source.get('periodic_source') is True
             or not source.get('terminal_record') or source.get('slot_observation_step')!=source.get('source_step')
             or source.get('recheck_terminal_support') is not True or source.get('post_action_review_pending') is not True):
@@ -1339,12 +1353,21 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 report['activity']='source_review'
                 gates.write_report(folder,report,publish)
             if native_restore:
-                instruction = ('사용자가 두 파지를 유지하며 R1 베이스를 착용자 앞쪽으로 시계 방향 원호를 따라 이동하도록 지시했습니다.'
+                instruction = ('사용자가 집게를 정면에서 보는 관찰자의 왼쪽으로 R1 베이스를 짧게 이동한 뒤 두 파지를 유지하며 제자리에서 시계 방향으로 돌리도록 지시했습니다.'
+                               if view_left_then_yaw else
+                               '사용자가 두 파지를 유지하며 R1 베이스를 짧게 앞으로 이동한 뒤 제자리에서 시계 방향으로 돌리도록 지시했습니다.'
+                               if forward_then_yaw else
+                               '사용자가 두 파지를 유지하며 R1 베이스를 집게가 향하는 방향의 반대로 직선 후진하도록 지시했습니다.'
+                               if backaway else
+                               '사용자가 두 파지를 유지하며 R1 베이스를 착용자 앞쪽으로 시계 방향 원호를 따라 이동하도록 지시했습니다.'
                                if front_orbit else
                                '사용자가 두 파지를 유지하며 R1 베이스를 시계 방향으로 돌리도록 지시했습니다.' if holding_yaw else
                                '사용자가 R1 팔을 20전이 동안 같은 방향으로 내민 뒤 닫도록 지시했습니다.'
                                if operator_extend_before_close else '사용자가 현재 자세에서 R1을 닫도록 지시했습니다.')
-                review_kind = ('front_orbit_native_restore' if front_orbit else
+                review_kind = ('gripper_view_left_then_clockwise_yaw_native_restore' if view_left_then_yaw else
+                               'forward_then_clockwise_yaw_native_restore' if forward_then_yaw else
+                               'gripper_axis_backaway_native_restore' if backaway else
+                               'front_orbit_native_restore' if front_orbit else
                                'holding_yaw_native_restore' if holding_yaw else 'operator_close_native_restore')
                 proof=dict(review_kind=review_kind,native_restore_checked=True,
                            anchor_robot=0,verified_support=False,views=[],wrist_levels=source['wrist_levels'],
@@ -1352,7 +1375,13 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                            forearm_positions=source.get('forearm_positions',forearm.EMPTY),
                            evidence='저장 자세와 집게 명령이 네이티브 복원 검사에 일치합니다. '+instruction)
                 accepted=True
-                if front_orbit:
+                if view_left_then_yaw:
+                    report.update(source_r1_gripper_view_left_then_clockwise_yaw=True,source_review_skipped=review_kind)
+                elif forward_then_yaw:
+                    report.update(source_r1_forward_then_clockwise_yaw=True,source_review_skipped=review_kind)
+                elif backaway:
+                    report.update(source_r1_gripper_axis_backaway=True,source_review_skipped=review_kind)
+                elif front_orbit:
                     report.update(source_r1_clockwise_front_orbit=True,source_review_skipped=review_kind)
                 elif holding_yaw:
                     report.update(source_r1_clockwise_yaw_while_holding=True,source_review_skipped=review_kind)

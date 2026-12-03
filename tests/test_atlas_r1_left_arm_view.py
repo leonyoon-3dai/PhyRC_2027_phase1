@@ -7,6 +7,8 @@ import numpy as np
 
 from participant.ops import atlas_r1_left_arm_view as view
 from participant.ops import atlas_r1_front_orbit as orbit
+from participant.ops import atlas_r1_gripper_axis_backaway as backaway
+from participant.ops import atlas_r1_forward_then_clockwise_yaw as advance
 
 
 GEOMETRY = dict(center_world_xy=[0.,0.],rear_world_xy=[0.,.5])
@@ -278,6 +280,92 @@ class R1LeftArmViewTests(unittest.TestCase):
         targets[10] += .01
         with self.assertRaisesRegex(ValueError,'original closed-gripper targets'):
             orbit.candidate(GEOMETRY,dict(current,controller_target=targets),tracking,2,.616)
+
+    def test_r1_holding_backaway_corrects_cross_drift_along_reversed_world_gripper_axis(self):
+        current = obs(x=.68,y=-.70,yaw=157.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        current['joint_position'][1,4:8] = .135/4
+        tracking = backaway.start(GEOMETRY,current)
+        np.testing.assert_allclose(tracking['axis_world_xy'],-np.asarray(view.gripper_forward_start(current)['axis_world_xy']))
+        bias = .027
+        drift = np.array([[np.cos(bias),-np.sin(bias)],[np.sin(bias),np.cos(bias)]])
+        for _ in range(10):
+            action,plan = backaway.candidate(GEOMETRY,current,tracking,2,.616)
+            self.assertFalse(np.any(action[0]))
+            self.assertFalse(np.any(action[1,2:]))
+            bases = current['base_pose_world'].copy()
+            bases[1,:2] += .0616*(drift@plan['motion_world_xy'])
+            settled = dict(current,base_pose_world=bases)
+            measurement = backaway.measure(GEOMETRY,current,settled,settled,plan,tracking)
+            self.assertTrue(measurement['verified_direction'])
+            current = settled
+        self.assertGreater(tracking['holding_reverse_mm'],60.)
+        self.assertLess(abs(tracking['cross_mm']),.2)
+        opened = dict(settled,gripper_close_command=[True,False])
+        self.assertFalse(backaway.measure(GEOMETRY,current,opened,opened,plan,tracking)['verified_direction'])
+
+    def test_r1_advances_twice_then_uses_only_clockwise_yaw_with_both_grasps(self):
+        current = obs(x=.68,y=-.70,yaw=180.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        current['joint_position'][1,4:8] = .135/4
+        tracking = advance.start(GEOMETRY,current)
+        scales = dict(BASE_LINEAR_RATE=.616,BASE_ANGULAR_RATE=2.86)
+        axis = np.asarray(tracking['forward_world_xy'])
+        for pulse in range(2):
+            action,plan = advance.candidate(GEOMETRY,current,tracking,2,scales)
+            self.assertEqual(plan['stage'],'forward')
+            self.assertEqual(np.argwhere(action).tolist(),[[1,0]])
+            self.assertAlmostEqual(float(action[1,0]),.1)
+            bases = current['base_pose_world'].copy()
+            bases[1,:2] += .00616*axis
+            settled = dict(current,base_pose_world=bases)
+            self.assertTrue(advance.measure(GEOMETRY,current,settled,settled,plan,tracking)['verified_direction'])
+            current = settled
+        self.assertEqual(tracking['forward_mm'],12.32)
+        for pulse in range(4):
+            action,plan = advance.candidate(GEOMETRY,current,tracking,2,scales)
+            self.assertEqual(plan['stage'],'yaw')
+            self.assertEqual(np.argwhere(action).tolist(),[[1,2]])
+            self.assertAlmostEqual(float(action[1,2]),-.025)
+            turn = np.deg2rad((180.-.41*(pulse+1))/2)
+            bases = current['base_pose_world'].copy()
+            bases[1,3:] = [np.cos(turn),0.,0.,np.sin(turn)]
+            joints = current['joint_position'].copy()
+            joints[1,4:8] -= .00325/4
+            settled = dict(current,base_pose_world=bases,joint_position=joints)
+            measured = advance.measure(GEOMETRY,current,settled,settled,plan,tracking)
+            self.assertTrue(measured['verified_direction'])
+            current = settled
+        self.assertAlmostEqual(measured['r1_held_joint_drift'][1],.013)
+        self.assertAlmostEqual(tracking['yaw']['clockwise_deg'],1.64)
+
+    def test_r1_viewer_left_uses_the_fixed_gripper_heading_before_clockwise_yaw(self):
+        current = obs(x=.68,y=-.70,yaw=145.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        grasp_yaw = np.deg2rad(17./2)
+        current['grasp_pose_base'][1,3:] = [np.cos(grasp_yaw),0.,0.,np.sin(grasp_yaw)]
+        tracking = advance.start(GEOMETRY,current,gripper_view_left=True)
+        forward = np.asarray(view.gripper_forward_start(current)['axis_world_xy'])
+        axis = np.array([forward[1],-forward[0]])
+        np.testing.assert_allclose(tracking['forward_world_xy'],axis)
+        scales = dict(BASE_LINEAR_RATE=.616,BASE_ANGULAR_RATE=2.86)
+        for _ in range(2):
+            action,plan = advance.candidate(GEOMETRY,current,tracking,2,scales)
+            self.assertEqual(plan['stage'],'sideways_left')
+            self.assertEqual(plan['purpose'],advance.GRIPPER_VIEW_LEFT_PHASE)
+            world = np.asarray(view.project_base_motion(GEOMETRY,current,1,action[1,:2])['motion_world_xy'])
+            np.testing.assert_allclose(world,.10*axis,atol=1.e-7)
+            self.assertFalse(np.any(action[0]))
+            self.assertFalse(np.any(action[1,2:]))
+            bases = current['base_pose_world'].copy()
+            bases[1,:2] += .0616*world
+            settled = dict(current,base_pose_world=bases)
+            self.assertTrue(advance.measure(GEOMETRY,current,settled,settled,plan,tracking)['verified_direction'])
+            current = settled
+        action,plan = advance.candidate(GEOMETRY,current,tracking,2,scales)
+        self.assertEqual(plan['stage'],'yaw')
+        self.assertEqual(np.argwhere(action).tolist(),[[1,2]])
+        self.assertLess(float(action[1,2]),0.)
 
     def test_clockwise_reassessment_gets_only_current_r1_depth_and_public_rgb(self):
         current = obs()

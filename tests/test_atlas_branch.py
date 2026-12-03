@@ -112,6 +112,46 @@ class FastRestoreReviewTests(unittest.TestCase):
                 self.assertEqual(result['draw_sides'], [])
 
 
+class ReconstructedBackawayStartupTests(unittest.TestCase):
+    def test_exact_reconstructed_backaway_reaches_native_slot_startup(self):
+        from participant.ops import atlas_visual_skills
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        descriptor = root/'source.json'
+        descriptor.write_text('{}')
+        slot_path = '/output/reconstructed/slot.npz'
+        self.enterContext(patch.dict(branch.os.environ))
+        self.enterContext(patch.object(practice,'OUT',root))
+        self.enterContext(patch.object(practice,'REVIEW_MODEL',branch.SOL_MODEL))
+        self.enterContext(patch.object(practice,'check_window'))
+        self.enterContext(patch.object(practice,'resources',return_value={'uuid':'unused'}))
+        self.enterContext(patch.object(practice,'has_headroom',return_value=True))
+        self.enterContext(patch.object(practice,'prepare'))
+        self.enterContext(patch.object(atlas_visual_skills,'refresh'))
+        self.enterContext(patch.object(branch.atlas_branch_campaign,'guided_start_source',return_value=True))
+        selected = self.enterContext(patch.object(sources,'read_source'))
+        simulator = self.enterContext(patch.object(practice,'simulation',side_effect=practice.WindowClosed('test boundary')))
+
+        for run_id in ('atlas-demo0173-a01','atlas-demo0173-a02'):
+            with self.subTest(run_id=run_id):
+                folder = root/run_id
+                folder.mkdir()
+                selected.return_value = dict(kind='recorded_terminal',target_run=run_id,branch_lane='left',
+                    reconstructed_source=True,operator_selected=True,anchor_robot=0,slot_path=slot_path,
+                    slot_observation_step=4,source_step=4,source_run='atlas-demo0171-a01',source_group='fixture',
+                    source_gate='both_elbows',source_r1_vertical_yellow_grasp=True,source_r1_gripper_axis_backaway=True,
+                    source_guidance_phase=branch.atlas_branch_campaign.R1_VERTICAL_YELLOW_GRASP_PHASE,
+                    r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,
+                    reference_pose={'gripper_close_command':[True,True]})
+                outcome = branch.run(folder,descriptor,'trace_cuff_edge','left',Mock(),action_model=branch.SOL_MODEL,
+                                     neck_dressing=True,r0_crown_lead=True,r0_crown_continue=True,
+                                     r0_approach_and_lower=True,r0_autonomous_review=True)
+                self.assertEqual(outcome,'stopped_by_window')
+                options = simulator.call_args.args[4]
+                index = options.index('--initial-slot')
+                self.assertEqual(options[index+1],slot_path)
+
+
 class AnatomicalDrawReviewTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(TemporaryDirectory()))

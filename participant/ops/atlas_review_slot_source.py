@@ -24,6 +24,12 @@ TRACKED_REAR_SOURCES = (BASE_YAW_REAR_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR
                        | campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES | campaign.R1_BLUE_EDGE_VIEW_SOURCES
                        | campaign.R1_BLUE_EDGE_VIEW_YAW_START_SOURCES)
 TRACKED_REAR_DONORS = campaign.R0_STRAIGHT_REAR_RETRY_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
+HOLDING_YAW_HANDOFFS = campaign.R1_CLOCKWISE_FRONT_ORBIT_SOURCES | {
+    run: profile for run,profile in campaign.R1_GRIPPER_AXIS_BACKAWAY_SOURCES.items() if profile.get('periodic_source')
+}
+HOLDING_BACKAWAY_HANDOFFS = (campaign.R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES
+                            | campaign.R1_GRIPPER_VIEW_LEFT_THEN_CLOCKWISE_YAW_SOURCES)
+BACKAWAY_DONORS = campaign.R1_GRIPPER_AXIS_BACKAWAY_SOURCES | campaign.R1_GRIPPER_AXIS_BACKAWAY_RETRY_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
                          'r0_continue_with_retreat'),
@@ -84,9 +90,12 @@ ONE_ANCHOR_HANDOFFS = {
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_CONTINUOUS_ARM_EXTENSION_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_CLOCKWISE_YAW_WHILE_HOLDING_SOURCES[profile['donor']]['path']),
-               'r0_approach_and_lower') for target,profile in campaign.R1_CLOCKWISE_FRONT_ORBIT_SOURCES.items()},
+               'r0_approach_and_lower') for target,profile in HOLDING_YAW_HANDOFFS.items()},
+    **{target:(profile['donor'],profile['step'],Path(BACKAWAY_DONORS[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in HOLDING_BACKAWAY_HANDOFFS.items()},
 }
 HOLDING_YAW_PHASE = 'r1_clockwise_yaw_while_holding'
+HOLDING_BACKAWAY_PHASE = 'r1_gripper_axis_backaway'
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
 FIXED_BASE_HANDOFFS = {
@@ -128,23 +137,31 @@ def _descriptor(out, donor_run, step, target_run):
 
 
 def verify_r1_periodic_motion(capture, episode, report, history, step, *, gripper_forward=False, slow_yaw=False,
-                              holding_yaw=False):
+                              holding_yaw=False, holding_backaway=False, final_telescope_stop=False):
     """Recompute the native R1 commands and settled measures through a selected review."""
     from participant.ops import atlas_r1_left_arm_view as view, atlas_r1_hem_regrasp as hem
+    from participant.ops import atlas_r1_gripper_axis_backaway as backaway
+    from participant.ops import atlas_r1_front_orbit as held
 
     geometry=report['r0_rear_geometry']
     scales=practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
     shapes=dict(base_pose_world=(2,7),grasp_pose_base=(2,7),joint_position=(2,13),
                 fingertip_position_base=(2,2,3),gripper_close_command=(2,1))
-    if holding_yaw:
+    holding = holding_yaw or holding_backaway
+    if holding:
         shapes['fingertip_origin_distance']=(2,)
-    grips=(True,holding_yaw)
+    if holding_backaway:
+        shapes['controller_target']=(2,9)
+    grips=(True,holding)
     obs=episode['obs']
     next_obs=episode['next_obs']
     origin={field:obs[field][0].reshape(shape) for field,shape in shapes.items()}
     if gripper_forward:
         tracking=view.gripper_forward_start(origin)
         phase=view.GRIPPER_FORWARD
+    elif holding_backaway:
+        tracking=backaway.start(geometry,origin)
+        phase=backaway.PHASE
     else:
         tracking=view.clockwise_yaw_start(origin,hold_current_arm=slow_yaw or holding_yaw)
         phase=HOLDING_YAW_PHASE if holding_yaw else view.CLOCKWISE_YAW
@@ -157,16 +174,30 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
         before={field:obs[field][start].reshape(shape) for field,shape in shapes.items()}
         moved={field:next_obs[field][end-1].reshape(shape) for field,shape in shapes.items()}
         after={field:next_obs[field][settled-1].reshape(shape) for field,shape in shapes.items()}
+        telescope_only_stop = False
         if gripper_forward:
             command,plan=view._forward_line_candidate(geometry,before,tracking,2,scales['BASE_LINEAR_RATE'],gripper_forward=True)
             motion=view.measure_forward_line(geometry,before,moved,after,plan,tracking,gripper_forward=True)
+        elif holding_backaway:
+            command,plan=backaway.candidate(geometry,before,tracking,2,scales['BASE_LINEAR_RATE'])
+            if final_telescope_stop and settled==step:
+                # Diagnose the original stop with only the cumulative telescope reference reset.
+                # The archived action and motion judgment remain unchanged.
+                joints=list(tracking['held_r1_joints'])
+                joints[1]=view._r1_joint_values(before)[1]
+                pulse_tracking=dict(tracking,held_r1_joints=joints)
+                pulse_motion=backaway.measure(geometry,before,moved,after,plan,pulse_tracking)
+            motion=backaway.measure(geometry,before,moved,after,plan,tracking)
+            if final_telescope_stop and settled==step:
+                telescope_only_stop = (motion.get('verified_direction') is False and pulse_motion.get('verified_direction') is True
+                                       and motion['r1_held_joint_drift'][1]>=held.FIXED_JOINT_LIMITS[1])
         else:
             command,plan=view._clockwise_yaw_candidate(geometry,before,2,scales['BASE_ANGULAR_RATE'],
                                                        held_arm=tracking.get('held_r1_joints'),holding_both=holding_yaw)
             motion=view.measure_clockwise_yaw(geometry,before,moved,after,plan,tracking,continuous=True)
         drift=1000*max(float(np.linalg.norm(hem._world_pad(value,0)-hem._world_pad(before,0)))
-                       for value in ((moved,after) if holding_yaw else (after,)))
-        if holding_yaw:
+                       for value in ((moved,after) if holding else (after,)))
+        if holding:
             motion['fingertip_spans_mm']=(1000*after['fingertip_origin_distance'].astype(float)).round(3).tolist()
             motion['verified_direction']=bool(motion['verified_direction'] and drift<5.)
             provenance=(pulse.get('operator_authorized') is True and pulse.get('model') is None
@@ -180,7 +211,7 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
                 or pulse.get('decision')!=dict(worker=1,steps=2,**plan)
                 or not np.array_equal(np.asarray(pulse.get('applied_action'),dtype=np.float32),command)
                 or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=grips)
-                or pulse.get('measured_motion')!=motion or not motion['verified_direction'] or drift>=5.):
+                or pulse.get('measured_motion')!=motion or not (motion['verified_direction'] or telescope_only_stop) or drift>=5.):
             raise ValueError('The selected R1 review differs from its native movement')
 
 
@@ -291,12 +322,17 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or grasp_after_slow_yaw or grasp_from_earlier_extension)
     slow_yaw_after_extension = campaign.R1_SLOW_CLOCKWISE_YAW_SOURCES.get(target_run)
     extension_donor = slow_yaw_after_extension or grasp_from_earlier_extension
-    holding_front_orbit = campaign.R1_CLOCKWISE_FRONT_ORBIT_SOURCES.get(target_run)
-    archived_selection = grasp_from_earlier_extension or holding_front_orbit
+    holding_yaw_donor = HOLDING_YAW_HANDOFFS.get(target_run)
+    holding_backaway_donor = HOLDING_BACKAWAY_HANDOFFS.get(target_run)
+    telescope_stop = bool(holding_backaway_donor and holding_backaway_donor.get('r1_gripper_view_left_then_clockwise_yaw'))
+    holding_donor = holding_yaw_donor or holding_backaway_donor
+    holding_phase = HOLDING_BACKAWAY_PHASE if holding_backaway_donor else HOLDING_YAW_PHASE
+    holding_flag = f'source_{holding_phase}'
+    archived_selection = grasp_from_earlier_extension or holding_donor
     r1_yaw_donor = gripper_forward or vertical_yellow_grasp or (straight_cloth_grasp if not extension_donor else None)
-    r1_periodic = r1_yaw_donor or clockwise_after_gripper or extension_donor or holding_front_orbit
+    r1_periodic = r1_yaw_donor or clockwise_after_gripper or extension_donor or holding_donor
     r1_parent_phase = (campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE if extension_donor
-                       else campaign.R1_VERTICAL_YELLOW_GRASP_PHASE if holding_front_orbit
+                       else campaign.R1_VERTICAL_YELLOW_GRASP_PHASE if holding_donor
                        else campaign.R1_BLUE_EDGE_VIEW_PHASE)
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
     faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
@@ -333,7 +369,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or grasp_after_slow_yaw and report.get('source_r1_slow_clockwise_yaw') is not True
                             or clockwise_after_gripper and report.get('source_r1_gripper_forward') is not True
                             or extension_donor and report.get('source_r1_continuous_arm_extension') is not True
-                            or holding_front_orbit and report.get('source_r1_clockwise_yaw_while_holding') is not True
+                            or holding_donor and report.get(holding_flag) is not True
                             or r1_periodic and (report.get('source_guidance_phase')!=r1_parent_phase
                                                 or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                 or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
@@ -358,7 +394,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                           or r1_yaw_donor and closure==('operator_feedback','r1_blue_edge_operator_feedback')
                           or clockwise_after_gripper and closure==('operator_feedback','r1_gripper_forward_operator_feedback')
                           or extension_donor and closure==('operator_feedback','r1_continuous_arm_extension_operator_feedback')
-                          or holding_front_orbit and closure==('uncertain',f'{HOLDING_YAW_PHASE}_native_motion_stop'))
+                          or holding_donor and closure==('uncertain',f'{holding_phase}_native_motion_stop'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
@@ -376,6 +412,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Straight rear movement requires the exact native 40-transition descent slot')
     if r1_periodic and record.get('slot_sha256')!=r1_periodic['slot_sha256']:
         raise ValueError('R1 continuation requires the exact selected review slot')
+    if telescope_stop and (total!=step or (report.get('terminal_slot') or {}).get('sha256')!=record['slot_sha256']):
+        raise ValueError('The left R1 source must match both saved copies of the exact settled boundary')
     changed_motion = orbit_boundary or straight_boundary
     if changed_motion and record.get('slot_sha256')!=changed_motion['slot_sha256']:
         raise ValueError('The changed R0 motion requires the selected native reviewed slot')
@@ -425,18 +463,20 @@ def _evidence(out, donor_run, step, target_run, lane):
     start, end = action.get('start_step'), action.get('action_end_step')
     review = action.get('independent_review') or {}
     review_action_bounds = (review.get('start_step'),review.get('action_end_step'))
+    interrupted_review = telescope_stop and not review and action.get('review_status')=='in_progress_at_stop'
     # The two original hem runs saved review span and clock before adding redundant action bounds.
     original_hem_review = (hem_phase and review_action_bounds==(None,None)
                            and review.get('review_span')==[step-cadence,step]
                            and review.get('simulation_time_s')==record['simulation_time_s'])
-    holding_yaw_review = holding_front_orbit and review_action_bounds==(None,None)
+    holding_review = holding_donor and review_action_bounds==(None,None)
     if (type(start) is not int or type(end) is not int or not 0 <= start < end < step
-            or action.get('neutral_steps') != step-end or step != review.get('settled_step')
-            or not (original_hem_review or holding_yaw_review) and (start,end) != review_action_bounds
-            or not r1_periodic and review.get('source_anchor_lost') is not False or not review.get('evidence')):
+            or action.get('neutral_steps') != step-end or not interrupted_review and step != review.get('settled_step')
+            or not (original_hem_review or holding_review) and (start,end) != review_action_bounds
+            or not r1_periodic and review.get('source_anchor_lost') is not False
+            or not interrupted_review and not review.get('evidence')):
         raise ValueError('Periodic slot lacks independent evidence at its exact settled action')
-    if holding_front_orbit:
-        if (action.get('review_status')!='completed' or review.get('review_kind')!=HOLDING_YAW_PHASE
+    if holding_donor:
+        if not interrupted_review and (action.get('review_status')!='completed' or review.get('review_kind')!=holding_phase
                 or review.get('support')!='both' or review.get('hazard')!='none'
                 or review.get('verified_grip_loss') is not False or review.get('verified_obstruction') is not False
                 or review.get('review_span')!=[step-cadence,step]
@@ -544,7 +584,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or not views & {'overview', 'robot_0_head', 'robot_1_head'} or not views <= set(atlas_branch.CAMERAS)):
             raise ValueError('Periodic review lacks the approved R0 motion or retained one-anchor evidence')
     clock = record['simulation_time_s']
-    grips = (True, not one_anchor or bool(holding_front_orbit))
+    grips = (True, not one_anchor or bool(holding_donor))
     with h5py.File(policy, 'r') as capture_file:
         episode = capture_file['data/demo_0']
         obs = episode['next_obs']
@@ -562,7 +602,8 @@ def _evidence(out, donor_run, step, target_run, lane):
             verify_r1_extension_motion(episode,history,step)
         elif r1_periodic:
             verify_r1_periodic_motion(capture,episode,report,history,step,gripper_forward=bool(clockwise_after_gripper),
-                                      slow_yaw=bool(grasp_after_slow_yaw),holding_yaw=bool(holding_front_orbit))
+                                      slow_yaw=bool(grasp_after_slow_yaw),holding_yaw=bool(holding_yaw_donor),
+                                      holding_backaway=bool(holding_backaway_donor),final_telescope_stop=telescope_stop)
         elif motion_profile and not (descent_boundary or orbit_boundary):
             from participant.ops import atlas_neck_dressing as neck
 
@@ -664,7 +705,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or grasp_after_slow_yaw and parent.get('source_r1_slow_clockwise_yaw') is not True
                       or clockwise_after_gripper and parent.get('source_r1_gripper_forward') is not True
                       or extension_donor and parent.get('source_r1_continuous_arm_extension') is not True
-                      or holding_front_orbit and parent.get('source_r1_clockwise_yaw_while_holding') is not True
+                      or holding_donor and parent.get(holding_flag) is not True
                       or r1_periodic and parent.get('source_guidance_phase')!=r1_parent_phase
                       or faster_straight_donor and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
@@ -683,9 +724,11 @@ def _evidence(out, donor_run, step, target_run, lane):
     frame = folder / 'frames' / f'{step:06d}.jpg'
     key = f'review-{step:06d}'
     slot = capture / 'checkpoints' / key / f'slot_{key}.npz'
-    if holding_front_orbit:
+    if holding_donor:
         origin_slot = out/parent['slot_path'].removeprefix('/output/')
         verify_r1_holding_attachments(slot,origin_slot,action.get('native_latch_counts'))
+    if interrupted_review:
+        review=dict(review_kind=holding_phase,settled_step=step,review_status=action['review_status'])
     data = dict(schema=sources.SCHEMA, kind='recorded_terminal', periodic_source=True, operator_selected=True,
                 terminal_continuity=False, physically_verified_end=False, original_fresh_evaluation=False,
                 post_action_review_pending=False, recheck_terminal_support=True, target_run=target_run, branch_lane=lane,
@@ -761,8 +804,14 @@ def _evidence(out, donor_run, step, target_run, lane):
         data['source_r1_slow_clockwise_yaw']=True
     if vertical_yellow_grasp or straight_cloth_grasp:
         data['source_r1_vertical_yellow_grasp']=True
-    if holding_front_orbit:
-        data.update(source_r1_vertical_yellow_grasp=True,source_r1_clockwise_front_orbit=True)
+    if holding_yaw_donor:
+        data['source_r1_vertical_yellow_grasp']=True
+        flag = 'source_r1_gripper_axis_backaway' if holding_yaw_donor.get('r1_gripper_axis_backaway') else 'source_r1_clockwise_front_orbit'
+        data[flag]=True
+    if holding_backaway_donor:
+        data['source_r1_vertical_yellow_grasp']=True
+        flag='source_r1_gripper_view_left_then_clockwise_yaw' if telescope_stop else 'source_r1_forward_then_clockwise_yaw'
+        data[flag]=True
     if straight_cloth_grasp:
         from participant.ops import atlas_r1_vertical_yellow as skill
 

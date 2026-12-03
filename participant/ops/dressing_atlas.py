@@ -393,11 +393,12 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     recheck=retry and request.get('recheck_uncertain_start') is True
     same_source=retry and r0_rear_guide
     guided_retry=bool(guided and guided.get('retry'))
+    pre_physics_retry=bool(guided and guided.get('pre_physics_retry'))
     zero_motion_retry=bool(guided and guided.get('zero_motion_retry'))
     zero_motion_terminal=bool(guided and guided.get('zero_motion_terminal'))
     zero_motion_predecessor=bool(guided and guided.get('zero_motion_predecessor'))
     expected_donor_qc=not zero_motion_terminal
-    expected_previous_qc=expected_donor_qc and not zero_motion_predecessor
+    expected_previous_qc=expected_donor_qc and not (zero_motion_predecessor or pre_physics_retry)
     donor = previous
     reused_start = None
     operator_lower_retry = target_id == branches.R0_LOWER_RETRY_RUN
@@ -417,34 +418,41 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         if (retry!=guided_retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
                 or previous.get('r0_autonomous_review') is not True
                 or not zero_motion_retry and previous.get('qc') is not expected_previous_qc
-                or not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
+                or not pre_physics_retry and not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
             raise ValueError('Guided motion requires its prior lane to close at a validated native terminal')
         if guided_retry and (recheck or automatic or request.get('method')!=previous.get('continuation_method')
                 or previous.get('source_run')!=guided['donor'] or previous.get('source_checkpoint_step')!=guided['step']
                 or previous.get('source_slot_sha256')!=guided['slot_sha256']):
             raise ValueError('Guided retry requires the original approved start slot and continuation method')
-        terminal_slot=terminal.archive_record(OUT,previous)
-        if (not terminal_slot or not terminal_slot['saved']
-                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal or zero_motion_predecessor
-                    else terminal_slot['step']<=0)):
-            raise ValueError('Guided motion requires its approved saved terminal for the preceding lane run')
-        if zero_motion_retry:
-            retry_report_hash=validate_r1_clockwise_yaw_start_retry(previous,guided)
-        if zero_motion_predecessor:
-            predecessor_report_hash=validate_zero_motion_grasp_predecessor(previous,guided,terminal_slot)
         if guided['donor']!=previous_id:
             donor=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['donor']),{})
             if donor.get('status')!='closed' or donor.get('lane')!=row['lane']:
                 raise ValueError('Guided motion requires its earlier verified donor on the same lane')
+        if pre_physics_retry and (not groups.technical_only(previous) or previous.get('physical_started') is not False
+                or previous.get('start_only_observation') is not False or previous.get('terminal_slot') is not None
+                or previous.get('branch_source')!=branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES[previous_id]['path']):
+            raise ValueError('The R1 backaway retry requires the exact pre-physics failure on the same source')
+        terminal_slot=terminal.archive_record(OUT,donor if pre_physics_retry else previous)
+        if (not terminal_slot or not terminal_slot['saved']
+                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal or zero_motion_predecessor
+                    else terminal_slot['step']<=0)):
+            raise ValueError('Guided motion requires its approved saved terminal for the preceding lane run')
+        if 'previous_terminal_step' in guided and (terminal_slot['step'],terminal_slot['sha256'])!=(
+                guided['previous_terminal_step'],guided['previous_terminal_sha256']):
+            raise ValueError('Guided motion requires the exact native terminal of its preceding lane run')
+        if zero_motion_retry:
+            retry_report_hash=validate_r1_clockwise_yaw_start_retry(previous,guided)
+        if zero_motion_predecessor:
+            predecessor_report_hash=validate_zero_motion_grasp_predecessor(previous,guided,terminal_slot)
         if 'reused_run' in guided:
             reused_start=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['reused_run']),{})
             if (reused_start.get('status')!='closed' or reused_start.get('lane')!=row['lane']
                     or reused_start.get('branch_source')!=guided['reused_path']):
                 raise ValueError('The earlier approved orbit start must match both archived source records')
-        if guided.get('periodic_source'):
+        if guided.get('periodic_source') or guided.get('reconstructed_source'):
             donor_step=terminal_slot['step'] if donor is previous else donor.get('step')
             if type(donor_step) is not int or donor_step<guided['step'] or donor.get('qc') is not True:
-                raise ValueError('The verified donor closed before its approved periodic slot')
+                raise ValueError('The verified donor closed before its approved source boundary')
     if approach:
         if retry:
             raise ValueError('An approved approach restart requires a new demonstration')
@@ -461,6 +469,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         source=read_source(path)
         branches.review_display_offset(target_id,source,autonomous)
         branches.guided_start_source(target_id,row['lane'],relative.as_posix(),source)
+        if pre_physics_retry and (source.get('source_startup_retry') or {}).get('original_descriptor_sha256')!=previous.get('source_identity_sha256'):
+            raise ValueError('The R1 backaway retry requires the unchanged source of its failed first attempt')
         if (source.get('r0_crown_continue') is True)!=r0_crown_continue:
             raise ValueError('An open-R1 G5 source requires its explicit continuation profile')
         if (source.get('r0_continue_with_retreat') is True)!=r0_continue_with_retreat:
@@ -484,7 +494,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             if (source.get('periodic_source') is not True or source.get('source_step')!=source_boundary
                     or source.get('slot_observation_step')!=source_boundary or source.get('source_run')!=periodic_donor):
                 raise ValueError(f'G5 continuation requires the preceding same-lane {source_boundary}-transition review slot')
-        if (r0_wrist_probe or r0_arm_lower or r0_approach_and_lower) and not (guided and source.get('periodic_source')):
+        if ((r0_wrist_probe or r0_arm_lower or r0_approach_and_lower)
+                and not (guided and (source.get('periodic_source') or source.get('reconstructed_source')))):
             slot=donor.get('terminal_slot') or {}
             if (donor.get('qc') is not expected_donor_qc or slot.get('saved') is not True or not slot.get('sha256')
                     or source.get('source_run')!=donor['run_id'] or source.get('periodic_source') is True
@@ -677,6 +688,12 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_clockwise_yaw_while_holding'] = selection['source_r1_clockwise_yaw_while_holding'] = True
         if guided.get('r1_clockwise_front_orbit'):
             child['source_r1_clockwise_front_orbit'] = selection['source_r1_clockwise_front_orbit'] = True
+        if guided.get('r1_gripper_axis_backaway'):
+            child['source_r1_gripper_axis_backaway'] = selection['source_r1_gripper_axis_backaway'] = True
+        if guided.get('r1_forward_then_clockwise_yaw'):
+            child['source_r1_forward_then_clockwise_yaw'] = selection['source_r1_forward_then_clockwise_yaw'] = True
+        if guided.get('r1_gripper_view_left_then_clockwise_yaw'):
+            child['source_r1_gripper_view_left_then_clockwise_yaw'] = selection['source_r1_gripper_view_left_then_clockwise_yaw'] = True
         if guided.get('r1_continuous_arm_extension'):
             child['source_r1_continuous_arm_extension'] = selection['source_r1_continuous_arm_extension'] = True
         if 'straight_rear_speed_scale' in guided:
@@ -991,6 +1008,28 @@ def request_r1_clockwise_front_orbit():
                              'Restore the exact selected review poses. Preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Move the R1 base clockwise around the wearer on a circular path toward the front in short pulses.')
 
 
+def request_r1_gripper_axis_backaway(lane):
+    profiles = {run:profile for run,profile in branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES.items()
+                if profile['lane']==lane}
+    request_live_guided_runs(profiles,
+                             'Restore the selected source pose. Preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Back the R1 base straight away opposite the initial horizontal R1 gripper axis in short pulses.')
+
+
+def request_r1_gripper_axis_backaway_retry():
+    request_live_guided_runs(branches.R1_GRIPPER_AXIS_BACKAWAY_RETRY_SOURCES,
+                             'Restore the original reconstructed checkpoint. Preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Back the R1 base straight away opposite the initial horizontal R1 gripper axis in short pulses.')
+
+
+def request_r1_forward_then_clockwise_yaw():
+    request_live_guided_runs(branches.R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES,
+                             'Restore the selected pose and preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Move the R1 base briefly along its own forward heading, then turn it clockwise in place in short pulses.')
+
+
+def request_r1_gripper_view_left_then_clockwise_yaw():
+    request_live_guided_runs(branches.R1_GRIPPER_VIEW_LEFT_THEN_CLOCKWISE_YAW_SOURCES,
+                             'Restore the selected pose and preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Move the R1 base briefly to the left as seen by an observer facing its gripper head-on, then turn it clockwise in place in short pulses.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal, select_zero_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -1014,11 +1053,17 @@ def request_live_guided_runs(profiles, guidance):
         lane=profile['lane']
         row=rows[lane]
         source=OUT/profile['path']
+        if profile.get('pre_physics_retry') and not source.is_file():
+            from participant.ops.atlas_reconstruct_front_orbit import freeze
+
+            source=freeze(retry=True)
+        if profile.get('reconstructed_source') and not source.is_file():
+            raise ValueError('Freeze the verified isolated four-transition replay before staging left Atlas 173')
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
             or profile.get('r1_continuous_arm_extension') or profile.get('r1_grasp_at_pose')
             or profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
-            or profile.get('r1_clockwise_yaw_while_holding')
+            or profile.get('r1_clockwise_yaw_while_holding') or profile.get('reconstructed_source')
             or target in branches.R1_OPERATOR_GRASP_CONTINUATION_SOURCES
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
@@ -1490,6 +1535,12 @@ def project_continuation(row):
                         info['plan']='두 집게와 R1 팔 자세 유지 · R1 차체만 제자리에서 조금씩 시계 방향 회전 · 피드백까지 진행'
                     if row.get('source_r1_clockwise_front_orbit'):
                         info['plan']='두 파지와 R0 자세 유지 · R1 차체를 착용자 앞쪽으로 시계 방향 원호 이동'
+                    if row.get('source_r1_gripper_axis_backaway'):
+                        info['plan']='두 파지와 팔 자세 유지 · R1 차체만 집게가 향한 방향의 반대로 직선 후진'
+                    if row.get('source_r1_forward_then_clockwise_yaw'):
+                        info['plan']='두 파지와 팔 자세 유지 · R1 차체 정면으로 짧게 전진 후 제자리에서 시계 방향 회전'
+                    if row.get('source_r1_gripper_view_left_then_clockwise_yaw'):
+                        info['plan']='두 파지와 팔 자세 유지 · R1 집게를 마주 보는 관찰자 기준 왼쪽으로 짧게 이동 후 제자리에서 시계 방향 회전'
                 elif row.get('source_guidance_phase')==branches.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
                     info['plan']='두 차체와 R1 손목·높이 고정 · R0 파지 유지 · 열린 R1 팔 전진 · 피드백까지 진행'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
@@ -1550,7 +1601,8 @@ def project_continuation(row):
             info['reason'] = notice
         if row['status'] == 'waiting_peer' and (state.get('closure_reason') or '').startswith(
                 ('r1_clockwise_yaw_', 'r1_gripper_forward_', 'r1_vertical_yellow_grasp_', 'r1_continuous_arm_extension_',
-                 'r1_clockwise_front_orbit_')):
+                 'r1_clockwise_front_orbit_', 'r1_gripper_axis_backaway_', 'r1_forward_then_clockwise_yaw_',
+                 'r1_gripper_view_left_then_clockwise_yaw_')):
             reached = ('r1_vertical_yellow_grasp_verified', 'r1_clockwise_front_orbit_front_reached')
             info['status'] = 'goal_reached' if state['closure_reason'] in reached else 'closed'
     return public_branch_row(info)
@@ -1562,6 +1614,12 @@ def continuation_notice(folder, state):
         return state.get('closure_evidence') or 'R1 시계 방향 회전 중단 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_clockwise_front_orbit_'):
         return state.get('closure_evidence') or 'R1 시계 방향 원호 이동 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_gripper_axis_backaway_'):
+        return state.get('closure_evidence') or 'R1 집게 축 방향 직선 후진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_forward_then_clockwise_yaw_'):
+        return state.get('closure_evidence') or 'R1 짧은 전진과 시계 방향 회전 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_gripper_view_left_then_clockwise_yaw_'):
+        return state.get('closure_evidence') or 'R1 짧은 왼쪽 이동과 시계 방향 회전 종료 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_gripper_forward_'):
         return state.get('closure_evidence') or 'R1 그리퍼 방향 이동 중단 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_vertical_yellow_grasp_'):
@@ -2331,6 +2389,14 @@ def main():
                            help='Stage Atlas 169/172 for small clockwise R1 base rotation from the closed-grip Atlas 167/170 terminals')
     migration.add_argument('--stage-r1-clockwise-front-orbit', action='store_true',
                            help='Stage Atlas 171/174 for clockwise R1 orbit from the selected Atlas 169/172 review poses')
+    migration.add_argument('--stage-r1-gripper-axis-backaway', choices=('left','right'),
+                           help='Stage the selected lane from its verified source for straight R1 backaway')
+    migration.add_argument('--stage-r1-gripper-axis-backaway-retry', action='store_true',
+                           help='Retry the pre-physics left Atlas 173 failure from the unchanged reconstruction')
+    migration.add_argument('--stage-r1-forward-then-clockwise-yaw', action='store_true',
+                           help='Stage right Atlas 178 from Atlas 176 step 40 for short forward travel then clockwise turn')
+    migration.add_argument('--stage-r1-gripper-view-left-then-clockwise-yaw', action='store_true',
+                           help='Stage left Atlas 175 from Atlas 173-a02 step 40 for observer-left travel then clockwise turn')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2625,6 +2691,36 @@ def main():
             parser.error(str(exc) or 'The exact operator-selected closed-grip reviews for R1 orbit are missing')
         print('Atlas 171/174 staged from the exact Atlas 169 step 160 and Atlas 172 step 40 review slots.')
         return
+    if args.stage_r1_gripper_axis_backaway:
+        try:
+            request_r1_gripper_axis_backaway(args.stage_r1_gripper_axis_backaway)
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The approved source for straight R1 backaway is missing')
+        print(('Left Atlas 173 staged from the verified physical replay of Atlas 171 step 4.'
+               if args.stage_r1_gripper_axis_backaway=='left' else
+               'Right Atlas 176 staged from the exact Atlas 172 step 40 native review slot.'))
+        return
+    if args.stage_r1_gripper_axis_backaway_retry:
+        try:
+            request_r1_gripper_axis_backaway_retry()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'Could not verify the unchanged reconstructed source of Atlas 173')
+        print('Atlas 173-a02 staged from the same verified physical replay of Atlas 171 step 4.')
+        return
+    if args.stage_r1_forward_then_clockwise_yaw:
+        try:
+            request_r1_forward_then_clockwise_yaw()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact Atlas 176 step 40 source is unavailable')
+        print('Right Atlas 178 staged from the exact Atlas 176 step 40 native review slot.')
+        return
+    if args.stage_r1_gripper_view_left_then_clockwise_yaw:
+        try:
+            request_r1_gripper_view_left_then_clockwise_yaw()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact Atlas 173-a02 step 40 source is unavailable')
+        print('Left Atlas 175 staged from the exact Atlas 173-a02 step 40 native review slot.')
+        return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
         if not (DRAIN.is_file() or (ATLAS / 'defer-launch').is_file()):
@@ -2764,6 +2860,9 @@ def main():
                     or report.get('source_r1_continuous_arm_extension') is True
                     or report.get('source_r1_clockwise_yaw_while_holding') is True
                     or report.get('source_r1_clockwise_front_orbit') is True
+                    or report.get('source_r1_gripper_axis_backaway') is True
+                    or report.get('source_r1_forward_then_clockwise_yaw') is True
+                    or report.get('source_r1_gripper_view_left_then_clockwise_yaw') is True
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
                                           branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):

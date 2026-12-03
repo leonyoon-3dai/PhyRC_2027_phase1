@@ -102,6 +102,16 @@ def read_source(path):
     if path.parent==originals:
         if path!=original_sources()[data['kind']]:
             raise ValueError('Unrecognized original branch source')
+    elif path==out/'atlas-branches/reconstructed/171-step-000004/source.json':
+        from participant.ops import atlas_reconstruct_front_orbit as reconstruction
+
+        if reconstruction.descriptor(out)!=data:
+            raise ValueError('Unrecognized reconstructed Atlas 171 starting pose')
+    elif path==out/'atlas-branches/reconstructed/171-step-000004/source-for-0173-a02.json':
+        from participant.ops import atlas_reconstruct_front_orbit as reconstruction
+
+        if reconstruction.retry_descriptor(out)!=data:
+            raise ValueError('Unrecognized Atlas 173 pre-physics retry source')
     elif path.parent==out/'atlas-branches/review-slots':
         from participant.ops import atlas_review_slot_source
         atlas_review_slot_source.validate(path,data)

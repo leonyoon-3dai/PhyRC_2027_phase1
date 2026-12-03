@@ -513,7 +513,8 @@ def clockwise_yaw_start(obs, *, hold_current_arm=False):
     return tracking
 
 
-def _clockwise_yaw_candidate(geometry, obs, steps, angular_rate, *, held_arm=None, holding_both=False):
+def _clockwise_yaw_candidate(geometry, obs, steps, angular_rate, *, held_arm=None, holding_both=False,
+                             held_limits=CLOCKWISE_YAW_FIXED_ARM_LIMITS):
     joints = _r1_joint_values(obs)
     if holding_both and (held_arm is None or atlas_skills.closed_grips(obs)!=[True,True]):
         raise ValueError('Supported R1 yaw requires both closed grippers and the restored arm pose')
@@ -521,7 +522,7 @@ def _clockwise_yaw_candidate(geometry, obs, steps, angular_rate, *, held_arm=Non
         raise ValueError('R1 clockwise yaw requires a short native pulse')
     if held_arm is None and abs(joints[1])>.05:
         raise ValueError('R1 clockwise yaw requires a retracted arm')
-    if held_arm is not None and np.any(np.abs(joints-held_arm)>=CLOCKWISE_YAW_FIXED_ARM_LIMITS):
+    if held_arm is not None and np.any(np.abs(joints-held_arm)>=held_limits):
         raise ValueError('Slow R1 clockwise yaw requires the restored lift, arm length and wrist joints')
     speed = CLOCKWISE_YAW_SPEED if held_arm is None else CLOCKWISE_YAW_SLOW_SPEED
     angle = -speed*angular_rate*STEP_SECONDS*steps
@@ -535,7 +536,8 @@ def _clockwise_yaw_candidate(geometry, obs, steps, angular_rate, *, held_arm=Non
                                               predicted_clearance={key:round(value,4) for key,value in margins.items()})
 
 
-def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, continuous=False):
+def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, continuous=False,
+                          held_limits=CLOCKWISE_YAW_FIXED_ARM_LIMITS):
     expected_grips = list(plan.get('expected_grips',[True,False]))
     motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,side.YAW,plan,
                                  expected_grips=expected_grips)
@@ -557,7 +559,7 @@ def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, con
         origin_joints = np.asarray(tracking['held_r1_joints'])
         active_delta, settled_delta = (np.abs(_r1_joint_values(obs)-origin_joints) for obs in (moved,after))
         max_delta = np.maximum(active_delta,settled_delta)
-        arm_ok = bool(np.all(max_delta<CLOCKWISE_YAW_FIXED_ARM_LIMITS) and atlas_skills.closed_grips(moved)==expected_grips)
+        arm_ok = bool(np.all(max_delta<held_limits) and atlas_skills.closed_grips(moved)==expected_grips)
         motion['r1_held_joint_drift'] = max_delta.round(6).tolist()
     margins = _clearance(geometry,after)
     return dict(motion,clockwise_deg=tracking['clockwise_deg'],center_slip_mm=tracking['center_slip_mm'],

@@ -214,6 +214,23 @@ ORIGINAL_SLOT_DIR = 'output/collections/atlas-demo0026-a01/checkpoints/milestone
 ORIGINAL_SLOT = ORIGINAL_SLOT_DIR + '/slot_milestone-carried_to_hands-000203.npz'
 ORIGINAL_RECEIPT = ORIGINAL_SLOT_DIR + '/receipt.json'
 RECONSTRUCTED_DIR = 'output/atlas-branches/reconstructed/35-terminal-000009'
+FRONT_ORBIT_REPLAY_DIR = 'output/atlas-branches/reconstructed/171-step-000004'
+FRONT_ORBIT_REPLAY_SOURCE = f'{FRONT_ORBIT_REPLAY_DIR}/source.json'
+FRONT_ORBIT_REPLAY_RETRY = f'{FRONT_ORBIT_REPLAY_DIR}/source-for-0173-a02.json'
+FRONT_ORBIT_REPLAY_SOURCES = (FRONT_ORBIT_REPLAY_SOURCE,FRONT_ORBIT_REPLAY_RETRY)
+FRONT_ORBIT_STARTUP_LOG = 'output/atlas/runs/atlas-demo0173-a01/client.log'
+FRONT_ORBIT_STARTUP_STATE = 'output/atlas-continuations/atlas-demo0173-a01/state.json'
+FRONT_ORBIT_REPLAY_FILES = {
+    'recipe.json':'recipe_sha256','replayed.jpg':'frame_sha256','replay/run_metadata.json':'metadata_sha256',
+    'replay/capture.json':'capture_sha256','replay/validation.json':'validation_sha256',
+    'replay/policy.hdf5':'policy_sha256','replay/audit.hdf5':'audit_sha256',
+}
+FRONT_ORBIT_REPLAY_KEY = 'reconstructed-171-step-000004'
+FRONT_ORBIT_REPLAY_SLOT = f'{FRONT_ORBIT_REPLAY_DIR}/replay/checkpoints/{FRONT_ORBIT_REPLAY_KEY}/slot_{FRONT_ORBIT_REPLAY_KEY}.npz'
+FRONT_ORBIT_REPLAY_RECEIPT = (Path(FRONT_ORBIT_REPLAY_SLOT).parent/'receipt.json').as_posix()
+FRONT_ORBIT_REPLAY_MEMBERS = frozenset((*FRONT_ORBIT_REPLAY_SOURCES,FRONT_ORBIT_REPLAY_SLOT,FRONT_ORBIT_REPLAY_RECEIPT,
+                                       FRONT_ORBIT_STARTUP_LOG,FRONT_ORBIT_STARTUP_STATE,
+                                       *(f'{FRONT_ORBIT_REPLAY_DIR}/{name}' for name in FRONT_ORBIT_REPLAY_FILES)))
 RECONSTRUCTED = re.compile(re.escape(RECONSTRUCTED_DIR) + r'/(?:source\.json|attempt-0[12]/(?:'
                            r'(?:recipe|report|prefix-progress)\.json|prefix-actions\.npy|'
                            r'(?:replayed|restored|settled)\.jpg|prefix-frames/\d{6}\.jpg|'
@@ -244,7 +261,8 @@ def safe(name):
             or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
             or REVIEW_SLOT.fullmatch(name)
-            or RECONSTRUCTED.fullmatch(name) or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
+            or RECONSTRUCTED.fullmatch(name) or name in FRONT_ORBIT_REPLAY_MEMBERS
+            or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
             or POSTHOC_DRAW.fullmatch(name) or name in SPAN_MEMBERS or name in RECORDED_TERMINALS
             or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)
             or name in FINAL_REQUESTS or name in TERMINAL_SELECTIONS
@@ -485,7 +503,7 @@ def span_evidence(root, files=None):
 def verify_stripe_members(root, files):
     for name in files:
         if not ((name.endswith('/end-source.json') and BRANCH_EVIDENCE.fullmatch(name))
-                or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)):
+                or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in FRONT_ORBIT_REPLAY_SOURCES):
             continue
         source = json.loads((root/name).read_bytes())
         landmarks = source.get('covered_white_stripes',{})
@@ -516,12 +534,14 @@ def verify_recorded_sources(root, files, ledger_path):
         ledger = json.loads(ledger_path.read_bytes())
         for row in (*ledger.get('lanes',[]), *ledger.get('completed',[])):
             name = 'output/' + (row.get('branch_source') or '')
-            if name.startswith(('output/atlas-branches/continuity/','output/atlas-branches/review-slots/')):
+            if name.startswith(('output/atlas-branches/continuity/','output/atlas-branches/review-slots/')) or name in FRONT_ORBIT_REPLAY_SOURCES:
                 pin = files.get(name,{}).get('sha256')
-                if not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)) or not pin or pin != row.get('source_identity_sha256'):
+                if (not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in FRONT_ORBIT_REPLAY_SOURCES)
+                        or not pin or pin != row.get('source_identity_sha256')):
                     raise ValueError('Campaign continuity source is missing or differs from its pinned identity')
     for name,entry in files.items():
-        if name not in RECORDED_TERMINALS and not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)):
+        if name not in RECORDED_TERMINALS and not (
+                CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in FRONT_ORBIT_REPLAY_SOURCES):
             continue
         recorded = root/name
         if recorded.resolve() != recorded or digest(recorded) != entry['sha256']:
@@ -536,8 +556,19 @@ def verify_recorded_sources(root, files, ledger_path):
             'output/'+selected['parent_source']:selected['parent_source_sha256'],
             f'{folder}/report.json':selected['source_report_sha256'],
         }
-        if not selected.get('periodic_source'):
+        if not (selected.get('periodic_source') or selected.get('reconstructed_source')):
             evidence['output/'+selected['terminal_record']]=selected['terminal_record_sha256']
+        if name in FRONT_ORBIT_REPLAY_SOURCES:
+            if slot.as_posix()!=FRONT_ORBIT_REPLAY_SLOT or selected.get('reconstructed_source') is not True:
+                raise ValueError('Atlas 171 reconstruction is missing its canonical replay checkpoint')
+            proof = selected['source_reconstruction']
+            evidence.update({f'{FRONT_ORBIT_REPLAY_DIR}/{member}':proof[field]
+                             for member,field in FRONT_ORBIT_REPLAY_FILES.items()})
+        if name==FRONT_ORBIT_REPLAY_RETRY:
+            startup = selected['source_startup_retry']
+            evidence.update({FRONT_ORBIT_REPLAY_SOURCE:startup['original_descriptor_sha256'],
+                             FRONT_ORBIT_STARTUP_STATE:startup['state_sha256'],
+                             FRONT_ORBIT_STARTUP_LOG:startup['client_log_sha256']})
         if selected.get('zero_motion'):
             rollout=f'{folder}/rollout'
             if rollout not in ZERO_TERMINAL_ROLLOUTS:
@@ -689,6 +720,19 @@ def snapshot(previous, tmp):
                 or files.get(slot,{}).get('sha256') != source.get('slot_sha256')
                 or files.get(str(Path(slot).parent/'receipt.json'),{}).get('sha256') != source.get('slot_receipt_sha256')):
             raise ValueError('Reconstructed Atlas 35 donor lacks its verified physical slot')
+    front_orbit_source = ROOT/FRONT_ORBIT_REPLAY_SOURCE
+    if front_orbit_source.is_file():
+        source = json.loads(front_orbit_source.read_bytes())
+        proof = source['source_reconstruction']
+        copy_small(FRONT_ORBIT_REPLAY_SOURCE,front_orbit_source)
+        add(FRONT_ORBIT_REPLAY_SLOT,ROOT/FRONT_ORBIT_REPLAY_SLOT,source['slot_sha256'])
+        add(FRONT_ORBIT_REPLAY_RECEIPT,ROOT/FRONT_ORBIT_REPLAY_RECEIPT,source['slot_receipt_sha256'])
+        for member,field in FRONT_ORBIT_REPLAY_FILES.items():
+            name = f'{FRONT_ORBIT_REPLAY_DIR}/{member}'
+            add(name,ROOT/name,proof[field])
+    if (ROOT/FRONT_ORBIT_REPLAY_RETRY).is_file():
+        copy_small(FRONT_ORBIT_REPLAY_RETRY,ROOT/FRONT_ORBIT_REPLAY_RETRY)
+        copy_small(FRONT_ORBIT_STARTUP_LOG,ROOT/FRONT_ORBIT_STARTUP_LOG)
     branches = ROOT/'output/atlas-branches'
     for artifact in (branches/'campaign-before-g3.json', branches/'sources/26-prefix-239.json',
                      branches/'sources/26-slot-203.json'):

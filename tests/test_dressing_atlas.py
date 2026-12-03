@@ -209,12 +209,15 @@ class ApproachRestartTests(unittest.TestCase):
                 branch_round=(previous_demo-atlas.groups.FIRST_PAIR)//2+1
                 reused='reused_run' in profile
                 periodic=profile.get('periodic_source',False)
+                reconstructed=profile.get('reconstructed_source',False)
+                pre_physics_retry=profile.get('pre_physics_retry',False)
                 zero_motion_retry=profile.get('zero_motion_retry',False)
                 zero_motion_terminal=profile.get('zero_motion_terminal',False)
                 zero_motion_predecessor=profile.get('zero_motion_predecessor',False)
-                same_terminal=not periodic and donor==previous
+                same_terminal=not (periodic or reconstructed) and donor==previous
                 final_step=0 if zero_motion_retry or zero_motion_predecessor else profile['step'] if same_terminal else (
                     160 if periodic and donor!=previous else max(220,profile['step']+16))
+                final_step=profile.get('previous_terminal_step',final_step)
                 source_hash=profile.get('slot_sha256','b'*64)
                 old_slot=dict(saved=True,step=final_step,
                               sha256=profile.get('previous_terminal_sha256',source_hash if same_terminal else 'a'*64))
@@ -227,7 +230,13 @@ class ApproachRestartTests(unittest.TestCase):
                                continuation_method='trace_cuff_edge')
                 terminal_path=out/'atlas-continuations'/previous/'terminal-slot.json'
                 terminal_path.parent.mkdir(parents=True)
-                atlas.write(terminal_path,old_slot)
+                if pre_physics_retry:
+                    original_path=atlas.branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES[previous]['path']
+                    row.update(step=0,qc=False,physical_started=False,start_only_observation=False,
+                               terminal_slot=None,branch_source=original_path,source_identity_sha256='a'*64,
+                               reason='technical_interruption')
+                else:
+                    atlas.write(terminal_path,old_slot)
                 if zero_motion_retry:
                     original=atlas.branches.R1_CONTINUED_CLOCKWISE_YAW_SOURCES[previous]['path']
                     original_path=out/original
@@ -320,6 +329,19 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('r1_clockwise_front_orbit'):
                     source.update(source_r1_clockwise_front_orbit=True,
                                   source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_gripper_axis_backaway'):
+                    source.update(source_r1_gripper_axis_backaway=True,
+                                  source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_forward_then_clockwise_yaw'):
+                    source.update(source_r1_forward_then_clockwise_yaw=True,
+                                  source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_gripper_view_left_then_clockwise_yaw'):
+                    source.update(source_r1_gripper_view_left_then_clockwise_yaw=True,
+                                  source_operator_visual_selection=profile['operator_note_id'])
+                if reconstructed:
+                    source['reconstructed_source']=True
+                if pre_physics_retry:
+                    source['source_startup_retry']=dict(original_descriptor_sha256=row['source_identity_sha256'])
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -327,11 +349,11 @@ class ApproachRestartTests(unittest.TestCase):
                 if 'orbit_speed_scale' in profile:
                     source['source_orbit_speed_scale']=profile['orbit_speed_scale']
                 completed=[dict(row,status='closed')]
-                if not periodic:
+                if not (periodic or reconstructed):
                     source['terminal_record']='terminal'
                 if donor!=previous:
-                    completed.append(dict(run_id=donor,lane=lane,status='closed',step=step,qc=True,
-                                          terminal_slot=dict(saved=True,step=step,sha256=source_hash)))
+                    completed.append(dict(run_id=donor,lane=lane,status='closed',step=final_step if pre_physics_retry else step,qc=True,
+                                          terminal_slot=old_slot if pre_physics_retry else dict(saved=True,step=step,sha256=source_hash)))
                 if reused:
                     source.update(source_reused_start=profile['reused_path'],
                                   source_reused_start_sha256='c'*64)
@@ -381,6 +403,9 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_operator_extend_before_close'),profile.get('r1_operator_extend_before_close'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw_while_holding'),profile.get('r1_clockwise_yaw_while_holding'))
                     self.assertEqual(staged.get('source_r1_clockwise_front_orbit'),profile.get('r1_clockwise_front_orbit'))
+                    self.assertEqual(staged.get('source_r1_gripper_axis_backaway'),profile.get('r1_gripper_axis_backaway'))
+                    self.assertEqual(staged.get('source_r1_forward_then_clockwise_yaw'),profile.get('r1_forward_then_clockwise_yaw'))
+                    self.assertEqual(staged.get('source_r1_gripper_view_left_then_clockwise_yaw'),profile.get('r1_gripper_view_left_then_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_continuous_arm_extension'),profile.get('r1_continuous_arm_extension'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
@@ -400,6 +425,15 @@ class ApproachRestartTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError,'exact zero-motion startup failure'):
                             atlas.stage_independent_lane(data,row,request)
                         atlas.write(actions_path,[])
+                    if pre_physics_retry:
+                        completed[0]['physical_started']=True
+                        with self.assertRaisesRegex(ValueError,'exact pre-physics failure'):
+                            atlas.stage_independent_lane(data,row,request)
+                        completed[0]['physical_started']=False
+                        atlas.write(out/relative,dict(source,source_startup_retry=dict(original_descriptor_sha256='f'*64)))
+                        with self.assertRaisesRegex(ValueError,'unchanged source'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,source)
                     if zero_motion_terminal:
                         completed[0]['qc']=True
                         with self.assertRaisesRegex(ValueError,'close at a validated native terminal'):
@@ -423,7 +457,7 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_run=previous))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
-                    other_step=final_step+1 if same_terminal else final_step
+                    other_step=final_step+1 if final_step==step else final_step
                     atlas.write(out/relative,dict(source,source_step=other_step,slot_observation_step=other_step))
                     with self.assertRaisesRegex(ValueError,'exact approved source'):
                         atlas.stage_independent_lane(data,row,request)
@@ -536,8 +570,25 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_r1_clockwise_front_orbit=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_gripper_axis_backaway'):
+                        atlas.write(out/relative,dict(source,source_r1_gripper_axis_backaway=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,dict(source,reconstructed_source=not reconstructed))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_forward_then_clockwise_yaw'):
+                        atlas.write(out/relative,dict(source,source_r1_forward_then_clockwise_yaw=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_gripper_view_left_then_clockwise_yaw'):
+                        atlas.write(out/relative,dict(source,source_r1_gripper_view_left_then_clockwise_yaw=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
                     if (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
-                            or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')):
+                            or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')
+                            or profile.get('r1_gripper_axis_backaway') or profile.get('r1_forward_then_clockwise_yaw')
+                            or profile.get('r1_gripper_view_left_then_clockwise_yaw')):
                         atlas.write(out/relative,dict(source,source_operator_visual_selection='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)

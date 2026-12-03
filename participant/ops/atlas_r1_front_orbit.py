@@ -33,6 +33,12 @@ def _fixed_targets(obs):
     return np.asarray(obs['controller_target'],dtype=float).reshape(2,9)[:,:6]
 
 
+def holding_pose(obs):
+    return dict(held_r1_joints=view._r1_joint_values(obs).tolist(),fixed_targets=_fixed_targets(obs).tolist(),
+                start_base_poses=np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7).tolist(),
+                r0_world_pad=view._world_pad(obs,0).tolist())
+
+
 def start(geometry, obs):
     center = np.asarray(geometry['center_world_xy'],dtype=float)
     front = center-np.asarray(geometry['rear_world_xy'],dtype=float)
@@ -44,11 +50,9 @@ def start(geometry, obs):
     remaining = _clockwise_deg(radial,front)
     if remaining < -FRONT_TOLERANCE_DEG:
         raise ValueError('The settled R1 base would need to turn counterclockwise for the short approach to front')
-    bases = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)
     return dict(radius_m=radius,front_world_xy=front.tolist(),initial_radial_world_xy=radial.tolist(),
                 start_remaining_deg=remaining,remaining_deg=remaining,clockwise_deg=0.,radius_error_mm=0.,
-                held_r1_joints=view._r1_joint_values(obs).tolist(),fixed_targets=_fixed_targets(obs).tolist(),
-                start_base_poses=bases.tolist(),r0_world_pad=view._world_pad(obs,0).tolist())
+                **holding_pose(obs))
 
 
 def candidate(geometry, obs, tracking, steps, linear_rate):
@@ -78,15 +82,7 @@ def candidate(geometry, obs, tracking, steps, linear_rate):
                                               predicted_clearance={key:round(value,4) for key,value in margins.items()})
 
 
-def measure(geometry, before, moved, after, plan, tracking):
-    motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,side.TRANSLATE,plan,
-                                 expected_grips=(True,True))
-    active,end = [_radial(geometry,value) for value in (moved,after)]
-    remaining = _clockwise_deg(end[0],np.asarray(tracking['front_world_xy']))
-    radius_errors = [1000*(radius-tracking['radius_m']) for _,radius in (active,end)]
-    tracking.update(remaining_deg=round(remaining,4),radius_error_mm=round(radius_errors[-1],3),
-                    clockwise_deg=round(tracking['start_remaining_deg']-remaining,4))
-    margins = view._clearance(geometry,after)
+def measure_holding_pose(before, moved, after, tracking):
     joints = np.array([view._r1_joint_values(value) for value in (moved,after)])
     fixed_delta = np.max(np.abs(joints-tracking['held_r1_joints']),axis=0)
     extension_pulse_delta = np.max(np.abs(joints[:,1]-view._r1_joint_values(before)[1]))
@@ -100,11 +96,24 @@ def measure(geometry, before, moved, after, plan, tracking):
     same_grasp = all(atlas_skills.closed_grips(value)==[True,True]
                      and np.allclose(_fixed_targets(value),tracking['fixed_targets'],rtol=0.,atol=1.e-5)
                      for value in (moved,after))
+    stable = (base_turn<2. and r0_still and same_grasp and np.all(fixed_delta<FIXED_JOINT_LIMITS)
+              and extension_pulse_delta<.005)
+    return bool(stable),dict(r1_heading_drift_deg=round(base_turn,4),r1_held_joint_drift=fixed_delta.round(6).tolist())
+
+
+def measure(geometry, before, moved, after, plan, tracking):
+    motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,side.TRANSLATE,plan,
+                                 expected_grips=(True,True))
+    active,end = [_radial(geometry,value) for value in (moved,after)]
+    remaining = _clockwise_deg(end[0],np.asarray(tracking['front_world_xy']))
+    radius_errors = [1000*(radius-tracking['radius_m']) for _,radius in (active,end)]
+    tracking.update(remaining_deg=round(remaining,4),radius_error_mm=round(radius_errors[-1],3),
+                    clockwise_deg=round(tracking['start_remaining_deg']-remaining,4))
+    margins = view._clearance(geometry,after)
+    stable,pose = measure_holding_pose(before,moved,after,tracking)
     verified = (motion['clockwise_travel_mm']>.5 and max(map(abs,radius_errors))<=RADIAL_LIMIT_MM
-                and abs(motion['r1_yaw_deg'])<.65 and base_turn<2. and r0_still and same_grasp
-                and np.all(fixed_delta<FIXED_JOINT_LIMITS) and extension_pulse_delta<.005
+                and abs(motion['r1_yaw_deg'])<.65 and stable
                 and view._clear(margins) and view._clear(view._clearance(geometry,moved)))
     return dict(motion,verified_direction=bool(verified),remaining_front_deg=tracking['remaining_deg'],
                 clockwise_deg=tracking['clockwise_deg'],radius_error_mm=tracking['radius_error_mm'],
-                r1_heading_drift_deg=round(base_turn,4),r1_held_joint_drift=fixed_delta.round(6).tolist(),
-                measured_clearance={key:round(value,4) for key,value in margins.items()})
+                measured_clearance={key:round(value,4) for key,value in margins.items()},**pose)
