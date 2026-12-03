@@ -223,10 +223,11 @@ def measure(geometry, before, after, phase, plan):
 
 
 def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, sleeve_side_view=False,
-                     side_view_pending=False):
+                     side_view_pending=False, outward_view_only=False):
     """Locate the requested tip and find a usable open-pad view without authorizing contact."""
     pixel = dict(type='integer',minimum=0,maximum=255)
-    purposes = (('ready','hold') if judging else ('shift','yaw','hold') if side_view_pending
+    purposes = (('ready','hold') if judging else ('shift','hold') if outward_view_only
+                else ('shift','yaw','hold') if side_view_pending
                 else ('shift','yaw','arm','ready','hold'))
     schema = _object(
         purpose=_enum(*purposes),
@@ -247,12 +248,30 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
               'to the wearer and both open pads are clear, with a reachable future grasp from a noncontact '
               'side position. Centering the head image alone does not establish grasp feasibility. '
               'Never attempt a grasp. Give brief Korean camera evidence.')
-    if sleeve_side_view:
+    if outward_view_only:
+        prompt = ('R0 remains stationary holding its current yellow fold and R1 keeps its open jaws, arm and '
+                  'head aim fixed. The operator requests continued R1 chassis translation in the same slightly '
+                  'outward, clockwise/front-left direction, away from the wearer and the held fabric. Check '
+                  'the actual swept direction in overview and the R1 head and wrist images. A two-dimensional '
+                  'pad/cloth silhouette overlap may obscure the gap but does not establish contact or block '
+                  'an outward direction on its own. Use route=clear only if the outward step itself has visible '
+                  'clearance; report a visible snag, collision or loss of R0 support and hold if its path '
+                  'cannot be assessed. Keep the gap between the open pads and cloth available for later '
+                  "yellow V-neck work near the wearer's anatomical left wrist. Do not approach the V-neck, close the jaws or choose an arm or "
+                  'yaw motion. The target may be unconfirmed. Always use arm_axis=none and sign=0. '
+                  'Give concise Korean evidence from all four cameras.')
+        if judging:
+            prompt += (' For this settled observation, choose ready only if the open gripper is visibly '
+                       'separated from the cloth in the useful view; otherwise use hold and report what obscures it.')
+        else:
+            prompt += (' Assess the full short outward corridor of about 30 mm. Each pulse is small '
+                       'and the chassis, hand clearances and unchanged jaws will be checked after it settles.')
+    elif sleeve_side_view:
         prompt += (" Identify the upper OUTER corner of the actual anatomical left sleeve, at the protruding "
                    "outside end of that sleeve nearest the left wrist. Use the sleeve silhouette to distinguish "
                    "its corner from a blue body-panel edge or the blue fabric by the yellow hem. Do not report "
                    "the sleeve corner as confirmed if its shape or relation to the left wrist is hidden.")
-    if not judging:
+    if not judging and not outward_view_only:
         prompt += (' Choose the next short motion if visible clearance permits. shift is a clockwise, slightly '
                    'outward front-left R1 chassis translation with no yaw. It can reveal an occluded target '
                    'when the swept path is clear. yaw aims the still-retracted R1 head at a verified tip '
@@ -294,12 +313,14 @@ def blue_tip_ready(directive, obs):
             and atlas_skills.closed_grips(obs)==[True,False])
 
 
-def blue_tip_action(geometry, obs, directive, scales, steps):
+def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_only=False):
     """Pack only signed R1 positioning channels. Neither jaw ever changes."""
     kind = directive['purpose']
     if (not directive['anchor_retained'] or directive['route']!='clear'
             or atlas_skills.closed_grips(obs)!=[True,False]):
         raise ValueError('R1 positioning requires a visible R0 hold and a clear open-gripper path')
+    if outward_view_only and kind!='shift':
+        raise ValueError('The outward view requires R1 chassis translation only')
     if kind in ('shift','yaw'):
         if kind=='yaw' and (directive['target']!=BLUE_TIP or not directive['head_target']['usable']):
             raise ValueError('R1 camera yaw requires the same visible blue tip')
@@ -307,6 +328,13 @@ def blue_tip_action(geometry, obs, directive, scales, steps):
         action,plan = motion_candidate(geometry,obs,phase,steps,linear_rate=scales['BASE_LINEAR_RATE'],
                                        angular_rate=scales['BASE_ANGULAR_RATE'],head_target=directive['head_target'],
                                        target_kinds=(BLUE_TIP,),translation_speed=.11)
+        if outward_view_only:
+            pad = _world_pad(obs,1)[:2]
+            motion = np.asarray(plan['motion_world_xy'])
+            wearer = np.asarray(geometry['center_world_xy'])
+            anchor = _world_pad(obs,0)[:2]
+            if min(float(motion@(pad-wearer)),float(motion@(pad-anchor)))<=0.:
+                raise MotionClearanceError('The R1 pad path must increase separation from the wearer and R0 fold')
         return action,dict(plan,motion_phase=phase)
     axis,sign = directive['arm_axis'],directive['sign']
     if (kind!='arm' or directive['target']!=BLUE_TIP or not directive['wrist_target']['visible']

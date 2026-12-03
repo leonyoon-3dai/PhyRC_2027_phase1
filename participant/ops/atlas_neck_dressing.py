@@ -18,6 +18,8 @@ from participant.ops import atlas_gate_practice as gates, atlas_restore_practice
 
 CADENCE = 50
 AUTONOMOUS_CADENCE = 40
+R1_OUTWARD_VIEW_TRAVEL_MM = 25.
+R1_OUTWARD_VIEW_MAX_PULSES = 5
 VELOCITY_LIMIT = .12
 GRASP_TEST_LIMIT = .06
 BASE_AXES = named_actions.CHANNELS[:2]
@@ -2210,15 +2212,19 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
     geometry = source['source_r0_rear_geometry']
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     sleeve_side_view = source.get('source_r1_blue_sleeve_side_view') is True
+    outward_view_only = source.get('source_r1_outward_view_only') is True
     side_view_pending = sleeve_side_view
     neutral = np.zeros((2,9),dtype=np.float32)
     boundary, next_review = 0, AUTONOMOUS_CADENCE
     checked, valid = set(), {}
+    outward_travel, outward_pulses = 0., 0
     report.update(source_guidance_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,working_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,
                   working_robot=1,r0_rear_geometry=geometry,next_review_step=next_review,
                   autonomous_active_transitions=0,autonomous_neutral_transitions=0)
     if sleeve_side_view:
         report['source_r1_blue_sleeve_side_view'] = True
+    if outward_view_only:
+        report.update(source_r1_outward_view_only=True,r1_outward_view_travel_mm=0.,r1_outward_view_pulses=0)
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2255,7 +2261,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             return view.observe_blue_tip(folder,reviewer,obs,
                                          previous_panel=folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None,
                                          judging=independent,sleeve_side_view=sleeve_side_view,
-                                         side_view_pending=side_view_pending)
+                                         side_view_pending=side_view_pending,outward_view_only=outward_view_only)
         finally:
             if independent:
                 reviewer.close()
@@ -2266,6 +2272,15 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             return finish(current_notes[-1])
         if atlas_skills.closed_grips(obs)!=[True,False]:
             return hold('R0 파지 또는 R1 열린 집게 상태가 바뀌었습니다.')
+        if outward_view_only and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM
+                                   or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):
+            try:
+                proof = observe(independent=True)
+            except (ActorError,TimeoutError,TimeoutExpired) as exc:
+                return hold(f'바깥쪽 이동은 마쳤으나 천과 집게 사이 간격을 독립적으로 확인하지 못했습니다. {exc}')
+            report['r1_blue_edge_review'] = proof
+            separated = proof['purpose']=='ready' and proof['anchor_retained'] and proof['route']=='clear'
+            return hold(proof['evidence'],ready=separated)
         try:
             directive = observe()
         except (ActorError,TimeoutError,TimeoutExpired) as exc:
@@ -2275,7 +2290,9 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report['last_actor_wall_s'] = directive['reviewer_wall_s']
         if side_view_pending and directive['purpose'] not in ('shift','yaw'):
             return hold(f"왼쪽 소매 끝의 측면 시야를 확보할 안전한 이동을 확인하지 못했습니다. {directive['evidence']}")
-        if view.blue_tip_ready(directive,obs):
+        if outward_view_only and directive['purpose']!='shift':
+            return hold(f"천과 열린 집게의 간격을 유지하는 다음 바깥쪽 이동을 확인하지 못했습니다. {directive['evidence']}")
+        if not outward_view_only and view.blue_tip_ready(directive,obs):
             try:
                 proof = observe(independent=True)
             except (ActorError,TimeoutError,TimeoutExpired) as exc:
@@ -2285,20 +2302,23 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         if directive['purpose'] in ('ready','hold'):
             return hold(directive['evidence'])
 
-        # Reobserve after a short measured batch. R1 yaw and arm movements near the
-        # fabric use a single pulse, while a clear floor translation can use three.
-        for _ in range(3 if directive['purpose']=='shift' else 1):
+        # A clear outward corridor can use the full measured positioning batch.
+        pulses = R1_OUTWARD_VIEW_MAX_PULSES if outward_view_only else 3 if directive['purpose']=='shift' else 1
+        for _ in range(pulses):
             practice.check_window()
             if current_notes := notes():
                 return finish(current_notes[-1])
             start = sim.observation_step
             count = gates.batched_draw_steps(next_review-start,gates.SETTLE)
             try:
-                action,plan = view.blue_tip_action(geometry,obs,directive,scales,count)
+                action,plan = view.blue_tip_action(geometry,obs,directive,scales,count,
+                                                   outward_view_only=outward_view_only)
             except ValueError as exc:
                 return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
             if np.any(action[0]) or action[1,8]!=0:
                 raise RuntimeError('R1 blue-tip positioning cannot move R0 or command either gripper')
+            if outward_view_only and np.any(action[1,2:]):
+                raise RuntimeError('R1 outward viewing cannot turn or move arm joints')
             phase = plan.get('motion_phase',campaign.R1_BLUE_EDGE_VIEW_PHASE)
             item = dict(index=len(actions),start_step=start,phase=phase,model=directive.get('model'),
                         effort=directive.get('effort'),decision=dict(worker=1,steps=count,**plan))
@@ -2319,6 +2339,16 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             r0_drift = float(1000*np.linalg.norm(hem._world_pad(obs,0)-hem._world_pad(before,0)))
             motion['r0_pad_world_drift_mm'] = round(r0_drift,3)
             direction_ok = motion['verified_direction'] and r0_drift < 5. and atlas_skills.closed_grips(obs)==[True,False]
+            if outward_view_only:
+                start_clearance = view._clearance(geometry,before)
+                measured = motion['measured_clearance']
+                separation_increased = all(measured[key]>start_clearance[key] for key in
+                                           ('grasp_wearer_m','fingertip_wearer_m','fingertip_r0_m'))
+                motion['outward_separation_increased'] = separation_increased
+                direction_ok = direction_ok and separation_increased and motion['radial_change_mm']>0.
+                outward_travel += motion['r1_base_translation_mm']
+                outward_pulses += 1
+                report.update(r1_outward_view_travel_mm=round(outward_travel,3),r1_outward_view_pulses=outward_pulses)
             item['measured_motion'] = report['last_r1_blue_edge_motion'] = motion
             if side_view_pending and direction_ok and phase in view.PHASES:
                 side_view_pending = False
@@ -2346,6 +2376,9 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             if not direction_ok:
                 return hold('R1의 안전한 이동 방향이나 열린 집게 상태를 정착 관측에서 확인하지 못했습니다.')
             publish()
+            if outward_view_only and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM
+                                       or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):
+                break
 
 
 def _run_coordinated_hem(folder, source, sim, obs, report, actions, on_update, *, actor=None):

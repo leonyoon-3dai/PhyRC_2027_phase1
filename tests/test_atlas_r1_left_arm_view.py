@@ -66,6 +66,23 @@ class R1LeftArmViewTests(unittest.TestCase):
             self.assertIn('arm',schema['properties']['purpose']['enum'])
             self.assertIn('ready',schema['properties']['purpose']['enum'])
 
+    def test_outward_view_uses_only_the_r1_translation_away_from_wearer_and_anchor(self):
+        current = obs()
+        proof = directive(view.TRANSLATE,purpose='shift')
+        scales = dict(BASE_LINEAR_RATE=.616,BASE_ANGULAR_RATE=2.86)
+        action,plan = view.blue_tip_action(GEOMETRY,current,proof,scales,2,outward_view_only=True)
+        self.assertFalse(np.any(action[0]))
+        self.assertFalse(np.any(action[1,2:]))
+        self.assertAlmostEqual(np.linalg.norm(action[1,:2]),.11)
+        world = np.array(plan['motion_world_xy'])
+        pad = view._world_pad(current,1)[:2]
+        self.assertGreater(float(world@(pad-GEOMETRY['center_world_xy'])),0.)
+        self.assertGreater(float(world@(pad-view._world_pad(current,0)[:2])),0.)
+        for purpose in ('yaw','arm','close'):
+            with self.subTest(purpose=purpose),self.assertRaisesRegex(ValueError,'chassis translation only'):
+                view.blue_tip_action(GEOMETRY,current,dict(proof,purpose=purpose),scales,2,
+                                     outward_view_only=True)
+
     def test_translation_is_clockwise_and_outward_with_only_r1_base_translation(self):
         current = obs()
         action,plan = view.allow(GEOMETRY,current,view.TRANSLATE,2,directive(view.TRANSLATE),**RATES)

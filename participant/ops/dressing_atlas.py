@@ -574,6 +574,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_straight_rear_track_line'] = selection['source_straight_rear_track_line'] = True
         if guided.get('r1_blue_sleeve_side_view'):
             child['source_r1_blue_sleeve_side_view'] = selection['source_r1_blue_sleeve_side_view'] = True
+        if guided.get('r1_outward_view_only'):
+            child['source_r1_outward_view_only'] = selection['source_r1_outward_view_only'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -780,6 +782,11 @@ def request_r1_blue_edge_view(*, from_yaw_start=False):
     if from_yaw_start:
         guidance += ' First adjust the R1 base or camera yaw for a clear side view of the upper outside corner of the left sleeve before changing hand height.'
     request_drained_pair(profiles,guidance)
+
+
+def request_r1_outward_view():
+    request_live_guided_runs(branches.R1_OUTWARD_VIEW_SOURCES,
+                             'Restore the exact held endpoints with R0 stationary and retaining its grip. Continue the open R1 base slightly outward toward the wearer’s left-front side, maintaining a gap to fabric for a later yellow neckline grasp. Hold for operator review.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1251,6 +1258,8 @@ def project_continuation(row):
                     info['plan']='R0 고정 · 열린 R1을 착용자 왼쪽으로 이동 · 왼손목 옆 파란 옷 가장자리 확인'
                     if row.get('source_r1_blue_sleeve_side_view'):
                         info['plan']='R0 고정 · 열린 R1의 측면 시야 확보 · 왼쪽 소매 위 바깥 모서리 확인'
+                    if row.get('source_r1_outward_view_only'):
+                        info['plan']='R0 파지 유지 · 열린 R1 차체를 왼쪽 앞 바깥으로 이동 · 천과 간격 확보'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
                     motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
                     info['plan']=f'누적 {offset}전이에서 재개 · {motion}' if offset else motion
@@ -2017,6 +2026,8 @@ def main():
                            help='Stage Atlas 137/138 to position open R1 for the blue edge beside the wearer’s left wrist')
     migration.add_argument('--stage-r1-blue-edge-view-from-yaw-start', action='store_true',
                            help='Stage Atlas 139/140 for the same blue-edge view from the original Atlas 131/132 start poses')
+    migration.add_argument('--stage-r1-outward-view', action='store_true',
+                           help='Stage Atlas 141/142 to continue outward R1 positioning from the exact Atlas 139/140 terminals')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2175,6 +2186,13 @@ def main():
             parser.error(str(exc) or 'The original reviewed blue-edge viewing poses are missing')
         print('Atlas 139/140 staged from the original Atlas 131/132 start poses.' if args.stage_r1_blue_edge_view_from_yaw_start else
               'Atlas 137/138 staged from the original reviewed poses at Atlas 133 step 120 and 134 step 80.')
+        return
+    if args.stage_r1_outward_view:
+        try:
+            request_r1_outward_view()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact held R1 positioning terminals are missing')
+        print('Atlas 141/142 staged from the exact Atlas 139/140 held terminals.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
