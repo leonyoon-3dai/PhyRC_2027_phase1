@@ -75,6 +75,8 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -191,7 +193,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     gripper_forward = campaign.R1_GRIPPER_FORWARD_SOURCES.get(target_run)
     clockwise_after_gripper = campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES.get(target_run)
     vertical_yellow_grasp = campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.get(target_run)
-    r1_yaw_donor = gripper_forward or vertical_yellow_grasp
+    straight_cloth_grasp = campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.get(target_run)
+    r1_yaw_donor = gripper_forward or vertical_yellow_grasp or straight_cloth_grasp
     r1_periodic = r1_yaw_donor or clockwise_after_gripper
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
     faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
@@ -417,6 +420,13 @@ def _evidence(out, donor_run, step, target_run, lane):
             r0_motion = dict(axis=named_actions.CHANNELS[axis], amount=float(native_r0[axis]))
         if r1_periodic:
             verify_r1_periodic_motion(capture,episode,report,history,step,gripper_forward=bool(clockwise_after_gripper))
+            if straight_cloth_grasp:
+                from participant.ops import atlas_r1_vertical_yellow as skill
+
+                jaw_pose = {key:obs[key][step-1] for key in
+                            ('base_pose_world','grasp_pose_base','fingertip_position_base')}
+                if not skill.vertical(jaw_pose):
+                    raise ValueError('Straight R1 cloth grasp requires the saved above/below open jaw pose')
         elif motion_profile and not (descent_boundary or orbit_boundary):
             from participant.ops import atlas_neck_dressing as neck
 
@@ -604,8 +614,10 @@ def _evidence(out, donor_run, step, target_run, lane):
     if clockwise_after_gripper:
         data.update(source_r1_clockwise_yaw=True,source_r1_clockwise_yaw_continue=True,
                     source_r1_outward_view_only=True,source_r1_outward_until_feedback=True)
-    if vertical_yellow_grasp:
+    if vertical_yellow_grasp or straight_cloth_grasp:
         data['source_r1_vertical_yellow_grasp']=True
+    if straight_cloth_grasp:
+        data['source_r1_straight_cloth_grasp']=True
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':

@@ -40,6 +40,7 @@ LEFT_FRONT_REGRASP_GOAL = 'R0 파지를 유지하며 R1이 시계 방향으로 �
 R1_CLOCKWISE_YAW_GOAL = 'R0 파지와 R1의 열린 집게를 유지하면서 R1 베이스를 시계 방향으로 회전합니다.'
 R1_GRIPPER_FORWARD_GOAL = 'R0 파지를 유지하면서 R1 베이스를 열린 그리퍼가 향하는 정면 방향으로 이동합니다.'
 R1_VERTICAL_YELLOW_GOAL = 'R0가 기존 파지를 유지하는 동안 R1이 그리퍼를 위아래로 정렬하고 팔을 뻗어 노란 V자 왼쪽 가장자리를 잡습니다.'
+R1_STRAIGHT_CLOTH_GOAL = 'R0의 파지를 유지하며 R1 팔을 정면으로 뻗고, 앞의 옷감이 열린 패드 사이에 들어오면 잡습니다.'
 FIXED_BASE_FIRST_AXES = {'arm_extension': '팔을 뻗거나 수축하는 축을 먼저 확인합니다.',
                          'wrist_yaw': '손목 좌우 회전 축을 먼저 확인합니다.'}
 NECK_PHASE = {
@@ -219,6 +220,8 @@ def lane_context(out, lane, approval=None):
     phase = report.get('working_phase') or ('r1_orbit_view_translate' if orbit_view else guidance_phase)
     gripper_forward = phase == 'r1_gripper_forward' or lane.get('source_r1_gripper_forward') is True
     vertical_yellow = (phase or '').startswith('r1_vertical_yellow_') or lane.get('source_r1_vertical_yellow_grasp') is True
+    straight_cloth = (report.get('source_r1_straight_cloth_grasp') is True
+                      or lane.get('source_r1_straight_cloth_grasp') is True)
     review = report.get('last_review') or report.get('source_check') or {}
     target = '다음 당김 방향 확인 전'
     if activity == 'waiting_plan_review':
@@ -245,6 +248,10 @@ def lane_context(out, lane, approval=None):
     if (activity not in ('waiting_plan_review','plan_reassessment') and (report.get('neck_dressing') or lane.get('neck_dressing'))
             and phase in NECK_PHASE):
         target=NECK_PHASE[phase]
+        if straight_cloth:
+            target={'r1_vertical_yellow_extend':'팔을 정면으로 뻗어 열린 패드 사이에 옷감 넣기',
+                    'r1_vertical_yellow_close':'열린 패드 사이에 들어온 옷감 잡기',
+                    'r1_vertical_yellow_verify':'같은 옷감이 두 패드 사이에 잡혔는지 확인하기'}.get(phase,target)
         if phase == 'r0_approach_wearer' and report.get('r0_verified_approach'):
             target = '현재 영상과 같은 동작의 검증 영상을 비교한 뒤 R0를 짧게 전진시키기'
         if (phase not in ('r0_release_lift','r0_guide_r1_retreat','r0_guide_r1_left_view',
@@ -258,6 +265,10 @@ def lane_context(out, lane, approval=None):
     next_review, transitions_until_review = None, None
     if (activity=='executing_action' or activity=='independent_review' and phase=='r1_hem_verify') and (motion := MOTION_STATUS.get(phase)):
         status_label, current_state = motion
+        if straight_cloth:
+            current_state={'r1_vertical_yellow_extend':'그리퍼 방향을 유지하며 팔만 정면으로 뻗습니다.',
+                           'r1_vertical_yellow_close':'열린 패드 사이에 들어온 옷감을 잡습니다.',
+                           'r1_vertical_yellow_verify':'R0 파지와 R1의 새 옷감 파지를 확인합니다.'}.get(phase,current_state)
     if report.get('review_every_transitions') in (20,40,50) and type(report.get('next_review_step')) is int:
         checkpoint=offset+report['next_review_step']
         local_step=report.get('acknowledged_steps',lane.get('step'))
@@ -291,7 +302,7 @@ def lane_context(out, lane, approval=None):
         current_state = '종료 자세가 저장됐습니다.' if slot.get('saved') is True else '시연이 종료됐습니다.'
         target, reason = '종료 자세', None
         if (report.get('closure_reason') or '').startswith(('r1_clockwise_yaw_', 'r1_gripper_forward_',
-                                                            'r1_vertical_yellow_grasp_')):
+                                                            'r1_vertical_yellow_grasp_', 'r1_straight_cloth_grasp_')):
             reason = report.get('closure_evidence') or lane.get('closure_evidence')
     elif waiting_operator:
         status_label = '다음 지시 필요'
@@ -308,6 +319,7 @@ def lane_context(out, lane, approval=None):
         current_state, reason = '현재 자세에서 다음 검토를 준비하고 있습니다.', None
     lowering = report.get('r0_arm_lower') or report.get('working_phase') in ('r0_arm_lower','r0_arm_lower_check')
     goal = (REAR_ORBIT_VIEW_GOAL if orbit_view
+            else R1_STRAIGHT_CLOTH_GOAL if straight_cloth
             else R1_VERTICAL_YELLOW_GOAL if vertical_yellow
             else R1_GRIPPER_FORWARD_GOAL if gripper_forward
             else R1_CLOCKWISE_YAW_GOAL if phase=='r1_clockwise_yaw' or lane.get('source_r1_clockwise_yaw')

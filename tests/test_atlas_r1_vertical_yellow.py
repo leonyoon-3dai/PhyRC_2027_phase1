@@ -57,6 +57,37 @@ class VerticalYellowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             skill.candidate({},obs,skill.EXTEND,proof)
 
+    def test_straight_source_can_close_on_blue_only_at_current_pad_depth(self):
+        obs = self.observation()
+        wrist = CONTRACT['competition_access']['allowed_cameras'].index('robot_1_wrist')
+        proof = self.proof(target=skill.STRAIGHT_TARGET)
+        obs['rgb'][wrist,119:122,99:102] = [16,22,221]
+        self.assertTrue(skill.close_ready(proof,obs,straight=True))
+        self.assertFalse(skill.close_ready(proof,obs))
+        obs['depth'][wrist,119:122,99:102,0] = .48
+        self.assertFalse(skill.close_ready(proof,obs,straight=True))
+
+    def test_straight_source_limits_batch_to_far_visible_gap_and_extension_only(self):
+        obs = self.observation()
+        proof = self.proof(purpose='extend',target=skill.STRAIGHT_TARGET,contact='separate',
+                           axis='arm_extension',sign=1,near_docking=False,batch_clear=True,
+                           forward_gap_mm=280.)
+        action,plan = skill.candidate({},obs,skill.EXTEND,proof,straight=True)
+        self.assertEqual(plan['authorized_pulses'],4)
+        self.assertAlmostEqual(float(action[1,4]),.070)
+        self.assertEqual(np.count_nonzero(action),1)
+        self.assertEqual(skill.candidate({},obs,skill.EXTEND,dict(proof,forward_gap_mm=30.),
+                                         straight=True)[1]['authorized_pulses'],1)
+        with self.assertRaises(ValueError):
+            skill.candidate({},obs,skill.EXTEND,dict(proof,axis='lift'),straight=True)
+        obs['simulation_time_s'] = 1.6
+        skill.candidate({},obs,skill.EXTEND,proof,straight=True)
+        with self.assertRaises(ValueError):
+            skill.candidate({},obs,skill.EXTEND,dict(proof,forward_gap_mm=30.),straight=True)
+        obs['simulation_time_s'] = 1.8
+        with self.assertRaises(ValueError):
+            skill.candidate({},obs,skill.EXTEND,proof,straight=True)
+
 
 if __name__=='__main__':
     unittest.main()

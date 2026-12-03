@@ -1,4 +1,4 @@
-"""Roll R1's open jaws vertically and grasp the camera-selected yellow V branch."""
+"""Grasp the camera-selected shirt surface with R1's above/below jaws."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +19,7 @@ EXTEND = 'r1_vertical_yellow_extend'
 CLOSE = 'r1_vertical_yellow_close'
 VERIFY = 'r1_vertical_yellow_verify'
 TARGET = 'viewer_left_yellow_v_branch'
+STRAIGHT_TARGET = 'front_connected_shirt'
 VIEWS = frozenset(('overview','robot_0_wrist','robot_1_head','robot_1_wrist'))
 VERTICAL_COS = np.cos(np.deg2rad(13.))
 AXES = ('arm_extension','lift','wrist_yaw','wrist_pitch')
@@ -75,57 +76,74 @@ def _pixel_schema():
     return dict(type='object',properties={'u':values,'v':values},required=['u','v'],additionalProperties=False)
 
 
-def _wrist_sample(rgb,depth,valid,pixel,*,require_yellow=False):
+def _wrist_sample(rgb,depth,valid,pixel,*,target=None):
     u,v = pixel['u'],pixel['v']
     rows,cols = slice(max(0,v-1),min(256,v+2)),slice(max(0,u-1),min(256,u+2))
     depth = depth[rows,cols]
     valid = valid[rows,cols] & (depth>0)
     r,g,b = np.moveaxis(rgb[rows,cols],-1,0)
     yellow = (r>=95)&(g>=85)&(r>b+45)&(g>b+38)&(r<=g+90)
-    if require_yellow:
+    if target==TARGET:
         valid &= yellow
+    elif target==STRAIGHT_TARGET:
+        blue = (b>=95)&(b>r+40)&(b>g+40)
+        valid &= yellow|blue
     return float(np.median(depth[valid])) if valid.any() else None
 
 
-def _between_pixels(obs,proof):
+def _gap_depths(obs,proof,*,target_kind=TARGET):
     pixels = [proof[key] for key in ('pad_a','pad_b','target_pixel')]
     a,b,target = (np.array([point['u'],point['v']],dtype=float) for point in pixels)
     axis = b-a
     size = np.linalg.norm(axis)
     if size<10.:
-        return False
+        return None
     fraction = float((target-a)@axis/(size*size))
     off_axis = float(np.linalg.norm(target-a-fraction*axis))
+    if not .08<=fraction<=.92 or off_axis>max(7.,.18*size):
+        return None
     index = CONTRACT['competition_access']['allowed_cameras'].index('robot_1_wrist')
     rgb = np.asarray(obs['rgb'],dtype=int)[index]
     depth = np.asarray(obs['depth'],dtype=np.float32)[index,:,:,0]
     valid = np.asarray(obs['depth_valid'],dtype=bool)[index,:,:,0]
-    za,zb,zt = (_wrist_sample(rgb,depth,valid,point,require_yellow=i==2) for i,point in enumerate(pixels))
-    return bool(.08<=fraction<=.92 and off_axis<=max(7.,.18*size)
-                and None not in (za,zb,zt) and min(za,zb)-.028<=zt<=max(za,zb)+.028
-                and abs(za-zb)<=.085)
+    za,zb,zt = (_wrist_sample(rgb,depth,valid,point,target=target_kind if i==2 else None)
+                for i,point in enumerate(pixels))
+    if None in (za,zb,zt) or abs(za-zb)>.085:
+        return None
+    return za,zb,zt
 
 
-def observe(folder,actor,obs,*,phase,previous_panel=None):
+def observe(folder,actor,obs,*,phase,previous_panel=None,straight=False):
     """Ground a single local motion or settled capture in the same public RGB-D views."""
     if phase not in (ROLL,EXTEND,CLOSE,VERIFY) or phase==VERIFY and previous_panel is None:
         raise ValueError('Vertical R1 capture review requires the actual before-close reference')
+    if straight and phase==ROLL:
+        raise ValueError('Straight R1 capture preserves its restored wrist orientation')
+    target = STRAIGHT_TARGET if straight else TARGET
+    target_description = 'connected shirt patch' if straight else 'selected yellow V branch'
     options = {ROLL:('roll','hold'),EXTEND:('extend','correct','close','hold'),
                CLOSE:('close','hold'),VERIFY:('verify','hold')}
+    if straight:
+        options[EXTEND] = ('extend','close','hold')
+    axes = ('arm_extension',) if straight else AXES
     fields = dict(purpose=_enum(*options[phase]),support=_enum('anchor_only','both','lost','unclear'),
-                  route=_enum('clear','blocked','unsafe','unclear'),target=_enum(TARGET,'unconfirmed'),
+                  route=_enum('clear','blocked','unsafe','unclear'),target=_enum(target,'unconfirmed'),
                   contact=_enum('separate','between_open_pads','held_same_branch','outside_closed_pads','unconfirmed'),
-                  same_fold=dict(type='boolean'),axis=_enum('none',*AXES),sign=dict(type='integer',enum=[-1,0,1]),
+                  same_fold=dict(type='boolean'),axis=_enum('none',*axes),sign=dict(type='integer',enum=[-1,0,1]),
                   target_pixel=_pixel_schema(),pad_a=_pixel_schema(),pad_b=_pixel_schema(),
                   views=dict(type='array',items=_enum(*sorted(VIEWS))),evidence=dict(type='string'))
     if phase==EXTEND:
         fields.update(near_docking=dict(type='boolean'),batch_clear=dict(type='boolean'))
     schema = dict(type='object',properties=fields,required=list(fields),additionalProperties=False)
+    target_prompt = ('Follow the actual blue or yellow piece of the same front-facing shirt in the straight '
+                     'path of the open R1 pad gap. Trace visible shirt continuity and distinguish the intended '
+                     'patch from the more distant panel, wearer, furniture and R0’s grasp. ' if straight else
+                     'The target is the viewer-left branch of the visible frontal yellow V beside the dark '
+                     'opening, as seen from R1, distinguished by tracing its visible continuation. Do not '
+                     'substitute the yellow logo, a disconnected bright patch, or R0’s yellow grip. Do not '
+                     'infer garment anatomy when the connection is hidden. ')
     prompt = ('Use only the current registered public images. R0 stays fixed and holds its original yellow fold. '
-              'R1 chassis remains fixed. The target is the viewer-left branch of the visible frontal yellow V '
-              'beside the dark opening, as seen from R1, distinguished by tracing its visible continuation. '
-              'Do not substitute the yellow logo, a disconnected bright patch, or R0’s yellow grip. Do not '
-              'infer the garment anatomy when the connection is hidden. Use R0 wrist for R0 support and use '
+              'R1 chassis remains fixed. '+target_prompt+'Use R0 wrist for R0 support and use '
               'overview, R1 head and R1 wrist to corroborate geometry. The wrist camera rotates with the jaws: '
               'above/below means world vertical and can appear side-by-side in the wrist image. '
               'Use the RGB-D alignment to distinguish physically separate surfaces from projected overlap. '
@@ -139,13 +157,29 @@ def observe(folder,actor,obs,*,phase,previous_panel=None):
                    'roll. Use axis=none and sign=0. ')
     elif phase==VERIFY:
         prompt += ('Compare the current settled closed jaws with the earlier exact before-close frame. Choose '
-                   'verify only if the same selected yellow branch is visibly clamped between the two closed '
+                   f'verify only if the same {target_description} is visibly clamped between the two closed '
                    'pads and R0 retains its own fold. Check the pad faces and fabric contact in R1 wrist and '
                    'corroborate with R1 head or overview. A similar patch nearby or grip command is not '
-                   'evidence. Report outside_closed_pads and same_fold=true only if the exact selected branch '
+                   f'evidence. Report outside_closed_pads and same_fold=true only if the exact {target_description} '
                    'is visibly outside both pads and is free of any contact. Mark route=clear only if these '
                    'closed jaws can reopen locally without contacting the cloth or wearer. An occluded '
                    'capture is not a missed capture. There is no pull. Use axis=none and sign=0. ')
+    elif straight:
+        prompt += ('Only forward R1 arm extension is permitted, in its native horizontal telescope direction. '
+                   'The chassis, height, wrist and open jaw spacing stay fixed. Choose extend only if the '
+                   'same connected shirt patch is visibly ahead of and reachable along the open gap, both '
+                   'open pads have a clear swept volume and no body surface or other obstruction is on this '
+                   'entire next short approach. The pulse is up to 8.5 mm when well separated and about 4 mm '
+                   'near docking. Set near_docking to request the shorter pulse. Set batch_clear=true only '
+                   'when the entire next 34 mm in the fixed telescope corridor is demonstrably free and '
+                   'the front shirt stays far away. For extend, mark two current R1 wrist gripping faces '
+                   'and an actual blue/yellow pixel where the shirt crosses the projected open gap ahead. '
+                   'If the patch lies off the fixed line, choose hold, without lift, roll, yaw, pitch or base '
+                   'movement. Do not close at first projected overlap or when a pad contacts outside fabric. '
+                   'Choose close only when the connected shirt patch is already physically between the two '
+                   'open gripping faces at their depth. Mark the two pad contact-face pixels and the actual '
+                   'blue or yellow fabric pixel between them in current R1 wrist RGB-D. For extend use '
+                   'axis=arm_extension, sign=1; for close or hold use axis=none, sign=0. ')
     else:
         prompt += ('The open pad pair is above/below in world. Choose extend only if the same visible V branch '
                    'is ahead of the open gap and the next local positive telescoping arm travel is clear '
@@ -192,31 +226,41 @@ def observe(folder,actor,obs,*,phase,previous_panel=None):
     anchor = grounded and grips[:1]==[True] and proof['support'] in ('anchor_only','both')
     proof.update(anchor_retained=bool(anchor),simulation_time_s=_clock(obs),
                  capture_verified=bool(phase==VERIFY and anchor and grips==[True,True]
-                    and proof['support']=='both' and proof['purpose']=='verify' and proof['target']==TARGET
+                    and proof['support']=='both' and proof['purpose']=='verify' and proof['target']==target
                     and proof['contact']=='held_same_branch' and proof['same_fold'] is True),
                  capture_missed=bool(phase==VERIFY and anchor and grips==[True,True]
-                    and proof['support']=='anchor_only' and proof['route']=='clear' and proof['target']==TARGET
+                    and proof['support']=='anchor_only' and proof['route']=='clear' and proof['target']==target
                     and proof['contact']=='outside_closed_pads' and proof['same_fold'] is True),
                  model=result.get('model'),effort=result.get('effort'),reviewer_wall_s=round(time.monotonic()-began,3))
+    if (straight and phase==EXTEND and grounded and proof['purpose']=='extend' and proof['route']=='clear'
+            and proof['target']==target and proof['near_docking'] is False and proof['batch_clear'] is True):
+        if depths := _gap_depths(obs,proof,target_kind=target):
+            za,zb,zt = depths
+            proof['forward_gap_mm'] = round(1000*(zt-max(za,zb)),3)
     return proof
 
 
-def close_ready(proof,obs):
-    return bool(proof.get('anchor_retained') is True and proof.get('support')=='anchor_only'
+def close_ready(proof,obs,*,straight=False):
+    target = STRAIGHT_TARGET if straight else TARGET
+    eligible = (proof.get('anchor_retained') is True and proof.get('support')=='anchor_only'
                 and proof.get('route')=='clear' and proof.get('purpose')=='close'
-                and proof.get('target')==TARGET and proof.get('contact')=='between_open_pads'
+                and proof.get('target')==target and proof.get('contact')=='between_open_pads'
                 and abs(_clock(obs)-proof['simulation_time_s'])<=1e-6
-                and atlas_skills.closed_grips(obs)==[True,False] and vertical(obs)
-                and _between_pixels(obs,proof))
+                and atlas_skills.closed_grips(obs)==[True,False] and vertical(obs))
+    if not eligible or not (depths := _gap_depths(obs,proof,target_kind=target)):
+        return False
+    za,zb,zt = depths
+    return min(za,zb)-.028<=zt<=max(za,zb)+.028
 
 
-def grip_verified(proof,obs):
+def grip_verified(proof,obs,*,straight=False):
     return bool(proof.get('capture_verified') is True and proof.get('anchor_retained') is True
+                and (not straight or proof.get('target')==STRAIGHT_TARGET)
                 and atlas_skills.closed_grips(obs)==[True,True]
                 and abs(_clock(obs)-proof['simulation_time_s'])<=1e-6)
 
 
-def candidate(geometry,obs,phase,proof,*,steps=2):
+def candidate(geometry,obs,phase,proof,*,steps=2,straight=False):
     """Pack only one R1 channel, with exact-boundary closure authorization."""
     action = np.zeros((2,9),dtype=np.float32)
     grips = atlas_skills.closed_grips(obs)
@@ -228,12 +272,21 @@ def candidate(geometry,obs,phase,proof,*,steps=2):
             or type(steps) is not int or not 1<=steps<=2):
         raise ValueError('R1 motion requires supported cloth, open jaws and a clear current sweep')
     if phase==CLOSE:
-        if not close_ready(proof,obs):
-            raise ValueError('The same yellow V branch must be measured between the current open pads before closing')
+        if not close_ready(proof,obs,straight=straight):
+            raise ValueError('The same shirt target must be measured between the current open pads before closing')
         action[1,named_actions.CHANNELS.index('gripper')] = 1.
         return validate_action(action,1),dict(purpose='close',expected_grips=[True,True],steps=1,
                                              minimum_capture_transitions=28)
-    if phase==ROLL and proof['purpose']=='roll' and age<=2.01 and not vertical(obs):
+    if straight:
+        far_batch = (proof.get('near_docking') is False and proof.get('batch_clear') is True
+                     and proof.get('forward_gap_mm',0.)>=75.)
+        if (phase!=EXTEND or not vertical(obs) or proof['purpose']!='extend' or age>(.61 if far_batch else 1e-6)
+                or proof.get('target')!=STRAIGHT_TARGET or proof['contact']!='separate'
+                or proof['axis']!='arm_extension' or proof['sign']!=1 or _r1_joint_values(obs)[1]>.49):
+            raise ValueError('Straight R1 capture requires a current clear forward extension toward actual shirt fabric')
+        axis,sign,authorized = 'arm_extension',1,4 if far_batch else 1
+        speed = VELOCITY[axis] if proof.get('near_docking') is False else DOCKING_VELOCITY[axis]
+    elif phase==ROLL and proof['purpose']=='roll' and age<=2.01 and not vertical(obs):
         axis,sign = 'wrist_roll',1 if _roll_direction(obs)>=0 else -1
         speed,authorized = VELOCITY[axis],10
     elif (phase==EXTEND and vertical(obs) and proof.get('target')==TARGET

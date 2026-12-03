@@ -329,6 +329,13 @@ R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES = {
         r1_clockwise_yaw=True,r1_clockwise_yaw_continue=True,
         slot_sha256='3a72f9f7fa8fd6762873ce7618f0ce7b584740147b3c633310acd8cb92fb1a87'),
 }
+R1_STRAIGHT_CLOTH_GRASP_SOURCES = {
+    'atlas-demo0160-a01': dict(lane='right',previous='atlas-demo0158-a01',donor='atlas-demo0158-a01',step=40,
+        path='atlas-branches/review-slots/atlas-demo0158-a01-step-000040-for-0160-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=40,
+        r1_vertical_yellow_grasp=True,r1_straight_cloth_grasp=True,
+        slot_sha256='b0077b87d040f96bbb587725dd0857e3ef7c8bb78829b4eb6cd06c70c31a9994'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -399,6 +406,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES,
     **R1_VERTICAL_YELLOW_GRASP_SOURCES,
     **R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
+    **R1_STRAIGHT_CLOTH_GRASP_SOURCES,
 }
 
 
@@ -477,6 +485,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_clockwise_yaw_continue') is True)!=(profile.get('r1_clockwise_yaw_continue') is True)
             or (source.get('source_r1_gripper_forward') is True)!=(profile.get('r1_gripper_forward') is True)
             or (source.get('source_r1_vertical_yellow_grasp') is True)!=(profile.get('r1_vertical_yellow_grasp') is True)
+            or (source.get('source_r1_straight_cloth_grasp') is True)!=(profile.get('r1_straight_cloth_grasp') is True)
             or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or source.get('source_straight_rear_speed_scale')!=profile.get('straight_rear_speed_scale')
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)

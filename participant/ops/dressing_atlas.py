@@ -621,6 +621,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_gripper_forward'] = selection['source_r1_gripper_forward'] = True
         if guided.get('r1_vertical_yellow_grasp'):
             child['source_r1_vertical_yellow_grasp'] = selection['source_r1_vertical_yellow_grasp'] = True
+        if guided.get('r1_straight_cloth_grasp'):
+            child['source_r1_straight_cloth_grasp'] = selection['source_r1_straight_cloth_grasp'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -877,6 +879,11 @@ def request_r1_vertical_yellow_grasp():
 def request_r1_clockwise_after_vertical_grasp():
     request_live_guided_runs(branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES,
                              'Restore the exact closed pose. Keep R0 stationary with its original grip, and keep the R1 arm and vertically oriented jaws fixed and open. Rotate only the R1 base clockwise in place and continue after periodic review until operator feedback.')
+
+
+def request_r1_straight_cloth_grasp():
+    request_live_guided_runs(branches.R1_STRAIGHT_CLOTH_GRASP_SOURCES,
+                             'Restore the exact selected pose with R0 holding its cloth and the R1 jaws open. Keep both bases and the R1 wrist and lift fixed. Telescope R1 forward along its existing axis and close only when the garment is verified inside its open jaw gap.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1355,7 +1362,9 @@ def project_continuation(row):
                 elif row.get('source_guidance_phase')==branches.BLUE_HEM_VIEW_CLEARANCE_PHASE:
                     info['plan']='열린 R1을 고정 · R0의 노란 파지를 유지하며 짧게 움직여 왼팔과 R1 패드 사이 확인'
                 elif row.get('source_guidance_phase')==branches.R1_VERTICAL_YELLOW_GRASP_PHASE:
-                    info['plan']='두 차체 고정 · R0 파지 유지 · R1 집게를 위아래로 돌리고 팔을 뻗어 정면 영상의 왼쪽 노란 V넥 가장자리 파지'
+                    info['plan']=('두 차체와 R1 손목·높이 고정 · R1 팔 전진 · 천이 집게 사이에 들어오면 파지 확인'
+                                  if row.get('source_r1_straight_cloth_grasp') else
+                                  '두 차체 고정 · R0 파지 유지 · R1 집게를 위아래로 돌리고 팔을 뻗어 정면 영상의 왼쪽 노란 V넥 가장자리 파지')
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
                     info['plan']='R0 고정 · 열린 R1을 착용자 왼쪽으로 이동 · 왼손목 옆 파란 옷 가장자리 확인'
                     if row.get('source_r1_blue_sleeve_side_view'):
@@ -2167,6 +2176,8 @@ def main():
                            help='Stage Atlas 156/157 for fixed-base R1 yellow V-neck grasp from the selected Atlas 154/155 review slots')
     migration.add_argument('--stage-r1-clockwise-after-vertical-grasp', action='store_true',
                            help='Stage right Atlas 158 for continuous clockwise R1 base rotation from the exact Atlas 156 terminal')
+    migration.add_argument('--stage-r1-straight-cloth-grasp', action='store_true',
+                           help='Stage right Atlas 160 for direct R1 extension and cloth grasp from the exact Atlas 158 review slot')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2390,6 +2401,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact above/below open R1 yaw starting pose is missing')
         print('Right Atlas 158 staged from the exact Atlas 156 step 136 terminal pose.')
+        return
+    if args.stage_r1_straight_cloth_grasp:
+        try:
+            request_r1_straight_cloth_grasp()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact R1 clockwise review slot for the direct cloth grasp is missing')
+        print('Right Atlas 160 staged from the exact Atlas 158 step 40 review slot.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

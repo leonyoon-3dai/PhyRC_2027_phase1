@@ -36,13 +36,17 @@ def crown_plan(purpose, steps=2):
 
 
 class VerticalYellowGraspTests(unittest.TestCase):
-    def run_grasp(self, outcome, *, aligned=False):
+    def run_grasp(self, outcome, *, aligned=False, straight=False):
         sim = Mock(observation_step=0)
         report,actions,slots,reviews = {},[],[],[]
         joints = np.zeros((2,13))
         grips = [True,False]
         scales = dict(public_interface=dict(action_scales=dict(LIFT_RATE=1.54,WRIST_RATE=5.5)))
         source = dict(source_r1_vertical_yellow_grasp=True,source_group='test',source_r0_rear_geometry={})
+        if straight:
+            source['source_r1_straight_cloth_grasp'] = True
+        close_step = 16 if straight else 60
+        capture_step = close_step+28
 
         def observation():
             return dict(joint_position=joints.copy(),gripper_close_command=grips.copy(),
@@ -63,24 +67,28 @@ class VerticalYellowGraspTests(unittest.TestCase):
             sim.observation_step += arguments['steps']
             return dict(active=True,observation=observation())
 
-        def observe(_folder,_actor,_obs,*,phase,previous_panel):
+        def observe(_folder,_actor,_obs,*,phase,previous_panel,**options):
+            self.assertEqual(options.get('straight',False),straight)
             reviews.append((sim.observation_step,phase))
             if phase==yellow.VERIFY:
-                self.assertEqual(previous_panel.name,'000060.jpg')
+                self.assertEqual(previous_panel.name,f'{close_step:06d}.jpg')
             blocked = outcome=='unresolved' and phase==yellow.EXTEND
             return dict(route='unclear' if blocked else 'clear',anchor_retained=True,support='anchor_only',
                         purpose='hold' if blocked else 'inspect',evidence='grounded result',
-                        capture_missed=outcome=='missed' and sim.observation_step==88,
-                        capture_verified=outcome=='success' and sim.observation_step==88)
+                        capture_missed=outcome=='missed' and sim.observation_step==capture_step,
+                        capture_verified=outcome=='success' and sim.observation_step==capture_step)
 
-        def candidate(_geometry,_obs,phase,proof,*,steps):
+        def candidate(_geometry,_obs,phase,proof,*,steps,**options):
+            self.assertEqual(options.get('straight',False),straight)
             if proof['route']!='clear':
                 raise ValueError('No safe target')
             action = np.zeros((2,9),dtype=np.float32)
             column = {yellow.ROLL:7,yellow.EXTEND:4,yellow.CLOSE:8}[phase]
+            if outcome=='lift' and phase==yellow.EXTEND:
+                column = 3
             action[1,column] = 1. if phase==yellow.CLOSE else .04
             return action,dict(expected_grips=[True,phase==yellow.CLOSE],steps=1 if phase==yellow.CLOSE else steps,
-                               authorized_pulses=2)
+                               authorized_pulses=5 if straight else 2)
 
         sim.dispatch.side_effect = dispatch
         with (TemporaryDirectory() as tmp,patch.object(neck.practice,'read',return_value=scales),
@@ -91,8 +99,8 @@ class VerticalYellowGraspTests(unittest.TestCase):
               patch.object(atlas_branch,'capture_review_slot',side_effect=lambda _,__,step,*args: slots.append(step) or {'step':step}),
               patch.object(yellow,'vertical',side_effect=lambda obs: aligned or obs['joint_position'][1,10]>=11),
               patch.object(yellow,'observe',side_effect=observe),patch.object(yellow,'candidate',side_effect=candidate),
-              patch.object(yellow,'close_ready',side_effect=lambda proof,obs: joints[1,4]>=4 and proof['route']=='clear'),
-              patch.object(yellow,'grip_verified',side_effect=lambda proof,obs: proof['capture_verified']),
+              patch.object(yellow,'close_ready',side_effect=lambda proof,obs,**opts: joints[1,4]>=4 and proof['route']=='clear'),
+              patch.object(yellow,'grip_verified',side_effect=lambda proof,obs,**opts: proof['capture_verified']),
               patch.object(yellow,'measure',return_value={'verified_direction':True})):
             status = neck._run_r1_vertical_yellow(Path(tmp),source,Mock(),sim,observation(),report,actions,None)
         return status,report,actions,slots,reviews
@@ -126,6 +134,25 @@ class VerticalYellowGraspTests(unittest.TestCase):
         action = np.asarray(actions[-1]['applied_action'])
         self.assertEqual(np.count_nonzero(action),1)
         self.assertEqual(action[1,8],-1.)
+
+    def test_straight_cloth_grasp_keeps_pose_and_rechecks_after_four_extensions(self):
+        status,report,actions,slots,reviews = self.run_grasp('success',aligned=True,straight=True)
+        self.assertEqual(status,'goal_reached')
+        self.assertTrue(report['source_r1_straight_cloth_grasp'])
+        self.assertEqual(slots,[40])
+        self.assertEqual(reviews,[(0,yellow.EXTEND),(16,yellow.EXTEND),(40,yellow.VERIFY),(44,yellow.VERIFY)])
+        motion = [np.asarray(item['applied_action']) for item in actions if np.any(item['applied_action'])]
+        self.assertEqual([np.argwhere(action).tolist() for action in motion],[[[1,4]]]*4+[[[1,8]]])
+        self.assertEqual(actions[-1]['settled_step'],44)
+
+    def test_straight_cloth_grasp_refuses_unaligned_restore_and_lift_action(self):
+        status,report,actions,_,reviews = self.run_grasp('success',straight=True)
+        self.assertEqual(status,'uncertain')
+        self.assertTrue(report['closure_reason'].endswith('source_posture_unverified'))
+        self.assertEqual(actions,[])
+        self.assertEqual(reviews,[])
+        with self.assertRaisesRegex(RuntimeError,'outside its approved axis'):
+            self.run_grasp('lift',aligned=True,straight=True)
 
 
 class HemProbeTests(unittest.TestCase):
