@@ -1131,21 +1131,26 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     operator_extend_before_close=source.get('source_r1_operator_extend_before_close') is True
     native_close=operator_close or operator_extend_before_close
     holding_yaw=source.get('source_r1_clockwise_yaw_while_holding') is True
-    native_restore=native_close or holding_yaw
+    front_orbit=source.get('source_r1_clockwise_front_orbit') is True
+    both_closed=holding_yaw or front_orbit
+    native_restore=native_close or both_closed
     if native_restore:
-        if holding_yaw:
+        if front_orbit:
+            approved = (('atlas-demo0171-a01','left','atlas-demo0169-a01',160,160),
+                        ('atlas-demo0174-a01','right','atlas-demo0172-a01',40,40))
+        elif holding_yaw:
             approved = (('atlas-demo0169-a01','left','atlas-demo0167-a01',48,48),
                         ('atlas-demo0172-a01','right','atlas-demo0170-a01',28,28))
         else:
             approved = ((('atlas-demo0167-a01','left','atlas-demo0165-a01',12,12) if operator_extend_before_close
                          else ('atlas-demo0170-a01','right','atlas-demo0168-a01',4,4)),)
         actual = (folder.name,lane,source.get('source_run'),source.get('source_step'),source.get('slot_observation_step'))
-        if (sum((operator_close,operator_extend_before_close,holding_yaw))!=1
+        if (sum((operator_close,operator_extend_before_close,holding_yaw,front_orbit))!=1
                 or not (guided and autonomous and neck_dressing and r0_crown_continue)
-                or actual not in approved or source.get('periodic_source') is True
+                or actual not in approved or (source.get('periodic_source') is True)!=front_orbit
                 or source.get('source_r1_vertical_yellow_grasp') is not True
                 or source.get('source_guidance_phase')!=atlas_branch_campaign.R1_VERTICAL_YELLOW_GRASP_PHASE):
-            raise ValueError('Operator R1 motion requires its exact approved lane and native terminal')
+            raise ValueError('Operator R1 motion requires its exact approved lane and native checkpoint')
     if source.get('target_run') and (folder.name!=source['target_run'] or lane!=source['branch_lane']):
         raise ValueError('Operator-selected terminal is reserved for its approved run and lane')
     if (source.get('r0_crown_continue') is True)!=r0_crown_continue:
@@ -1164,7 +1169,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
         raise ValueError('A G5 approach-and-lowering source requires its explicit motion profile')
     if r0_crown_continue and (not r0_crown_lead or source.get('kind')!='recorded_terminal'
             or source.get('anchor_robot')!=0 or not source.get('target_run')
-            or np.asarray(source['reference_pose']['gripper_close_command']).ravel().tolist()!=[True,holding_yaw]):
+            or np.asarray(source['reference_pose']['gripper_close_command']).ravel().tolist()!=[True,both_closed]):
         raise ValueError('G5 continuation requires its approved recorded terminal and jaw configuration')
     if r0_crown_continue and (action_model!=SOL_MODEL or practice.REVIEW_MODEL!=SOL_MODEL):
         raise ValueError('G5 continuation requires Sol Ultra for action and independent review')
@@ -1322,7 +1327,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
             landmarks=source.get('covered_white_stripes',{})
             drift=practice.pose_change(source['reference_pose'],obs)
             pose_ok=bool(practice.within_pose_limit(drift))
-            expected_grips=[True,holding_yaw or not r0_crown_continue]
+            expected_grips=[True,both_closed or not r0_crown_continue]
             grips_match=np.asarray(obs.get('gripper_close_command')).ravel().tolist()==expected_grips
             report.update(reset_drift=drift,within_original_pose_limit=pose_ok,source_reference_frame=source['source_frame'])
             if (neck_dressing or support_only_start(source)) and not (pose_ok and grips_match):
@@ -1334,17 +1339,22 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 report['activity']='source_review'
                 gates.write_report(folder,report,publish)
             if native_restore:
-                instruction = ('사용자가 두 파지를 유지하며 R1 베이스를 시계 방향으로 돌리도록 지시했습니다.' if holding_yaw else
+                instruction = ('사용자가 두 파지를 유지하며 R1 베이스를 착용자 앞쪽으로 시계 방향 원호를 따라 이동하도록 지시했습니다.'
+                               if front_orbit else
+                               '사용자가 두 파지를 유지하며 R1 베이스를 시계 방향으로 돌리도록 지시했습니다.' if holding_yaw else
                                '사용자가 R1 팔을 20전이 동안 같은 방향으로 내민 뒤 닫도록 지시했습니다.'
                                if operator_extend_before_close else '사용자가 현재 자세에서 R1을 닫도록 지시했습니다.')
-                review_kind = 'holding_yaw_native_restore' if holding_yaw else 'operator_close_native_restore'
+                review_kind = ('front_orbit_native_restore' if front_orbit else
+                               'holding_yaw_native_restore' if holding_yaw else 'operator_close_native_restore')
                 proof=dict(review_kind=review_kind,native_restore_checked=True,
                            anchor_robot=0,verified_support=False,views=[],wrist_levels=source['wrist_levels'],
                            garment_entry_levels=source.get('garment_entry_levels',garment.EMPTY),
                            forearm_positions=source.get('forearm_positions',forearm.EMPTY),
                            evidence='저장 자세와 집게 명령이 네이티브 복원 검사에 일치합니다. '+instruction)
                 accepted=True
-                if holding_yaw:
+                if front_orbit:
+                    report.update(source_r1_clockwise_front_orbit=True,source_review_skipped=review_kind)
+                elif holding_yaw:
                     report.update(source_r1_clockwise_yaw_while_holding=True,source_review_skipped=review_kind)
                 elif operator_extend_before_close:
                     report.update(source_r1_operator_extend_before_close=True,

@@ -317,6 +317,9 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('r1_clockwise_yaw_while_holding'):
                     source.update(source_r1_clockwise_yaw_while_holding=True,
                                   source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_clockwise_front_orbit'):
+                    source.update(source_r1_clockwise_front_orbit=True,
+                                  source_operator_visual_selection=profile['operator_note_id'])
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -377,6 +380,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_operator_close'),profile.get('r1_operator_close'))
                     self.assertEqual(staged.get('source_r1_operator_extend_before_close'),profile.get('r1_operator_extend_before_close'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw_while_holding'),profile.get('r1_clockwise_yaw_while_holding'))
+                    self.assertEqual(staged.get('source_r1_clockwise_front_orbit'),profile.get('r1_clockwise_front_orbit'))
                     self.assertEqual(staged.get('source_r1_continuous_arm_extension'),profile.get('r1_continuous_arm_extension'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
@@ -528,8 +532,12 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_r1_clockwise_yaw_while_holding=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_clockwise_front_orbit'):
+                        atlas.write(out/relative,dict(source,source_r1_clockwise_front_orbit=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
                     if (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
-                            or profile.get('r1_clockwise_yaw_while_holding')):
+                            or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')):
                         atlas.write(out/relative,dict(source,source_operator_visual_selection='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)

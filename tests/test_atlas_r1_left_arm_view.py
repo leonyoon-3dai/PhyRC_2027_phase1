@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from participant.ops import atlas_r1_left_arm_view as view
+from participant.ops import atlas_r1_front_orbit as orbit
 
 
 GEOMETRY = dict(center_world_xy=[0.,0.],rear_world_xy=[0.,.5])
@@ -249,6 +250,34 @@ class R1LeftArmViewTests(unittest.TestCase):
         moved = dict(settled,gripper_close_command=[True,False])
         measured = view.measure_clockwise_yaw(GEOMETRY,current,moved,settled,plan,tracking,continuous=True)
         self.assertFalse(measured['verified_direction'])
+
+    def test_supported_front_orbit_tracks_a_short_clockwise_circle_with_xy_only(self):
+        current = obs(x=.42,y=-.82,yaw=126.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        tracking = orbit.start(GEOMETRY,current)
+        initial_angle = tracking['remaining_deg']
+        self.assertGreater(initial_angle,25.)
+        for pulse in range(90):
+            if abs(tracking['remaining_deg'])<=orbit.FRONT_TOLERANCE_DEG:
+                break
+            action,plan = orbit.candidate(GEOMETRY,current,tracking,2,.616)
+            self.assertEqual(np.argwhere(action).tolist(),[[1,0],[1,1]])
+            self.assertAlmostEqual(float(np.linalg.norm(action[1,:2])),.10)
+            bases = current['base_pose_world'].copy()
+            bases[1,:2] += .0616*np.asarray(plan['motion_world_xy'])
+            joints = current['joint_position'].copy()
+            joints[1,4:8] = min(pulse*.0005,.005)/4
+            settled = dict(current,base_pose_world=bases,joint_position=joints)
+            motion = orbit.measure(GEOMETRY,current,settled,settled,plan,tracking)
+            self.assertTrue(motion['verified_direction'])
+            current = settled
+        self.assertLessEqual(abs(tracking['remaining_deg']),orbit.FRONT_TOLERANCE_DEG)
+        self.assertGreater(tracking['clockwise_deg'],initial_angle-orbit.FRONT_TOLERANCE_DEG)
+        self.assertLess(abs(tracking['radius_error_mm']),.2)
+        targets = current['controller_target'].copy()
+        targets[10] += .01
+        with self.assertRaisesRegex(ValueError,'original closed-gripper targets'):
+            orbit.candidate(GEOMETRY,dict(current,controller_target=targets),tracking,2,.616)
 
     def test_clockwise_reassessment_gets_only_current_r1_depth_and_public_rgb(self):
         current = obs()
