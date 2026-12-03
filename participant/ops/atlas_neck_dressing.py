@@ -2298,7 +2298,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         else:
             directive, pending_outward_review = pending_outward_review, None
         report['r1_blue_edge_plan'] = directive
-        if outward_until_feedback and directive['anchor_retained'] and view.outward_overlap_only(directive):
+        if (outward_until_feedback and directive['anchor_retained']
+                and (directive['route']=='clear' or view.outward_overlap_only(directive))):
             directive = dict(directive,purpose='shift')
         if side_view_pending and directive['purpose'] not in ('shift','yaw'):
             return hold(f"왼쪽 소매 끝의 측면 시야를 확보할 안전한 이동을 확인하지 못했습니다. {directive['evidence']}")
