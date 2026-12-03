@@ -18,7 +18,8 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R0_LOWER_PAIR, R0_LOWER_RETRY, R0_LOWER_RETRY_RUN,
                                                    R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
-                                                   R1_BLUE_EDGE_VIEW_PHASE, R1_OUTWARD_VIEW_SOURCES,
+                                                   R1_BLUE_EDGE_VIEW_PHASE, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
+                                                   R1_OUTWARD_VIEW_SOURCES,
                                                    REAR_ORBIT_PHASE)
 
 
@@ -244,7 +245,8 @@ FINAL_HANDOFFS = {
         for target,profile in (R0_LOWER_PAIR | {R0_LOWER_RETRY_RUN: R0_LOWER_RETRY} | R0_CONTINUOUS_LOWER_PAIR
                                | {R0_REAR_ORBIT_RUN: R0_REAR_ORBIT_SOURCE} | R0_RESUMED_ORBIT_SOURCES
                                | R0_FASTER_ORBIT_PAIR | {R0_FORWARD_SLACKEN_RUN:R0_FORWARD_SLACKEN_SOURCE}
-                               | R0_ORBIT_UNTIL_FEEDBACK_SOURCES | R1_OUTWARD_VIEW_SOURCES).items()
+                               | R0_ORBIT_UNTIL_FEEDBACK_SOURCES | R1_OUTWARD_VIEW_SOURCES
+                               | R1_CONTINUED_OUTWARD_VIEW_SOURCES).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1192,45 +1194,70 @@ def pending_r1_outward_view_boundary(report, actions, episode):
     folder=practice.OUT/'atlas-continuations'/run
     step=report['acknowledged_steps']
     cadence=report['review_every_transitions']
-    review_step=step-step%cadence
-    slots=[slot for slot in report['review_slots'] if slot.get('step')==review_step]
-    reviewed=next((item for item in actions if item.get('settled_step')==review_step),{})
-    review=reviewed.get('independent_review') or {}
     hold=report.get('plan_hold') or {}
     feedback=report.get('operator_plan_feedback') or {}
     held_feedback=hold.get('operator_feedback') or []
-    if (len(slots)!=1 or reviewed.get('review_slot')!=slots[0] or report.get('last_review')!=review
-            or review.get('review_kind')!=R1_BLUE_EDGE_VIEW_PHASE or review.get('settled_step')!=review_step
-            or review.get('review_span')!=[review_step-cadence,review_step]
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra' or not review.get('evidence')
+    continued=report.get('source_r1_outward_view_only') is True
+    if continued:
+        review_step,pulse_start=step,0
+        review=report.get('r1_blue_edge_review') or {}
+        position=report.get('r1_blue_edge_position') or {}
+        if (step>=cadence or report['review_slots'] or review.get('route')!='clear'
+                or position.get('step')!=step or position.get('ready_for_operator') is not True
+                or position.get('evidence')!=review.get('evidence') or hold.get('cause')!=review.get('evidence')):
+            raise ValueError('The outward shifts require their final independent gap review')
+    else:
+        review_step=step-step%cadence
+        pulse_start=review_step-4
+        slots=[slot for slot in report['review_slots'] if slot.get('step')==review_step]
+        reviewed=next((item for item in actions if item.get('settled_step')==review_step),{})
+        review=reviewed.get('independent_review') or {}
+        if (len(slots)!=1 or reviewed.get('review_slot')!=slots[0] or report.get('last_review')!=review
+                or review.get('review_kind')!=R1_BLUE_EDGE_VIEW_PHASE or review.get('settled_step')!=review_step
+                or review.get('review_span')!=[review_step-cadence,review_step]
+                or step==review_step and (report['terminal_slot']['sha256']!=slots[0]['slot_sha256']
+                                          or hold.get('frame_sha256')!=slots[0]['frame_sha256'])):
+            raise ValueError('The outward continuation requires the last retained-anchor periodic review')
+        atlas_branch.review_slot_members(practice.OUT,run,report['source_group'],slots[0])
+    if (review.get('model')!=SOL_MODEL or review.get('effort')!='ultra' or not review.get('evidence')
             or review.get('support')!='anchor_only' or review.get('anchor_retained') is not True
             or review.get('route') not in ('clear','unclear') or set(review.get('views',[]))!=view.REQUIRED_VIEWS
             or hold.get('status')!='released' or hold.get('outcome')!='continue' or hold.get('step')!=step
             or hold.get('frame_sha256')!=sha256(folder/'frames'/f'{step:06d}.jpg')
             or not held_feedback or held_feedback[-1]!=feedback or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))
-            or feedback.get('observation')!=hold.get('evidence') or hold.get('evidence')!=report.get('closure_evidence')
-            or step==review_step and (report['terminal_slot']['sha256']!=slots[0]['slot_sha256']
-                                      or hold['frame_sha256']!=slots[0]['frame_sha256'])):
+            or feedback.get('observation')!=hold.get('evidence') or hold.get('evidence')!=report.get('closure_evidence')):
         raise ValueError('The outward continuation requires the exact held terminal and retained-anchor review')
-    atlas_branch.review_slot_members(practice.OUT,run,report['source_group'],slots[0])
-    pulses=[item for item in actions if item.get('start_step',-1)>=review_step-4]
-    if [item.get('start_step') for item in pulses]!=list(range(review_step-4,step,4)):
+    pulses=[item for item in actions if item.get('start_step',-1)>=pulse_start]
+    if [item.get('start_step') for item in pulses]!=list(range(pulse_start,step,4)):
         raise ValueError('The outward terminal must follow whole settled R1 base shifts')
     geometry=report['r0_rear_geometry']
     scales=practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     shapes=dict(base_pose_world=(2,7),grasp_pose_base=(2,7),joint_position=(2,13),
                 fingertip_position_base=(2,2,3),gripper_close_command=(2,1))
+    outward_travel=0.
+    initial_plan=report.get('r1_blue_edge_plan') or {}
     for item in pulses:
         start=item['start_step']
         end,settled=start+2,start+4
         before={field:episode['obs/'+field][start].reshape(shape) for field,shape in shapes.items()}
         after={field:episode['next_obs/'+field][settled-1].reshape(shape) for field,shape in shapes.items()}
-        command,plan=view.motion_candidate(geometry,before,view.TRANSLATE,2,linear_rate=scales['BASE_LINEAR_RATE'],
-                                           angular_rate=scales['BASE_ANGULAR_RATE'],translation_speed=.11)
-        plan['motion_phase']=view.TRANSLATE
+        if continued:
+            command,plan=view.blue_tip_action(geometry,before,initial_plan,scales,2,outward_view_only=True)
+        else:
+            command,plan=view.motion_candidate(geometry,before,view.TRANSLATE,2,linear_rate=scales['BASE_LINEAR_RATE'],
+                                               angular_rate=scales['BASE_ANGULAR_RATE'],translation_speed=.11)
+            plan['motion_phase']=view.TRANSLATE
         motion=view.measure(geometry,before,after,view.TRANSLATE,plan)
         drift=1000*float(np.linalg.norm(hem._world_pad(after,0)-hem._world_pad(before,0)))
         motion['r0_pad_world_drift_mm']=round(drift,3)
+        if continued:
+            start_clearance=view._clearance(geometry,before)
+            separation_increased=all(motion['measured_clearance'][key]>start_clearance[key] for key in
+                                     ('grasp_wearer_m','fingertip_wearer_m','fingertip_r0_m'))
+            motion['outward_separation_increased']=separation_increased
+            if not separation_increased or motion['radial_change_mm']<=0.:
+                raise ValueError('The native shifted pose did not increase clearance')
+            outward_travel+=motion['r1_base_translation_mm']
         if (item.get('phase')!=view.TRANSLATE or (item.get('action_end_step'),item.get('settled_step'))!=(end,settled)
                 or item.get('model')!=SOL_MODEL or item.get('effort')!='ultra'
                 or item.get('decision')!=dict(worker=1,steps=2,**plan)
@@ -1238,6 +1265,9 @@ def pending_r1_outward_view_boundary(report, actions, episode):
                 or not matches_native_settle(episode,item,start,end,settled,expected_grips=(True,False))
                 or item.get('measured_motion')!=motion or not motion['verified_direction'] or drift>=5.):
             raise ValueError('The held endpoint differs from its native outward R1-only movement')
+    if continued and (report.get('r1_outward_view_pulses')!=len(pulses)
+                      or report.get('r1_outward_view_travel_mm')!=round(outward_travel,3)):
+        raise ValueError('The held endpoint differs from its recorded outward travel')
     if pulses[-1]['measured_motion']!=report.get('last_r1_blue_edge_motion'):
         raise ValueError('The held endpoint differs from its final reported R1 adjustment')
     return dict(r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,anchor_robot=0,
@@ -1373,7 +1403,9 @@ def _continuity_evidence(out,run,*,selection=None):
     resumed_orbit=R0_RESUMED_ORBIT_SOURCES.get(final_target)
     forward_slacken=final_target==R0_FORWARD_SLACKEN_RUN
     orbit_after_forward=R0_ORBIT_UNTIL_FEEDBACK_SOURCES.get(final_target)
-    outward_view=R1_OUTWARD_VIEW_SOURCES.get(final_target)
+    continued_outward_view=R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
+    outward_view=R1_OUTWARD_VIEW_SOURCES.get(final_target) or continued_outward_view
+    outward_parent_flag='source_r1_outward_view_only' if continued_outward_view else 'source_r1_blue_sleeve_side_view'
     rear_orbit_after_lower=final_target==R0_REAR_ORBIT_RUN
     native_lower=continuous_lower and not continuous_lower.get('reconstruct_r0_lower')
     hem_lower=(R0_LOWER_RETRY if final_target==R0_LOWER_RETRY_RUN else R0_LOWER_PAIR.get(final_target)
@@ -1513,8 +1545,8 @@ def _continuity_evidence(out,run,*,selection=None):
             raise ValueError('Clockwise overhead continuation requires the closed forward tension relief terminal')
     elif outward_view:
         if (closure!=('operator_feedback','r1_blue_edge_operator_feedback') or report.get('error') is not None
-                or report.get('r0_crown_continue') is not True or report.get('source_r1_blue_sleeve_side_view') is not True):
-            raise ValueError('Outward R1 movement requires the operator-closed sleeve-side terminal')
+                or report.get('r0_crown_continue') is not True or report.get(outward_parent_flag) is not True):
+            raise ValueError('Outward R1 movement requires its exact operator-closed terminal')
     elif pending_guidance or pending_guided_orbit or hem_lower:
         if not controlled_stop or report.get('r0_crown_continue') is not True:
             raise ValueError('Pending guidance terminal requires the approved controlled stop')
@@ -1634,7 +1666,7 @@ def _continuity_evidence(out,run,*,selection=None):
         raise ValueError('Clockwise overhead continuation requires the approved same-lane forward terminal and geometry')
     if outward_view and (
             base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
-            or base.get('source_r1_blue_sleeve_side_view') is not True
+            or base.get(outward_parent_flag) is not True
             or base.get('source_guidance_phase')!=phase or report.get('source_guidance_phase')!=phase
             or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0

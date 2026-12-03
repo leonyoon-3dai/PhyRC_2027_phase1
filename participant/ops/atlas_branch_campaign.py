@@ -232,6 +232,16 @@ R1_OUTWARD_VIEW_SOURCES = {
         source_display_step=80,r1_outward_view_only=True,
         slot_sha256='5a5b5e94b2da878905db327374444bc23e42f63e0a2be176747d4f61cad3f5e5'),
 }
+R1_CONTINUED_OUTWARD_VIEW_SOURCES = {
+    'atlas-demo0143-a01': dict(lane='left',previous='atlas-demo0141-a01',donor='atlas-demo0141-a01',step=16,
+        path='atlas-branches/continuity/atlas-demo0141-a01-for-0143-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        source_display_step=16,r1_outward_view_only=True,
+        slot_sha256='fa0b080aca626871b686f5a8261af506fe3a6321fe2866e279081d647c966834'),
+    'atlas-demo0144-a01': dict(lane='right',previous='atlas-demo0142-a01',donor='atlas-demo0142-a01',step=16,
+        path='atlas-branches/continuity/atlas-demo0142-a01-for-0144-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        source_display_step=16,r1_outward_view_only=True,
+        slot_sha256='60952d16b36d54b955c07a75f65937cbd13c7cf3571ba46f1e9a8498dd9ebf7e'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -292,6 +302,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_BLUE_EDGE_VIEW_SOURCES,
     **R1_BLUE_EDGE_VIEW_YAW_START_SOURCES,
     **R1_OUTWARD_VIEW_SOURCES,
+    **R1_CONTINUED_OUTWARD_VIEW_SOURCES,
 }
 
 

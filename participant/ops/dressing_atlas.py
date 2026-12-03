@@ -784,8 +784,9 @@ def request_r1_blue_edge_view(*, from_yaw_start=False):
     request_drained_pair(profiles,guidance)
 
 
-def request_r1_outward_view():
-    request_live_guided_runs(branches.R1_OUTWARD_VIEW_SOURCES,
+def request_r1_outward_view(*, continuation=False):
+    profiles=branches.R1_CONTINUED_OUTWARD_VIEW_SOURCES if continuation else branches.R1_OUTWARD_VIEW_SOURCES
+    request_live_guided_runs(profiles,
                              'Restore the exact held endpoints with R0 stationary and retaining its grip. Continue the open R1 base slightly outward toward the wearer’s left-front side, maintaining a gap to fabric for a later yellow neckline grasp. Hold for operator review.')
 
 
@@ -2028,6 +2029,8 @@ def main():
                            help='Stage Atlas 139/140 for the same blue-edge view from the original Atlas 131/132 start poses')
     migration.add_argument('--stage-r1-outward-view', action='store_true',
                            help='Stage Atlas 141/142 to continue outward R1 positioning from the exact Atlas 139/140 terminals')
+    migration.add_argument('--stage-r1-outward-view-continuation', action='store_true',
+                           help='Stage Atlas 143/144 for the same R1 movement from the exact Atlas 141/142 terminals')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2187,12 +2190,13 @@ def main():
         print('Atlas 139/140 staged from the original Atlas 131/132 start poses.' if args.stage_r1_blue_edge_view_from_yaw_start else
               'Atlas 137/138 staged from the original reviewed poses at Atlas 133 step 120 and 134 step 80.')
         return
-    if args.stage_r1_outward_view:
+    if args.stage_r1_outward_view or args.stage_r1_outward_view_continuation:
         try:
-            request_r1_outward_view()
+            request_r1_outward_view(continuation=args.stage_r1_outward_view_continuation)
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact held R1 positioning terminals are missing')
-        print('Atlas 141/142 staged from the exact Atlas 139/140 held terminals.')
+        print('Atlas 143/144 staged from the exact Atlas 141/142 held terminals.' if args.stage_r1_outward_view_continuation else
+              'Atlas 141/142 staged from the exact Atlas 139/140 held terminals.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
