@@ -237,6 +237,11 @@ class ApproachRestartTests(unittest.TestCase):
                                reason='technical_interruption')
                 else:
                     atlas.write(terminal_path,old_slot)
+                if 'previous_feedback_note_id' in profile:
+                    prior_report = dict(run_id=previous,status='operator_feedback',source_run=donor,
+                                        source_step=profile['step'],source_slot_sha256=source_hash,
+                                        operator_plan_feedback=dict(id=profile['previous_feedback_note_id']))
+                    atlas.write(terminal_path.with_name('report.json'),prior_report)
                 if zero_motion_retry:
                     original=atlas.branches.R1_CONTINUED_CLOCKWISE_YAW_SOURCES[previous]['path']
                     original_path=out/original
@@ -338,6 +343,9 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('r1_gripper_view_left_then_clockwise_yaw'):
                     source.update(source_r1_gripper_view_left_then_clockwise_yaw=True,
                                   source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_gripper_view_left'):
+                    source.update(source_r1_gripper_view_left=True,
+                                  source_operator_visual_selection=profile['operator_note_id'])
                 if reconstructed:
                     source['reconstructed_source']=True
                 if pre_physics_retry:
@@ -406,6 +414,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_gripper_axis_backaway'),profile.get('r1_gripper_axis_backaway'))
                     self.assertEqual(staged.get('source_r1_forward_then_clockwise_yaw'),profile.get('r1_forward_then_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_gripper_view_left_then_clockwise_yaw'),profile.get('r1_gripper_view_left_then_clockwise_yaw'))
+                    self.assertEqual(staged.get('source_r1_gripper_view_left'),profile.get('r1_gripper_view_left'))
                     self.assertEqual(staged.get('source_r1_continuous_arm_extension'),profile.get('r1_continuous_arm_extension'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
@@ -585,10 +594,19 @@ class ApproachRestartTests(unittest.TestCase):
                         atlas.write(out/relative,dict(source,source_r1_gripper_view_left_then_clockwise_yaw=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_gripper_view_left'):
+                        atlas.write(out/relative,dict(source,source_r1_gripper_view_left=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,source)
+                        atlas.write(terminal_path.with_name('report.json'),dict(prior_report,operator_plan_feedback=dict(id='e'*64)))
+                        with self.assertRaisesRegex(ValueError,'recorded stop'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(terminal_path.with_name('report.json'),prior_report)
                     if (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
                             or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')
                             or profile.get('r1_gripper_axis_backaway') or profile.get('r1_forward_then_clockwise_yaw')
-                            or profile.get('r1_gripper_view_left_then_clockwise_yaw')):
+                            or profile.get('r1_gripper_view_left_then_clockwise_yaw') or profile.get('r1_gripper_view_left')):
                         atlas.write(out/relative,dict(source,source_operator_visual_selection='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)

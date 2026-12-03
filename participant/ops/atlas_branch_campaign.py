@@ -469,6 +469,24 @@ R1_GRIPPER_VIEW_LEFT_THEN_CLOCKWISE_YAW_SOURCES = {
         previous_terminal_step=40,previous_terminal_sha256='2be592096205c930776d8ceaa71e9b0763b5c2372710a2f0a210ce629f4300e9',
         slot_sha256='2be592096205c930776d8ceaa71e9b0763b5c2372710a2f0a210ce629f4300e9'),
 }
+R1_GRIPPER_VIEW_LEFT_SOURCES = {
+    'atlas-demo0177-a01': dict(lane='left',previous='atlas-demo0175-a01',donor='atlas-demo0173-a02',step=40,
+        path='atlas-branches/review-slots/atlas-demo0173-a02-step-000040-for-0177-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=40,
+        r1_vertical_yellow_grasp=True,r1_gripper_view_left=True,
+        operator_note_id='c4ce3ed75eee300732d4d5884b1b1bf02f2a12bc5150cae84f5b0e1c19ed3894',
+        previous_feedback_note_id='ff93cdc95f468c30a27a57512b823f1f01068b2741e26a326f2d7244a374270d',
+        previous_terminal_step=152,previous_terminal_sha256='a12e4bbdc34f97e122580226b56de024418f9ae2e8b0ef8867a9254cef64b4c2',
+        slot_sha256='2be592096205c930776d8ceaa71e9b0763b5c2372710a2f0a210ce629f4300e9'),
+    'atlas-demo0180-a01': dict(lane='right',previous='atlas-demo0178-a01',donor='atlas-demo0178-a01',step=80,
+        path='atlas-branches/review-slots/atlas-demo0178-a01-step-000080-for-0180-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=80,
+        r1_vertical_yellow_grasp=True,r1_gripper_view_left=True,
+        operator_note_id='eb04f917a33145ee2bf0db3d7316486a97443c48ebc275dc9a18f308a17e2eec',
+        previous_feedback_note_id='22974ed5e7dc06d711beed5e443425708de2c1237c119e794887dcedc7b352e6',
+        previous_terminal_step=180,previous_terminal_sha256='4105550de584a86d62318e2bc7ae0126a8a0bf488bbc264cbffee5d3f9791cd8',
+        slot_sha256='590dca2f88e299ed9f665fe6dc8a4d7626eb95bcddc9ad19ea88fec8853e1581'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -554,6 +572,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_GRIPPER_AXIS_BACKAWAY_RETRY_SOURCES,
     **R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES,
     **R1_GRIPPER_VIEW_LEFT_THEN_CLOCKWISE_YAW_SOURCES,
+    **R1_GRIPPER_VIEW_LEFT_SOURCES,
 }
 
 
@@ -645,10 +664,11 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_gripper_axis_backaway') is True)!=(profile.get('r1_gripper_axis_backaway') is True)
             or (source.get('source_r1_forward_then_clockwise_yaw') is True)!=(profile.get('r1_forward_then_clockwise_yaw') is True)
             or (source.get('source_r1_gripper_view_left_then_clockwise_yaw') is True)!=(profile.get('r1_gripper_view_left_then_clockwise_yaw') is True)
+            or (source.get('source_r1_gripper_view_left') is True)!=(profile.get('r1_gripper_view_left') is True)
             or (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
                 or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')
                 or profile.get('r1_gripper_axis_backaway') or profile.get('r1_forward_then_clockwise_yaw')
-                or profile.get('r1_gripper_view_left_then_clockwise_yaw'))
+                or profile.get('r1_gripper_view_left_then_clockwise_yaw') or profile.get('r1_gripper_view_left'))
             and source.get('source_operator_visual_selection')!=profile['operator_note_id']
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)

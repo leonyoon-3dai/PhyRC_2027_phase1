@@ -304,6 +304,31 @@ class R1LeftArmViewTests(unittest.TestCase):
         opened = dict(settled,gripper_close_command=[True,False])
         self.assertFalse(backaway.measure(GEOMETRY,current,opened,opened,plan,tracking)['verified_direction'])
 
+    def test_r1_viewer_left_only_continues_after_two_pulses_at_fixed_heading(self):
+        current = obs(x=.68,y=-.70,yaw=157.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        current['joint_position'][1,4:8] = .135/4
+        forward = view.gripper_forward_start(current)['axis_world_xy']
+        axis = np.array([forward[1],-forward[0]])
+        tracking = backaway.start(GEOMETRY,current,gripper_view_left=True,viewer_left_bias=.081)
+        np.testing.assert_allclose(tracking['axis_world_xy'],axis)
+        angle = .082
+        drift = np.array([[np.cos(angle),-np.sin(angle)],[np.sin(angle),np.cos(angle)]])
+        for _ in range(10):
+            action,plan = backaway.candidate(GEOMETRY,current,tracking,2,.616)
+            self.assertEqual(plan['purpose'],backaway.GRIPPER_VIEW_LEFT_PHASE)
+            self.assertFalse(np.any(action[0]))
+            self.assertFalse(np.any(action[1,2:]))
+            bases = current['base_pose_world'].copy()
+            bases[1,:2] += .0616*(drift@plan['motion_world_xy'])
+            settled = dict(current,base_pose_world=bases)
+            measurement = backaway.measure(GEOMETRY,current,settled,settled,plan,tracking)
+            self.assertTrue(measurement['verified_direction'])
+            self.assertEqual(measurement['r1_heading_drift_deg'],0.)
+            current = settled
+        self.assertGreater(measurement['total_sideways_left_mm'],60.)
+        self.assertLess(abs(measurement['line_cross_mm']),.2)
+
     def test_r1_advances_twice_then_uses_only_clockwise_yaw_with_both_grasps(self):
         current = obs(x=.68,y=-.70,yaw=180.)
         current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))

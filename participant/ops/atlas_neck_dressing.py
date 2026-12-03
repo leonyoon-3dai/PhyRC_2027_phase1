@@ -3367,6 +3367,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     backaway = source.get('source_r1_gripper_axis_backaway') is True
     forward_then_yaw = source.get('source_r1_forward_then_clockwise_yaw') is True
     view_left_then_yaw = source.get('source_r1_gripper_view_left_then_clockwise_yaw') is True
+    view_left = source.get('source_r1_gripper_view_left') is True
+    both_closed = any((holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,view_left))
     if crown_retreat and not (crown_continue and source.get('r0_continue_with_retreat') is True):
         raise ValueError('Simultaneous R1 retreat requires the approved G5 continuation checkpoint')
     if crown_shoulder and not (crown_continue and not crown_retreat and source.get('r0_left_shoulder_view') is True):
@@ -3405,10 +3407,13 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                                      and source_check.get('review_kind')=='forward_then_clockwise_yaw_native_restore')
         view_left_then_yaw_restore = (view_left_then_yaw and source_check.get('native_restore_checked') is True
                                        and source_check.get('review_kind')=='gripper_view_left_then_clockwise_yaw_native_restore')
+        view_left_restore = (view_left and source_check.get('native_restore_checked') is True
+                             and source_check.get('review_kind')=='gripper_view_left_native_restore')
         if not (crown_lead and source.get('r0_crown_continue') is True
-                and atlas_skills.closed_grips(obs) == [True,holding_yaw or front_orbit or backaway or forward_then_yaw or view_left_then_yaw]
+                and atlas_skills.closed_grips(obs) == [True,both_closed]
                 and (source_check.get('anchor_retained') is True or direct_close_restore or holding_yaw_restore
-                     or front_orbit_restore or backaway_restore or forward_then_yaw_restore or view_left_then_yaw_restore)
+                     or front_orbit_restore or backaway_restore or forward_then_yaw_restore
+                     or view_left_then_yaw_restore or view_left_restore)
                 and source_check.get('anchor_robot') == 0):
             raise ValueError('G5 continuation requires the approved restored jaw configuration and source support')
     elif atlas_skills.closed_grips(obs) != [True, True] or not (source_check.get('verified_support') or initial_anchor_only):
@@ -3423,12 +3428,12 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         if source.get('source_guidance_phase')==campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
             return _run_r1_continuous_arm_extension(folder,source,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase')==campaign.R1_VERTICAL_YELLOW_GRASP_PHASE:
-            if holding_yaw or front_orbit or backaway or forward_then_yaw or view_left_then_yaw:
+            if both_closed:
                 from participant.ops import (atlas_r1_forward_then_clockwise_yaw, atlas_r1_front_orbit,
                                              atlas_r1_gripper_axis_backaway, atlas_r1_holding_yaw)
 
                 profile = next((module for enabled,module in ((forward_then_yaw or view_left_then_yaw,atlas_r1_forward_then_clockwise_yaw),
-                                (backaway,atlas_r1_gripper_axis_backaway),(front_orbit,atlas_r1_front_orbit)) if enabled),None)
+                                (backaway or view_left,atlas_r1_gripper_axis_backaway),(front_orbit,atlas_r1_front_orbit)) if enabled),None)
                 return atlas_r1_holding_yaw.run(folder,source,sim,obs,report,actions,on_update,_dispatch,
                                                profile=profile)
             return _run_r1_vertical_yellow(folder,source,actor,sim,obs,report,actions,on_update)

@@ -82,7 +82,7 @@ def candidate(geometry, obs, tracking, steps, linear_rate):
                                               predicted_clearance={key:round(value,4) for key,value in margins.items()})
 
 
-def measure_holding_pose(before, moved, after, tracking):
+def measure_holding_pose(before, moved, after, tracking, *, limits=FIXED_JOINT_LIMITS):
     joints = np.array([view._r1_joint_values(value) for value in (moved,after)])
     fixed_delta = np.max(np.abs(joints-tracking['held_r1_joints']),axis=0)
     extension_pulse_delta = np.max(np.abs(joints[:,1]-view._r1_joint_values(before)[1]))
@@ -96,7 +96,7 @@ def measure_holding_pose(before, moved, after, tracking):
     same_grasp = all(atlas_skills.closed_grips(value)==[True,True]
                      and np.allclose(_fixed_targets(value),tracking['fixed_targets'],rtol=0.,atol=1.e-5)
                      for value in (moved,after))
-    stable = (base_turn<2. and r0_still and same_grasp and np.all(fixed_delta<FIXED_JOINT_LIMITS)
+    stable = (base_turn<2. and r0_still and same_grasp and np.all(fixed_delta<limits)
               and extension_pulse_delta<.005)
     return bool(stable),dict(r1_heading_drift_deg=round(base_turn,4),r1_held_joint_drift=fixed_delta.round(6).tolist())
 
