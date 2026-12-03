@@ -79,6 +79,10 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_CONTINUOUS_ARM_EXTENSION_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in campaign.R1_SLOW_CLOCKWISE_YAW_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_SLOW_CLOCKWISE_YAW_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R1_STRAIGHT_CLOTH_GRASP_AFTER_SLOW_YAW_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_CONTINUOUS_ARM_EXTENSION_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -120,7 +124,7 @@ def _descriptor(out, donor_run, step, target_run):
     return path, 'left' if number % 2 else 'right'
 
 
-def verify_r1_periodic_motion(capture, episode, report, history, step, *, gripper_forward=False):
+def verify_r1_periodic_motion(capture, episode, report, history, step, *, gripper_forward=False, slow_yaw=False):
     """Recompute the native R1 commands and settled measures through a selected review."""
     from participant.ops import atlas_r1_left_arm_view as view, atlas_r1_hem_regrasp as hem
 
@@ -135,7 +139,7 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
         tracking=view.gripper_forward_start(origin)
         phase=view.GRIPPER_FORWARD
     else:
-        tracking=view.clockwise_yaw_start(origin)
+        tracking=view.clockwise_yaw_start(origin,hold_current_arm=slow_yaw)
         phase=view.CLOCKWISE_YAW
     pulses=[pulse for pulse in history if 0<=pulse.get('start_step',-1)<step]
     if [pulse['start_step'] for pulse in pulses]!=list(range(0,step,4)):
@@ -150,7 +154,8 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
             command,plan=view._forward_line_candidate(geometry,before,tracking,2,scales['BASE_LINEAR_RATE'],gripper_forward=True)
             motion=view.measure_forward_line(geometry,before,moved,after,plan,tracking,gripper_forward=True)
         else:
-            command,plan=view._clockwise_yaw_candidate(geometry,before,2,scales['BASE_ANGULAR_RATE'])
+            command,plan=view._clockwise_yaw_candidate(geometry,before,2,scales['BASE_ANGULAR_RATE'],
+                                                       held_arm=tracking.get('held_r1_joints'))
             motion=view.measure_clockwise_yaw(geometry,before,moved,after,plan,tracking,continuous=True)
         plan['motion_phase']=phase
         drift=1000*float(np.linalg.norm(hem._world_pad(after,0)-hem._world_pad(before,0)))
@@ -246,11 +251,15 @@ def _evidence(out, donor_run, step, target_run, lane):
     gripper_forward = campaign.R1_GRIPPER_FORWARD_SOURCES.get(target_run)
     clockwise_after_gripper = campaign.R1_CLOCKWISE_AFTER_GRIPPER_FORWARD_SOURCES.get(target_run)
     vertical_yellow_grasp = campaign.R1_VERTICAL_YELLOW_GRASP_SOURCES.get(target_run)
-    straight_cloth_grasp = campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.get(target_run)
+    grasp_after_slow_yaw = campaign.R1_STRAIGHT_CLOTH_GRASP_AFTER_SLOW_YAW_SOURCES.get(target_run)
+    grasp_from_earlier_extension = campaign.R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES.get(target_run)
+    straight_cloth_grasp = (campaign.R1_STRAIGHT_CLOTH_GRASP_SOURCES.get(target_run)
+                            or grasp_after_slow_yaw or grasp_from_earlier_extension)
     slow_yaw_after_extension = campaign.R1_SLOW_CLOCKWISE_YAW_SOURCES.get(target_run)
-    r1_yaw_donor = gripper_forward or vertical_yellow_grasp or straight_cloth_grasp
-    r1_periodic = r1_yaw_donor or clockwise_after_gripper or slow_yaw_after_extension
-    r1_parent_phase = (campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE if slow_yaw_after_extension
+    extension_donor = slow_yaw_after_extension or grasp_from_earlier_extension
+    r1_yaw_donor = gripper_forward or vertical_yellow_grasp or (straight_cloth_grasp if not extension_donor else None)
+    r1_periodic = r1_yaw_donor or clockwise_after_gripper or extension_donor
+    r1_parent_phase = (campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE if extension_donor
                        else campaign.R1_BLUE_EDGE_VIEW_PHASE)
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
     faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
@@ -284,8 +293,9 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or tracked_rear and report.get('source_straight_rear_track_line') is not True
                             or r1_yaw_donor and (report.get('source_r1_clockwise_yaw_continue') is not True
                                                     or report.get('source_r1_clockwise_yaw') is not True)
+                            or grasp_after_slow_yaw and report.get('source_r1_slow_clockwise_yaw') is not True
                             or clockwise_after_gripper and report.get('source_r1_gripper_forward') is not True
-                            or slow_yaw_after_extension and report.get('source_r1_continuous_arm_extension') is not True
+                            or extension_donor and report.get('source_r1_continuous_arm_extension') is not True
                             or r1_periodic and (report.get('source_guidance_phase')!=r1_parent_phase
                                                 or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                 or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
@@ -309,7 +319,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                           else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback')
                           or r1_yaw_donor and closure==('operator_feedback','r1_blue_edge_operator_feedback')
                           or clockwise_after_gripper and closure==('operator_feedback','r1_gripper_forward_operator_feedback')
-                          or slow_yaw_after_extension and closure==('operator_feedback','r1_continuous_arm_extension_operator_feedback'))
+                          or extension_donor and closure==('operator_feedback','r1_continuous_arm_extension_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
@@ -336,12 +346,25 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or feedback.get('observation')!=report.get('closure_evidence')
                 or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))):
             raise ValueError('The continuation requires feedback attached to the exact selected source frame')
-    if r1_periodic and closure[0]=='operator_feedback':
+    if grasp_from_earlier_extension:
+        from datetime import datetime
+        from participant.ops import atlas_visual_feedback as feedback
+
+        selected = out/feedback.BASE/grasp_from_earlier_extension['operator_note_id']
+        selection = feedback.validate_record(selected)
+        if (selection.get('run_id')!=donor_run or selection.get('step')!=step or selection.get('phase')!='suffix'
+                or selection.get('frame_sha256')!=record['frame_sha256']
+                or datetime.fromisoformat(selection['created_at'])<=datetime.fromisoformat(report['finished_utc'])):
+            raise ValueError('The earlier R1 extension requires a new exact reviewed-frame operator selection')
+    elif r1_periodic and closure[0]=='operator_feedback':
         feedback=report.get('operator_plan_feedback') or {}
         if (feedback.get('step')!=step or feedback.get('frame_sha256')!=record['frame_sha256']
                 or feedback.get('observation')!=report.get('closure_evidence')
                 or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))):
             raise ValueError('R1 continuation requires selection on the exact reviewed frame')
+        if grasp_after_slow_yaw and (feedback.get('id')!=grasp_after_slow_yaw['operator_note_id']
+                or (total==step and (report.get('terminal_slot') or {}).get('sha256')!=record['slot_sha256'])):
+            raise ValueError('The cloth grasp requires the exact approved slow clockwise review and terminal identity')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
     if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
@@ -372,7 +395,7 @@ def _evidence(out, donor_run, step, target_run, lane):
             or not original_hem_review and (start,end) != review_action_bounds
             or not r1_periodic and review.get('source_anchor_lost') is not False or not review.get('evidence')):
         raise ValueError('Periodic slot lacks independent evidence at its exact settled action')
-    if slow_yaw_after_extension:
+    if extension_donor:
         from participant.ops import atlas_r1_left_arm_view as view
 
         if (action.get('review_status')!='completed' or report.get('last_review')!=review
@@ -381,7 +404,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or review.get('verified_obstruction') is not False or review.get('review_span')!=[step-cadence,step]
                 or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
                 or set(review.get('views',()))!=view.REQUIRED_VIEWS):
-            raise ValueError('Slow clockwise yaw requires the exact completed unobstructed R1 extension review')
+            raise ValueError('The handoff requires the exact completed unobstructed R1 extension review')
     elif r1_periodic:
         from participant.ops import atlas_r1_left_arm_view as view
 
@@ -486,17 +509,11 @@ def _evidence(out, donor_run, step, target_run, lane):
             native_r0 = episode['actions'][start].reshape(2, 9)[0]
             axis = int(np.flatnonzero(native_r0)[0])
             r0_motion = dict(axis=named_actions.CHANNELS[axis], amount=float(native_r0[axis]))
-        if slow_yaw_after_extension:
+        if extension_donor:
             verify_r1_extension_motion(episode,history,step)
         elif r1_periodic:
-            verify_r1_periodic_motion(capture,episode,report,history,step,gripper_forward=bool(clockwise_after_gripper))
-            if straight_cloth_grasp:
-                from participant.ops import atlas_r1_vertical_yellow as skill
-
-                jaw_pose = {key:obs[key][step-1] for key in
-                            ('base_pose_world','grasp_pose_base','fingertip_position_base')}
-                if not skill.vertical(jaw_pose):
-                    raise ValueError('Straight R1 cloth grasp requires the saved above/below open jaw pose')
+            verify_r1_periodic_motion(capture,episode,report,history,step,gripper_forward=bool(clockwise_after_gripper),
+                                      slow_yaw=bool(grasp_after_slow_yaw))
         elif motion_profile and not (descent_boundary or orbit_boundary):
             from participant.ops import atlas_neck_dressing as neck
 
@@ -578,7 +595,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     if motion_profile and (parent.get('r0_autonomous_review') is not True or parent.get('display_step_offset') != offset
                       or not parent.get('source_r0_rear_geometry')
                       or not descent_boundary and parent['source_r0_rear_geometry'] != report.get(
-                          'r0_rear_geometry',parent['source_r0_rear_geometry'] if slow_yaw_after_extension else None)
+                          'r0_rear_geometry',parent['source_r0_rear_geometry'] if extension_donor else None)
                       or descent_orbit and (parent.get('source_continuous_r0_lower') is not True
                                             or parent.get('source_reconstruct_r0_lower') is not True
                                             or parent.get('source_guidance_phase')!=campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE)
@@ -595,8 +612,9 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or tracked_rear and parent.get('source_straight_rear_track_line') is not True
                       or r1_yaw_donor and (parent.get('source_r1_clockwise_yaw_continue') is not True
                                               or parent.get('source_r1_clockwise_yaw') is not True)
+                      or grasp_after_slow_yaw and parent.get('source_r1_slow_clockwise_yaw') is not True
                       or clockwise_after_gripper and parent.get('source_r1_gripper_forward') is not True
-                      or slow_yaw_after_extension and parent.get('source_r1_continuous_arm_extension') is not True
+                      or extension_donor and parent.get('source_r1_continuous_arm_extension') is not True
                       or r1_periodic and parent.get('source_guidance_phase')!=r1_parent_phase
                       or faster_straight_donor and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
@@ -691,7 +709,17 @@ def _evidence(out, donor_run, step, target_run, lane):
     if vertical_yellow_grasp or straight_cloth_grasp:
         data['source_r1_vertical_yellow_grasp']=True
     if straight_cloth_grasp:
+        from participant.ops import atlas_r1_vertical_yellow as skill
+
+        with h5py.File(policy,'r') as capture_file:
+            observation=capture_file['data/demo_0/next_obs']
+            jaw_pose={key:observation[key][step-1] for key in
+                      ('base_pose_world','grasp_pose_base','fingertip_position_base')}
+            if not skill.vertical(jaw_pose):
+                raise ValueError('Straight R1 cloth grasp requires the saved above/below open jaw pose')
         data['source_r1_straight_cloth_grasp']=True
+    if grasp_from_earlier_extension:
+        data.update(source_operator_visual_selection=selection['id'],source_operator_visual_selection_sha256=sha256(selected/'record.json'))
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':

@@ -313,6 +313,37 @@ def validate_r1_clockwise_yaw_start_retry(previous, profile):
     return sha256(report_path)
 
 
+def validate_zero_motion_grasp_predecessor(previous, profile, terminal_slot):
+    """Accept the prior close-only attempt as closed while using the older reviewed physical donor."""
+    run = previous['run_id']
+    original = branches.R1_GRASP_AT_POSE_SOURCES[run]
+    folder = OUT/'atlas-continuations'/run
+    report_path, actions_path = folder/'report.json', folder/'actions.json'
+    report = read(report_path)
+    capture = read(folder/'rollout/capture.json')
+    identity = sha256(OUT/original['path'])
+    transcript = [json.loads(line) for line in (folder/'rollout/operator.jsonl').read_text().splitlines()]
+    requests = [(item.get('tool'),item.get('executed_steps'),item.get('end_step')) for item in transcript
+                if item.get('event')=='request_finished']
+    if (terminal_slot['sha256']!=profile['previous_terminal_sha256']
+            or report.get('run_id')!=run or report.get('branch_lane')!=profile['lane'] or report.get('activity')!='closed'
+            or report.get('status')!='uncertain' or report.get('closure_reason')!='r1_vertical_yellow_grasp_target_unconfirmed'
+            or report.get('error') is not None or report.get('finished_utc') is None
+            or report.get('acknowledged_steps')!=0 or report.get('capture_qc') is not False
+            or report.get('physical_started') is not True or report.get('source_r1_grasp_at_pose') is not True
+            or report.get('terminal_r1_gripper_closed') is not False
+            or (report.get('source_check') or {}).get('anchor_retained') is not True
+            or report.get('parent_source')!=original['path'] or report.get('source_identity_sha256')!=identity
+            or report.get('parent_source_sha256')!=identity or report.get('source_run')!=original['donor']
+            or report.get('source_step')!=original['step'] or report.get('source_slot_sha256')!=original['slot_sha256']
+            or report.get('actions_sha256')!=sha256(actions_path) or read(actions_path)!=[]
+            or capture.get('schema')!='participant-live-capture-v2' or capture.get('steps')!=0
+            or capture.get('termination_reason')!='operator_finished' or capture.get('requests')!=2
+            or requests!=[('observe',0,0),('finish_episode',0,0)]):
+        raise ValueError('The earlier right checkpoint requires its exact intervening zero-motion grasp closure')
+    return sha256(report_path)
+
+
 def stage_independent_lane(data, row, request, *, automatic=False):
     previous_id = request['after_run']
     target_id = request['run_id']
@@ -364,7 +395,9 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     guided_retry=bool(guided and guided.get('retry'))
     zero_motion_retry=bool(guided and guided.get('zero_motion_retry'))
     zero_motion_terminal=bool(guided and guided.get('zero_motion_terminal'))
+    zero_motion_predecessor=bool(guided and guided.get('zero_motion_predecessor'))
     expected_donor_qc=not zero_motion_terminal
+    expected_previous_qc=expected_donor_qc and not zero_motion_predecessor
     donor = previous
     reused_start = None
     operator_lower_retry = target_id == branches.R0_LOWER_RETRY_RUN
@@ -383,7 +416,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     elif guided:
         if (retry!=guided_retry or previous_id!=guided['previous'] or row['lane']!=guided['lane']
                 or previous.get('r0_autonomous_review') is not True
-                or not zero_motion_retry and previous.get('qc') is not expected_donor_qc
+                or not zero_motion_retry and previous.get('qc') is not expected_previous_qc
                 or not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
             raise ValueError('Guided motion requires its prior lane to close at a validated native terminal')
         if guided_retry and (recheck or automatic or request.get('method')!=previous.get('continuation_method')
@@ -392,10 +425,13 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             raise ValueError('Guided retry requires the original approved start slot and continuation method')
         terminal_slot=terminal.archive_record(OUT,previous)
         if (not terminal_slot or not terminal_slot['saved']
-                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal else terminal_slot['step']<=0)):
+                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal or zero_motion_predecessor
+                    else terminal_slot['step']<=0)):
             raise ValueError('Guided motion requires its approved saved terminal for the preceding lane run')
         if zero_motion_retry:
             retry_report_hash=validate_r1_clockwise_yaw_start_retry(previous,guided)
+        if zero_motion_predecessor:
+            predecessor_report_hash=validate_zero_motion_grasp_predecessor(previous,guided,terminal_slot)
         if guided['donor']!=previous_id:
             donor=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['donor']),{})
             if donor.get('status')!='closed' or donor.get('lane')!=row['lane']:
@@ -647,6 +683,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         child['source_operator_r0_lower'] = selection['source_operator_r0_lower'] = True
     if same_source or operator_lower_retry or zero_motion_retry:
         selection['retry_report_sha256']=retry_report_hash
+    if zero_motion_predecessor:
+        selection['prior_zero_motion_report_sha256']=predecessor_report_hash
     data.setdefault(history, []).append(selection)
     return child
 
@@ -907,6 +945,13 @@ def request_r1_slow_clockwise_yaw():
 def request_r1_grasp_at_pose():
     request_live_guided_runs(branches.R1_GRASP_AT_POSE_SOURCES,
                              'Restore the exact stopped pose. Keep R0 stationary with its original grip. Hold both chassis and the R1 lift, wrist and arm length. Verify the cloth inside the current R1 jaw gap and close only if the current view confirms capture geometry.')
+
+
+def request_r1_grasp_from_selected_reviews():
+    profiles = (branches.R1_STRAIGHT_CLOTH_GRASP_AFTER_SLOW_YAW_SOURCES
+                | branches.R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES)
+    request_live_guided_runs(profiles,
+                             'Restore each selected review pose and preserve the R0 hold and both bases. Keep the R1 wrist and lift fixed. Check for cloth inside the open jaw gap, extend only along the current arm axis if there is a verified short approach, and close only upon an observed capture geometry.')
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -2218,6 +2263,8 @@ def main():
                            help='Stage left Atlas 161 to slowly rotate the R1 base from the exact Atlas 159 review slot')
     migration.add_argument('--stage-r1-grasp-at-pose', action='store_true',
                            help='Stage right Atlas 164 for immediate R1 grasp from the exact Atlas 162 terminal')
+    migration.add_argument('--stage-r1-grasp-from-selected-reviews', action='store_true',
+                           help='Stage Atlas 163/166 from the exact Atlas 161 and 162 step 80 review slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2469,6 +2516,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The exact open R1 terminal pose for immediate grasp is missing')
         print('Right Atlas 164 staged from the exact Atlas 162 step 132 terminal.')
+        return
+    if args.stage_r1_grasp_from_selected_reviews:
+        try:
+            request_r1_grasp_from_selected_reviews()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact R1 grasp source review poses are missing')
+        print('Atlas 163/166 staged from the exact Atlas 161 and 162 step 80 review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

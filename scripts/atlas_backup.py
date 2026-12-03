@@ -183,7 +183,7 @@ VERIFIED_APPROACH_MANIFEST = f'{VERIFIED_APPROACH_DIR}/manifest.json'
 VERIFIED_APPROACH_FILES = (VERIFIED_APPROACH_MANIFEST,*(f'{VERIFIED_APPROACH_DIR}/{name}' for name in VERIFIED_APPROACH_PAYLOAD))
 VERIFIED_APPROACH_REPORT = 'output/atlas-continuations/atlas-demo0095-a01/report.json'
 ZERO_TERMINAL_ROLLOUTS = tuple(f'output/atlas-continuations/{run}/rollout'
-                               for run in ('atlas-demo0053-a01','atlas-demo0054-a01','atlas-demo0160-a01'))
+                               for run in ('atlas-demo0053-a01','atlas-demo0054-a01','atlas-demo0160-a01','atlas-demo0164-a01'))
 ZERO_TERMINAL_EVIDENCE = {'source_observation':'slot_reset/after_settle.npz','source_protocol':'operator.jsonl',
                           'source_capture':'capture.json','source_metadata':'run_metadata.json'}
 ZERO_TERMINAL_EXTRAS = tuple(f'{rollout}/{ZERO_TERMINAL_EVIDENCE[k]}' for rollout in ZERO_TERMINAL_ROLLOUTS
@@ -562,6 +562,11 @@ def verify_recorded_sources(root, files, ledger_path):
             if selection not in TERMINAL_SELECTIONS or Path(selection).parent.as_posix() != folder:
                 raise ValueError('Terminal selection belongs to a different run')
             evidence[selection] = selected['operator_selection_sha256']
+        if selected.get('source_operator_visual_selection'):
+            selection = f"output/atlas/visual-feedback/{selected['source_operator_visual_selection']}/record.json"
+            if not VISUAL_FEEDBACK.fullmatch(selection):
+                raise ValueError('Archived visual selection lacks its canonical record')
+            evidence[selection] = selected['source_operator_visual_selection_sha256']
         if name == ORBIT_SOURCE_97:
             if 'output/'+selected.get('source_reused_start','') != ORBIT_REUSED_START:
                 raise ValueError('Rear orbit source differs from the earlier approved starting pose')

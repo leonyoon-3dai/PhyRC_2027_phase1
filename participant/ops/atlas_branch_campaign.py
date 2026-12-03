@@ -354,6 +354,23 @@ R1_SLOW_CLOCKWISE_YAW_SOURCES = {
         r1_clockwise_yaw=True,r1_clockwise_yaw_continue=True,r1_slow_clockwise_yaw=True,
         slot_sha256='8708150bcbd3b20766e8b94c97d63a964f4b7216b50db604dc6428e0b31e55f0'),
 }
+R1_STRAIGHT_CLOTH_GRASP_AFTER_SLOW_YAW_SOURCES = {
+    'atlas-demo0163-a01': dict(lane='left',previous='atlas-demo0161-a01',donor='atlas-demo0161-a01',step=80,
+        path='atlas-branches/review-slots/atlas-demo0161-a01-step-000080-for-0163-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=80,
+        r1_vertical_yellow_grasp=True,r1_straight_cloth_grasp=True,
+        operator_note_id='fe07390a8d6fd96a04c66dd90f8dcb57d6e80aaf5a5c60437b8fdfd1544728dc',
+        slot_sha256='4219cde89ca0973b01483614b2589519bfb45544e3fa18cea3d6c9611897ad70'),
+}
+R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES = {
+    'atlas-demo0166-a01': dict(lane='right',previous='atlas-demo0164-a01',donor='atlas-demo0162-a01',step=80,
+        path='atlas-branches/review-slots/atlas-demo0162-a01-step-000080-for-0166-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE,periodic_source=True,source_display_step=80,
+        r1_vertical_yellow_grasp=True,r1_straight_cloth_grasp=True,zero_motion_predecessor=True,
+        operator_note_id='a20e9e3662560fc37b14c7f0879d019a1078c641af49883b9f580fa1156184e4',
+        previous_terminal_sha256='1ace761d56df92a160708bdad7d19bfe67f1b19272bbb407871fe9b92978ff61',
+        slot_sha256='f032cc124d09d2adb303953fed66a382325578592e879c71fb54e4b576d7bfb1'),
+}
 R1_GRASP_AT_POSE_SOURCES = {
     'atlas-demo0164-a01': dict(lane='right',previous='atlas-demo0162-a01',donor='atlas-demo0162-a01',step=132,
         path='atlas-branches/continuity/atlas-demo0162-a01-for-0164-a01.json',phase=R1_VERTICAL_YELLOW_GRASP_PHASE,
@@ -434,6 +451,8 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_STRAIGHT_CLOTH_GRASP_SOURCES,
     **R1_CONTINUOUS_ARM_EXTENSION_SOURCES,
     **R1_SLOW_CLOCKWISE_YAW_SOURCES,
+    **R1_STRAIGHT_CLOTH_GRASP_AFTER_SLOW_YAW_SOURCES,
+    **R1_STRAIGHT_CLOTH_GRASP_FROM_EARLIER_EXTENSION_SOURCES,
     **R1_GRASP_AT_POSE_SOURCES,
 }
 
@@ -519,6 +538,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_continuous_arm_extension') is True)!=(profile.get('r1_continuous_arm_extension') is True)
             or (source.get('zero_motion') is True)!=(profile.get('zero_motion_terminal') is True)
             or profile.get('zero_motion_terminal') and source.get('source_capture_qc') is not False
+            or profile.get('zero_motion_predecessor') and source.get('source_operator_visual_selection')!=profile['operator_note_id']
             or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or source.get('source_straight_rear_speed_scale')!=profile.get('straight_rear_speed_scale')
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)

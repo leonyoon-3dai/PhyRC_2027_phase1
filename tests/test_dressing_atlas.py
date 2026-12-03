@@ -211,14 +211,16 @@ class ApproachRestartTests(unittest.TestCase):
                 periodic=profile.get('periodic_source',False)
                 zero_motion_retry=profile.get('zero_motion_retry',False)
                 zero_motion_terminal=profile.get('zero_motion_terminal',False)
+                zero_motion_predecessor=profile.get('zero_motion_predecessor',False)
                 same_terminal=not periodic and donor==previous
-                final_step=0 if zero_motion_retry else profile['step'] if same_terminal else (
+                final_step=0 if zero_motion_retry or zero_motion_predecessor else profile['step'] if same_terminal else (
                     160 if periodic and donor!=previous else max(220,profile['step']+16))
                 source_hash=profile.get('slot_sha256','b'*64)
-                old_slot=dict(saved=True,step=final_step,sha256=source_hash if same_terminal else 'a'*64)
+                old_slot=dict(saved=True,step=final_step,
+                              sha256=profile.get('previous_terminal_sha256',source_hash if same_terminal else 'a'*64))
                 row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
                          status='waiting_peer',branch_round=branch_round,
-                         step=final_step,qc=not (zero_motion_retry or zero_motion_terminal),
+                         step=final_step,qc=not (zero_motion_retry or zero_motion_terminal or zero_motion_predecessor),
                          terminal_slot=old_slot,r0_autonomous_review=True)
                 if profile.get('retry'):
                     row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash,
@@ -302,6 +304,8 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_r1_continuous_arm_extension']=True
                 if zero_motion_terminal:
                     source.update(zero_motion=True,source_capture_qc=False)
+                if zero_motion_predecessor:
+                    source['source_operator_visual_selection']=profile['operator_note_id']
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -329,7 +333,8 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('retry'):
                     request.update(retry=True,method=row['continuation_method'])
                 with patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read), \
-                     patch.object(atlas.terminal,'archive_record',return_value=old_slot):
+                     patch.object(atlas.terminal,'archive_record',return_value=old_slot), \
+                     patch.object(atlas,'validate_zero_motion_grasp_predecessor',return_value='f'*64) as verify_predecessor:
                     staged=atlas.stage_independent_lane(data,row,request)
                     self.assertEqual((staged['parent_run_id'],staged['source_run'],staged['source_checkpoint_step']),
                                      (previous,donor,step))
@@ -381,6 +386,12 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                         completed[0]['qc']=False
                         atlas.write(out/relative,dict(source,zero_motion=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if zero_motion_predecessor:
+                        verify_predecessor.assert_called_once_with(completed[0],profile,old_slot)
+                        self.assertEqual(data['operator_branch_sources'][-1]['prior_zero_motion_report_sha256'],'f'*64)
+                        atlas.write(out/relative,dict(source,source_operator_visual_selection='e'*64))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if periodic and donor!=previous:
