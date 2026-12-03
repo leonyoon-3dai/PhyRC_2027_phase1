@@ -20,6 +20,7 @@ TRANSLATE = 'r1_left_arm_view_translate'
 YAW = 'r1_left_arm_view_yaw'
 FORWARD_LINE = 'r1_forward_line'
 CLOCKWISE_YAW = 'r1_clockwise_yaw'
+GRIPPER_FORWARD = 'r1_gripper_forward'
 PHASES = (TRANSLATE, YAW)
 REQUIRED_VIEWS = frozenset(('overview', 'robot_0_wrist', 'robot_1_wrist', 'robot_1_head'))
 HEAD_TARGETS = ('left_upper_arm', 'left_shoulder')
@@ -32,6 +33,7 @@ MAX_YAW_PER_VIEW_DEG = 6.
 FORWARD_LINE_SPEED = .12
 FORWARD_LINE_MAX_STEERING_RAD = .20
 FORWARD_LINE_LIMIT_MM = 2.
+GRIPPER_FORWARD_LIMIT_MM = 8.
 CLOCKWISE_YAW_SPEED = .045
 CLOCKWISE_YAW_CENTER_LIMIT_MM = 5.
 STEP_SECONDS = .05
@@ -233,7 +235,8 @@ def measure(geometry, before, after, phase, plan):
 
 def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, sleeve_side_view=False,
                      side_view_pending=False, outward_view_only=False, outward_until_feedback=False,
-                     forward_line=False, clockwise_yaw=False, yaw_depth=False, reassess=None):
+                     forward_line=False, clockwise_yaw=False, yaw_depth=False, gripper_forward=False,
+                     reassess=None):
     """Locate the requested tip and find a usable open-pad view without authorizing contact."""
     pixel = dict(type='integer',minimum=0,maximum=255)
     purposes = (('yaw','hold') if clockwise_yaw else ('shift','hold') if outward_until_feedback
@@ -263,7 +266,19 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
               'to the wearer and both open pads are clear, with a reachable future grasp from a noncontact '
               'side position. Centering the head image alone does not establish grasp feasibility. '
               'Never attempt a grasp. Give brief Korean camera evidence.')
-    if clockwise_yaw:
+    if gripper_forward:
+        prompt = ('R0 stays stationary holding the same yellow fold. R1 translates along the fixed horizontal '
+                  'line in the direction its open gripper points from wrist toward fingertips. R1 jaw positions, '
+                  'arm joints and chassis yaw remain unchanged. Assess the next roughly 74 mm of straight '
+                  'sweep, including the open fingertips, arm and chassis, against the wearer, chair, boxes '
+                  'and cloth. Check the R0 wrist for the retained yellow fold. Choose shift if the corridor '
+                  'is clear. Choose hold if a hazard is visible or this corridor cannot be assessed. Set '
+                  'outward_image_overlap_only=true only if the sole uncertainty is a projected pad/fabric '
+                  'overlap and the actual straight sweep is visibly free, without snag or fabric following. '
+                  'Choose shift for this overlap-only case even if route stays unclear. Assess the full corridor '
+                  'for the next sequence of roughly 7 mm pulses, each measured after settling. Keep arm_axis=none '
+                  'and sign=0. Give concise Korean evidence from all four cameras.')
+    elif clockwise_yaw:
         prompt = ('R0 stays stationary holding its current yellow fold. R1 rotates its chassis clockwise '
                   'when viewed from above, around the fixed chassis center, with open jaws and unchanged '
                   'arm and wrist joints. Use all four current public cameras to assess the next roughly '
@@ -275,18 +290,6 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
                   'Choose yaw for that overlap-only case even if route stays unclear. Continue without a '
                   'camera bearing target or a routine operator hold. Keep arm_axis=none and sign=0. '
                   'Give concise Korean evidence from all four cameras.')
-        if yaw_depth:
-            prompt += (' Two labeled current R1 depth images match their RGB frames pixel for pixel. Compare '
-                       'the pad and suspected box edge in the SAME camera. Depth is optical-axis metres: '
-                       'white near 0.03 m, black at 1.20 m, orange valid farther than 1.20 m, '
-                       'magenta invalid and cyan below 0.03 m. Judge separation using depth as well as '
-                       'the overview. Each ~0.7 degree pulse settles and is checked before the next. '
-                       'A distant box and near pad can share a line of sight. If the '
-                       'same-camera depth and sweep show clear separation, choose yaw. The data do '
-                       'not establish clearance on missing or occluded surfaces.')
-        if reassess is not None:
-            prompt += (' Independently reassess the stationary boundary from the current RGB and depth. '
-                       f'Address the prior unresolved assessment: {reassess}')
     elif outward_view_only:
         direction = ('straight along a line parallel to the wearer facing front'
                      if forward_line else 'in the same slightly outward, clockwise/front-left direction')
@@ -322,6 +325,21 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
                    "outside end of that sleeve nearest the left wrist. Use the sleeve silhouette to distinguish "
                    "its corner from a blue body-panel edge or the blue fabric by the yellow hem. Do not report "
                    "the sleeve corner as confirmed if its shape or relation to the left wrist is hidden.")
+    depth_review = yaw_depth or gripper_forward
+    if depth_review:
+        motion = 'yaw' if clockwise_yaw else 'shift'
+        prompt += (' Two labeled current R1 depth images match their RGB frames pixel for pixel. Compare '
+                   'the pad and suspected box edge in the SAME camera. Depth is optical-axis metres: '
+                   'white near 0.03 m, black at 1.20 m, orange valid farther than 1.20 m, '
+                   'magenta invalid and cyan below 0.03 m. Judge separation using depth as well as the overview. '
+                   'A distant box and near pad can share a line of sight. If the same-camera depth and sweep '
+                   f'show clear separation, choose {motion}. The data do not establish clearance on missing or '
+                   'occluded surfaces.')
+        if clockwise_yaw:
+            prompt += ' Each ~0.7 degree pulse settles and is checked before the next.'
+        if reassess is not None:
+            prompt += (' Independently reassess the stationary boundary from the current RGB and depth. '
+                       f'Address the prior unresolved assessment: {reassess}')
     if not judging and not outward_view_only:
         prompt += (' Choose the next short motion if visible clearance permits. shift is a clockwise, slightly '
                    'outward front-left R1 chassis translation with no yaw. It can reveal an occluded target '
@@ -345,7 +363,7 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
         if previous_panel is not None:
             images.append(Path(previous_panel))
             prompt += f' Attachment {len(images)} is the previous settled reference.'
-        if yaw_depth:
+        if depth_review:
             metric_depth = np.asarray(obs['depth'],dtype=np.float32)
             valid_depth = np.asarray(obs['depth_valid'],dtype=bool)
             for camera in ('robot_1_wrist','robot_1_head'):
@@ -379,21 +397,34 @@ def outward_overlap_only(directive):
     return directive['route']=='unclear' and directive.get('outward_image_overlap_only') is True
 
 
-def clockwise_yaw_approved(directive):
-    return (directive['purpose']=='yaw' and directive['anchor_retained']
+def continuous_motion_approved(directive, purpose):
+    return (directive['purpose']==purpose and directive['anchor_retained']
             and (directive['route']=='clear' or outward_overlap_only(directive)))
 
 
 def forward_line_start(geometry, obs):
     left = _left_direction(geometry)
-    front = np.array([left[1],-left[0]])
+    return _line_start(obs,np.array([left[1],-left[0]]))
+
+
+def gripper_forward_start(obs):
+    base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1]
+    grasp = np.asarray(obs['grasp_pose_base'],dtype=float).reshape(2,7)[1]
+    forward = _rotate(base[3:],_rotate(grasp[3:],np.array([1.,0.,0.])))[:2]
+    length = np.linalg.norm(forward)
+    if not np.isfinite(length) or length<.25:
+        raise ValueError('The native R1 gripper does not define a horizontal approach direction')
+    return _line_start(obs,forward/length)
+
+
+def _line_start(obs, front):
     origin = np.asarray(obs['base_pose_world']).reshape(2,7)[1,:2]
     # Recent native R1 translations at the donor pose averaged about one degree of cross drift.
     return dict(origin_world_xy=origin.tolist(),axis_world_xy=front.tolist(),bias_rad=.018,
                 forward_mm=0.,cross_mm=0.,peak_absolute_base_cross_mm=0.,within_line=True)
 
 
-def _forward_line_candidate(geometry, obs, tracking, steps, linear_rate):
+def _forward_line_candidate(geometry, obs, tracking, steps, linear_rate, *, gripper_forward=False):
     arm = np.asarray(obs['joint_position'],dtype=float).reshape(2,13)[1,4:8]
     if (not 1<=steps<=2 or not 0.<linear_rate<=1. or not np.isfinite(arm).all() or abs(arm.sum())>.05):
         raise ValueError('R1 front-line translation requires a retracted arm and a short native pulse')
@@ -401,7 +432,8 @@ def _forward_line_candidate(geometry, obs, tracking, steps, linear_rate):
     cross = np.array([-front[1],front[0]])
     base = np.asarray(obs['base_pose_world'],dtype=float).reshape(2,7)[1,:2]
     cross_mm = float((base-tracking['origin_world_xy']) @ cross)*1000
-    if abs(cross_mm)>FORWARD_LINE_LIMIT_MM:
+    cross_limit = GRIPPER_FORWARD_LIMIT_MM if gripper_forward else FORWARD_LINE_LIMIT_MM
+    if abs(cross_mm)>cross_limit:
         raise ValueError('Measured R1 chassis no longer follows the approved front line')
     limit = FORWARD_LINE_MAX_STEERING_RAD
     steering = float(np.clip(-tracking['bias_rad']-.08*cross_mm,-limit,limit))
@@ -414,18 +446,19 @@ def _forward_line_candidate(geometry, obs, tracking, steps, linear_rate):
     action = np.zeros((2,9),dtype=np.float32)
     action[1,:2] = FORWARD_LINE_SPEED*local/np.linalg.norm(local)
     motion = project_base_motion(geometry,obs,1,action[1,:2])
-    if motion['radial_projection']<=0.:
+    if not gripper_forward and motion['radial_projection']<=0.:
         raise ValueError('The front-line command would reduce chassis clearance to the wearer')
     movement = np.asarray(motion['motion_world_xy'])*linear_rate*STEP_SECONDS*steps
     margins = _clearance(geometry,obs,movement_xy=1.4*movement)
     if not _clear(margins):
         raise MotionClearanceError('The forward R1 swept path lacks wearer, chair or robot clearance')
-    return validate_action(action,steps),dict(motion,purpose='r1_forward_line',expected_grips=[True,False],
+    purpose = GRIPPER_FORWARD if gripper_forward else FORWARD_LINE
+    return validate_action(action,steps),dict(motion,purpose=purpose,expected_grips=[True,False],
                                               steering_rad=steering,
                                               predicted_clearance={key:round(value,4) for key,value in margins.items()})
 
 
-def measure_forward_line(geometry, before, moved, after, plan, tracking):
+def measure_forward_line(geometry, before, moved, after, plan, tracking, *, gripper_forward=False):
     motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,side.TRANSLATE,plan)
     front = np.asarray(tracking['axis_world_xy'])
     cross = np.array([-front[1],front[0]])
@@ -443,16 +476,20 @@ def measure_forward_line(geometry, before, moved, after, plan, tracking):
         bias = tracking['bias_rad']+.45*(measured_bias-tracking['bias_rad'])
         limit = FORWARD_LINE_MAX_STEERING_RAD
         tracking['bias_rad'] = float(np.clip(bias,-limit,limit))
+    cross_limit = GRIPPER_FORWARD_LIMIT_MM if gripper_forward else FORWARD_LINE_LIMIT_MM
     tracking.update(forward_mm=round(float((end-origin)@front)*1000,3),cross_mm=round(offsets[-1],3),
-                    peak_absolute_base_cross_mm=round(peak,3),within_line=peak<=1.)
+                    peak_absolute_base_cross_mm=round(peak,3),within_line=peak<=cross_limit/2)
     margins = _clearance(geometry,after)
     stable = (atlas_skills.closed_grips(before)==atlas_skills.closed_grips(after)==[True,False]
               and max(motion['r0_base_drift_mm'],motion['r0_pad_drift_mm']) < 5.
               and abs(motion['r1_yaw_deg']) < .25)
+    if gripper_forward:
+        stable = (stable and abs(cross_mm)<max(1.5,.25*along_mm)
+                  and atlas_skills.closed_grips(moved)==[True,False] and _clear(_clearance(geometry,moved)))
     return dict(motion,forward_mm=round(along_mm,3),cross_mm=round(cross_mm,3),
                 pad_forward_mm=round(pad_along_mm,3),line_cross_mm=tracking['cross_mm'],
                 measured_clearance={key:round(value,4) for key,value in margins.items()},
-                verified_direction=stable and min(along_mm,pad_along_mm)>.15 and peak<=FORWARD_LINE_LIMIT_MM
+                verified_direction=stable and min(along_mm,pad_along_mm)>.15 and peak<=cross_limit
                 and _clear(margins))
 
 
@@ -500,7 +537,7 @@ def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, con
 
 
 def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_only=False,
-                    outward_until_feedback=False, forward_line=None, clockwise_yaw=False):
+                    outward_until_feedback=False, forward_line=None, clockwise_yaw=False, gripper_forward=False):
     """Pack only signed R1 positioning channels. Neither jaw ever changes."""
     kind = directive['purpose']
     approved_gap = directive['route']=='clear' or (
@@ -509,7 +546,7 @@ def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_onl
             or atlas_skills.closed_grips(obs)!=[True,False]):
         raise ValueError('R1 positioning requires a visible R0 hold and a clear open-gripper path')
     if clockwise_yaw:
-        if not (outward_view_only and outward_until_feedback and forward_line is None and kind=='yaw'):
+        if not (outward_view_only and outward_until_feedback and forward_line is None and kind=='yaw' and not gripper_forward):
             raise ValueError('R1 clockwise viewing requires a continuous yaw-only profile')
         action,plan = _clockwise_yaw_candidate(geometry,obs,steps,scales['BASE_ANGULAR_RATE'])
         return action,dict(plan,motion_phase=CLOCKWISE_YAW)
@@ -517,18 +554,21 @@ def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_onl
         raise ValueError('The outward view requires R1 chassis translation only')
     if forward_line is not None and not (outward_view_only and outward_until_feedback):
         raise ValueError('R1 front-line motion requires continued outward viewing')
+    if gripper_forward and forward_line is None:
+        raise ValueError('R1 gripper-forward motion requires its fixed starting direction')
     if kind in ('shift','yaw'):
         if kind=='yaw' and (directive['target']!=BLUE_TIP or not directive['head_target']['usable']):
             raise ValueError('R1 camera yaw requires the same visible blue tip')
         phase = TRANSLATE if kind=='shift' else YAW
         if forward_line is not None:
-            phase = FORWARD_LINE
-            action,plan = _forward_line_candidate(geometry,obs,forward_line,steps,scales['BASE_LINEAR_RATE'])
+            phase = GRIPPER_FORWARD if gripper_forward else FORWARD_LINE
+            action,plan = _forward_line_candidate(geometry,obs,forward_line,steps,scales['BASE_LINEAR_RATE'],
+                                                  gripper_forward=gripper_forward)
         else:
             action,plan = motion_candidate(geometry,obs,phase,steps,linear_rate=scales['BASE_LINEAR_RATE'],
                                            angular_rate=scales['BASE_ANGULAR_RATE'],head_target=directive['head_target'],
                                            target_kinds=(BLUE_TIP,),translation_speed=.11)
-        if outward_view_only:
+        if outward_view_only and not gripper_forward:
             pad = _world_pad(obs,1)[:2]
             motion = np.asarray(plan['motion_world_xy'])
             wearer = np.asarray(geometry['center_world_xy'])

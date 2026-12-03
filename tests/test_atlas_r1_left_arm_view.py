@@ -137,6 +137,33 @@ class R1LeftArmViewTests(unittest.TestCase):
         self.assertGreater(measured['clockwise_travel_mm'],3.9)
         self.assertGreater(measured['radial_change_mm'],0.)
 
+    def test_gripper_forward_uses_world_grasp_rotation_and_keeps_planar_action(self):
+        current = obs(x=.80,y=-.70)
+        half = np.deg2rad(4.)
+        current['grasp_pose_base'][1,3:] = [np.cos(half),0.,0.,np.sin(half)]
+        track = view.gripper_forward_start(current)
+        axis = np.array([-np.cos(2*half),-np.sin(2*half)])
+        np.testing.assert_allclose(track['axis_world_xy'],axis,atol=1e-10)
+        profile = dict(outward_view_only=True,outward_until_feedback=True,forward_line=track,gripper_forward=True)
+        proof = directive(view.TRANSLATE,purpose='shift')
+        scales = dict(BASE_LINEAR_RATE=.616)
+        for _ in range(5):
+            action,plan = view.blue_tip_action(GEOMETRY,current,proof,scales,2,**profile)
+            self.assertFalse(np.any(action[0]))
+            self.assertFalse(np.any(action[1,2:]))
+            self.assertEqual(plan['motion_phase'],view.GRIPPER_FORWARD)
+            self.assertLess(plan['radial_projection'],0.)
+            self.assertAlmostEqual(np.linalg.norm(action[1,:2]),.12)
+            bases = current['base_pose_world'].copy()
+            bases[1,:2] += .616*.1*np.array(plan['motion_world_xy'])
+            after = dict(current,base_pose_world=bases)
+            measured = view.measure_forward_line(GEOMETRY,current,after,after,plan,track,gripper_forward=True)
+            self.assertTrue(measured['verified_direction'])
+            self.assertGreater(measured['pad_forward_mm'],7.)
+            current = after
+        self.assertGreater(track['forward_mm'],36.)
+        self.assertLess(abs(track['cross_mm']),1.)
+
     def test_r1_clockwise_yaw_needs_no_image_target_and_tracks_fixed_center(self):
         current = obs(x=.68,y=-.7)
         proof = directive(view.YAW,purpose='yaw',target='unconfirmed')
@@ -195,8 +222,8 @@ class R1LeftArmViewTests(unittest.TestCase):
         self.assertEqual([image.stem for image in images[-3:]],['previous','robot_1_wrist_depth','robot_1_head_depth'])
         self.assertIn('Attachment 5 is the previous settled reference.',prompt)
         self.assertIn('box depth unclear',prompt)
-        self.assertTrue(view.clockwise_yaw_approved(proof))
-        self.assertFalse(view.clockwise_yaw_approved(dict(proof,route='unsafe',outward_image_overlap_only=True)))
+        self.assertTrue(view.continuous_motion_approved(proof,'yaw'))
+        self.assertFalse(view.continuous_motion_approved(dict(proof,route='unsafe',outward_image_overlap_only=True),'yaw'))
 
     def test_yaw_spends_an_image_budget_and_blocks_a_near_fingertip_sweep(self):
         current = obs()

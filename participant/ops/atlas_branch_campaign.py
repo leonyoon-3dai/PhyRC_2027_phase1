@@ -285,6 +285,18 @@ R1_CLOCKWISE_YAW_START_RETRY_SOURCES = {
         path=profile['path'].removesuffix('-a01.json')+'-a02.json')
     for target,profile in R1_CONTINUED_CLOCKWISE_YAW_SOURCES.items()
 }
+R1_GRIPPER_FORWARD_SOURCES = {
+    'atlas-demo0152-a01': dict(lane='right',previous='atlas-demo0150-a02',donor='atlas-demo0150-a02',step=200,
+        path='atlas-branches/review-slots/atlas-demo0150-a02-step-000200-for-0152-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        periodic_source=True,source_display_step=200,r1_outward_view_only=True,r1_outward_until_feedback=True,
+        r1_gripper_forward=True,
+        slot_sha256='0282584bf5c6ab6171dd62a083c3d91cfb09b5f4b151586b0f773dc16f05fa8b'),
+    'atlas-demo0153-a01': dict(lane='left',previous='atlas-demo0151-a02',donor='atlas-demo0151-a02',step=240,
+        path='atlas-branches/review-slots/atlas-demo0151-a02-step-000240-for-0153-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        periodic_source=True,source_display_step=240,r1_outward_view_only=True,r1_outward_until_feedback=True,
+        r1_gripper_forward=True,
+        slot_sha256='33128edda45dc238272c55b25d09b8a44a29b51f180ae975ceecd690b3b294d5'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -351,6 +363,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_CLOCKWISE_YAW_SOURCES,
     **R1_CONTINUED_CLOCKWISE_YAW_SOURCES,
     **R1_CLOCKWISE_YAW_START_RETRY_SOURCES,
+    **R1_GRIPPER_FORWARD_SOURCES,
 }
 
 
@@ -427,6 +440,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_forward_line') is True)!=(profile.get('r1_forward_line') is True)
             or (source.get('source_r1_clockwise_yaw') is True)!=(profile.get('r1_clockwise_yaw') is True)
             or (source.get('source_r1_clockwise_yaw_continue') is True)!=(profile.get('r1_clockwise_yaw_continue') is True)
+            or (source.get('source_r1_gripper_forward') is True)!=(profile.get('r1_gripper_forward') is True)
             or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or source.get('source_straight_rear_speed_scale')!=profile.get('straight_rear_speed_scale')
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)

@@ -617,6 +617,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_clockwise_yaw'] = selection['source_r1_clockwise_yaw'] = True
         if guided.get('r1_clockwise_yaw_continue'):
             child['source_r1_clockwise_yaw_continue'] = selection['source_r1_clockwise_yaw_continue'] = True
+        if guided.get('r1_gripper_forward'):
+            child['source_r1_gripper_forward'] = selection['source_r1_gripper_forward'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -855,6 +857,11 @@ def request_r1_clockwise_yaw_start_retry():
                              'Restore the exact previously approved poses and resume the same clockwise R1 base-only rotation until operator feedback.')
 
 
+def request_r1_gripper_forward():
+    request_live_guided_runs(branches.R1_GRIPPER_FORWARD_SOURCES,
+                             'Restore the exact selected review poses. Keep R0 stationary with its original grip. Translate the open R1 base parallel to the direction in which its restored gripper faces. Continue after periodic review until operator feedback.')
+
+
 def request_live_guided_runs(profiles, guidance):
     from participant.ops.atlas_recorded_terminal import select_final_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
@@ -878,9 +885,10 @@ def request_live_guided_runs(profiles, guidance):
         lane=profile['lane']
         row=rows[lane]
         source=OUT/profile['path']
-        if profile.get('periodic_source'):
+        reuse_frozen=source.is_file() and (profile.get('zero_motion_retry') or profile.get('r1_gripper_forward'))
+        if not reuse_frozen and profile.get('periodic_source'):
             source=freeze_periodic_source(OUT,profile['donor'],profile['step'],target)
-        elif not profile.get('zero_motion_retry') or not source.is_file():
+        elif not reuse_frozen:
             source=select_final_terminal(target)
         request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
                      method=row['continuation_method'],r0_crown_lead=True,r0_crown_continue=True,
@@ -1335,6 +1343,8 @@ def project_continuation(row):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 착용자 정면과 평행하게 직진 · 피드백까지 계속'
                     elif row.get('source_r1_clockwise_yaw'):
                         info['plan']='R0 파지 유지 · 열린 R1 차체를 제자리에서 시계 방향 회전 · 피드백까지 계속'
+                    elif row.get('source_r1_gripper_forward'):
+                        info['plan']='R0 파지 유지 · 열린 R1 그리퍼가 향하는 방향으로 차체 직진 · 피드백까지 계속'
                     elif row.get('source_r1_outward_until_feedback'):
                         info['plan']+=' · 피드백까지 계속'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
@@ -1377,7 +1387,8 @@ def project_continuation(row):
         notice = continuation_notice(folder, state)
         if notice:
             info['reason'] = notice
-        if row['status'] == 'waiting_peer' and (state.get('closure_reason') or '').startswith('r1_clockwise_yaw_'):
+        if row['status'] == 'waiting_peer' and (state.get('closure_reason') or '').startswith(
+                ('r1_clockwise_yaw_', 'r1_gripper_forward_')):
             info['status'] = 'closed'
     return public_branch_row(info)
 
@@ -1386,6 +1397,8 @@ def continuation_notice(folder, state):
     reason = state.get('closure_reason')
     if isinstance(reason, str) and reason.startswith('r1_clockwise_yaw_'):
         return state.get('closure_evidence') or 'R1 시계 방향 회전 중단 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_gripper_forward_'):
+        return state.get('closure_evidence') or 'R1 그리퍼 방향 이동 중단 · 종료 자세 기록'
     if reason=='operator_transition_limit':
         return '시연 최대 전이 수 도달 · 정착 자세에서 시연 종료'
     if reason in ('gripper_alignment_no_safe_path', 'gripper_alignment_declined',
@@ -2121,6 +2134,8 @@ def main():
                            help='Stage Atlas 150/151 for continued clockwise R1 rotation from the actual Atlas 148/149 terminals')
     migration.add_argument('--stage-r1-clockwise-yaw-start-retry', action='store_true',
                            help='Retry the original Atlas 150/151 poses after the exact zero-motion startup error')
+    migration.add_argument('--stage-r1-gripper-forward', action='store_true',
+                           help='Stage Atlas 152/153 for straight R1 motion along its open gripper direction from the selected yaw slots')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2316,6 +2331,13 @@ def main():
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The original Atlas 150/151 startup evidence is missing')
         print('Atlas 150-a02 and 151-a02 staged from their original reviewed poses.')
+        return
+    if args.stage_r1_gripper_forward:
+        try:
+            request_r1_gripper_forward()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact R1 clockwise review slots for gripper-forward motion are missing')
+        print('Atlas 152/153 staged from the exact Atlas 150-a02 step 200 and 151-a02 step 240 review slots.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

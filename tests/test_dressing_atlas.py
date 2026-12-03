@@ -286,6 +286,8 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_r1_clockwise_yaw']=True
                 if profile.get('r1_clockwise_yaw_continue'):
                     source['source_r1_clockwise_yaw_continue']=True
+                if profile.get('r1_gripper_forward'):
+                    source['source_r1_gripper_forward']=True
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -335,6 +337,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_forward_line'),profile.get('r1_forward_line'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw'),profile.get('r1_clockwise_yaw'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw_continue'),profile.get('r1_clockwise_yaw_continue'))
+                    self.assertEqual(staged.get('source_r1_gripper_forward'),profile.get('r1_gripper_forward'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
                     self.assertEqual(staged.get('source_orbit_speed_scale'),profile.get('orbit_speed_scale'))
@@ -432,6 +435,10 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('r1_clockwise_yaw_continue'):
                         atlas.write(out/relative,dict(source,source_r1_clockwise_yaw_continue=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_gripper_forward'):
+                        atlas.write(out/relative,dict(source,source_r1_gripper_forward=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('forward_slacken'):

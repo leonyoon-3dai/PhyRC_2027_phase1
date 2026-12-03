@@ -2217,6 +2217,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
     forward_line = source.get('source_r1_forward_line') is True
     clockwise_yaw = source.get('source_r1_clockwise_yaw') is True
     yaw_continue = source.get('source_r1_clockwise_yaw_continue') is True
+    gripper_forward = source.get('source_r1_gripper_forward') is True
     if outward_until_feedback and not outward_view_only:
         raise ValueError('Continuous R1 viewing requires the outward-only motion profile')
     if forward_line and not outward_until_feedback:
@@ -2225,9 +2226,17 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         raise ValueError('R1 clockwise yaw requires the continuous yaw-only profile')
     if yaw_continue and not clockwise_yaw:
         raise ValueError('Continued R1 yaw requires the clockwise yaw-only profile')
-    line_tracking = view.forward_line_start(geometry,obs) if forward_line else None
+    if gripper_forward and (not outward_until_feedback or forward_line or clockwise_yaw or sleeve_side_view):
+        raise ValueError('R1 gripper-forward translation requires its continuous translation-only profile')
+    line_tracking = (view.gripper_forward_start(obs) if gripper_forward else
+                     view.forward_line_start(geometry,obs) if forward_line else None)
     yaw_tracking = view.clockwise_yaw_start(obs) if clockwise_yaw else None
     continuous_purpose = 'yaw' if clockwise_yaw else 'shift'
+    depth_reassessment = yaw_continue or gripper_forward
+    reassessment_phase = view.GRIPPER_FORWARD if gripper_forward else view.CLOCKWISE_YAW
+    motion_fault = ('R1 집게가 가리키는 방향의 직진 또는 열린 집게 간격을 정착 관측에서 확인하지 못했습니다.'
+                    if gripper_forward else
+                    'R1의 시계방향 회전, 회전 중심 또는 열린 집게 간격을 정착 관측에서 확인하지 못했습니다.')
     outward_bounded = outward_view_only and not outward_until_feedback
     side_view_pending = sleeve_side_view
     neutral = np.zeros((2,9),dtype=np.float32)
@@ -2251,13 +2260,17 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report.update(source_r1_forward_line=True,r1_forward_line_tracking=line_tracking)
     if yaw_continue:
         report['source_r1_clockwise_yaw_continue'] = True
+    if gripper_forward:
+        report.update(source_r1_gripper_forward=True,working_phase=view.GRIPPER_FORWARD,
+                      r1_gripper_forward_tracking=line_tracking)
 
     def publish():
         practice.write(folder/'actions.json',actions)
         gates.write_report(folder,report,on_update)
 
     def finish(note):
-        report.update(closure_reason='r1_blue_edge_operator_feedback',operator_plan_feedback=note,
+        reason = 'r1_gripper_forward_operator_feedback' if gripper_forward else 'r1_blue_edge_operator_feedback'
+        report.update(closure_reason=reason,operator_plan_feedback=note,
                       closure_evidence=note['observation'])
         publish()
         return 'operator_feedback'
@@ -2270,8 +2283,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         publish()
         if current_notes := notes():
             return finish(current_notes[-1])
-        if yaw_continue:
-            report.update(closure_reason=f'r1_clockwise_yaw_{cause}',closure_evidence=reason)
+        if depth_reassessment:
+            report.update(closure_reason=f'{reassessment_phase}_{cause}',closure_evidence=reason)
             publish()
             return 'uncertain'
 
@@ -2287,7 +2300,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report['activity'] = ('replanning_on_same_frame' if reassess is not None else
                               'independent_review' if independent else 'model_request')
         publish()
-        suffix = '-yaw-reassess' if reassess is not None else ''
+        suffix = '-reassess' if reassess is not None else ''
         reviewer = practice.make_actor(folder/f'blue-edge-review-{step:06d}{suffix}') if independent else actor
         try:
             return view.observe_blue_tip(folder,reviewer,obs,
@@ -2295,14 +2308,15 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                                          judging=independent,sleeve_side_view=sleeve_side_view,
                                          side_view_pending=side_view_pending,outward_view_only=outward_view_only,
                                          outward_until_feedback=outward_until_feedback,forward_line=forward_line,
-                                         clockwise_yaw=clockwise_yaw,yaw_depth=yaw_continue,reassess=reassess)
+                                         clockwise_yaw=clockwise_yaw,yaw_depth=yaw_continue,
+                                         gripper_forward=gripper_forward,reassess=reassess)
         finally:
             if independent:
                 reviewer.close()
 
     def review_path(*, independent=False):
         nonlocal obs
-        if not yaw_continue:
+        if not depth_reassessment:
             return observe(independent=independent)
         try:
             first = observe(independent=independent)
@@ -2312,7 +2326,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             first = None
             reason = f'Prior review unavailable ({type(exc).__name__}).'
         else:
-            if (view.clockwise_yaw_approved(first) or first['route'] in ('blocked','unsafe')
+            if (view.continuous_motion_approved(first,continuous_purpose) or first['route'] in ('blocked','unsafe')
                     or first.get('support')=='lost' or notes()):
                 return first
             reason = first['evidence']
@@ -2320,10 +2334,10 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         step = sim.observation_step
         current = sim.dispatch('observe',{})
         if sim.observation_step!=step or current['simulation_time_s']!=obs['simulation_time_s']:
-            raise RuntimeError('Stationary R1 yaw reassessment changed the native boundary')
+            raise RuntimeError('Stationary R1 reassessment changed the native boundary')
         obs = current
         retry = dict(step=step,first_review=first,reason=reason)
-        report.setdefault('r1_clockwise_yaw_reassessments',[]).append(retry)
+        report.setdefault(f'{reassessment_phase}_reassessments',[]).append(retry)
         try:
             proof = observe(independent=True,reassess=reason)
         except (ActorError,TimeoutError,TimeoutExpired) as exc:
@@ -2350,19 +2364,20 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             try:
                 directive = review_path()
             except (ActorError,TimeoutError,TimeoutExpired) as exc:
-                subject = 'R1 회전 경로' if yaw_continue else '현재 파란 끝단과 접근 경로'
+                subject = ('R1 집게 방향 직진 경로' if gripper_forward else
+                           'R1 회전 경로' if yaw_continue else '현재 파란 끝단과 접근 경로')
                 return hold(f'{subject} 판독을 완료하지 못했습니다. {exc}',cause='review_unavailable')
             report['actor_calls'] = report.get('actor_calls',0)+1
             report['last_actor_wall_s'] = directive['reviewer_wall_s']
         else:
             directive, pending_outward_review = pending_outward_review, None
         report['r1_blue_edge_plan'] = directive
-        if (outward_until_feedback and not clockwise_yaw and directive['anchor_retained']
+        if (outward_until_feedback and not (clockwise_yaw or gripper_forward) and directive['anchor_retained']
                 and (directive['route']=='clear' or view.outward_overlap_only(directive))):
             directive = dict(directive,purpose='shift')
         if side_view_pending and directive['purpose'] not in ('shift','yaw'):
             return hold(f"왼쪽 소매 끝의 측면 시야를 확보할 안전한 이동을 확인하지 못했습니다. {directive['evidence']}")
-        if yaw_continue and not view.clockwise_yaw_approved(directive):
+        if depth_reassessment and not view.continuous_motion_approved(directive,continuous_purpose):
             cause = 'safety_stop' if directive['route'] in ('blocked','unsafe') or directive.get('support')=='lost' else 'route_unverified'
             return hold(directive['evidence'],cause=cause)
         if clockwise_yaw and directive['purpose']!='yaw':
@@ -2392,7 +2407,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 action,plan = view.blue_tip_action(geometry,obs,directive,scales,count,
                                                    outward_view_only=outward_view_only,
                                                    outward_until_feedback=outward_until_feedback,
-                                                   forward_line=line_tracking,clockwise_yaw=clockwise_yaw)
+                                                   forward_line=line_tracking,clockwise_yaw=clockwise_yaw,
+                                                   gripper_forward=gripper_forward)
             except ValueError as exc:
                 return hold(f"{directive['evidence']} 이동 검증에서 보류했습니다. {exc}")
             if np.any(action[0]) or action[1,8]!=0:
@@ -2418,8 +2434,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             report['autonomous_neutral_transitions'] += gates.SETTLE
             if clockwise_yaw:
                 motion = view.measure_clockwise_yaw(geometry,before,moved,obs,plan,yaw_tracking,continuous=yaw_continue)
-            elif forward_line:
-                motion = view.measure_forward_line(geometry,before,moved,obs,plan,line_tracking)
+            elif forward_line or gripper_forward:
+                motion = view.measure_forward_line(geometry,before,moved,obs,plan,line_tracking,gripper_forward=gripper_forward)
             elif phase in view.PHASES:
                 motion = view.measure(geometry,before,obs,phase,plan)
             else:
@@ -2427,7 +2443,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             r0_drift = float(1000*np.linalg.norm(hem._world_pad(obs,0)-hem._world_pad(before,0)))
             motion['r0_pad_world_drift_mm'] = round(r0_drift,3)
             direction_ok = motion['verified_direction'] and r0_drift < 5. and atlas_skills.closed_grips(obs)==[True,False]
-            if outward_view_only and not clockwise_yaw:
+            if outward_view_only and not (clockwise_yaw or gripper_forward):
                 start_clearance = view._clearance(geometry,before)
                 measured = motion['measured_clearance']
                 separation_increased = all(measured[key]>start_clearance[key] for key in
@@ -2448,7 +2464,7 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 report.setdefault('review_slots',[]).append(slot)
                 item['review_slot'] = slot
                 try:
-                    proof = review_path(independent=True) if direction_ok or not yaw_continue else observe(independent=True)
+                    proof = review_path(independent=True) if direction_ok or not depth_reassessment else observe(independent=True)
                 except (ActorError,TimeoutError,TimeoutExpired) as exc:
                     return hold(f'R1 위치 이동의 정기 판독을 완료하지 못했습니다. {exc}',cause='review_unavailable')
                 item['independent_review'] = report['last_review'] = dict(
@@ -2457,10 +2473,10 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 boundary, next_review = next_review, next_review+AUTONOMOUS_CADENCE
                 report['next_review_step'] = next_review
                 if outward_until_feedback:
-                    if yaw_continue and not direction_ok:
-                        return hold('R1의 시계방향 회전, 회전 중심 또는 열린 집게 간격을 정착 관측에서 확인하지 못했습니다.')
+                    if depth_reassessment and not direction_ok:
+                        return hold(motion_fault)
                     if not direction_ok or not proof['anchor_retained'] or proof['route'] in ('blocked','unsafe'):
-                        cause = ('route_unverified' if yaw_continue and proof['route'] not in ('blocked','unsafe')
+                        cause = ('route_unverified' if depth_reassessment and proof['route'] not in ('blocked','unsafe')
                                  and proof.get('support')!='lost' else 'safety_stop')
                         return hold(proof['evidence'],cause=cause)
                     pending_outward_review = proof
@@ -2470,8 +2486,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
                 publish()
                 break
             if not direction_ok:
-                if clockwise_yaw:
-                    return hold('R1의 시계방향 회전, 회전 중심 또는 열린 집게 간격을 정착 관측에서 확인하지 못했습니다.')
+                if clockwise_yaw or gripper_forward:
+                    return hold(motion_fault)
                 return hold('R1의 안전한 이동 방향이나 열린 집게 상태를 정착 관측에서 확인하지 못했습니다.')
             publish()
             if outward_bounded and (outward_travel >= R1_OUTWARD_VIEW_TRAVEL_MM or outward_pulses >= R1_OUTWARD_VIEW_MAX_PULSES):

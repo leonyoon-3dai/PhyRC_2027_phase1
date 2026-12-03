@@ -69,6 +69,8 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in STRAIGHT_AFTER_LOWER_SOURCES.items()},
     **{target:(profile['donor'],profile['step'],Path(TRACKED_REAR_DONORS[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in TRACKED_REAR_SOURCES.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_CLOCKWISE_YAW_START_RETRY_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in campaign.R1_GRIPPER_FORWARD_SOURCES.items()},
 }
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
@@ -110,6 +112,40 @@ def _descriptor(out, donor_run, step, target_run):
     return path, 'left' if number % 2 else 'right'
 
 
+def verify_r1_yaw_periodic_motion(capture, episode, report, history, step):
+    """Recompute the commanded and measured native yaw through the selected review."""
+    from participant.ops import atlas_r1_left_arm_view as view, atlas_r1_hem_regrasp as hem
+
+    geometry=report['r0_rear_geometry']
+    scales=practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
+    shapes=dict(base_pose_world=(2,7),grasp_pose_base=(2,7),joint_position=(2,13),
+                fingertip_position_base=(2,2,3),gripper_close_command=(2,1))
+    obs=episode['obs']
+    next_obs=episode['next_obs']
+    tracking=view.clockwise_yaw_start(dict(base_pose_world=obs['base_pose_world'][0]))
+    pulses=[pulse for pulse in history if 0<=pulse.get('start_step',-1)<step]
+    if [pulse['start_step'] for pulse in pulses]!=list(range(0,step,4)):
+        raise ValueError('The selected R1 review requires its full settled clockwise pulse history')
+    for pulse in pulses:
+        start=pulse['start_step']
+        end,settled=start+2,start+4
+        before={field:obs[field][start].reshape(shape) for field,shape in shapes.items()}
+        moved={field:next_obs[field][end-1].reshape(shape) for field,shape in shapes.items()}
+        after={field:next_obs[field][settled-1].reshape(shape) for field,shape in shapes.items()}
+        command,plan=view._clockwise_yaw_candidate(geometry,before,2,scales['BASE_ANGULAR_RATE'])
+        plan['motion_phase']=view.CLOCKWISE_YAW
+        motion=view.measure_clockwise_yaw(geometry,before,moved,after,plan,tracking,continuous=True)
+        drift=1000*float(np.linalg.norm(hem._world_pad(after,0)-hem._world_pad(before,0)))
+        motion['r0_pad_world_drift_mm']=round(drift,3)
+        if (pulse.get('phase')!=view.CLOCKWISE_YAW or pulse.get('model')!=SOL_MODEL or pulse.get('effort')!='ultra'
+                or (pulse.get('action_end_step'),pulse.get('settled_step'))!=(end,settled)
+                or pulse.get('decision')!=dict(worker=1,steps=2,**plan)
+                or not np.array_equal(np.asarray(pulse.get('applied_action'),dtype=np.float32),command)
+                or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=(True,False))
+                or pulse.get('measured_motion')!=motion or not motion['verified_direction'] or drift>=5.):
+            raise ValueError('The selected R1 review differs from its native clockwise movement')
+
+
 def _evidence(out, donor_run, step, target_run, lane):
     folder = out / 'atlas-continuations' / donor_run
     capture = folder / 'rollout'
@@ -138,6 +174,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     yaw_after_straight = BASE_YAW_REAR_SOURCES.get(target_run)
     faster_straight_rear = campaign.R0_FASTER_STRAIGHT_REAR_SOURCES.get(target_run)
     tracked_rear = TRACKED_REAR_SOURCES.get(target_run)
+    gripper_forward = campaign.R1_GRIPPER_FORWARD_SOURCES.get(target_run)
     clockwise_after_straight = target_run in campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES
     faster_straight_donor = tracked_rear and donor_run in campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
     donor_speed_scale = TRACKED_REAR_DONORS.get(donor_run,{}).get('straight_rear_speed_scale',1.)
@@ -146,7 +183,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     straight_boundary = forward_slacken or tracked_rear
     fixed_base = FIXED_BASE_HANDOFFS.get(target_run)
     hem_phase = HEM_HANDOFF_PHASES.get(target_run)
-    motion_profile = rear_orbit or fixed_base is not None or hem_phase is not None or descent_boundary or orbit_boundary or straight_boundary
+    motion_profile = (rear_orbit or fixed_base is not None or hem_phase is not None
+                      or descent_boundary or orbit_boundary or straight_boundary or gripper_forward)
     offset = report.get('display_step_offset', 0) if motion_profile else 0
     origin = report.get('lower_review_origin',0) if descent_boundary else 0
     if motion_profile and (not one_anchor or offset != (44 if rear_orbit else 0) or cadence != 40
@@ -167,6 +205,11 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                        or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                        or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or tracked_rear and report.get('source_straight_rear_track_line') is not True
+                            or gripper_forward and (report.get('source_r1_clockwise_yaw_continue') is not True
+                                                    or report.get('source_r1_clockwise_yaw') is not True
+                                                    or report.get('source_guidance_phase')!=campaign.R1_BLUE_EDGE_VIEW_PHASE
+                                                    or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
+                                                    or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
                             or faster_straight_donor and report.get('source_straight_rear_speed_scale')!=donor_speed_scale
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                             or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
@@ -184,7 +227,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     closure = (report.get('status'),report.get('closure_reason'))
     controlled_stop = closure==('stopped_by_window',None) and report.get('reason')=='campaign_drain_requested'
     closed_as_expected = (closure==('operator_feedback','continuous_r0_lower_operator_feedback') if descent_orbit
-                          else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback'))
+                          else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback')
+                          or gripper_forward and closure==('operator_feedback','r1_blue_edge_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
@@ -200,6 +244,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Rear orbit requires the verified first 40-transition descent slot')
     if straight_after_lower and record.get('slot_sha256')!=straight_after_lower['slot_sha256']:
         raise ValueError('Straight rear movement requires the exact native 40-transition descent slot')
+    if gripper_forward and record.get('slot_sha256')!=gripper_forward['slot_sha256']:
+        raise ValueError('R1 gripper-forward movement requires the exact selected yaw review slot')
     changed_motion = orbit_boundary or straight_boundary
     if changed_motion and record.get('slot_sha256')!=changed_motion['slot_sha256']:
         raise ValueError('The changed R0 motion requires the selected native reviewed slot')
@@ -209,6 +255,12 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or feedback.get('observation')!=report.get('closure_evidence')
                 or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))):
             raise ValueError('The continuation requires feedback attached to the exact selected source frame')
+    if gripper_forward and closure[0]=='operator_feedback':
+        feedback=report.get('operator_plan_feedback') or {}
+        if (feedback.get('step')!=step or feedback.get('frame_sha256')!=record['frame_sha256']
+                or feedback.get('observation')!=report.get('closure_evidence')
+                or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))):
+            raise ValueError('R1 gripper-forward continuation requires selection on the exact reviewed frame')
     if fixed_base and record.get('slot_sha256') != fixed_base[0]:
         raise ValueError('Fixed-base motion requires the approved immutable periodic slot')
     if hem_phase and record.get('slot_sha256') != HEM_SLOT_HASHES[donor_run]:
@@ -237,9 +289,17 @@ def _evidence(out, donor_run, step, target_run, lane):
     if (type(start) is not int or type(end) is not int or not 0 <= start < end < step
             or action.get('neutral_steps') != step-end or step != review.get('settled_step')
             or not original_hem_review and (start,end) != review_action_bounds
-            or review.get('source_anchor_lost') is not False or not review.get('evidence')):
+            or not gripper_forward and review.get('source_anchor_lost') is not False or not review.get('evidence')):
         raise ValueError('Periodic slot lacks independent evidence at its exact settled action')
-    if one_anchor:
+    if gripper_forward:
+        from participant.ops import atlas_r1_left_arm_view as view
+
+        if (review.get('review_kind')!=campaign.R1_BLUE_EDGE_VIEW_PHASE or review.get('support')!='anchor_only'
+                or review.get('anchor_retained') is not True or review.get('route')!='clear'
+                or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+                or review.get('review_span')!=[step-cadence,step] or set(review.get('views',[]))!=view.REQUIRED_VIEWS):
+            raise ValueError('The selected yaw slot lacks its independent retained-anchor and clear-route evidence')
+    elif one_anchor:
         applied = np.asarray(action.get('applied_action'), dtype=np.float32)
         phase = 'r0_guide_r1_left_view' if rear_guide else 'r0_crown_continue'
         expected_boundary = (step-3, step-2)
@@ -335,7 +395,9 @@ def _evidence(out, donor_run, step, target_run, lane):
             native_r0 = episode['actions'][start].reshape(2, 9)[0]
             axis = int(np.flatnonzero(native_r0)[0])
             r0_motion = dict(axis=named_actions.CHANNELS[axis], amount=float(native_r0[axis]))
-        if motion_profile and not (descent_boundary or orbit_boundary):
+        if gripper_forward:
+            verify_r1_yaw_periodic_motion(capture,episode,report,history,step)
+        elif motion_profile and not (descent_boundary or orbit_boundary):
             from participant.ops import atlas_neck_dressing as neck
 
             keys = ('base_pose_world','grasp_pose_base')
@@ -430,6 +492,9 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                  or parent.get('source_straight_rear') is not True
                                                  or parent.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                       or tracked_rear and parent.get('source_straight_rear_track_line') is not True
+                      or gripper_forward and (parent.get('source_r1_clockwise_yaw_continue') is not True
+                                              or parent.get('source_r1_clockwise_yaw') is not True
+                                              or parent.get('source_guidance_phase')!=campaign.R1_BLUE_EDGE_VIEW_PHASE)
                       or faster_straight_donor and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                       or hem_phase and parent.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
@@ -438,7 +503,7 @@ def _evidence(out, donor_run, step, target_run, lane):
     for key, default in (('wrist_levels', dict.fromkeys(forearm.SIDES, 0)),
                          ('garment_entry_levels', dict.fromkeys(forearm.SIDES, 0)), ('forearm_positions', forearm.EMPTY)):
         minima[key] = dict(parent.get(key, default))
-        missing_level = 0 if hem_phase else -1
+        missing_level = 0 if hem_phase or gripper_forward else -1
         if any(review.get(key, {}).get(side, missing_level) < level for side, level in minima[key].items()):
             raise ValueError('Periodic review lost an independently verified parent relationship')
     landmarks = parent.get('covered_white_stripes', {})
@@ -467,7 +532,8 @@ def _evidence(out, donor_run, step, target_run, lane):
     if shoulder_view:
         data['source_r0_motion'] = r0_motion
     if motion_profile:
-        phase = tracked_rear['phase'] if tracked_rear else (
+        tracked_profile = tracked_rear or gripper_forward
+        phase = tracked_profile['phase'] if tracked_profile else (
             hem_phase or (campaign.FIXED_BASE_REAR_ARM_PHASE if fixed_base else campaign.REAR_ORBIT_PHASE))
         data.update(r0_autonomous_review=True,display_step_offset=0,source_guidance_phase=phase,
                     source_display_step=step+offset,source_r0_rear_geometry=parent['source_r0_rear_geometry'])
@@ -512,6 +578,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         data['source_orbit_dress_over_head']=True
     if tracked_rear and tracked_rear.get('r1_blue_sleeve_side_view'):
         data['source_r1_blue_sleeve_side_view']=True
+    if gripper_forward:
+        data.update(source_r1_gripper_forward=True,source_r1_outward_view_only=True,source_r1_outward_until_feedback=True)
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':
