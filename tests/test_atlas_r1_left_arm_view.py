@@ -82,6 +82,15 @@ class R1LeftArmViewTests(unittest.TestCase):
             with self.subTest(purpose=purpose),self.assertRaisesRegex(ValueError,'chassis translation only'):
                 view.blue_tip_action(GEOMETRY,current,dict(proof,purpose=purpose),scales,2,
                                      outward_view_only=True)
+        overlap = dict(proof,route='unclear',outward_image_overlap_only=True)
+        resumed, _ = view.blue_tip_action(GEOMETRY,current,overlap,scales,2,outward_view_only=True,
+                                          outward_until_feedback=True)
+        np.testing.assert_array_equal(resumed,action)
+        for rejected, continuous in ((overlap,False),(dict(overlap,route='blocked'),True),
+                                     (dict(overlap,outward_image_overlap_only=False),True)):
+            with self.assertRaisesRegex(ValueError,'clear open-gripper path'):
+                view.blue_tip_action(GEOMETRY,current,rejected,scales,2,outward_view_only=True,
+                                     outward_until_feedback=continuous)
 
     def test_translation_is_clockwise_and_outward_with_only_r1_base_translation(self):
         current = obs()
