@@ -253,6 +253,8 @@ class ApproachRestartTests(unittest.TestCase):
                                   source_straight_rear_axis_reference=atlas.branches.R0_STRAIGHT_REAR_AXIS_REFERENCE)
                 if 'straight_rear_speed_scale' in profile:
                     source['source_straight_rear_speed_scale']=profile['straight_rear_speed_scale']
+                if profile.get('r1_blue_sleeve_side_view'):
+                    source['source_r1_blue_sleeve_side_view']=True
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -296,6 +298,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_straight_rear'),profile.get('straight_rear'))
                     self.assertEqual(staged.get('source_straight_rear_track_line'),profile.get('straight_rear_track_line'))
                     self.assertEqual(staged.get('source_straight_rear_speed_scale'),profile.get('straight_rear_speed_scale'))
+                    self.assertEqual(staged.get('source_r1_blue_sleeve_side_view'),profile.get('r1_blue_sleeve_side_view'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
                     self.assertEqual(staged.get('source_orbit_speed_scale'),profile.get('orbit_speed_scale'))
@@ -362,6 +365,10 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                     if 'straight_rear_speed_scale' in profile:
                         atlas.write(out/relative,dict(source,source_straight_rear_speed_scale=1.0))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_blue_sleeve_side_view'):
+                        atlas.write(out/relative,dict(source,source_r1_blue_sleeve_side_view=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('forward_slacken'):

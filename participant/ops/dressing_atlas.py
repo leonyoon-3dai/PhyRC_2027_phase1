@@ -572,6 +572,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_straight_rear'] = selection['source_straight_rear'] = True
         if guided.get('straight_rear_track_line'):
             child['source_straight_rear_track_line'] = selection['source_straight_rear_track_line'] = True
+        if guided.get('r1_blue_sleeve_side_view'):
+            child['source_r1_blue_sleeve_side_view'] = selection['source_r1_blue_sleeve_side_view'] = True
         if 'straight_rear_speed_scale' in guided:
             child['source_straight_rear_speed_scale'] = selection['source_straight_rear_speed_scale'] = guided['straight_rear_speed_scale']
         if 'source_base_yaw_first_sign' in guided:
@@ -772,9 +774,12 @@ def request_r0_clockwise_after_straight(lane='right'):
                              'Restore the selected straight-rear pose. Keep R1 open and retain the R0 grip. Guide the neckline over the head while moving R0 clockwise toward the wearer rear.')
 
 
-def request_r1_blue_edge_view():
-    request_drained_pair(branches.R1_BLUE_EDGE_VIEW_SOURCES,
-                         'Restore the original reviewed poses. Hold R0 and its grip fixed. Move open R1 to the wearer’s anatomical left to view the upper leftmost blue shirt edge beside the left wrist. Stop there for operator review.')
+def request_r1_blue_edge_view(*, from_yaw_start=False):
+    profiles=branches.R1_BLUE_EDGE_VIEW_YAW_START_SOURCES if from_yaw_start else branches.R1_BLUE_EDGE_VIEW_SOURCES
+    guidance='Restore the original reviewed poses. Hold R0 and its grip fixed. Move open R1 to the wearer’s anatomical left to view the upper leftmost blue shirt edge beside the left wrist. Stop there for operator review.'
+    if from_yaw_start:
+        guidance += ' First adjust the R1 base or camera yaw for a clear side view of the upper outside corner of the left sleeve before changing hand height.'
+    request_drained_pair(profiles,guidance)
 
 
 def request_live_guided_runs(profiles, guidance):
@@ -1244,6 +1249,8 @@ def project_continuation(row):
                     info['plan']='열린 R1을 고정 · R0의 노란 파지를 유지하며 짧게 움직여 왼팔과 R1 패드 사이 확인'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
                     info['plan']='R0 고정 · 열린 R1을 착용자 왼쪽으로 이동 · 왼손목 옆 파란 옷 가장자리 확인'
+                    if row.get('source_r1_blue_sleeve_side_view'):
+                        info['plan']='R0 고정 · 열린 R1의 측면 시야 확보 · 왼쪽 소매 위 바깥 모서리 확인'
                 elif row.get('source_guidance_phase')==branches.FIXED_BASE_REAR_ARM_PHASE:
                     motion='두 베이스를 고정하고 R0 팔로 천을 등 뒤쪽에 유도'
                     info['plan']=f'누적 {offset}전이에서 재개 · {motion}' if offset else motion
@@ -2008,6 +2015,8 @@ def main():
                            help='Stage left Atlas 135 clockwise from the verified Atlas 133 120-transition review slot')
     migration.add_argument('--stage-r1-blue-edge-view', action='store_true',
                            help='Stage Atlas 137/138 to position open R1 for the blue edge beside the wearer’s left wrist')
+    migration.add_argument('--stage-r1-blue-edge-view-from-yaw-start', action='store_true',
+                           help='Stage Atlas 139/140 for the same blue-edge view from the original Atlas 131/132 start poses')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2159,12 +2168,13 @@ def main():
         print('Left Atlas 135 staged from the exact Atlas 133 120-transition review slot.' if lane=='left' else
               'Right Atlas 136 staged from the exact Atlas 134 80-transition review slot.')
         return
-    if args.stage_r1_blue_edge_view:
+    if args.stage_r1_blue_edge_view or args.stage_r1_blue_edge_view_from_yaw_start:
         try:
-            request_r1_blue_edge_view()
+            request_r1_blue_edge_view(from_yaw_start=args.stage_r1_blue_edge_view_from_yaw_start)
         except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
             parser.error(str(exc) or 'The original reviewed blue-edge viewing poses are missing')
-        print('Atlas 137/138 staged from the original reviewed poses at Atlas 133 step 120 and 134 step 80.')
+        print('Atlas 139/140 staged from the original Atlas 131/132 start poses.' if args.stage_r1_blue_edge_view_from_yaw_start else
+              'Atlas 137/138 staged from the original reviewed poses at Atlas 133 step 120 and 134 step 80.')
         return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source

@@ -212,6 +212,16 @@ R1_BLUE_EDGE_VIEW_SOURCES = {
         periodic_source=True,source_display_step=80,
         slot_sha256='24b18feb8773634299185de298c71f0488218714ad11f20dd5859f9cd41e4e58'),
 }
+R1_BLUE_EDGE_VIEW_YAW_START_SOURCES = {
+    'atlas-demo0139-a01': dict(lane='left',previous='atlas-demo0137-a01',donor='atlas-demo0129-a02',step=40,
+        path='atlas-branches/review-slots/atlas-demo0129-a02-step-000040-for-0139-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        periodic_source=True,source_display_step=40,r1_blue_sleeve_side_view=True,
+        slot_sha256='99dffe0b7d6fd309021a5101899b1da73ad716ccdd3c3380e6225f1eb2cf9089'),
+    'atlas-demo0140-a01': dict(lane='right',previous='atlas-demo0138-a01',donor='atlas-demo0130-a02',step=120,
+        path='atlas-branches/review-slots/atlas-demo0130-a02-step-000120-for-0140-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        periodic_source=True,source_display_step=120,r1_blue_sleeve_side_view=True,
+        slot_sha256='3943ada03f9ecd401de61b125eb616647e64e6d25bc8fc17d940333f1e61c812'),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -270,6 +280,7 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R0_FASTER_STRAIGHT_REAR_SOURCES,
     **R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES,
     **R1_BLUE_EDGE_VIEW_SOURCES,
+    **R1_BLUE_EDGE_VIEW_YAW_START_SOURCES,
 }
 
 
@@ -340,6 +351,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_orbit_dress_over_head') is True)!=(profile.get('orbit_dress_over_head') is True)
             or (source.get('source_straight_rear') is True)!=(profile.get('straight_rear') is True)
             or (source.get('source_straight_rear_track_line') is True)!=(profile.get('straight_rear_track_line') is True)
+            or (source.get('source_r1_blue_sleeve_side_view') is True)!=(profile.get('r1_blue_sleeve_side_view') is True)
             or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or source.get('source_straight_rear_speed_scale')!=profile.get('straight_rear_speed_scale')
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)

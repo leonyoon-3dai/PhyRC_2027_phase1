@@ -2209,12 +2209,16 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
 
     geometry = source['source_r0_rear_geometry']
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
+    sleeve_side_view = source.get('source_r1_blue_sleeve_side_view') is True
+    side_view_pending = sleeve_side_view
     neutral = np.zeros((2,9),dtype=np.float32)
     boundary, next_review = 0, AUTONOMOUS_CADENCE
     checked, valid = set(), {}
     report.update(source_guidance_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,working_phase=campaign.R1_BLUE_EDGE_VIEW_PHASE,
                   working_robot=1,r0_rear_geometry=geometry,next_review_step=next_review,
                   autonomous_active_transitions=0,autonomous_neutral_transitions=0)
+    if sleeve_side_view:
+        report['source_r1_blue_sleeve_side_view'] = True
 
     def publish():
         practice.write(folder/'actions.json',actions)
@@ -2250,7 +2254,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         try:
             return view.observe_blue_tip(folder,reviewer,obs,
                                          previous_panel=folder/'frames'/f'{boundary:06d}.jpg' if step>boundary else None,
-                                         judging=independent)
+                                         judging=independent,sleeve_side_view=sleeve_side_view,
+                                         side_view_pending=side_view_pending)
         finally:
             if independent:
                 reviewer.close()
@@ -2268,6 +2273,8 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
         report['r1_blue_edge_plan'] = directive
         report['actor_calls'] = report.get('actor_calls',0)+1
         report['last_actor_wall_s'] = directive['reviewer_wall_s']
+        if side_view_pending and directive['purpose'] not in ('shift','yaw'):
+            return hold(f"왼쪽 소매 끝의 측면 시야를 확보할 안전한 이동을 확인하지 못했습니다. {directive['evidence']}")
         if view.blue_tip_ready(directive,obs):
             try:
                 proof = observe(independent=True)
@@ -2313,6 +2320,9 @@ def _run_r1_blue_edge_view(folder, source, actor, sim, obs, report, actions, on_
             motion['r0_pad_world_drift_mm'] = round(r0_drift,3)
             direction_ok = motion['verified_direction'] and r0_drift < 5. and atlas_skills.closed_grips(obs)==[True,False]
             item['measured_motion'] = report['last_r1_blue_edge_motion'] = motion
+            if side_view_pending and direction_ok and phase in view.PHASES:
+                side_view_pending = False
+                report['r1_blue_sleeve_side_view_motion'] = dict(motion,phase=phase,step=sim.observation_step)
             if sim.observation_step==next_review:
                 report['activity'] = 'saving_review_slot'
                 publish()

@@ -222,11 +222,14 @@ def measure(geometry, before, after, phase, plan):
     return motion
 
 
-def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False):
+def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, sleeve_side_view=False,
+                     side_view_pending=False):
     """Locate the requested tip and find a usable open-pad view without authorizing contact."""
     pixel = dict(type='integer',minimum=0,maximum=255)
+    purposes = (('ready','hold') if judging else ('shift','yaw','hold') if side_view_pending
+                else ('shift','yaw','arm','ready','hold'))
     schema = _object(
-        purpose=_enum('ready','hold') if judging else _enum('shift','yaw','arm','ready','hold'),
+        purpose=_enum(*purposes),
         support=_enum('anchor_only','lost','unclear'), route=_enum('clear','blocked','unsafe','unclear'),
         target=_enum(BLUE_TIP,'unconfirmed'),
         head_target=_object(kind=_enum(BLUE_TIP,'none'),u=pixel,v=pixel,usable=dict(type='boolean')),
@@ -244,14 +247,25 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False):
               'to the wearer and both open pads are clear, with a reachable future grasp from a noncontact '
               'side position. Centering the head image alone does not establish grasp feasibility. '
               'Never attempt a grasp. Give brief Korean camera evidence.')
+    if sleeve_side_view:
+        prompt += (" Identify the upper OUTER corner of the actual anatomical left sleeve, at the protruding "
+                   "outside end of that sleeve nearest the left wrist. Use the sleeve silhouette to distinguish "
+                   "its corner from a blue body-panel edge or the blue fabric by the yellow hem. Do not report "
+                   "the sleeve corner as confirmed if its shape or relation to the left wrist is hidden.")
     if not judging:
         prompt += (' Choose the next short motion if visible clearance permits. shift is a clockwise, slightly '
                    'outward front-left R1 chassis translation with no yaw. It can reveal an occluded target '
                    'when the swept path is clear. yaw aims the still-retracted R1 head at a verified tip '
-                   'outside horizontal pixels 102–154 with the base center fixed. arm adjusts only one R1 axis at fixed base for a clearly '
-                   'visible tip: lift (+ up), arm_extension (+ forward), wrist_yaw or wrist_pitch. For arm '
-                   'specify one axis and sign. For other purposes use axis=none, sign=0. Choose hold when there '
-                   'is no clear next motion or the tip/arm cannot be safely disambiguated.')
+                   'outside horizontal pixels 102–154 with the base center fixed.')
+        if side_view_pending:
+            prompt += (' First obtain an oblique side view with a real R1 chassis shift or a safe yaw sweep. '
+                       'Prefer a short outward shift to reveal the sleeve and wrist relationship when '
+                       'the head is already aimed near its center. Do not raise the gripper for this first step.')
+        else:
+            prompt += (' arm adjusts only one R1 axis at fixed base for a clearly visible tip: lift (+ up), '
+                       'arm_extension (+ forward), wrist_yaw or wrist_pitch. For arm specify one axis and sign.')
+        prompt += (' For other purposes use axis=none, sign=0. Choose hold when there is no clear next motion '
+                   'or the tip/arm cannot be safely disambiguated.')
     began = time.monotonic()
     with TemporaryDirectory(dir=folder) as temporary:
         _, public = gates.prepare_observation(obs,Path(temporary)/'current')

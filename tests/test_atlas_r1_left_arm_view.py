@@ -50,6 +50,22 @@ class R1LeftArmViewTests(unittest.TestCase):
         self.assertFalse(view.blue_tip_ready(dict(proof,purpose='ready',later_grasp_feasible=False),current))
         self.assertFalse(view.blue_tip_ready(dict(proof,purpose='ready',target='unconfirmed'),current))
 
+    def test_sleeve_side_view_requests_chassis_motion_before_arm_alignment(self):
+        actor = Mock()
+        actor.invoke.return_value = dict(decision=directive(view.TRANSLATE,purpose='shift'))
+        cameras = [Path(f'{name}.png') for name in sorted(view.REQUIRED_VIEWS)]
+        with (TemporaryDirectory() as tmp,
+              patch.object(view.gates,'prepare_observation',return_value=({},cameras))):
+            view.observe_blue_tip(Path(tmp),actor,obs(),sleeve_side_view=True,side_view_pending=True)
+            prompt,_,schema = actor.invoke.call_args.args
+            self.assertIn("upper OUTER corner of the actual anatomical left sleeve",prompt)
+            self.assertEqual(schema['properties']['purpose']['enum'],['shift','yaw','hold'])
+            view.observe_blue_tip(Path(tmp),actor,obs())
+            prompt,_,schema = actor.invoke.call_args.args
+            self.assertNotIn('First obtain an oblique side view',prompt)
+            self.assertIn('arm',schema['properties']['purpose']['enum'])
+            self.assertIn('ready',schema['properties']['purpose']['enum'])
+
     def test_translation_is_clockwise_and_outward_with_only_r1_base_translation(self):
         current = obs()
         action,plan = view.allow(GEOMETRY,current,view.TRANSLATE,2,directive(view.TRANSLATE),**RATES)

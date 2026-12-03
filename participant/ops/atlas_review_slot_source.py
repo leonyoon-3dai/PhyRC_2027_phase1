@@ -21,7 +21,8 @@ DESCRIPTOR = re.compile(r'(atlas-demo[0-9]{4,}-a[0-9]{2,})-step-([0-9]{6,})-for-
 STRAIGHT_AFTER_LOWER_SOURCES = campaign.R0_STRAIGHT_REAR_AFTER_LOWER_SOURCES | campaign.R0_STRAIGHT_REAR_RETRY_SOURCES
 BASE_YAW_REAR_SOURCES = campaign.R0_BASE_YAW_REAR_SOURCES | campaign.R0_BASE_YAW_REAR_RETRY_SOURCES
 TRACKED_REAR_SOURCES = (BASE_YAW_REAR_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
-                       | campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES | campaign.R1_BLUE_EDGE_VIEW_SOURCES)
+                       | campaign.R0_CLOCKWISE_AFTER_STRAIGHT_SOURCES | campaign.R1_BLUE_EDGE_VIEW_SOURCES
+                       | campaign.R1_BLUE_EDGE_VIEW_YAW_START_SOURCES)
 TRACKED_REAR_DONORS = campaign.R0_STRAIGHT_REAR_RETRY_SOURCES | campaign.R0_FASTER_STRAIGHT_REAR_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
@@ -509,6 +510,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                     source_orbit_dress_over_head=True)
     if clockwise_after_straight:
         data['source_orbit_dress_over_head']=True
+    if tracked_rear and tracked_rear.get('r1_blue_sleeve_side_view'):
+        data['source_r1_blue_sleeve_side_view']=True
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':
