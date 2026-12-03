@@ -164,6 +164,40 @@ class R1LeftArmViewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'yaw-only'):
             view.blue_tip_action(GEOMETRY,current,dict(proof,purpose='shift'),scales,2,**profile)
 
+    def test_continuous_clockwise_yaw_reports_cumulative_drift_and_checks_single_pulse(self):
+        track = view.clockwise_yaw_start(obs(x=.68,y=-.7))
+        before = obs(x=.686,y=-.7)
+        settled = obs(x=.6863,y=-.7,yaw=179.)
+        measured = view.measure_clockwise_yaw(GEOMETRY,before,settled,settled,{'yaw_sign':-1},track,continuous=True)
+        self.assertTrue(measured['verified_direction'])
+        self.assertAlmostEqual(measured['peak_center_slip_mm'],6.3)
+        self.assertAlmostEqual(measured['r1_pulse_peak_center_slip_mm'],.3)
+        active = obs(x=.6895,y=-.7,yaw=179.5)
+        measured = view.measure_clockwise_yaw(GEOMETRY,before,active,settled,{'yaw_sign':-1},track,continuous=True)
+        self.assertFalse(measured['verified_direction'])
+
+    def test_clockwise_reassessment_gets_only_current_r1_depth_and_public_rgb(self):
+        current = obs()
+        current.update(depth=np.zeros((5,256,256,1),dtype=np.float32).tolist(),
+                       depth_valid=np.zeros((5,256,256,1),dtype=bool).tolist())
+        actor = Mock()
+        actor.invoke.return_value = dict(decision=directive(view.YAW,purpose='yaw'))
+
+        def prepare(_obs,folder):
+            folder.mkdir()
+            return {},[folder/f'{name}.png' for name in sorted(view.REQUIRED_VIEWS)]
+
+        with (TemporaryDirectory() as tmp,patch.object(view.gates,'prepare_observation',side_effect=prepare)):
+            proof = view.observe_blue_tip(Path(tmp),actor,current,previous_panel=Path('previous.jpg'),
+                                          outward_view_only=True,outward_until_feedback=True,
+                                          clockwise_yaw=True,yaw_depth=True,reassess='box depth unclear')
+        prompt,images,_schema = actor.invoke.call_args.args
+        self.assertEqual([image.stem for image in images[-3:]],['previous','robot_1_wrist_depth','robot_1_head_depth'])
+        self.assertIn('Attachment 5 is the previous settled reference.',prompt)
+        self.assertIn('box depth unclear',prompt)
+        self.assertTrue(view.clockwise_yaw_approved(proof))
+        self.assertFalse(view.clockwise_yaw_approved(dict(proof,route='unsafe',outward_image_overlap_only=True)))
+
     def test_yaw_spends_an_image_budget_and_blocks_a_near_fingertip_sweep(self):
         current = obs()
         action,plan = view.allow(GEOMETRY,current,view.YAW,2,directive(view.YAW),**RATES)

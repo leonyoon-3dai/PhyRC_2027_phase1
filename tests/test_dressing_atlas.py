@@ -209,19 +209,40 @@ class ApproachRestartTests(unittest.TestCase):
                 branch_round=(previous_demo-atlas.groups.FIRST_PAIR)//2+1
                 reused='reused_run' in profile
                 periodic=profile.get('periodic_source',False)
+                zero_motion_retry=profile.get('zero_motion_retry',False)
                 same_terminal=not periodic and donor==previous
-                final_step=profile['step'] if same_terminal else 160 if periodic and donor!=previous else max(220,profile['step']+16)
+                final_step=0 if zero_motion_retry else profile['step'] if same_terminal else (
+                    160 if periodic and donor!=previous else max(220,profile['step']+16))
                 source_hash=profile.get('slot_sha256','b'*64)
                 old_slot=dict(saved=True,step=final_step,sha256=source_hash if same_terminal else 'a'*64)
                 row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
                          status='waiting_peer',branch_round=branch_round,
-                         step=final_step,qc=True,terminal_slot=old_slot,r0_autonomous_review=True)
+                         step=final_step,qc=not zero_motion_retry,terminal_slot=old_slot,r0_autonomous_review=True)
                 if profile.get('retry'):
                     row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash,
                                continuation_method='trace_cuff_edge')
                 terminal_path=out/'atlas-continuations'/previous/'terminal-slot.json'
                 terminal_path.parent.mkdir(parents=True)
                 atlas.write(terminal_path,old_slot)
+                if zero_motion_retry:
+                    original=atlas.branches.R1_CONTINUED_CLOCKWISE_YAW_SOURCES[previous]['path']
+                    original_path=out/original
+                    original_path.parent.mkdir(parents=True)
+                    atlas.write(original_path,dict(target_run=previous))
+                    identity=atlas.sha256(original_path)
+                    actions_path=terminal_path.with_name('actions.json')
+                    atlas.write(actions_path,[])
+                    row.update(branch_source=original,source_identity_sha256=identity,
+                               physical_started=True,start_only_observation=False,reason='technical_interruption')
+                    atlas.write(terminal_path.with_name('report.json'),dict(
+                        schema='phyrc-atlas-paired-branch-v1',run_id=previous,branch_lane=lane,activity='closed',
+                        finished_utc=atlas.stamp(),status='error',
+                        error='TypeError: list indices must be integers or slices, not tuple',
+                        physical_started=True,capture_qc=False,acknowledged_steps=0,decision_count=0,
+                        source_r1_clockwise_yaw_continue=True,source_check=dict(anchor_retained=True),
+                        parent_source=original,parent_source_sha256=identity,source_identity_sha256=identity,
+                        source_run=donor,source_step=profile['step'],source_slot_sha256=source_hash,
+                        actions_sha256=atlas.sha256(actions_path)))
                 step=profile['step']
                 source=dict(source_run=donor,source_step=step,slot_observation_step=step,kind='recorded_terminal',
                             source_gate='both_elbows',target_run=target,branch_lane=lane,anchor_robot=0,
@@ -263,6 +284,8 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_r1_forward_line']=True
                 if profile.get('r1_clockwise_yaw'):
                     source['source_r1_clockwise_yaw']=True
+                if profile.get('r1_clockwise_yaw_continue'):
+                    source['source_r1_clockwise_yaw_continue']=True
                 if profile.get('forward_slacken'):
                     source['source_forward_slacken']=True
                 if profile.get('orbit_until_feedback'):
@@ -282,7 +305,7 @@ class ApproachRestartTests(unittest.TestCase):
                                            branch_source=profile['reused_path'],source_identity_sha256='c'*64,
                                            source_run=donor,source_checkpoint_step=step,source_slot_sha256='b'*64))
                 relative=profile['path']
-                (out/relative).parent.mkdir(parents=True)
+                (out/relative).parent.mkdir(parents=True,exist_ok=True)
                 atlas.write(out/relative,source)
                 data=dict(completed=completed)
                 request=dict(after_run=previous,run_id=target,source=relative,r0_crown_lead=True,
@@ -311,6 +334,7 @@ class ApproachRestartTests(unittest.TestCase):
                     self.assertEqual(staged.get('source_r1_outward_until_feedback'),profile.get('r1_outward_until_feedback'))
                     self.assertEqual(staged.get('source_r1_forward_line'),profile.get('r1_forward_line'))
                     self.assertEqual(staged.get('source_r1_clockwise_yaw'),profile.get('r1_clockwise_yaw'))
+                    self.assertEqual(staged.get('source_r1_clockwise_yaw_continue'),profile.get('r1_clockwise_yaw_continue'))
                     self.assertEqual(staged.get('source_forward_slacken'),profile.get('forward_slacken'))
                     self.assertEqual(staged.get('source_orbit_until_feedback'),profile.get('orbit_until_feedback'))
                     self.assertEqual(staged.get('source_orbit_speed_scale'),profile.get('orbit_speed_scale'))
@@ -322,6 +346,13 @@ class ApproachRestartTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError,'original approved start slot'):
                             atlas.stage_independent_lane(data,row,request)
                         completed[0]['source_slot_sha256']=source_hash
+                    if zero_motion_retry:
+                        self.assertEqual(data['operator_branch_sources'][-1]['retry_report_sha256'],
+                                         atlas.sha256(terminal_path.with_name('report.json')))
+                        atlas.write(actions_path,[dict(start_step=0)])
+                        with self.assertRaisesRegex(ValueError,'exact zero-motion startup failure'):
+                            atlas.stage_independent_lane(data,row,request)
+                        atlas.write(actions_path,[])
                     if periodic and donor!=previous:
                         completed[-1]['step']=step-1
                         with self.assertRaisesRegex(ValueError,'verified donor closed before'):
@@ -397,6 +428,10 @@ class ApproachRestartTests(unittest.TestCase):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('r1_clockwise_yaw'):
                         atlas.write(out/relative,dict(source,source_r1_clockwise_yaw=False))
+                        with self.assertRaisesRegex(ValueError,'exact approved source'):
+                            atlas.stage_independent_lane(data,row,request)
+                    if profile.get('r1_clockwise_yaw_continue'):
+                        atlas.write(out/relative,dict(source,source_r1_clockwise_yaw_continue=False))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                     if profile.get('forward_slacken'):

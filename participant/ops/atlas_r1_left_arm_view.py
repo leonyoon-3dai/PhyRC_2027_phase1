@@ -5,9 +5,11 @@ from tempfile import TemporaryDirectory
 import time
 
 import numpy as np
+from PIL import Image
 
 from participant.collection import atlas_skills, named_actions
 from participant.collection.boundary import CONTRACT, validate_action
+from participant.collection.wrist_depth import render_depth
 from participant.ops import atlas_gate_practice as gates
 from participant.ops.atlas_overview_orbit import project_base_motion
 from participant.ops.atlas_r1_hem_regrasp import _clock, _enum, _left_direction, _rotate, _world_pad, operator_context
@@ -231,7 +233,7 @@ def measure(geometry, before, after, phase, plan):
 
 def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, sleeve_side_view=False,
                      side_view_pending=False, outward_view_only=False, outward_until_feedback=False,
-                     forward_line=False, clockwise_yaw=False):
+                     forward_line=False, clockwise_yaw=False, yaw_depth=False, reassess=None):
     """Locate the requested tip and find a usable open-pad view without authorizing contact."""
     pixel = dict(type='integer',minimum=0,maximum=255)
     purposes = (('yaw','hold') if clockwise_yaw else ('shift','hold') if outward_until_feedback
@@ -273,6 +275,18 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
                   'Choose yaw for that overlap-only case even if route stays unclear. Continue without a '
                   'camera bearing target or a routine operator hold. Keep arm_axis=none and sign=0. '
                   'Give concise Korean evidence from all four cameras.')
+        if yaw_depth:
+            prompt += (' Two labeled current R1 depth images match their RGB frames pixel for pixel. Compare '
+                       'the pad and suspected box edge in the SAME camera. Depth is optical-axis metres: '
+                       'white near 0.03 m, black at 1.20 m, orange valid farther than 1.20 m, '
+                       'magenta invalid and cyan below 0.03 m. Judge separation using depth as well as '
+                       'the overview. Each ~0.7 degree pulse settles and is checked before the next. '
+                       'A distant box and near pad can share a line of sight. If the '
+                       'same-camera depth and sweep show clear separation, choose yaw. The data do '
+                       'not establish clearance on missing or occluded surfaces.')
+        if reassess is not None:
+            prompt += (' Independently reassess the stationary boundary from the current RGB and depth. '
+                       f'Address the prior unresolved assessment: {reassess}')
     elif outward_view_only:
         direction = ('straight along a line parallel to the wearer facing front'
                      if forward_line else 'in the same slightly outward, clockwise/front-left direction')
@@ -324,12 +338,23 @@ def observe_blue_tip(folder, actor, obs, *, previous_panel=None, judging=False, 
                    'or the tip/arm cannot be safely disambiguated.')
     began = time.monotonic()
     with TemporaryDirectory(dir=folder) as temporary:
-        _, public = gates.prepare_observation(obs,Path(temporary)/'current')
+        current = Path(temporary)/'current'
+        _, public = gates.prepare_observation(obs,current)
         images = [image for image in public if image.stem in REQUIRED_VIEWS]
         prompt += ' Current image order: '+', '.join(image.stem for image in images)+'.'
         if previous_panel is not None:
             images.append(Path(previous_panel))
-            prompt += ' Last image is the previous settled reference.'
+            prompt += f' Attachment {len(images)} is the previous settled reference.'
+        if yaw_depth:
+            metric_depth = np.asarray(obs['depth'],dtype=np.float32)
+            valid_depth = np.asarray(obs['depth_valid'],dtype=bool)
+            for camera in ('robot_1_wrist','robot_1_head'):
+                index = CONTRACT['competition_access']['allowed_cameras'].index(camera)
+                depth = render_depth(metric_depth[index,:,:,0],valid_depth[index,:,:,0])
+                path = current/f'{camera}_depth.png'
+                Image.fromarray(depth).save(path)
+                images.append(path)
+                prompt += f' Attachment {len(images)} is the current {camera} depth.'
         result = actor.invoke(prompt,images,schema)
     directive = dict(result['decision'])
     grounded = set(directive['views'])==REQUIRED_VIEWS and bool(directive['evidence'].strip())
@@ -352,6 +377,11 @@ def blue_tip_ready(directive, obs):
 
 def outward_overlap_only(directive):
     return directive['route']=='unclear' and directive.get('outward_image_overlap_only') is True
+
+
+def clockwise_yaw_approved(directive):
+    return (directive['purpose']=='yaw' and directive['anchor_retained']
+            and (directive['route']=='clear' or outward_overlap_only(directive)))
 
 
 def forward_line_start(geometry, obs):
@@ -446,7 +476,7 @@ def _clockwise_yaw_candidate(geometry, obs, steps, angular_rate):
                                               predicted_clearance={key:round(value,4) for key,value in margins.items()})
 
 
-def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking):
+def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, continuous=False):
     motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,side.YAW,plan)
     origin = np.asarray(tracking['origin_world_xy'])
     offsets = [1000*float(np.linalg.norm(np.asarray(obs['base_pose_world']).reshape(2,7)[1,:2]-origin))
@@ -454,11 +484,18 @@ def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking):
     peak = max(tracking['peak_center_slip_mm'],*offsets)
     tracking.update(clockwise_deg=round(tracking['clockwise_deg']-motion['r1_yaw_deg'],4),
                     center_slip_mm=round(offsets[-1],3),peak_center_slip_mm=round(peak,3))
+    center_ok = peak<=CLOCKWISE_YAW_CENTER_LIMIT_MM
+    if continuous:
+        start = np.asarray(before['base_pose_world']).reshape(2,7)[1,:2]
+        active = np.asarray(moved['base_pose_world']).reshape(2,7)[1,:2]
+        pulse_peak = max(1000*float(np.linalg.norm(active-start)),motion['r1_base_translation_mm'])
+        motion['r1_pulse_peak_center_slip_mm'] = round(pulse_peak,3)
+        center_ok = pulse_peak<3.
     margins = _clearance(geometry,after)
     return dict(motion,clockwise_deg=tracking['clockwise_deg'],center_slip_mm=tracking['center_slip_mm'],
                 peak_center_slip_mm=tracking['peak_center_slip_mm'],
                 measured_clearance={key:round(value,4) for key,value in margins.items()},
-                verified_direction=motion['verified_direction'] and peak<=CLOCKWISE_YAW_CENTER_LIMIT_MM
+                verified_direction=motion['verified_direction'] and center_ok
                 and _clear(margins) and _clear(_clearance(geometry,moved)))
 
 

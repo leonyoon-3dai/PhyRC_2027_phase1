@@ -19,7 +19,8 @@ from participant.ops.atlas_branch_campaign import (AUTONOMOUS_GUIDANCE_STARTS, R
                                                    R0_ORBIT_UNTIL_FEEDBACK_SOURCES,
                                                    R0_REAR_ORBIT_RUN, R0_REAR_ORBIT_SOURCE, R0_RESUMED_ORBIT_SOURCES,
                                                    R1_BLUE_EDGE_VIEW_PHASE, R1_CLOCKWISE_YAW_SOURCES,
-                                                   R1_CONTINUED_OUTWARD_VIEW_SOURCES,
+                                                   R1_CLOCKWISE_YAW_START_RETRY_SOURCES,
+                                                   R1_CONTINUED_CLOCKWISE_YAW_SOURCES, R1_CONTINUED_OUTWARD_VIEW_SOURCES,
                                                    R1_FORWARD_LINE_SOURCES,
                                                    R1_OUTWARD_UNTIL_FEEDBACK_SOURCES, R1_OUTWARD_VIEW_SOURCES,
                                                    REAR_ORBIT_PHASE)
@@ -249,7 +250,8 @@ FINAL_HANDOFFS = {
                                | R0_FASTER_ORBIT_PAIR | {R0_FORWARD_SLACKEN_RUN:R0_FORWARD_SLACKEN_SOURCE}
                                | R0_ORBIT_UNTIL_FEEDBACK_SOURCES | R1_OUTWARD_VIEW_SOURCES
                                | R1_CONTINUED_OUTWARD_VIEW_SOURCES | R1_OUTWARD_UNTIL_FEEDBACK_SOURCES
-                               | R1_FORWARD_LINE_SOURCES | R1_CLOCKWISE_YAW_SOURCES).items()
+                               | R1_FORWARD_LINE_SOURCES | R1_CLOCKWISE_YAW_SOURCES
+                               | R1_CONTINUED_CLOCKWISE_YAW_SOURCES | R1_CLOCKWISE_YAW_START_RETRY_SOURCES).items()
     },
 }
 PENDING_RETREAT_TARGETS = frozenset(('atlas-demo0075-a01','atlas-demo0076-a01'))
@@ -1204,7 +1206,8 @@ def pending_r1_outward_view_boundary(report, actions, episode):
     until_feedback=any(profile['donor']==run for profile in R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.values())
     forward_line=any(profile['donor']==run for profile in R1_FORWARD_LINE_SOURCES.values())
     clockwise_yaw=any(profile['donor']==run for profile in R1_CLOCKWISE_YAW_SOURCES.values())
-    continuous_source=forward_line or clockwise_yaw
+    yaw_continuation=any(profile['donor']==run for profile in R1_CONTINUED_CLOCKWISE_YAW_SOURCES.values())
+    continuous_source=forward_line or clockwise_yaw or yaw_continuation
     forward_donor=report.get('source_r1_forward_line') is True
     direct_note=continuous_source and ('step' in feedback or 'frame_sha256' in feedback)
     if continued and not continuous_source:
@@ -1256,7 +1259,8 @@ def pending_r1_outward_view_boundary(report, actions, episode):
     if forward_donor:
         origin={field:episode['obs/'+field][0].reshape(shape) for field,shape in shapes.items()}
         tracking=view.forward_line_start(geometry,origin)
-    motion_phase=view.FORWARD_LINE if forward_donor else view.TRANSLATE
+    yaw_tracking=view.clockwise_yaw_start(dict(base_pose_world=episode['obs/base_pose_world'][0])) if yaw_continuation else None
+    motion_phase=view.CLOCKWISE_YAW if yaw_continuation else view.FORWARD_LINE if forward_donor else view.TRANSLATE
     outward_travel=0.
     initial_plan=report.get('r1_blue_edge_plan') or {}
     for item in pulses:
@@ -1264,21 +1268,27 @@ def pending_r1_outward_view_boundary(report, actions, episode):
         end,settled=start+2,start+4
         before={field:episode['obs/'+field][start].reshape(shape) for field,shape in shapes.items()}
         after={field:episode['next_obs/'+field][settled-1].reshape(shape) for field,shape in shapes.items()}
-        if continued:
+        if yaw_continuation:
+            command,plan=view._clockwise_yaw_candidate(geometry,before,2,scales['BASE_ANGULAR_RATE'])
+            plan['motion_phase']=motion_phase
+        elif continued:
             command,plan=view.blue_tip_action(geometry,before,initial_plan,scales,2,outward_view_only=True,
                                               outward_until_feedback=continuous_source,forward_line=tracking)
         else:
             command,plan=view.motion_candidate(geometry,before,view.TRANSLATE,2,linear_rate=scales['BASE_LINEAR_RATE'],
                                                angular_rate=scales['BASE_ANGULAR_RATE'],translation_speed=.11)
             plan['motion_phase']=view.TRANSLATE
-        if forward_donor:
+        if yaw_continuation or forward_donor:
             moved={field:episode['next_obs/'+field][end-1].reshape(shape) for field,shape in shapes.items()}
+        if yaw_continuation:
+            motion=view.measure_clockwise_yaw(geometry,before,moved,after,plan,yaw_tracking)
+        elif forward_donor:
             motion=view.measure_forward_line(geometry,before,moved,after,plan,tracking)
         else:
             motion=view.measure(geometry,before,after,motion_phase,plan)
         drift=1000*float(np.linalg.norm(hem._world_pad(after,0)-hem._world_pad(before,0)))
         motion['r0_pad_world_drift_mm']=round(drift,3)
-        if continued:
+        if continued and not yaw_continuation:
             start_clearance=view._clearance(geometry,before)
             separation_increased=all(motion['measured_clearance'][key]>start_clearance[key] for key in
                                      ('grasp_wearer_m','fingertip_wearer_m','fingertip_r0_m'))
@@ -1286,16 +1296,23 @@ def pending_r1_outward_view_boundary(report, actions, episode):
             if not separation_increased or motion['radial_change_mm']<=0.:
                 raise ValueError('The native shifted pose did not increase clearance')
             outward_travel+=motion['r1_base_translation_mm']
+        final_yaw_cap=(yaw_continuation and settled==step
+                       and motion['peak_center_slip_mm']>view.CLOCKWISE_YAW_CENTER_LIMIT_MM
+                       and motion['r1_yaw_deg']<-.05 and motion['r1_base_translation_mm']<3.
+                       and motion['radial_change_mm']>=-1. and max(motion['r0_base_drift_mm'],motion['r0_pad_drift_mm'])<5.
+                       and view._clear(view._clearance(geometry,moved)) and view._clear(view._clearance(geometry,after)))
         if (item.get('phase')!=motion_phase or (item.get('action_end_step'),item.get('settled_step'))!=(end,settled)
                 or item.get('model')!=SOL_MODEL or item.get('effort')!='ultra'
                 or item.get('decision')!=dict(worker=1,steps=2,**plan)
                 or not np.array_equal(np.asarray(item.get('applied_action'),dtype=np.float32),command)
                 or not matches_native_settle(episode,item,start,end,settled,expected_grips=(True,False))
-                or item.get('measured_motion')!=motion or not motion['verified_direction'] or drift>=5.):
+                or item.get('measured_motion')!=motion or not (motion['verified_direction'] or final_yaw_cap) or drift>=5.):
             raise ValueError('The held endpoint differs from its native outward R1-only movement')
-    if continued and (report.get('r1_outward_view_pulses')!=len(pulses)
-                      or report.get('r1_outward_view_travel_mm')!=round(outward_travel,3)):
+    if continued and not yaw_continuation and (report.get('r1_outward_view_pulses')!=len(pulses)
+                                                or report.get('r1_outward_view_travel_mm')!=round(outward_travel,3)):
         raise ValueError('The held endpoint differs from its recorded outward travel')
+    if yaw_continuation and yaw_tracking!=report.get('r1_clockwise_yaw_tracking'):
+        raise ValueError('The held endpoint differs from its recorded clockwise yaw and center displacement')
     if forward_donor and (tracking!=report.get('r1_forward_line_tracking') or tracking.get('within_line') is not True):
         raise ValueError('The held endpoint differs from its recorded R1 forward line tracking')
     if pulses[-1]['measured_motion']!=report.get('last_r1_blue_edge_motion'):
@@ -1307,8 +1324,10 @@ def pending_r1_outward_view_boundary(report, actions, episode):
         metadata['source_r1_outward_until_feedback']=True
     if forward_line:
         metadata['source_r1_forward_line']=True
-    if clockwise_yaw:
+    if clockwise_yaw or yaw_continuation:
         metadata['source_r1_clockwise_yaw']=True
+    if yaw_continuation:
+        metadata['source_r1_clockwise_yaw_continue']=True
     return metadata
 
 
@@ -1443,7 +1462,10 @@ def _continuity_evidence(out,run,*,selection=None):
     continued_outward_view=(R1_CONTINUED_OUTWARD_VIEW_SOURCES.get(final_target)
                             or R1_OUTWARD_UNTIL_FEEDBACK_SOURCES.get(final_target)
                             or R1_FORWARD_LINE_SOURCES.get(final_target)
-                            or R1_CLOCKWISE_YAW_SOURCES.get(final_target))
+                            or R1_CLOCKWISE_YAW_SOURCES.get(final_target)
+                            or R1_CONTINUED_CLOCKWISE_YAW_SOURCES.get(final_target)
+                            or R1_CLOCKWISE_YAW_START_RETRY_SOURCES.get(final_target))
+    yaw_continuation=final_target in R1_CONTINUED_CLOCKWISE_YAW_SOURCES or final_target in R1_CLOCKWISE_YAW_START_RETRY_SOURCES
     continuous_outward_parent=final_target in R1_FORWARD_LINE_SOURCES or final_target in R1_CLOCKWISE_YAW_SOURCES
     outward_view=R1_OUTWARD_VIEW_SOURCES.get(final_target) or continued_outward_view
     outward_parent_flag='source_r1_outward_view_only' if continued_outward_view else 'source_r1_blue_sleeve_side_view'
@@ -1482,7 +1504,9 @@ def _continuity_evidence(out,run,*,selection=None):
     elif orbit_after_forward:
         pending_check,phase,worker,profile=pending_orbit_after_forward_boundary,'r0_forward_slacken',0,'r0_approach_and_lower'
     elif outward_view:
-        pending_check,phase,worker,profile=pending_r1_outward_view_boundary,R1_BLUE_EDGE_VIEW_PHASE,1,'r0_approach_and_lower'
+        pending_check,phase,worker,profile=(pending_r1_outward_view_boundary,
+                                           'r1_clockwise_yaw' if yaw_continuation else R1_BLUE_EDGE_VIEW_PHASE,
+                                           1,'r0_approach_and_lower')
     elif hem_lower:
         pending_check,phase,worker,profile=pending_hem_lower_boundary,None,1,'r0_approach_and_lower'
     selected_terminal=selected_plateau or selected_stop or selected_timeout or selected_final
@@ -1710,7 +1734,12 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get(outward_parent_flag) is not True
             or continuous_outward_parent and (base.get('source_r1_outward_until_feedback') is not True
                                                 or report.get('source_r1_outward_until_feedback') is not True)
-            or base.get('source_guidance_phase')!=phase or report.get('source_guidance_phase')!=phase
+            or base.get('source_guidance_phase')!=R1_BLUE_EDGE_VIEW_PHASE
+            or report.get('source_guidance_phase')!=R1_BLUE_EDGE_VIEW_PHASE
+            or yaw_continuation and (base.get('source_r1_clockwise_yaw') is not True
+                                      or report.get('source_r1_clockwise_yaw') is not True
+                                      or base.get('source_r1_outward_until_feedback') is not True
+                                      or report.get('source_r1_outward_until_feedback') is not True)
             or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
             or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL

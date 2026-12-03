@@ -268,6 +268,23 @@ R1_CLOCKWISE_YAW_SOURCES = {
         source_display_step=240,r1_outward_view_only=True,r1_outward_until_feedback=True,r1_clockwise_yaw=True,
         slot_sha256='9aad1718d98209b400bc553ae14cc322fee356b5e85273ae9247f85b3a2f6432'),
 }
+R1_CONTINUED_CLOCKWISE_YAW_SOURCES = {
+    'atlas-demo0150-a01': dict(lane='right',previous='atlas-demo0148-a01',donor='atlas-demo0148-a01',step=80,
+        path='atlas-branches/continuity/atlas-demo0148-a01-for-0150-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        source_display_step=80,r1_outward_view_only=True,r1_outward_until_feedback=True,r1_clockwise_yaw=True,
+        r1_clockwise_yaw_continue=True,
+        slot_sha256='ccf40c05414333475efed015076bbb682eb17a4403913f3d5ae5df1d2528a0f8'),
+    'atlas-demo0151-a01': dict(lane='left',previous='atlas-demo0149-a01',donor='atlas-demo0149-a01',step=40,
+        path='atlas-branches/continuity/atlas-demo0149-a01-for-0151-a01.json',phase=R1_BLUE_EDGE_VIEW_PHASE,
+        source_display_step=40,r1_outward_view_only=True,r1_outward_until_feedback=True,r1_clockwise_yaw=True,
+        r1_clockwise_yaw_continue=True,
+        slot_sha256='6b37eb10c235d67fb39852b146964e4d846102151723d342dceb65551b219a47'),
+}
+R1_CLOCKWISE_YAW_START_RETRY_SOURCES = {
+    target.removesuffix('-a01')+'-a02': dict(profile,previous=target,retry=True,zero_motion_retry=True,
+        path=profile['path'].removesuffix('-a01.json')+'-a02.json')
+    for target,profile in R1_CONTINUED_CLOCKWISE_YAW_SOURCES.items()
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
@@ -332,6 +349,8 @@ AUTONOMOUS_GUIDANCE_STARTS = {
     **R1_OUTWARD_UNTIL_FEEDBACK_SOURCES,
     **R1_FORWARD_LINE_SOURCES,
     **R1_CLOCKWISE_YAW_SOURCES,
+    **R1_CONTINUED_CLOCKWISE_YAW_SOURCES,
+    **R1_CLOCKWISE_YAW_START_RETRY_SOURCES,
 }
 
 
@@ -407,6 +426,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_outward_until_feedback') is True)!=(profile.get('r1_outward_until_feedback') is True)
             or (source.get('source_r1_forward_line') is True)!=(profile.get('r1_forward_line') is True)
             or (source.get('source_r1_clockwise_yaw') is True)!=(profile.get('r1_clockwise_yaw') is True)
+            or (source.get('source_r1_clockwise_yaw_continue') is True)!=(profile.get('r1_clockwise_yaw_continue') is True)
             or profile.get('straight_rear_track_line') and source.get('source_straight_rear_axis_reference')!=R0_STRAIGHT_REAR_AXIS_REFERENCE
             or source.get('source_straight_rear_speed_scale')!=profile.get('straight_rear_speed_scale')
             or (source.get('source_forward_slacken') is True)!=(profile.get('forward_slacken') is True)
