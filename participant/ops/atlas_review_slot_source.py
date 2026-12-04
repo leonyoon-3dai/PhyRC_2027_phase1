@@ -490,7 +490,8 @@ def _verify_native_withdrawal_motion(capture, episode, report, history, total, m
                 or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=motion.EXPECTED_GRIPS)
                 or measured!=pulse.get('measured_motion')):
             raise ValueError('The withdrawal differs from its archived native pulses')
-    if measured!=report.get(f'last_{phase}_motion') or tracking!=report.get(f'{phase}_tracking'):
+    if (measured != report.get(f'last_{phase}_motion')
+            or not matching_projected_plan(tracking, report.get(f'{phase}_tracking'))):
         raise ValueError('The withdrawal terminal differs from its native motion history')
 
 
