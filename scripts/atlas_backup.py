@@ -105,7 +105,7 @@ CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:0
                                r'0211-a01-for-0215-a01|0212-a01-for-0216-a01|'
                                r'0211-a01-for-0217-a01|0212-a01-for-0218-a01|'
                                r'0235-a02-for-0237-a01|0238-a02-for-0240-a01|'
-                               r'0237-a01-for-0239-a01|0240-a01-for-0242-a01|0261-a01-for-026[35]-a01|0265-a01-for-0267-a01|0268-a01-for-0270-a01|0267-a01-for-0269-a01|0270-a01-for-0272-a01|0269-a01-for-0271-a01|0272-a01-for-0274-a01|0274-a01-for-0276-a01|0271-a01-for-0273-a01|0276-a01-for-0278-a01|'
+                               r'0237-a01-for-0239-a01|0240-a01-for-0242-a01|0261-a01-for-026[35]-a01|0265-a01-for-0267-a01|0268-a01-for-0270-a01|0267-a01-for-0269-a01|0270-a01-for-0272-a01|0269-a01-for-0271-a01|0272-a01-for-0274-a01|0274-a01-for-0276-a01|0271-a01-for-0273-a01|0276-a01-for-0278-a01|0273-a01-for-0275-a01|'
                                r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
 PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
