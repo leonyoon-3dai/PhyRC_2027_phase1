@@ -1590,6 +1590,24 @@ POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0290-a01'] = dict(
     slot_sha256='30ff9b09205c97155e3076a5a4c4d7655ceda21c8e2e1d45776b98310490f8a4',
 )
 
+POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0289-a02'] = dict(
+    POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0289-a01'],
+    previous='atlas-demo0289-a01', retry=True, restore_recheck=True, allow_restore_translation_drift=True,
+    path='atlas-branches/continuity/atlas-demo0287-a01-for-0289-a02.json',
+    previous_terminal_step=0,
+    previous_terminal_sha256='3709f60641c9d3bee1c999ae50f78b8f18a7f45e119c37576ebf3dfc1813dd3e',
+)
+
+POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0292-a01'] = dict(
+    lane='right', previous='atlas-demo0290-a01', donor='atlas-demo0290-a01', step=120,
+    path='atlas-branches/continuity/atlas-demo0290-a01-for-0292-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=120, periodic_source=True,
+    r1_vertical_yellow_grasp=True, r1_forward_operator=True, r1_forward_with_grips=True,
+    post_close_translation_steps=0,
+    operator_note_id='280404cd122f2cc053966f52fa00d8fa8613591fb4fae55a06eac5085f959540',
+    slot_sha256='0ad21dea4eb1d1625ef5de1f6f42f4d565d5d148df3bb83cd02eba042b34c237',
+)
+
 AUTONOMOUS_GUIDANCE_STARTS = {
     **POST_CLOSE_TRANSLATION_SOURCES,
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
@@ -1867,6 +1885,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_forward_without_review_holds') is True)
                 != (profile.get('r1_forward_without_review_holds') is True)
             or (source.get('source_r1_raise_with_grips') is True)!=(profile.get('r1_raise_with_grips') is True)
+            or (source.get('source_r1_forward_with_grips') is True)!=(profile.get('r1_forward_with_grips') is True)
             or (source.get('allow_restore_translation_drift') is True)
                 != (profile.get('allow_restore_translation_drift') is True)
             or (source.get('source_r0_back_r1_forward') is True)!=(profile.get('r0_back_r1_forward') is True)

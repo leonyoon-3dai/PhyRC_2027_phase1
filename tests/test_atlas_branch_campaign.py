@@ -35,6 +35,7 @@ class BranchRoundTest(unittest.TestCase):
                               source_r1_forward_and_lower=profile.get('r1_forward_and_lower'),
                               source_r1_forward_without_review_holds=profile.get('r1_forward_without_review_holds'),
                               source_r1_raise_with_grips=profile.get('r1_raise_with_grips'),
+                              source_r1_forward_with_grips=profile.get('r1_forward_with_grips'),
                               allow_restore_translation_drift=profile.get('allow_restore_translation_drift'),
                               source_r0_keep_both_grips=profile.get('r0_keep_both_grips'),
                               source_r0_backward_lower=profile.get("r0_backward_lower"),
