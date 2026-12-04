@@ -424,7 +424,12 @@ def restore(state, requested):
         names = [name for name in read(MANIFEST)['files'] if not name.startswith('source/')]
         if any(not backup.safe(name) for name in names):
             raise ValueError('Unexpected snapshot member')
-        snapshot_download(repo_id=REPO,repo_type='dataset',revision=state['revision'],allow_patterns=names,max_workers=6)
+        # The sealed manifest contains only output and run data outside source/.
+        # Use its directory prefixes to avoid matching each Hub path against every manifest entry.
+        prefixes = {name.split('/', 1)[0] for name in names}
+        patterns = ['output/*', 'runs/*'] if prefixes <= {'output', 'runs'} else names
+        snapshot_download(repo_id=REPO,repo_type='dataset',revision=state['revision'],
+                          allow_patterns=patterns,max_workers=32)
         backup.WORK.mkdir(mode=0o700,parents=True,exist_ok=True)
         with (backup.WORK/'lock').open('a') as handle, reuse_evidence_hashes():
             fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)

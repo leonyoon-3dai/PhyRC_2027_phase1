@@ -1,8 +1,8 @@
 # Codex 실행 인계
 
-최신 수집 기록은 PhyRC Dressing Atlas입니다. 12월 3일 좌측 179번은 40전이 저장점을 사용자 지정 자세로 보존했고 실제 실행은 64전이에서 종료했습니다. 우측 182번은 정확히 40전이에서 종료했습니다. 두 종료본 모두 캡처 QC를 통과했습니다. G4는 71–78번이며 G5는 79번부터입니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45와 당시 실행 지시는 PhyRC Dressing Pilot 45에 해당합니다. [12월 3일 마감](docs/active/20261203-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-server.ko.md) · [관제실](docs/active/atlas-observatory.ko.md)
+최신 수집 기록은 PhyRC Dressing Atlas입니다. 12월 4일 좌측 263번은 48전이, 우측 266번은 256전이에서 종료했고 두 종료본 모두 캡처 QC를 통과했습니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45는 PhyRC Dressing Pilot 45에 해당합니다. [12월 4일 마감](docs/active/20261204-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-recovery-20261204.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
-새 Brev 서버에서 이 저장소 주소만 전달받으면 최신 마감 기록과 클린 서버 절차를 먼저 읽는다. 이력이 없는 호스트는 저장소 루트에서 `python3 participant/ops/atlas_clean_server.py restore --data-only`와 `python3 participant/ops/atlas_clean_server.py verify`로 자료를 확인하고, 기존 수집 호스트는 수집 상태부터 확인한다. 개인 계정 인증이 필요할 때만 사용자에게 안내한다. 12월 3일 수집은 마감됐고 다음 시연 계획은 비워 뒀다. 복원과 검증 후 사용자가 출발점과 동작을 입력할 때까지 대기한다. [마감 기록](docs/active/20261203-atlas-review.ko.md) · [클린 서버 절차](docs/active/atlas-server.ko.md#12월-3일-마감-복원) · [정착·재사용 증거와 승격 기준](docs/active/20261130-atlas-review.ko.md#다음-수집의-스킬하네스-점검)
+새 Brev 서버에서는 12월 4일 고정 SHA에서 복원하고 증거를 검증합니다. 다음 재현 계획은 좌측 265번과 우측 268번이며 시작 자세는 각각 261번의 392전이 종료 슬롯과 264번의 160전이 저장 슬롯입니다. 사용자 실행 승인 후 복원 도구의 `resume`으로 저장된 두 계획을 시작합니다. 이미 복원된 호스트에서는 서비스와 원장 상태를 확인하고 실행 중인 시연을 중복 시작하지 않습니다.
 
 클린 서버 복원·재개 시 조작과 독립 영상 판독은 두 레인 모두 GPT‑6.2 Sol Ultra(`gpt-6.2-sol`, `ultra`)를 적용하고, 현재 시연 원장에서 두 역할의 모델과 추론 강도를 각각 확인한다. 복원·로그인·재개 진입점은 Hugging Face CLI를 사용자 명령 경로에 자동으로 준비한다. 일반 터미널에서 `hf auth login --help`로 확인하고, 인증이 필요하면 `hf auth login`을 사용한다. [클린 서버 기본 설정](docs/active/atlas-server.ko.md#사용자가-재개를-요청했을-때)
 
@@ -14,9 +14,9 @@
 
 | 지금 할 일 | 읽을 파일 |
 |---|---|
-| 가장 최근 종료 전이와 사용자 지정 보존 자세 | [12월 3일 Atlas 마감과 서버 인계](docs/active/20261203-atlas-review.ko.md) |
+| 가장 최근 종료 전이와 사용자 지정 보존 자세 | [12월 4일 Atlas 마감과 복구](docs/active/20261204-atlas-review.ko.md) |
 | 시연 33·34 동시 실행, 브라우저 주소 전달, 성능 점검 | [동시 실행 기록](docs/active/20261127-demo33-34-plan.ko.md) |
-| 복원 확인과 수집 대기 조건 | [12월 3일 인계](docs/active/20261203-atlas-review.ko.md) · [새 서버 준비](docs/active/atlas-server.ko.md#12월-3일-마감-복원) |
+| 복원 확인과 수집 대기 조건 | [12월 4일 인계](docs/active/20261204-atlas-review.ko.md) · [새 서버 준비](docs/active/atlas-recovery-20261204.md) |
 | Pilot 37–45 종료 결과와 당시 다음 시연 | [시연 37–45 결과](docs/gallery/README.md#시연-분석) · [당시 다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |
 | 움직임·의미 라벨·득점 판정 선택 | [실험 계획](docs/active/experiment.md) |
 | 클립 게시, HOLD, 웹 피드백, QC·데이터 내보내기 | [수집 절차](docs/active/collection.md) |
