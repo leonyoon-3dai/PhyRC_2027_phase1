@@ -72,11 +72,11 @@ def descriptor(target):
     keep_both = profile.get('r0_keep_both_grips') is True
     r1_held = any(profile.get(flag) is True for flag in
                   ('r1_forward_without_review_holds', 'r1_raise_with_grips', 'r1_forward_with_grips'))
-    if keep_both:
+    if keep_both or r1_held:
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
 
         grasp_step = report.get('r1_counterclockwise_operator_capture_step')
-        if parent.get('source_r1_forward_with_grips') is True:
+        if parent['reference_pose']['gripper_close_command'] == [[True], [True]]:
             grasp_slot = out / Path(parent['slot_path']).relative_to('/output')
         else:
             if (report.get('r1_counterclockwise_operator_capture_verified') is not True
@@ -85,10 +85,6 @@ def descriptor(target):
             grasp_key = f'review-{grasp_step:06d}'
             grasp_slot = folder / 'rollout/checkpoints' / grasp_key / f'slot_{grasp_key}.npz'
         verify_r1_holding_attachments(slot, grasp_slot, [256, 256])
-    elif r1_held:
-        from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
-
-        verify_r1_holding_attachments(slot, out / Path(parent['slot_path']).relative_to('/output'), [256, 256])
     else:
         _verify_released_r1_slot(slot, out / Path(parent['slot_path']).relative_to('/output'))
     rollout = folder / 'rollout'
