@@ -1494,6 +1494,11 @@ def restore(revision, *, keep_checkout_source=False):
             raise ValueError(f'Invalid snapshot member {name}')
         if keep_checkout_source and name.startswith('source/'):
             continue
+        if name.startswith('output/') and not name.endswith(('/capture.tar.gz', '.zip')):
+            destination = ROOT / name
+            if (destination.resolve() == destination.absolute() and destination.is_file()
+                    and destination.stat().st_size == row['bytes'] and digest(destination) == row['sha256']):
+                continue
         src = download(name, revision)
         if src.stat().st_size != row['bytes'] or digest(src) != row['sha256']:
             raise ValueError(f'Checksum mismatch {name}')
