@@ -6,6 +6,13 @@ from participant.ops import atlas_overview_orbit as orbit
 
 
 class OverviewOrbitTests(unittest.TestCase):
+    def test_rear_alignment_plan_accepts_only_roundoff_in_unit_vectors(self):
+        fresh = {'tangent_world_xy': [0.9468730389237333, -0.32160759966041597]}
+        sealed = {'tangent_world_xy': [0.9468730389237332, -0.3216075996604159]}
+        self.assertTrue(orbit.matching_projected_plan(fresh, sealed))
+        self.assertFalse(orbit.matching_projected_plan(fresh, {'tangent_world_xy': [0.94, -0.32]}))
+        self.assertFalse(orbit.matching_projected_plan(fresh, {'tangent_world_xy': [0.9468730389237332]}))
+
     def test_projected_plan_allows_only_roundoff_in_derived_scalars(self):
         plan = dict(worker=1, radial_projection=0.1579820099099177, motion_world_xy=[0.06, 0.0])
         self.assertTrue(orbit.matching_projected_plan(plan, dict(plan, radial_projection=0.15798200990991768)))
