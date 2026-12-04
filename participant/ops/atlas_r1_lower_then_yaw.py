@@ -24,6 +24,7 @@ COUNTERCLOCKWISE_YAW = f'{COUNTERCLOCKWISE_PHASE}_yaw'
 GRASP_LOWER = 'r1_grasp_lower'
 GRASP_LOWER_FORWARD = 'r1_grasp_lower_forward'
 GRASP_LOWER_STAGES = (GRASP_LOWER, GRASP_LOWER_FORWARD)
+FORWARD_AND_LOWER = 'r1_forward_and_lower'
 GRASPED = [True,True]
 FORWARD_SPEED = .10
 LOWER_DISTANCE_M = .005
@@ -36,7 +37,7 @@ def candidate(obs, scales, stage):
     if stage == COUNTERCLOCKWISE_CLOSE:
         action[1,8] = 1.
         plan = dict(purpose='close_r1_at_current_pose')
-    elif stage in (LOWER, FORWARD_LOWER, *GRASP_LOWER_STAGES):
+    elif stage in (LOWER, FORWARD_LOWER, FORWARD_AND_LOWER, *GRASP_LOWER_STAGES):
         rate = scales['LIFT_RATE']
         lowering = min(LOWER_DISTANCE_M,float(_fixed_targets(obs)[1,0]))
         if not 0.<rate<=2. or lowering<.0005:
@@ -60,7 +61,7 @@ def candidate(obs, scales, stage):
         plan = dict(purpose='advance_r1_base',nominal_forward_mm=round(1000*FORWARD_SPEED*rate*duration,3))
     else:
         raise ValueError(f'Unexpected R1 lower-then-yaw stage: {stage}')
-    if stage == GRASP_LOWER_FORWARD:
+    if stage in (GRASP_LOWER_FORWARD, FORWARD_AND_LOWER):
         rate = scales['BASE_LINEAR_RATE']
         if not 0. < rate <= 1.:
             raise ValueError('R1 베이스의 전진 제어 속도를 확인하지 못했습니다.')
@@ -134,6 +135,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     grasp_lower_forward = grasp_then_lower and source.get('source_r1_grasp_lower_forward') is True
     operator_only = forward or counterclockwise
     lower_first = forward and source.get(f'source_{FORWARD_PHASE}_lower') is True
+    combined = forward and source.get('source_r1_forward_and_lower') is True
     lower_only = lower_first and source.get(f'source_{FORWARD_PHASE}_lower_only') is True
     slot_path = practice.OUT/Path(source['slot_path']).relative_to('/output')
     original,counts,retained = native_attachments(slot_path)
@@ -147,7 +149,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                     lower_mm=0.)
     if forward:
         phase = FORWARD_PHASE
-        stage = FORWARD_LOWER if lower_first else FORWARD
+        stage = FORWARD_AND_LOWER if combined else FORWARD_LOWER if lower_first else FORWARD
         tracking.update(axis_world_xy=_r1_heading(obs).tolist(),forward_mm=0.,cross_mm=0.)
         motion_fields = 'lower_mm','forward_mm','cross_mm'
     elif counterclockwise:
@@ -162,7 +164,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         phase, stage = PHASE, LOWER
         tracking['clockwise_deg'] = 0.
         motion_fields = 'lower_mm','clockwise_deg'
-    lift_target = None if stage in (LOWER,FORWARD_LOWER) else float(fixed_targets[1,0])
+    lift_target = None if stage in (LOWER,FORWARD_LOWER,FORWARD_AND_LOWER) else float(fixed_targets[1,0])
     neutral = np.zeros((2,9),dtype=np.float32)
     checked,notes_by_frame = set(),{}
     report.update(working_phase=stage,working_robot=1,next_review_step=CADENCE,
@@ -214,7 +216,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                 or not np.allclose(current[1,1:],fixed_arm,rtol=0.,atol=1.e-5)
                 or (lift_target is not None and abs(current[1,0]-lift_target)>1.e-5)):
             return finish('native_fixed_target_changed','유지해야 하는 팔 또는 그리퍼 목표가 바뀌었습니다.')
-        if (lower_only or stage in GRASP_LOWER_STAGES) and current[1, 0] < .0005:
+        if (lower_only or combined or stage in GRASP_LOWER_STAGES) and current[1, 0] < .0005:
             return finish('lift_limit', 'R1 리프트가 하한에 도달했습니다.', status='completed')
         try:
             action,plan = candidate(obs,scales,stage)

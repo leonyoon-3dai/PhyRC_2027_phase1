@@ -66,7 +66,18 @@ def descriptor(target):
          approval.get('frame_sha256')) != (profile['operator_note_id'], donor, 'suffix', step, frame_hash)
             or datetime.fromisoformat(approval['created_at']) <= datetime.fromisoformat(report['finished_utc'])):
         raise ValueError('Translation approval must identify the exact post-close terminal frame')
-    _verify_released_r1_slot(slot, out / Path(parent['slot_path']).relative_to('/output'))
+    keep_both = profile.get('r0_keep_both_grips') is True
+    if keep_both:
+        from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+        grasp_step = report.get('r1_counterclockwise_operator_capture_step')
+        if report.get('r1_counterclockwise_operator_capture_verified') is not True or not (0 < grasp_step < step):
+            raise ValueError('The selected boundary requires a previously verified R1 grasp')
+        grasp_key = f'review-{grasp_step:06d}'
+        grasp_slot = folder / 'rollout/checkpoints' / grasp_key / f'slot_{grasp_key}.npz'
+        verify_r1_holding_attachments(slot, grasp_slot, [256, 256])
+    else:
+        _verify_released_r1_slot(slot, out / Path(parent['slot_path']).relative_to('/output'))
     rollout = folder / 'rollout'
     evidence = capture_evidence(rollout, total)
     with h5py.File(rollout / 'policy.hdf5', 'r') as capture:
@@ -75,8 +86,8 @@ def descriptor(target):
         if len(episode['actions']) != total or float(obs['simulation_time_s'][step - 1, 0]) != clock:
             raise ValueError('The native capture and checkpoint clocks differ')
         pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
-    if pose['gripper_close_command'] != [[True], [False]]:
-        raise ValueError('The translation requires the original R0 textile hold and open R1')
+    if pose['gripper_close_command'] != [[True], [keep_both]]:
+        raise ValueError('The translation requires the original gripper commands at the selected boundary')
     retry = {}
     if profile.get('pre_physics_retry'):
         original_path = out / profile['retry_original_path']
@@ -100,7 +111,9 @@ def descriptor(target):
         **({'source_r1_forward_operator_lower': True, 'source_r1_forward_operator_lower_only': True}
            if profile.get('r1_forward_operator_lower_only') else {}),
         **({'source_r1_grasp_lower_forward': True} if profile.get('r1_grasp_lower_forward') else {}),
+        **({'source_r1_forward_and_lower': True} if profile.get('r1_forward_and_lower') else {}),
         **({'allow_restore_translation_drift': True} if profile.get('allow_restore_translation_drift') else {}),
+        **({'source_r0_backward_lower': True, 'source_r0_keep_both_grips': True} if keep_both else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,
         **({'source_r0_lower_only': True} if profile.get('r0_lower_only') else {}),
         source_post_close_translation_steps=profile['post_close_translation_steps'],

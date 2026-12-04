@@ -72,7 +72,7 @@ def candidate(obs, tracking, scales, step, *, lift_enabled=True):
     return validate_action(action, STEPS), plan
 
 
-def lower_candidate(obs, tracking, scales, *, backward=True):
+def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False):
     lift_rate = scales['LIFT_RATE']
     linear_rate = scales['BASE_LINEAR_RATE'] if backward else 0.
     lift_target = float(_fixed_targets(obs)[0, 0])
@@ -84,12 +84,13 @@ def lower_candidate(obs, tracking, scales, *, backward=True):
     action = np.zeros((2, 9),dtype=np.float32)
     action[0, 3] = -lower / (lift_rate * duration_s)
     plan = dict(purpose=LOWER_PHASE if backward else LOWER_ONLY_PHASE,
-                worker=0, steps=STEPS, expected_grips=EXPECTED_GRIPS.copy(),
+                worker=0, steps=STEPS, expected_grips=[True, keep_both],
                 nominal_lower_mm=1000. * lower, lift_at_limit=lower == 0.)
     if backward:
-        action[0, 0] = -LOCAL_BACK_SPEED
+        speed = LOCAL_SLOW_FORWARD_SPEED if keep_both else LOCAL_BACK_SPEED
+        action[0, 0] = -speed
         plan.update(backward_world_xy=tracking['backward_world_xy'],
-                    nominal_backward_mm=round(1000. * LOCAL_BACK_SPEED * linear_rate * duration_s, 3))
+                    nominal_backward_mm=round(1000. * speed * linear_rate * duration_s, 3))
     return validate_action(action, STEPS), plan
 
 
@@ -139,9 +140,17 @@ def measure(before, after, tracking):
 
 def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     slot_path = practice.OUT / Path(source['slot_path']).relative_to('/output')
-    original, counts, retained = native_attachments(slot_path)
-    if atlas_skills.closed_grips(obs) != EXPECTED_GRIPS or not retained:
-        raise ValueError('R0 withdrawal and lift require its original cloth grip and an open, detached R1')
+    keep_both = source.get('source_r0_keep_both_grips') is True
+    expected_grips = [True, keep_both]
+    if keep_both:
+        from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+        verify_r1_holding_attachments(slot_path, slot_path, [256, 256])
+        counts, retained = [256, 256], True
+    else:
+        original, counts, retained = native_attachments(slot_path)
+    if atlas_skills.closed_grips(obs) != expected_grips or not retained:
+        raise ValueError('The R0 motion requires its original cloth attachments and gripper commands')
 
     withdraw_only = source.get('source_r0_withdraw_only') is True
     backward_lower = source.get('source_r0_backward_lower') is True
@@ -175,7 +184,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     targets = np.asarray(tracking['fixed_targets'])
     scales = practice.read(folder / 'rollout/run_metadata.json')['public_interface']['action_scales']
     tracking_key, motion_key, counts_key = f'{phase}_tracking', f'last_{phase}_motion', f'{phase}_native_latch_counts'
-    retained_key = f'{phase}_r0_retained_r1_released'
+    retained_key = f'{phase}_both_grips_retained' if keep_both else f'{phase}_r0_retained_r1_released'
     report.update(working_phase=phase, working_robot=0, next_review_step=CADENCE,
                   r0_rear_geometry=source['source_r0_rear_geometry'],
                   autonomous_active_transitions=0, autonomous_neutral_transitions=0)
@@ -219,8 +228,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         if repeat_steps is not None and step >= repeat_steps:
             return finish('repeat_boundary_reached', f'원본과 같은 {repeat_steps}전이에서 R0 팔 하강을 마쳤습니다.',
                           status='completed')
-        if atlas_skills.closed_grips(obs) != EXPECTED_GRIPS:
-            return finish('native_grip_changed', 'R0 파지 또는 R1 그리퍼 열림 상태가 바뀌었습니다.')
+        if atlas_skills.closed_grips(obs) != expected_grips:
+            return finish('native_grip_changed', '기존 그리퍼 상태가 바뀌었습니다.')
         current = _fixed_targets(obs)
         if (not np.allclose(current[0, fixed_r0], targets[0, fixed_r0], rtol=0., atol=1.e-5)
                 or not np.allclose(current[1], targets[1], rtol=0., atol=1.e-5)):
@@ -228,12 +237,12 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                         'R0의 팔 길이·손목 또는 R1의 관절 목표가 바뀌었습니다.')
             return finish('native_fixed_target_changed', evidence)
 
-        if lower_only and tracking['lift_at_limit']:
+        if (lower_only or keep_both) and tracking['lift_at_limit']:
             return finish('lift_limit', 'R0 리프트의 하한에 도달해 정착 자세에서 하강을 마쳤습니다.', status='completed')
         if local_translation or lowering:
             try:
                 action, plan = (local_base_candidate(tracking, scales, backward=local_backward) if local_translation else
-                                lower_candidate(obs, tracking, scales, backward=backward_lower))
+                                lower_candidate(obs, tracking, scales, backward=backward_lower, keep_both=keep_both))
             except ValueError as error:
                 return finish('native_command_unavailable', str(error))
         else:
@@ -289,9 +298,18 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             item['review_slot'] = slot
             report.setdefault('review_slots', []).append(slot)
             key = f'review-{step:06d}'
-            current, counts, retained = native_attachments(folder / 'rollout/checkpoints' / key / f'slot_{key}.npz')
+            saved_slot = folder / 'rollout/checkpoints' / key / f'slot_{key}.npz'
+            if keep_both:
+                try:
+                    verify_r1_holding_attachments(saved_slot, slot_path, counts)
+                except ValueError as exc:
+                    return finish('native_grip_changed', str(exc))
+                retained = True
+            else:
+                current, counts, retained = native_attachments(saved_slot)
+                retained = bool(retained and np.array_equal(current, original))
             item['native_latch_counts'] = report[counts_key] = counts
-            item[retained_key] = report[retained_key] = bool(retained and np.array_equal(current, original))
+            item[retained_key] = report[retained_key] = retained
             report['next_review_step'] += CADENCE
             if not report[retained_key]:
                 return finish('native_grip_changed', '정착 저장점에서 R0의 기존 천 파지와 R1의 분리를 확인하지 못했습니다.')
