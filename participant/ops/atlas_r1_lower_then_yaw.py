@@ -182,7 +182,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     while True:
         practice.check_window()
         step = sim.observation_step
-        if step == source.get('source_post_close_translation_steps'):
+        limit = source.get('source_post_close_translation_steps')
+        if limit and step >= limit:
             return finish('requested_distance_check',
                           '승인된 직선 이동의 첫 40전이에서 정착해 다음 지시를 기다립니다.', status='completed')
         if outcome := feedback():

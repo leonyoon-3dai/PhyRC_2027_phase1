@@ -34,3 +34,20 @@ NVIDIA L40에서 Isaac Sim 6.0.1 공식 스모크 테스트를 통과했습니�
 보존된 NPZ·HDF5·수령증의 SHA-256, 제어 명령, 원본 프레임과 전이 경계는 정확 일치를 요구합니다. 서버마다 다시 계산하는 방향 벡터와 재구성의 회전각 진단값에는 절대 오차 `1e-12`만 허용합니다. 227번과 230번의 방향 벡터, 234번의 재구성 회전각, 265·268번의 조상 실행이 참조하는 R0 베이스 방향 비교를 이 기준으로 검증합니다. 회귀 테스트는 원본과 다른 방향·해시·자세를 거부하는 조건도 확인합니다.
 
 마감 리비전에서 다음 시연을 시작하기 전에 새 호스트에서 복원 후 `verify`를 실행합니다. 데이터 다운로드가 완료돼도 원본과 저장 자세의 계보 검증이 끝날 때까지 채집은 대기합니다.
+
+## 복원 후 재현과 후속 이동
+
+고정 백업에서 QC 캡처 252건(새 환경 28건, 체크포인트 이어하기 224건), 종료 슬롯 254개, HDF5 524개의 SHA-256을 확인했습니다. 백업 기준 게시 대상은 종료 기록 270건과 GIF 252개였습니다. 12월 4일 원본 종료 기록은 위 집계와 고정 리비전에 남아 있습니다.
+
+| 레인 | 실행 | 결과 | 검증 |
+|---|---|---|---|
+| 좌측 | 265번 · 261번 392전이에서 재현 | 48전이 완료 | 263번과 HDF5 행동 배열이 정확히 일치. 종료 시 두 베이스 위치 차이의 최댓값 0.344 mm |
+| 우측 | 268번 · 264번 160전이에서 재현 | 256전이 완료 | 266번과 HDF5 행동 배열이 정확히 일치. 종료 시 두 베이스 위치 차이의 최댓값 0.276 mm |
+| 좌측 | 267번 · 265번 종료 자세에서 R1 직진 | 40전이 · R1 정면 59.378 mm · 횡방향 편차 1.370 mm | R1 전진·후진 채널에만 양의 명령 |
+| 우측 | 270번 · 268번 종료 자세에서 R0 후진 | 40전이 · R0 후진 43.892 mm | R0 전진·후진 채널에만 음의 명령 |
+
+네 시연 모두 캡처 QC를 통과했고 종료 슬롯을 저장했습니다. 추가 이동은 각 차체의 정면 기준으로 수행했으며 첫 40전이에서 정착했습니다. [265번 GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0265-a01) · [268번 GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0268-a01) · [267번 GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0267-a01) · [270번 GIF](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0270-a01)
+
+복원 후 끝난 네 시연의 캡처와 종료 슬롯은 기존 비공개 우선 백업에 개별 복원용으로 저장했습니다. [265번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0265-a01) · [268번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0268-a01) · [267번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0267-a01) · [270번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0270-a01)
+
+사용자가 요청한 연속 이동은 267번 종료점의 좌측 269번과 270번 종료점의 우측 272번에서 수행합니다. 각각 R1 직진과 R0 후진을 유지합니다. 정기 슬롯은 계속 저장하며, 슬롯 저장이나 영상 판독만으로 실행을 마감하지 않습니다.
