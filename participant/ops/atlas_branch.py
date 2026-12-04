@@ -1202,7 +1202,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                      view_left,view_right,wearer_right,face_wearer,held_extension,held_lift,gripper_axis_forward,
                      release_retract_face and not release_resume_open,clockwise_rear_held,shared_forward,
                      r0_back_r1_forward,r1_release_r0_back,rear_r1_motion,
-                     r0_backward_lower and source.get('source_r0_keep_both_grips') is True,
+                     (r0_backward_lower or r0_lower_only) and source.get('source_r0_keep_both_grips') is True,
                      r1_forward_operator and (source.get('source_r1_forward_without_review_holds') is True
                                              or source.get('source_r1_raise_with_grips') is True
                                              or source.get('source_r1_forward_with_grips') is True)))

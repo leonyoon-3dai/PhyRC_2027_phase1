@@ -128,7 +128,8 @@ def descriptor(target):
         **({'source_r1_raise_with_grips': True} if profile.get('r1_raise_with_grips') else {}),
         **({'source_r1_forward_with_grips': True} if profile.get('r1_forward_with_grips') else {}),
         **({'allow_restore_translation_drift': True} if profile.get('allow_restore_translation_drift') else {}),
-        **({'source_r0_backward_lower': True, 'source_r0_keep_both_grips': True} if keep_both else {}),
+        **({'source_r0_keep_both_grips': True} if keep_both else {}),
+        **({'source_r0_backward_lower': True} if profile.get('r0_backward_lower') else {}),
         **({'source_r0_lower_r1_forward': True} if profile.get('r0_lower_r1_forward') else {}),
         **({'source_r0_back_r1_forward': True} if profile.get('r0_back_r1_forward') else {}),
         **({'source_r0_backward_lower_without_review_holds': True}
