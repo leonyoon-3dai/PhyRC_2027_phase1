@@ -2,7 +2,11 @@
 
 Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 주고 **“Atlas 클린 서버 복원과 검증을 진행하고, 시연은 내 재개 요청을 기다려 주세요”**라고 요청할 수 있습니다. 아래 진입점은 현재 Git checkout의 수집 코드와 비공개 Hugging Face 데이터셋의 고정 revision을 조합합니다. 복원한 두 레인에는 시작 보류 표시가 생깁니다. [GitHub 저장소](https://github.com/leonyoon-3dai/PhyRC_2027_phase1) · [비공개 HF 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
 
-## 12월 4일 최종 백업 복원
+## 12월 5일 종료 백업 복원
+
+최신 종료점은 좌측 `atlas-demo0295-a01`의 52전이와 우측 `atlas-demo0304-a01`의 102전이입니다. [12월 5일 인계](atlas-recovery-20261205.md)의 고정 리비전 `4cc11d71f9b7f620b69dab765408ac619ede08c5`에서 복원합니다.
+
+## 12월 4일 마감 복원
 
 [복구 절차](atlas-recovery-20261204.md)의 고정 리비전 `0bd22b99f5d2b5543ece5a0e036dcaf753a8eeaf`를 사용합니다. 약 100 GB의 아카이브 다운로드 캐시, 풀어 놓은 데이터와 GPU 런타임을 위한 공간을 확보합니다. 복원이 끝나면 `verify`에서 종료 원장, 캡처와 이어하기, 좌우 재현 계획을 확인합니다. 갤러리 및 라이브 연결 설정은 [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결)을 따릅니다. [12월 4일 마감 기록](20261204-atlas-review.ko.md)
 
