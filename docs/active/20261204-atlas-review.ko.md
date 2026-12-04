@@ -14,3 +14,17 @@
 - [12월 4일 최종 리비전](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/0bd22b99f5d2b5543ece5a0e036dcaf753a8eeaf)에는 매니페스트 항목 35,826개와 약 100 GB의 자료가 있습니다. `main`의 10:59 KST 기록과 우선 백업 브랜치는 이전 단계의 증거입니다.
 - [수집 원장](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/blob/0bd22b99f5d2b5543ece5a0e036dcaf753a8eeaf/output/atlas/campaign.json)은 종료·재시도 상태의 기준입니다. [다음 세션 인계](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/blob/0bd22b99f5d2b5543ece5a0e036dcaf753a8eeaf/output/atlas/next-session.json)는 위 두 재현의 시작 자세와 승인된 동작을 기록합니다.
 - [클린 서버 복원](atlas-recovery-20261204.md)에서 고정 SHA를 사용합니다. [비공개 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/)에서 라이브 상태를, [종료 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)에서 검증 영상과 시도별 종료 기록을 확인합니다.
+
+## 원장 집계와 중복 처리
+
+| 기준 | 12월 3일 누적 | 12월 4일 추가 | 12월 4일 누적 |
+|---|---:|---:|---:|
+| 종료 실행 ID | 214 | 88 | 302 |
+| 캡처 QC 통과 | 176 | 76 | 252 |
+| 원장 기록 전이 합계 | 19,344 | 13,966 | 33,310 |
+
+12월 4일에 추가된 88건은 모두 기존 체크포인트에서 시작했습니다. 종료 이유는 운영자 피드백 59건, 판정 보류 15건, 기술 중단 5건, 검증 실패 4건, 완료 3건, 계획 종료 2건입니다. GIF와 정지 화면은 실행 ID와 콘텐츠 해시로 묶고, 같은 시연 번호의 여러 시도는 한 카드에 표시합니다. 원장의 여러 리비전에 포함된 동일 실행은 한 번 집계합니다.
+
+## 복구 서버 점검
+
+NVIDIA L40에서 Isaac Sim 6.0.1 공식 스모크 테스트를 통과했습니다. 37개 제어 프레임에서 두 로봇의 관절 이동과 집게 열기·닫기를 확인했습니다. 체크포인트 저장 후 다시 불러왔을 때 최대 위치 오차는 0 m였습니다. 263번과 266번의 복구 영상은 고정 백업의 프레임을 SHA-256으로 검증한 뒤 각각 49·257프레임으로 재생성했습니다. 관제실 갤러리의 두 GIF와 미리보기 게시를 확인했습니다.

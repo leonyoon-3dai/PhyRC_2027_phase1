@@ -1,25 +1,15 @@
 # 관제실
 
+[실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/) · [12월 4일 마감과 복구](20261204-atlas-review.ko.md)
 
-[12월 4일 마감과 복구](20261204-atlas-review.ko.md) · [비공개 관제실 최신 마감](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/closeout-20261204.html)
-**12월 3일 15:55 KST에 수집을 마감했습니다.** 좌측 179번은 40전이 저장 자세를 보존했고 실제 실행은 64전이에서 종료했습니다. 우측 182번은 40전이에서 종료했습니다. 새 서버에서는 복원과 검증을 마친 뒤 사용자가 다음 계획을 입력할 때까지 대기합니다. [12월 3일 마감과 서버 인계](20261203-atlas-review.ko.md)
-
-**12월 2일 20:45 KST에 수집을 마감했습니다.** 107번 240전이와 108번 212전이의 종료 슬롯을 저장했고 모두 전수 QC를 통과했습니다. R0는 노란 주름을 유지했고 R1은 열린 채로 마감했습니다. 클린 서버에서는 종료 상태를 복원한 뒤 시작점과 방법에 대한 운영자 결정을 기다립니다. [12월 2일 저녁 마감과 12월 3일 인계](20261202-atlas-review.ko.md#12월-2일-저녁-마감과-12월-3일-인계) · [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
-
-15:58의 1차 마감에서는 105·106번을 각각 160전이에 저장했습니다. [1차 마감 화면](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/closeout-20261202.html) · [105번 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0105-a01) · [106번 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0106-a01)
-
-12월 1일 15:54 KST에 두 시연이 마감됐습니다. 왼쪽 47번은 62전이, 오른쪽 48번은 74전이의 종료 슬롯을 저장했습니다. 새 서버에서는 49번이 47번의 62전이, 50번이 48번의 74전이에서 복원 대기합니다. [12/1 마감 기록](20261201-atlas-review.ko.md) · [47번 종료 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0047-a03) · [48번 종료 영상](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/#atlas-demo0048-a02)
-
-[![11/30 실험 내용 정리](../assets/atlas-1130-review.svg)](20261130-atlas-review.ko.md)
-
-**11월 30일 15:48 KST에 자동 수집을 마감했습니다.** 23개 시연을 검증했고 최고 점수는 픽업 5/50입니다. 왼쪽 21번과 오른쪽 24번은 운영자 요청으로 종료했습니다.
+이전 마감과 당시 재개 계획은 날짜별 기록에서 확인합니다. [12월 3일](20261203-atlas-review.ko.md) · [12월 2일](20261202-atlas-review.ko.md) · [12월 1일](20261201-atlas-review.ko.md) · [11월 30일](20261130-atlas-review.ko.md)
 
 | 하려는 일 | 열기 |
 | --- | --- |
 | GPU 서버가 꺼진 뒤 시연 다시 보기 | [종료 시연 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/) · 소유자 ChatGPT 계정으로 열고 카드를 누르면 0스텝부터 끝까지 5분할 GIF가 재생됩니다. |
 | 인터넷 없이 전체 영상 보기 | [11/30 오프라인 갤러리 ZIP](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/resolve/gallery-2026-11-30/exports/2026-11-30/atlas-offline-gallery.zip?download=true) · 인터넷이 연결돼 있을 때 권한이 있는 Hugging Face 계정으로 받습니다. 전체 압축을 풀고 `index.html`에서 시연을 선택하세요. 475 MiB, 23개 시연, 4,193프레임입니다. |
 | 손목 접근 이후 막힌 장면과 다음 후보 리뷰 | [실험 결과 · 스킬 재사용 · 다음 시험](20261130-atlas-review.ko.md#재사용한-동작과-다음-시험) · 정착 영상, 소매 항목 점수, 다른 시드에서의 재현 여부를 함께 봅니다. |
-| 클린 서버에서 이어가기 | [클린 서버 복원과 재개](atlas-server.ko.md) · 새 Brev 서버의 Codex에 저장소 주소를 전달하면 최신 코드와 비공개 HF 마감 원장을 준비합니다. 새 수집은 리뷰 뒤 재개 요청 시 시작합니다. |
+| 클린 서버에서 이어가기 | [클린 서버 복원과 재개](atlas-recovery-20261204.md) · 새 Brev 서버의 Codex에 저장소 주소를 전달하면 최신 코드와 비공개 HF 마감 원장을 준비합니다. 새 수집은 리뷰 뒤 재개 요청 시 시작합니다. |
 | 수집 중 좌우 영상과 성능 보기 | [실시간 관제실](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/) · [휴대폰 접속 안내](#휴대폰-접속-안내) · [한국어 수집 계획](atlas-rapid-review.ko.md) |
 
 라이브 카드에서 **이 장면 관측**을 누르면 화면에 나오던 실행 ID·원본/재생/신규 전이와 다섯 카메라 사진을 고정합니다. 관측한 손을 지정하고 보이는 점을 저장하세요. 종료 갤러리의 **프레임 열기 · 관측**에서는 원하는 전이를 선택할 수 있습니다. 저장 확인 번호는 사진의 SHA-256과 연결됩니다.
@@ -30,9 +20,9 @@
 
 ## 그룹별 시연 찾기
 
-G4는 상체 착의로 전환한 71–78번이며, G5는 R0가 목둘레를 유도한 79번부터입니다. 12월 2일 마감까지 G5는 108번을 기록했습니다. [G4 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G4) · [G5 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G5) · [12/2 그룹별 기록](20261202-atlas-review.ko.md#오늘-바뀐-전략과-결과)
+G4는 상체 착의로 전환한 71–78번이며, G5는 R0가 목둘레를 유도한 79번부터입니다. 12월 4일 마감 시점의 마지막 실행은 263번과 266번입니다. [G4 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G4) · [G5 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/?group=G5) · [12/2 그룹별 기록](20261202-atlas-review.ko.md#오늘-바뀐-전략과-결과)
 
-### 세 그룹의 시연 찾기
+### G1–G3의 시연 찾기
 
 | 그룹 | 화면 번호와 시작점 | 기록 |
 | --- | --- | --- |

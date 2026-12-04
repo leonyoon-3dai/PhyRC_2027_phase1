@@ -37,6 +37,8 @@ class CleanServerTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             atlas = root/'output/atlas'
+            manifest = root/'output/atlas-clean-server/snapshot.json'
+            clean.save(manifest, {'files': {}})
             state = dict(id='paired-restore',phase='starting')
             campaign = dict(group_protocol=PAIRED_PROTOCOL,collection_window=dict(id='original',status='armed'),
                             lanes=[dict(lane=side,status='queued',branch_round=1) for side in ('left','right')])
@@ -53,7 +55,7 @@ class CleanServerTests(unittest.TestCase):
                     self.assertFalse((atlas/'drain.json').exists())
                     clean.save(root/'output/atlas-live/state.json',dict(lanes=campaign['lanes']))
             with patch.multiple(clean,ROOT=root,OUT=root/'output',ATLAS=atlas,HOLD=atlas/'defer-launch',
-                                STATE=root/'output/atlas-clean-server/state.json'), patch.object(
+                                STATE=root/'output/atlas-clean-server/state.json',MANIFEST=manifest), patch.object(
                                 clean,'run',side_effect=invoke), patch.object(clean.subprocess,'run',
                                 return_value=SimpleNamespace(returncode=0)):
                 clean.resume(state)
@@ -66,6 +68,8 @@ class CleanServerTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             atlas = root/'output/atlas'
+            manifest = root/'output/atlas-clean-server/snapshot.json'
+            clean.save(manifest, {'files': {}})
             state_path = root/'output/atlas-clean-server/state.json'
             hold = atlas/'defer-launch'
             state = {'id':'test-restore','phase':'restored','revision':'d'*40,'runtime_ready':True}
@@ -81,7 +85,7 @@ class CleanServerTests(unittest.TestCase):
                 self.assertTrue(hold.exists())
                 if command[-1] == '--resume':
                     (atlas/'drain.json').unlink()
-            with patch.multiple(clean, ROOT=root,OUT=root/'output',ATLAS=atlas,STATE=state_path,HOLD=hold), patch.object(
+            with patch.multiple(clean, ROOT=root,OUT=root/'output',ATLAS=atlas,STATE=state_path,HOLD=hold,MANIFEST=manifest), patch.object(
                     clean,'verify'), patch.object(clean,'prepare'), patch.object(clean,'have_service',return_value=False), patch.object(
                     clean,'verify_backup_account'), patch.object(clean,'run',side_effect=invoke), patch.object(
                     clean.subprocess,'run',return_value=SimpleNamespace(returncode=0)), patch.object(
