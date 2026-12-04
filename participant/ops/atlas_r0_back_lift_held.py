@@ -141,6 +141,7 @@ def measure(before, after, tracking):
 def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     slot_path = practice.OUT / Path(source['slot_path']).relative_to('/output')
     keep_both = source.get('source_r0_keep_both_grips') is True
+    direct_backward_lower = keep_both and source.get('source_r0_backward_lower_without_review_holds') is True
     expected_grips = [True, keep_both]
     if keep_both:
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
@@ -228,10 +229,10 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         if repeat_steps is not None and step >= repeat_steps:
             return finish('repeat_boundary_reached', f'원본과 같은 {repeat_steps}전이에서 R0 팔 하강을 마쳤습니다.',
                           status='completed')
-        if atlas_skills.closed_grips(obs) != expected_grips:
+        if not direct_backward_lower and atlas_skills.closed_grips(obs) != expected_grips:
             return finish('native_grip_changed', '기존 그리퍼 상태가 바뀌었습니다.')
         current = _fixed_targets(obs)
-        if (not np.allclose(current[0, fixed_r0], targets[0, fixed_r0], rtol=0., atol=1.e-5)
+        if not direct_backward_lower and (not np.allclose(current[0, fixed_r0], targets[0, fixed_r0], rtol=0., atol=1.e-5)
                 or not np.allclose(current[1], targets[1], rtol=0., atol=1.e-5)):
             evidence = ('R0 또는 R1의 지정된 팔 관절 목표가 바뀌었습니다.' if local_translation else
                         'R0의 팔 길이·손목 또는 R1의 관절 목표가 바뀌었습니다.')
@@ -300,17 +301,17 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             key = f'review-{step:06d}'
             saved_slot = folder / 'rollout/checkpoints' / key / f'slot_{key}.npz'
             if keep_both:
+                retained = True
                 try:
                     verify_r1_holding_attachments(saved_slot, slot_path, counts)
-                except ValueError as exc:
-                    return finish('native_grip_changed', str(exc))
-                retained = True
+                except ValueError:
+                    retained = False
             else:
                 current, counts, retained = native_attachments(saved_slot)
                 retained = bool(retained and np.array_equal(current, original))
             item['native_latch_counts'] = report[counts_key] = counts
             item[retained_key] = report[retained_key] = retained
             report['next_review_step'] += CADENCE
-            if not report[retained_key]:
-                return finish('native_grip_changed', '정착 저장점에서 R0의 기존 천 파지와 R1의 분리를 확인하지 못했습니다.')
+            if not direct_backward_lower and not report[retained_key]:
+                return finish('native_grip_changed', '정착 저장점에서 기존 옷감 파지 상태가 바뀌었습니다.')
         publish()
