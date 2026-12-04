@@ -575,7 +575,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     zero_motion_terminal=bool(guided and guided.get('zero_motion_terminal'))
     zero_motion_predecessor=bool(guided and guided.get('zero_motion_predecessor'))
     expected_donor_qc=not zero_motion_terminal
-    expected_previous_qc=expected_donor_qc and not (zero_motion_predecessor or pre_physics_retry)
+    restore_recheck=bool(guided and guided.get('restore_recheck'))
+    expected_previous_qc=expected_donor_qc and not (zero_motion_predecessor or pre_physics_retry or restore_recheck)
     donor = previous
     reused_start = None
     operator_lower_retry = target_id == branches.R0_LOWER_RETRY_RUN
@@ -597,7 +598,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                 or not zero_motion_retry and previous.get('qc') is not expected_previous_qc
                 or not pre_physics_retry and not (OUT/'atlas-continuations'/previous_id/'terminal-slot.json').is_file()):
             raise ValueError('Guided motion requires its prior lane to close at a validated native terminal')
-        if guided_retry and (recheck or automatic or request.get('method')!=previous.get('continuation_method')
+        if guided_retry and (recheck != restore_recheck or automatic or request.get('method')!=previous.get('continuation_method')
                 or previous.get('source_run')!=guided['donor'] or previous.get('source_checkpoint_step')!=guided['step']
                 or previous.get('source_slot_sha256')!=guided['slot_sha256']):
             raise ValueError('Guided retry requires the original approved start slot and continuation method')
@@ -616,7 +617,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                 raise ValueError('The R1 retry requires the exact pre-physics failure on the same source')
         terminal_slot=terminal.archive_record(OUT,donor if pre_physics_retry else previous)
         if (not terminal_slot or not terminal_slot['saved']
-                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal or zero_motion_predecessor
+                or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal or zero_motion_predecessor or restore_recheck
                     else terminal_slot['step']<=0)):
             raise ValueError('Guided motion requires its approved saved terminal for the preceding lane run')
         if 'previous_terminal_step' in guided and (terminal_slot['step'],terminal_slot['sha256'])!=(
@@ -1132,6 +1133,8 @@ def request_drained_pair(profiles, guidance):
                      guidance=guidance)
         if profile.get('retry'):
             request['retry']=True
+        if profile.get('restore_recheck'):
+            request['recheck_uncertain_start']=True
         if stage_independent_lane(verification,row,request) is row:
             raise ValueError(f'{lane} cannot stage the approved successor')
         requests[lane]=request
@@ -1650,6 +1653,8 @@ def request_live_guided_runs(profiles, guidance, *, allow_armed=False):
                      guidance=guidance)
         if profile.get('retry'):
             request['retry']=True
+        if profile.get('restore_recheck'):
+            request['recheck_uncertain_start']=True
         if stage_independent_lane(verification,row,request) is row:
             raise ValueError(f'{lane} cannot stage the approved motion')
         requests[lane]=request
