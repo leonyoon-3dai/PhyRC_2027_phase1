@@ -208,6 +208,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     while True:
         practice.check_window()
         step = sim.observation_step
+        if step == source.get('source_post_close_translation_steps'):
+            return finish('requested_distance_check',
+                          '승인된 직선 이동의 첫 40전이에서 정착해 다음 지시를 기다립니다.', status='completed')
         notes = atlas_plan_hold.live_frame_notes(folder, step, checked=checked, valid=notes_by_frame)
         if notes:
             report['operator_plan_feedback'] = notes[-1]

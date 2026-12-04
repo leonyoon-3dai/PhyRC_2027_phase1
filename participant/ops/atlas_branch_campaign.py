@@ -1355,7 +1355,26 @@ R0_REAR_ORBIT_ONLY_SOURCES = {
         previous_terminal_step=232,previous_terminal_sha256='2975f63fb87272df50549c2c0ecf6665628d596dd4fba9e10a452b99d7f1d5f6',
         slot_sha256='56f70a4a19cb58bd1a2b39ce693ef789ac03f2b31b06bbfa99d50db14bf7ef5f'),
 }
+POST_CLOSE_TRANSLATION_SOURCES = {
+    'atlas-demo0267-a01': dict(
+        lane='left', previous='atlas-demo0265-a01', donor='atlas-demo0265-a01', step=48,
+        path='atlas-branches/continuity/atlas-demo0265-a01-for-0267-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=48,
+        r1_vertical_yellow_grasp=True, r1_forward_operator=True, post_close_translation_steps=40,
+        operator_note_id='640027fe6d1f45777ea6900a0f4db27095b3ffdba4023c072f389e9fd04ea554',
+        slot_sha256='2a73d04406b055d092ce4977042091241722555c36e455ec94bff096a4cce15d',
+    ),
+    'atlas-demo0270-a01': dict(
+        lane='right', previous='atlas-demo0268-a01', donor='atlas-demo0268-a01', step=256,
+        path='atlas-branches/continuity/atlas-demo0268-a01-for-0270-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=256,
+        r1_vertical_yellow_grasp=True, r0_local_backward=True, post_close_translation_steps=40,
+        operator_note_id='2739f678c62b31422651c9ff0700c487a10aaf3fcaaa462bb3de2713d7161a2e',
+        slot_sha256='00f6fbb50f05595ab5fe8e7df6e1b50930f5fd5c88eb65787fc7790b44612107',
+    ),
+}
 AUTONOMOUS_GUIDANCE_STARTS = {
+    **POST_CLOSE_TRANSLATION_SOURCES,
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
         path='atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json', phase=REAR_ORBIT_PHASE,
         reused_run='atlas-demo0095-a01', reused_path='atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'),
@@ -1664,7 +1683,8 @@ def guided_start_source(run_id, lane, path, source):
                 or profile.get('shared_forward_held')
                 or profile.get('r0_rear_r1_yaw_held') or profile.get('r0_rear_r1_lower_held') or profile.get('r0_rear_r1_forward_held'))
                 and (source.get('post_action_review_pending') is not False
-                or source.get('source_operator_visual_selection' if (profile.get('lower_after_local_backward')
+                or source.get('source_operator_visual_selection' if (profile.get('post_close_translation_steps')
+                                                                      or profile.get('lower_after_local_backward')
                                                                       or profile.get('lower_only_start_reuse')
                                                                       or profile.get('orbit_back_lower_start_reuse'))
                               else 'source_operator_stop_note')!=profile['operator_note_id'])
@@ -1693,6 +1713,7 @@ def guided_start_source(run_id, lane, path, source):
             or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
+            or source.get('source_post_close_translation_steps')!=profile.get('post_close_translation_steps')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')
             or source.get('source_base_yaw_first_sign')!=profile.get('source_base_yaw_first_sign')
             or source.get('source_base_yaw_command_magnitude')!=profile.get('source_base_yaw_command_magnitude')

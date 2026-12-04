@@ -1,0 +1,102 @@
+"""Select a QC-verified terminal for a bounded operator-requested base movement."""
+
+from datetime import datetime
+from pathlib import Path
+
+import h5py
+
+from participant.collection.checkpoint import verify_checkpoint
+from participant.ops import atlas_branch_campaign as campaign, atlas_branch_source as sources
+from participant.ops import atlas_restore_practice as practice, atlas_visual_feedback as feedback
+from participant.ops.atlas_evidence_hash import sha256
+from participant.ops.atlas_reconstruct_front_orbit import capture_evidence
+from participant.ops.atlas_recorded_terminal import _verify_released_r1_slot
+
+
+def descriptor(target):
+    profile = campaign.POST_CLOSE_TRANSLATION_SOURCES[target]
+    donor, step, lane = (profile[k] for k in ('donor', 'step', 'lane'))
+    out = practice.OUT
+    folder = out / 'atlas-continuations' / donor
+    report_path = folder / 'report.json'
+    report = practice.read(report_path)
+    actions = folder / 'actions.json'
+    terminal_path = folder / 'terminal-slot.json'
+    terminal = practice.read(terminal_path)
+    parent_path = out / report['parent_source']
+    parent = sources.read_source(parent_path)
+    parent_hash = sha256(parent_path)
+    slot = out / terminal['slot_path']
+    receipt_path = slot.parent / 'receipt.json'
+    receipt = verify_checkpoint(slot, source_group=sources.ORIGIN)
+    frame = folder / 'frames' / f'{step:06d}.jpg'
+    frame_hash, receipt_hash = sha256(frame), sha256(receipt_path)
+    expected = dict(saved=True, step=step, sha256=profile['slot_sha256'])
+    clock = terminal['simulation_time_s']
+    if (terminal.get('schema') != 'phyrc-atlas-terminal-slot-v1'
+            or any(terminal.get(k) != v for k, v in expected.items())
+            or report.get('terminal_slot') != expected or terminal.get('run_id') != donor
+            or report.get('run_id') != donor or report.get('branch_lane') != lane
+            or report.get('activity') != 'closed' or report.get('status') != 'completed'
+            or report.get('capture_qc') is not True or report.get('physical_started') is not True
+            or report.get('error') is not None or report.get('acknowledged_steps') != step
+            or report.get('acknowledged_simulation_time_s') != clock
+            or receipt.get('world_time_s') != clock or receipt.get('simulation_time_s') != clock
+            or receipt.get('slot_sha256') != expected['sha256'] or receipt.get('observation_step') != step
+            or receipt.get('run_id') != donor or receipt.get('slot_path') != practice.out_path(slot)
+            or terminal.get('receipt_sha256') != receipt_hash or terminal.get('frame_sha256') != frame_hash
+            or report.get('actions_sha256') != sha256(actions)
+            or report.get('parent_source_sha256') != parent_hash or report.get('source_identity_sha256') != parent_hash
+            or parent.get('target_run') != donor or parent.get('branch_lane') != lane):
+        raise ValueError('The selected translation requires its original same-lane validated terminal')
+    approval_path = out / feedback.BASE / profile['operator_note_id'] / 'record.json'
+    approval = feedback.validate_record(approval_path.parent)
+    if ((approval.get('id'), approval.get('run_id'), approval.get('phase'), approval.get('step'),
+         approval.get('frame_sha256')) != (profile['operator_note_id'], donor, 'suffix', step, frame_hash)
+            or datetime.fromisoformat(approval['created_at']) <= datetime.fromisoformat(report['finished_utc'])):
+        raise ValueError('Translation approval must identify the exact post-close terminal frame')
+    _verify_released_r1_slot(slot, out / Path(parent['slot_path']).relative_to('/output'))
+    rollout = folder / 'rollout'
+    evidence = capture_evidence(rollout, step)
+    with h5py.File(rollout / 'policy.hdf5', 'r') as capture:
+        episode = capture['data/demo_0']
+        obs = episode['next_obs']
+        if len(episode['actions']) != step or float(obs['simulation_time_s'][step - 1, 0]) != clock:
+            raise ValueError('The native capture and checkpoint clocks differ')
+        pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
+    if pose['gripper_close_command'] != [[True], [False]]:
+        raise ValueError('The translation requires the original R0 textile hold and open R1')
+    inherited = {k: parent[k] for k in ('source_gate', 'source_r0_rear_geometry', 'wrist_levels',
+                 'garment_entry_levels', 'forearm_positions', 'covered_white_stripes', 'last_draw_side')}
+    return dict(
+        schema=sources.SCHEMA, kind='recorded_terminal', operator_selected=True, terminal_continuity=True,
+        physically_verified_end=False, original_fresh_evaluation=False, recheck_terminal_support=False,
+        post_action_review_pending=False, target_run=target, branch_lane=lane, source_run=donor,
+        source_group=sources.ORIGIN, source_step=step, slot_observation_step=step, source_display_step=step,
+        display_step_offset=0, r0_autonomous_review=True, r0_crown_continue=True, r0_approach_and_lower=True,
+        anchor_robot=0, source_guidance_phase=profile['phase'], source_r1_vertical_yellow_grasp=True,
+        source_r1_forward_operator=profile.get('r1_forward_operator') is True,
+        source_r0_local_backward=profile.get('r0_local_backward') is True,
+        source_post_close_translation_steps=profile['post_close_translation_steps'],
+        reference_pose=pose, reference_review=report['source_check'], simulation_time_s=clock,
+        source_frame=frame.relative_to(out).as_posix(), source_frame_sha256=frame_hash,
+        slot_path=receipt['slot_path'], slot_sha256=expected['sha256'], slot_receipt_sha256=receipt_hash,
+        terminal_record=terminal_path.relative_to(out).as_posix(), terminal_record_sha256=sha256(terminal_path),
+        source_report_sha256=sha256(report_path), source_actions_sha256=sha256(actions),
+        parent_source=report['parent_source'], parent_source_sha256=parent_hash,
+        source_operator_visual_selection=profile['operator_note_id'],
+        source_operator_visual_selection_sha256=sha256(approval_path), **inherited,
+        source_validation_sha256=evidence['validation_sha256'], source_policy_sha256=evidence['policy_sha256'],
+        source_audit_sha256=evidence['audit_sha256'])
+
+
+def validate(path, data):
+    target = data.get('target_run')
+    profile = campaign.POST_CLOSE_TRANSLATION_SOURCES.get(target)
+    if not profile or path != practice.OUT / profile['path'] or descriptor(target) != data:
+        raise ValueError('Post-close translation differs from its operator-approved native terminal')
+
+
+def freeze(target):
+    path = practice.OUT / campaign.POST_CLOSE_TRANSLATION_SOURCES[target]['path']
+    return sources.put_new(path, descriptor(target))

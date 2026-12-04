@@ -174,6 +174,9 @@ def read_source(path):
         from participant.ops import atlas_r1_lower_then_yaw_source
 
         atlas_r1_lower_then_yaw_source.validate(path,data)
+    elif data.get('source_post_close_translation_steps') is not None:
+        from participant.ops import atlas_post_close_translation
+        atlas_post_close_translation.validate(path, data)
     elif data.get('source_r1_forward_operator') is True:
         from participant.ops import atlas_r1_forward_operator_source
 

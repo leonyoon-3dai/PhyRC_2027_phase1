@@ -1619,7 +1619,11 @@ def request_live_guided_runs(profiles, guidance, *, allow_armed=False):
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
                                                   or profile.get('r1_vertical_yellow_grasp')))
-        if not reuse_frozen and profile.get('r1_forward_operator'):
+        if profile.get('post_close_translation_steps') and not source.is_file():
+            from participant.ops.atlas_post_close_translation import freeze
+
+            source = freeze(target)
+        elif not reuse_frozen and profile.get('r1_forward_operator') and not profile.get('post_close_translation_steps'):
             from participant.ops.atlas_r1_forward_operator_source import freeze
 
             source=freeze(target)
@@ -1635,7 +1639,7 @@ def request_live_guided_runs(profiles, guidance, *, allow_armed=False):
             from participant.ops.atlas_r0_lower_after_forward_source import freeze_terminal_source
 
             source=freeze_terminal_source(OUT,target)
-        elif not reuse_frozen:
+        elif not reuse_frozen and not profile.get('post_close_translation_steps'):
             source=select_final_terminal(target)
         request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
                      method=row['continuation_method'],r0_crown_lead=True,r0_crown_continue=True,
