@@ -24,6 +24,9 @@ COUNTERCLOCKWISE_YAW = f'{COUNTERCLOCKWISE_PHASE}_yaw'
 GRASP_LOWER = 'r1_grasp_lower'
 GRASP_LOWER_FORWARD = 'r1_grasp_lower_forward'
 GRASP_LOWER_STAGES = (GRASP_LOWER, GRASP_LOWER_FORWARD)
+GRASP_RAISE = 'r1_grasp_raise'
+GRASP_LIFT_STAGES = (*GRASP_LOWER_STAGES, GRASP_RAISE)
+LIFT_UPPER_LIMIT_M = 1.2
 FORWARD_AND_LOWER = 'r1_forward_and_lower'
 GRASPED = [True,True]
 FORWARD_SPEED = .10
@@ -44,6 +47,13 @@ def candidate(obs, scales, stage):
             raise ValueError('R1을 낮출 수 있는 리프트 목표 범위 또는 제어 속도를 확인하지 못했습니다.')
         action[1,3] = -lowering/(rate*duration)
         plan = dict(purpose='lower_r1_lift',nominal_lower_mm=round(1000*lowering,3))
+    elif stage == GRASP_RAISE:
+        rate = scales['LIFT_RATE']
+        rise = min(LOWER_DISTANCE_M, LIFT_UPPER_LIMIT_M - float(_fixed_targets(obs)[1, 0]))
+        if not 0. < rate <= 2. or rise < .0005:
+            raise ValueError('R1 상승에 필요한 리프트 범위 또는 제어 속도를 확인하지 못했습니다.')
+        action[1, 3] = rise / (rate * duration)
+        plan = dict(purpose='raise_r1_lift', nominal_raise_mm=round(1000 * rise, 3))
     elif stage in (YAW, COUNTERCLOCKWISE_YAW):
         rate = scales['BASE_ANGULAR_RATE']
         if not 0.<rate<=5.:
@@ -68,7 +78,7 @@ def candidate(obs, scales, stage):
         action[1, 0] = FORWARD_SPEED
         plan.update(purpose='lower_r1_lift_and_advance_base',
                     nominal_forward_mm=round(1000*FORWARD_SPEED*rate*duration,3))
-    grips = GRASPED if stage in (COUNTERCLOCKWISE_CLOSE, COUNTERCLOCKWISE_YAW, *GRASP_LOWER_STAGES) else EXPECTED_GRIPS
+    grips = GRASPED if stage in (COUNTERCLOCKWISE_CLOSE, COUNTERCLOCKWISE_YAW, *GRASP_LIFT_STAGES) else EXPECTED_GRIPS
     return validate_action(action,STEPS),dict(plan,worker=1,steps=STEPS,expected_grips=grips.copy())
 
 
@@ -132,6 +142,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     forward = source.get(f'source_{FORWARD_PHASE}') is True
     counterclockwise = source.get(f'source_{COUNTERCLOCKWISE_PHASE}') is True
     grasp_then_lower = counterclockwise and source.get('source_r1_grasp_then_lower') is True
+    grasp_then_raise = counterclockwise and source.get('source_r1_grasp_then_raise') is True
     grasp_lower_forward = grasp_then_lower and source.get('source_r1_grasp_lower_forward') is True
     operator_only = forward or counterclockwise
     lower_first = forward and source.get(f'source_{FORWARD_PHASE}_lower') is True
@@ -161,7 +172,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         phase, stage = COUNTERCLOCKWISE_PHASE, COUNTERCLOCKWISE_CLOSE
         original_r1 = None
         tracking['deg'] = 0.
-        motion_fields = ('deg','lower_mm') if grasp_then_lower else ('deg',)
+        motion_fields = ('deg','lower_mm') if grasp_then_lower or grasp_then_raise else ('deg',)
         if grasp_lower_forward:
             tracking.update(axis_world_xy=_r1_heading(obs).tolist(),forward_mm=0.,cross_mm=0.)
             motion_fields += ('forward_mm','cross_mm')
@@ -213,7 +224,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                           '승인된 직선 이동의 첫 40전이에서 정착해 다음 지시를 기다립니다.', status='completed')
         if outcome := feedback():
             return outcome
-        expected_grips = GRASPED if stage in (COUNTERCLOCKWISE_YAW, *GRASP_LOWER_STAGES) else EXPECTED_GRIPS
+        expected_grips = GRASPED if stage in (COUNTERCLOCKWISE_YAW, *GRASP_LIFT_STAGES) else EXPECTED_GRIPS
         if not direct_forward and atlas_skills.closed_grips(obs)!=expected_grips:
             return finish('native_grip_changed','기존 R0 또는 R1 그리퍼 명령 상태가 바뀌었습니다.')
         current = _fixed_targets(obs)
@@ -223,6 +234,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             return finish('native_fixed_target_changed','유지해야 하는 팔 또는 그리퍼 목표가 바뀌었습니다.')
         if (lower_only or combined or stage in GRASP_LOWER_STAGES) and current[1, 0] < .0005:
             return finish('lift_limit', 'R1 리프트가 하한에 도달했습니다.', status='completed')
+        if stage == GRASP_RAISE and LIFT_UPPER_LIMIT_M - current[1, 0] < .0005:
+            return finish('lift_limit', 'R1 리프트가 상한에 도달했습니다.', status='completed')
         try:
             action,plan = candidate(obs,scales,stage)
         except ValueError as exc:
@@ -298,7 +311,10 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                     original_r1 = r1
                     fixed_arm = current[1,1:].copy()
                     report.update({f'{phase}_capture_verified':True,f'{phase}_capture_step':step})
-                    if grasp_then_lower:
+                    if grasp_then_raise:
+                        stage = GRASP_RAISE
+                        lift_target = None
+                    elif grasp_then_lower:
                         stage = GRASP_LOWER_FORWARD if grasp_lower_forward else GRASP_LOWER
                         lift_target = None
                     else:

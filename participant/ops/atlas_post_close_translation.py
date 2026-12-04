@@ -115,6 +115,8 @@ def descriptor(target):
         source_r1_forward_operator=profile.get('r1_forward_operator') is True,
         **({'source_r1_counterclockwise_operator': True, 'source_r1_grasp_then_lower': True}
            if profile.get('r1_grasp_then_lower') else {}),
+        **({'source_r1_counterclockwise_operator': True, 'source_r1_grasp_then_raise': True}
+           if profile.get('r1_grasp_then_raise') else {}),
         **({'source_r1_forward_operator_lower': True, 'source_r1_forward_operator_lower_only': True}
            if profile.get('r1_forward_operator_lower_only') else {}),
         **({'source_r1_grasp_lower_forward': True} if profile.get('r1_grasp_lower_forward') else {}),

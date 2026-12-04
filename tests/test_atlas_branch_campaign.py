@@ -30,6 +30,7 @@ class BranchRoundTest(unittest.TestCase):
                               source_r1_forward_operator=profile.get('r1_forward_operator'),
                               source_r1_counterclockwise_operator=profile.get('r1_counterclockwise_operator'),
                               source_r1_grasp_then_lower=profile.get('r1_grasp_then_lower'),
+                              source_r1_grasp_then_raise=profile.get('r1_grasp_then_raise'),
                               source_r1_grasp_lower_forward=profile.get('r1_grasp_lower_forward'),
                               source_r1_forward_and_lower=profile.get('r1_forward_and_lower'),
                               source_r1_forward_without_review_holds=profile.get('r1_forward_without_review_holds'),
