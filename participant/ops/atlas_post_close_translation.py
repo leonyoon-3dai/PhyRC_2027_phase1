@@ -72,7 +72,8 @@ def descriptor(target):
     keep_both = profile.get('r0_keep_both_grips') is True
     r1_held = any(profile.get(flag) is True for flag in
                   ('r1_forward_without_review_holds', 'r1_raise_with_grips', 'r1_forward_with_grips'))
-    if keep_both or r1_held:
+    both_grips = keep_both or r1_held or profile.get('r0_back_r1_forward') is True
+    if both_grips:
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
 
         grasp_step = report.get('r1_counterclockwise_operator_capture_step')
@@ -95,7 +96,7 @@ def descriptor(target):
         if len(episode['actions']) != total or float(obs['simulation_time_s'][step - 1, 0]) != clock:
             raise ValueError('The native capture and checkpoint clocks differ')
         pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
-    if pose['gripper_close_command'] != [[True], [keep_both or r1_held]]:
+    if pose['gripper_close_command'] != [[True], [both_grips]]:
         raise ValueError('The translation requires the original gripper commands at the selected boundary')
     retry = {}
     if profile.get('pre_physics_retry'):
@@ -129,6 +130,7 @@ def descriptor(target):
         **({'allow_restore_translation_drift': True} if profile.get('allow_restore_translation_drift') else {}),
         **({'source_r0_backward_lower': True, 'source_r0_keep_both_grips': True} if keep_both else {}),
         **({'source_r0_lower_r1_forward': True} if profile.get('r0_lower_r1_forward') else {}),
+        **({'source_r0_back_r1_forward': True} if profile.get('r0_back_r1_forward') else {}),
         **({'source_r0_backward_lower_without_review_holds': True}
            if profile.get('r0_backward_lower_without_review_holds') else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,
