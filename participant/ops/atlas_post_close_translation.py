@@ -76,10 +76,14 @@ def descriptor(target):
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
 
         grasp_step = report.get('r1_counterclockwise_operator_capture_step')
-        if report.get('r1_counterclockwise_operator_capture_verified') is not True or not (0 < grasp_step < step):
-            raise ValueError('The selected boundary requires a previously verified R1 grasp')
-        grasp_key = f'review-{grasp_step:06d}'
-        grasp_slot = folder / 'rollout/checkpoints' / grasp_key / f'slot_{grasp_key}.npz'
+        if parent.get('source_r1_forward_with_grips') is True:
+            grasp_slot = out / Path(parent['slot_path']).relative_to('/output')
+        else:
+            if (report.get('r1_counterclockwise_operator_capture_verified') is not True
+                    or type(grasp_step) is not int or not (0 < grasp_step < step)):
+                raise ValueError('The selected boundary requires a previously verified R1 grasp')
+            grasp_key = f'review-{grasp_step:06d}'
+            grasp_slot = folder / 'rollout/checkpoints' / grasp_key / f'slot_{grasp_key}.npz'
         verify_r1_holding_attachments(slot, grasp_slot, [256, 256])
     elif r1_held:
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
