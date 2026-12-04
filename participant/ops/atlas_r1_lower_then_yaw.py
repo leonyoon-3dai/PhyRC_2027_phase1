@@ -138,8 +138,13 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     combined = forward and source.get('source_r1_forward_and_lower') is True
     lower_only = lower_first and source.get(f'source_{FORWARD_PHASE}_lower_only') is True
     slot_path = practice.OUT/Path(source['slot_path']).relative_to('/output')
-    original,counts,retained = native_attachments(slot_path)
-    if atlas_skills.closed_grips(obs)!=EXPECTED_GRIPS or not retained:
+    direct_forward = forward and source.get('source_r1_forward_without_review_holds') is True
+    if direct_forward:
+        with np.load(slot_path, allow_pickle=False) as checkpoint:
+            counts = [len(checkpoint[f'{robot}_grab_idx']) for robot in ('r0', 'r1')]
+    else:
+        original,counts,retained = native_attachments(slot_path)
+    if not direct_forward and (atlas_skills.closed_grips(obs)!=EXPECTED_GRIPS or not retained):
         raise ValueError('이 R1 동작에는 R0의 기존 천 파지 및 열린 R1이 필요합니다.')
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     fixed_targets = _fixed_targets(obs).copy()
@@ -178,7 +183,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         report[f'source_{phase}_lower_only'] = True
     if counterclockwise:
         report.update({f'{phase}_capture_verified':False, f'{phase}_r0_original_attachment_retained':True})
-    else:
+    elif not direct_forward:
         report[f'{phase}_r0_retained_r1_released'] = True
 
     def publish():
@@ -209,10 +214,10 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         if outcome := feedback():
             return outcome
         expected_grips = GRASPED if stage in (COUNTERCLOCKWISE_YAW, *GRASP_LOWER_STAGES) else EXPECTED_GRIPS
-        if atlas_skills.closed_grips(obs)!=expected_grips:
+        if not direct_forward and atlas_skills.closed_grips(obs)!=expected_grips:
             return finish('native_grip_changed','기존 R0 또는 R1 그리퍼 명령 상태가 바뀌었습니다.')
         current = _fixed_targets(obs)
-        if (not np.allclose(current[0],fixed_r0,rtol=0.,atol=1.e-5)
+        if not direct_forward and (not np.allclose(current[0],fixed_r0,rtol=0.,atol=1.e-5)
                 or not np.allclose(current[1,1:],fixed_arm,rtol=0.,atol=1.e-5)
                 or (lift_target is not None and abs(current[1,0]-lift_target)>1.e-5)):
             return finish('native_fixed_target_changed','유지해야 하는 팔 또는 그리퍼 목표가 바뀌었습니다.')
@@ -222,6 +227,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             action,plan = candidate(obs,scales,stage)
         except ValueError as exc:
             return finish('native_command_unavailable',str(exc))
+        if direct_forward:
+            plan['expected_grips'] = atlas_skills.closed_grips(obs)
         item = dict(index=len(actions),start_step=step,phase=stage,operator_authorized=True,
                     model=None,effort=None,decision=plan)
         actions.append(item)
@@ -298,7 +305,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                         stage = COUNTERCLOCKWISE_YAW
                 elif r1 is None or not np.array_equal(r1,original_r1):
                     return finish('native_grip_changed','저장 상태에서 R1의 기존 옷감 파지가 바뀌었습니다.')
-            else:
+            elif not direct_forward:
                 current,counts,retained = native_attachments(checkpoint_path)
                 item['native_latch_counts'] = report[f'{phase}_native_latch_counts'] = counts
                 item[f'{phase}_r0_retained_r1_released'] = report[f'{phase}_r0_retained_r1_released'] = bool(

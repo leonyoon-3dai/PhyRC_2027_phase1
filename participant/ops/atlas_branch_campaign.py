@@ -1559,6 +1559,17 @@ POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0287-a01'] = dict(
     slot_sha256='6daf3d334d31ed5ce6abe840c45a4995ff1f42c0c8b703135a934abd543cddfa',
 )
 
+POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0288-a01'] = dict(
+    lane='right', previous='atlas-demo0286-a02', donor='atlas-demo0286-a02', step=120,
+    path='atlas-branches/continuity/atlas-demo0286-a02-for-0288-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=120, periodic_source=True,
+    r1_vertical_yellow_grasp=True, r1_forward_operator=True, r1_forward_without_review_holds=True,
+    allow_restore_translation_drift=True, post_close_translation_steps=0,
+    donor_closure_reason='r0_backward_lower_native_fixed_target_changed',
+    operator_note_id='9dc88d9f1f4582cda5950be35c23be6944e4a49c51610109ff4930d55a184c2c',
+    slot_sha256='14c7ff48851ee44ae898e152e88431e5cc9067ea9ae1984be1d53e6db2c8f2d5',
+)
+
 AUTONOMOUS_GUIDANCE_STARTS = {
     **POST_CLOSE_TRANSLATION_SOURCES,
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
@@ -1832,6 +1843,8 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_grasp_then_lower') is True)!=(profile.get('r1_grasp_then_lower') is True)
             or (source.get('source_r1_grasp_lower_forward') is True)!=(profile.get('r1_grasp_lower_forward') is True)
             or (source.get('source_r1_forward_and_lower') is True)!=(profile.get('r1_forward_and_lower') is True)
+            or (source.get('source_r1_forward_without_review_holds') is True)
+                != (profile.get('r1_forward_without_review_holds') is True)
             or (source.get('allow_restore_translation_drift') is True)
                 != (profile.get('allow_restore_translation_drift') is True)
             or (source.get('source_r0_back_r1_forward') is True)!=(profile.get('r0_back_r1_forward') is True)
