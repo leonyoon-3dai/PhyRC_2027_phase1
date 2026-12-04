@@ -1,3 +1,4 @@
+from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,9 +10,32 @@ import h5py
 import numpy as np
 
 from participant.ops import atlas_reconstruct_terminal as recon, atlas_restore_practice as practice
+from participant.ops.atlas_branch_source import matching_reconstruction_descriptor
 
 
 class ReconstructionTests(unittest.TestCase):
+    def test_native_reconstruction_allows_angle_roundoff_but_keeps_hashes_and_pose_exact(self):
+        sealed = {
+            'slot_sha256': 'sealed',
+            'reference_pose': {'joint_position': [0., 1.]},
+            'source_reconstruction': {
+                'comparisons': {'original_to_replay': {'grasp_pose_base_rotation_deg': [0., 0.08500163586788002]}},
+                'recipe_sha256': 'recipe',
+            },
+        }
+        computed = deepcopy(sealed)
+        angles = computed['source_reconstruction']['comparisons']['original_to_replay']['grasp_pose_base_rotation_deg']
+        angles[1] = 0.08500163586788004
+        self.assertTrue(matching_reconstruction_descriptor(computed, sealed))
+        angles[1] = 0.086
+        self.assertFalse(matching_reconstruction_descriptor(computed, sealed))
+        angles[1] = 0.08500163586788004
+        computed['source_reconstruction']['recipe_sha256'] = 'changed'
+        self.assertFalse(matching_reconstruction_descriptor(computed, sealed))
+        computed = deepcopy(sealed)
+        computed['reference_pose']['joint_position'][0] = 1e-15
+        self.assertFalse(matching_reconstruction_descriptor(computed, sealed))
+
     def test_recipe_binds_all_239_plus_nine_including_neutral_and_original_final_frame(self):
         with TemporaryDirectory() as tmp,patch.object(practice,'OUT',Path(tmp)):
             prefix=np.zeros((239,2,9),np.float32);prefix[48,1,1]=.07

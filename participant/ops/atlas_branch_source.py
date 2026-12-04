@@ -20,6 +20,36 @@ ORIGIN = 'atlas-demo0026-a01'
 SCHEMA = 'phyrc-atlas-branch-source-v1'
 
 
+def matching_reconstruction_descriptor(computed, archived):
+    """Accept host roundoff only in derived reconstruction rotation diagnostics."""
+    if computed == archived:
+        return True
+    if not isinstance(archived, dict) or computed.keys() != archived.keys():
+        return False
+    if any(value != archived[key] for key, value in computed.items() if key != 'source_reconstruction'):
+        return False
+
+    rotation_fields = {'base_pose_world_rotation_deg', 'grasp_pose_base_rotation_deg'}
+
+    def compare(left, right):
+        if left == right:
+            return True
+        if not isinstance(left, dict) or not isinstance(right, dict) or left.keys() != right.keys():
+            return False
+        for key, value in left.items():
+            other = right[key]
+            if (key in rotation_fields and isinstance(value, list) and isinstance(other, list)
+                    and len(value) == len(other) == 2
+                    and all(type(item) in (float, int) for item in (*value, *other))):
+                if not np.allclose(value, other, rtol=0., atol=1e-12):
+                    return False
+            elif not compare(value, other):
+                return False
+        return True
+
+    return compare(computed.get('source_reconstruction'), archived.get('source_reconstruction'))
+
+
 def stripe_frames(out,landmarks):
     if not isinstance(landmarks,dict) or not set(landmarks)<=set(stripe.SIDES):
         raise ValueError('Unknown anatomical white stripe references')
@@ -112,22 +142,22 @@ def read_source(path):
     elif path==out/'atlas-branches/reconstructed/171-step-000004/source.json':
         from participant.ops import atlas_reconstruct_front_orbit as reconstruction
 
-        if reconstruction.descriptor(out)!=data:
+        if not matching_reconstruction_descriptor(reconstruction.descriptor(out), data):
             raise ValueError('Unrecognized reconstructed Atlas 171 starting pose')
     elif path==out/'atlas-branches/reconstructed/171-step-000004/source-for-0173-a02.json':
         from participant.ops import atlas_reconstruct_front_orbit as reconstruction
 
-        if reconstruction.retry_descriptor(out)!=data:
+        if not matching_reconstruction_descriptor(reconstruction.retry_descriptor(out), data):
             raise ValueError('Unrecognized Atlas 173 pre-physics retry source')
     elif verified_release_replay:
         from participant.ops import atlas_reconstruct_r1_release as reconstruction
 
-        if reconstruction.descriptor(out)!=data:
+        if not matching_reconstruction_descriptor(reconstruction.descriptor(out), data):
             raise ValueError('Unrecognized Atlas 243 reconstructed source')
     elif verified_lower_from_forward_replay:
         from participant.ops import atlas_reconstruct_r0_lower_from_forward as reconstruction
 
-        if reconstruction.descriptor(out)!=data:
+        if not matching_reconstruction_descriptor(reconstruction.descriptor(out), data):
             raise ValueError('Unrecognized Atlas 256 reconstructed source')
     elif verified_grasp_replay:
         from participant.ops import atlas_reconstruct_r1_grasp as reconstruction
@@ -135,7 +165,7 @@ def read_source(path):
         validate = (reconstruction.entry_retry_descriptor if reconstructed_grasp_retry else
                     reconstruction.entry_descriptor if reconstructed_grasp_entry else reconstruction.descriptor)
         validated = validate(out)
-        if validated!=data:
+        if not matching_reconstruction_descriptor(validated, data):
             raise ValueError('Reconstructed R1 grasp source differs from the validated native replay')
     elif path.parent==out/'atlas-branches/review-slots':
         from participant.ops import atlas_review_slot_source
