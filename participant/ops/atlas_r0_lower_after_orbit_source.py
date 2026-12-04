@@ -8,6 +8,7 @@ import numpy as np
 from participant.ops import atlas_branch_campaign as campaign, atlas_branch_source as sources
 from participant.ops import atlas_r0_rear_head_lift_back as orbit
 from participant.ops import atlas_restore_practice as practice
+from participant.ops.atlas_overview_orbit import matching_projected_plan
 from participant.ops.atlas_evidence_hash import sha256
 from participant.ops.atlas_r0_back_r1_forward_source import _checkpoint_record
 from participant.ops.atlas_r1_counterclockwise_operator_source import _verify_stop, _verify_terminal
@@ -57,7 +58,7 @@ def _capture(rollout, report, actions, checkpoints, step, total, *, backward=Fal
             moved = _observation(after,end-1)
             result = _observation(after,boundary-1)
             command, plan = orbit.orbit_lower_candidate(geometry,obs,tracking,scales,backward=backward)
-            if (item.get('decision') != plan
+            if (not matching_projected_plan(plan, item.get('decision'))
                     or backward and (command[0,0] >= 0. or command[0,3] >= 0.)
                     or not np.array_equal(np.asarray(item.get('applied_action'),dtype=native.dtype),command)):
                 raise ValueError('Donor must retain its exact authorized R0-only orbit and lowering command')

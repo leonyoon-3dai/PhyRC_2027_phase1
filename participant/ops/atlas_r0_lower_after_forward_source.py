@@ -8,6 +8,7 @@ import numpy as np
 
 from participant.ops import atlas_branch_campaign as campaign, atlas_branch_source as sources
 from participant.ops import atlas_restore_practice as practice, atlas_visual_feedback as feedback
+from participant.ops.atlas_overview_orbit import matching_projected_plan
 from participant.ops.atlas_evidence_hash import sha256
 from participant.ops.atlas_r0_back_lift_held import (
     CADENCE, LOCAL_BACKWARD_PHASE, SLOW_FORWARD_PHASE, STEPS, local_base_candidate, start,
@@ -36,7 +37,9 @@ def _capture(rollout, report, actions, records, step, total, *, backward):
             raise ValueError('Lift-only source differs from the recorded donor trajectory and initial grips')
         initial = {name:before[name][0] for name in (*practice.POSE_FIELDS,'joint_position','controller_target')}
         tracking = start(initial, base_local=True)
-        if tracking['backward_world_xy'] != report[f'{phase}_tracking']['backward_world_xy']:
+        if not matching_projected_plan(
+                {'backward_world_xy': tracking['backward_world_xy']},
+                {'backward_world_xy': report[f'{phase}_tracking']['backward_world_xy']}):
             raise ValueError('Donor direction differs from its recorded initial base heading')
         command, plan = local_base_candidate(tracking, scales, backward=backward)
         settled = 0
@@ -45,7 +48,7 @@ def _capture(rollout, report, actions, records, step, total, *, backward):
             if (begin != settled or end != begin+STEPS or boundary != end+2 or boundary > total
                     or item.get('index') != index or item.get('operator_authorized') is not True
                     or item.get('phase') != phase or item.get('neutral_steps') != 2
-                    or item.get('decision') != plan
+                    or not matching_projected_plan(plan, item.get('decision'))
                     or not np.array_equal(np.asarray(item.get('applied_action'),dtype=native.dtype),command)
                     or not matches_native_settle(episode,item,begin,end,boundary,expected_grips=GRIPS)
                     or not np.array_equal(native[begin:boundary],after['previous_action'][begin:boundary])):

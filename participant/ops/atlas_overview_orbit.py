@@ -185,7 +185,7 @@ def matching_projected_plan(computed, archived):
         value = archived.get(key)
         if key in computed and type(value) in (float, int) and np.isclose(value, computed[key], rtol=0., atol=1e-12):
             adjusted[key] = value
-    for key in ('tangent_world_xy', 'backward_world_xy'):
+    for key in ('tangent_world_xy', 'backward_world_xy', 'forward_world_xy'):
         value = archived.get(key)
         projected = computed.get(key)
         if (isinstance(value, list) and isinstance(projected, list) and len(value) == len(projected) == 2

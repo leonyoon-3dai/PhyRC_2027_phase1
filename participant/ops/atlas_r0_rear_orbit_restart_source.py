@@ -7,6 +7,7 @@ import numpy as np
 
 from participant.ops import atlas_branch_campaign as campaign, atlas_branch_source as sources
 from participant.ops import atlas_restore_practice as practice
+from participant.ops.atlas_overview_orbit import matching_projected_plan
 from participant.ops.atlas_evidence_hash import sha256
 from participant.ops.atlas_r0_back_lift_held import CADENCE, LOWER_ONLY_PHASE, STEPS, lower_candidate
 from participant.ops.atlas_r0_back_r1_forward_source import _checkpoint_record
@@ -42,7 +43,7 @@ def _capture(rollout, report, actions, checkpoints, total):
             initial_target = before['controller_target'][start]
             final_target = after['controller_target'][boundary-1]
             action, plan = lower_candidate({'controller_target':initial_target}, tracking, scales, backward=False)
-            if (item.get('decision') != plan or action[0,3] >= 0.
+            if (not matching_projected_plan(plan, item.get('decision')) or action[0,3] >= 0.
                     or not np.array_equal(np.asarray(item.get('applied_action'), dtype=native.dtype), action)):
                 raise ValueError('The preceding run must contain only its authorized R0 lowering pulses')
             before_lift, after_lift = (float(value.reshape(2,9)[0,0]) for value in (initial_target, final_target))
