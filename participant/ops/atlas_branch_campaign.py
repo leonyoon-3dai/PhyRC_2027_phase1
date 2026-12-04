@@ -1637,6 +1637,16 @@ POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0296-a01'] = dict(
     path='atlas-branches/continuity/atlas-demo0292-a01-for-0296-a01.json',
 )
 
+POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0293-a01'] = dict(
+    lane='left', previous='atlas-demo0291-a01', donor='atlas-demo0291-a01', step=80,
+    path='atlas-branches/continuity/atlas-demo0291-a01-for-0293-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=80, periodic_source=True,
+    r1_vertical_yellow_grasp=True, r0_backward_lower=True, r0_keep_both_grips=True,
+    post_close_translation_steps=0,
+    operator_note_id='9083222678c7265596a45cb67a750fc4f209421c4aeab35e4b6a226aa69ea9ef',
+    slot_sha256='501e38060d1f6247ea0965b3c4b06192a3a27b252585f6518f85ec1063f2cd97',
+)
+
 AUTONOMOUS_GUIDANCE_STARTS = {
     **POST_CLOSE_TRANSLATION_SOURCES,
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
