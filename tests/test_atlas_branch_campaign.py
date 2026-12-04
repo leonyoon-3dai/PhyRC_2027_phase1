@@ -20,6 +20,23 @@ class BranchRoundTest(unittest.TestCase):
                                          display_id='G3-C001')], collection_window={'status':'drained'})
         branch.activate(self.data, set(), self.out, atlas.fresh, self.read, atlas.stamp)
 
+    def test_post_close_translation_preserves_the_approved_transition_limit(self):
+        for run, profile in branch.POST_CLOSE_TRANSLATION_SOURCES.items():
+            with self.subTest(run=run):
+                source = dict(target_run=run, branch_lane=profile['lane'], source_run=profile['donor'],
+                              source_step=profile['step'], slot_observation_step=profile['step'],
+                              source_display_step=profile['step'], source_guidance_phase=profile['phase'],
+                              source_r1_vertical_yellow_grasp=True,
+                              source_r1_forward_operator=profile.get('r1_forward_operator'),
+                              source_r0_local_backward=profile.get('r0_local_backward'),
+                              source_post_close_translation_steps=profile['post_close_translation_steps'],
+                              post_action_review_pending=False, slot_sha256=profile['slot_sha256'],
+                              source_operator_visual_selection=profile['operator_note_id'])
+                self.assertEqual(branch.guided_start_source(run, profile['lane'], profile['path'], source), profile)
+                source['source_post_close_translation_steps'] ^= 40
+                with self.assertRaises(ValueError):
+                    branch.guided_start_source(run, profile['lane'], profile['path'], source)
+
     @staticmethod
     def read(path):
         return json.loads(path.read_bytes())

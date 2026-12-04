@@ -1729,7 +1729,7 @@ def guided_start_source(run_id, lane, path, source):
             or source.get('source_orbit_speed_scale')!=profile.get('orbit_speed_scale')
             or profile.get('slot_sha256',source.get('slot_sha256'))!=source.get('slot_sha256')
             or source.get('source_display_step')!=profile.get('source_display_step')
-            or source.get('source_post_close_translation_steps')!='post_close_translation_steps' in profile
+            or source.get('source_post_close_translation_steps')!=profile.get('post_close_translation_steps')
             or source.get('source_fixed_base_first_axis')!=profile.get('source_fixed_base_first_axis')
             or source.get('source_base_yaw_first_sign')!=profile.get('source_base_yaw_first_sign')
             or source.get('source_base_yaw_command_magnitude')!=profile.get('source_base_yaw_command_magnitude')
