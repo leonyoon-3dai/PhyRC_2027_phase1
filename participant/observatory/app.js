@@ -2,6 +2,9 @@
 const $ = s => document.querySelector(s);
 const labels = {waiting_source:'출발 자세 검증 대기',waiting_peer:'상대 레인 종료 대기', goal_reached:'목표 달성', technical_hold:'장비 점검', feedback_requested:'다음 지시 필요', closed:'종료', pending:'시작 대기', initializing:'초기화 중', starting:'시작 중', running:'수집 중', warming:'준비 중', preparing:'준비 중', queued:'대기 중', finished:'종료', completed:'종료', stalled:'진전 정체', waiting:'대기 중', paused:'일시 중지', error:'실행 오류', blocked:'실행 대기', feedback:'다음 지시 필요', failed:'실행 오류', interrupted:'중단', reviewing:'관측 검토 중'};
 const activeLaneStatuses = new Set(['starting','running','validating','initializing','preparing','warming','collecting','held','reviewing']);
+const operatorTones = new Set(['running','starting','waiting','complete','stopped','error']);
+const endedLaneStatuses = new Set(['closed','waiting_peer','goal_reached','finished','completed','operator_feedback','error','failed','interrupted']);
+const errorLaneStatuses = new Set(['error','failed','interrupted']);
 const activityLabels = {
  source_review: '복원 화면 판독 중',
  independent_review: '동작 결과 판독 중',
@@ -92,7 +95,7 @@ function displayedLanes(){
 const panels=new Map();
 for(const side of ['left','right']){
  const el=document.createElement('article');el.className='panel';
- el.innerHTML='<div class="lane-top"><div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status">연결 중</b></div><div class="lane-activity" hidden><span class="activity-label" role="status"></span><span class="activity-elapsed" hidden></span></div></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows lane-context"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
+ el.innerHTML='<div class="lane-top"><div class="panelHead"><div><span class="lane"></span><h2></h2></div><b class="status" role="status">연결 중</b></div><div class="lane-brief" hidden><p class="lane-detail" hidden></p><p class="lane-motion" hidden></p><p class="lane-next" hidden></p></div><div class="lane-activity" hidden><span class="activity-label"></span><span class="activity-elapsed" hidden></span></div></div><div class="viewport"><div class="placeholder">첫 5분할 관측을 기다리는 중</div><span class="feedlabel">5-CAM</span><button class="expand" aria-label="영상 전체 화면">⛶</button></div><div class="stats"></div><div class="rows lane-context"></div><div class="statusline"><span>최근 진전 —</span><button>회차 상세 ↗</button></div>';
  el.querySelector('.lane').textContent=side==='left'?'왼쪽':'오른쪽';el.querySelector('h2').textContent='시연 확인 중';
  for(const [key,title] of [['elapsed','경과 시간'],['step','전이'],['rate','전이/분'],['latency','모델 응답 (초)']]){
   const box=document.createElement('div');box.className='stat';box.innerHTML='<small></small><b>—</b>';box.querySelector('small').textContent=title;box.querySelector('b').dataset.key=key;el.querySelector('.stats').append(box);
@@ -109,6 +112,9 @@ for(const side of ['left','right']){
  const note=document.createElement('button');note.textContent='이 장면 관측';note.type='button';note.hidden=true;
  el.querySelector('.statusline').insertBefore(note,el.querySelector('.statusline button'));
  const panel={el,view,toggle,note,draw,label:view.querySelector('.feedlabel'),frameOnly:false,
+              brief:el.querySelector('.lane-brief'),status:el.querySelector('.status'),
+              detail:el.querySelector('.lane-detail'),motion:el.querySelector('.lane-motion'),
+              nextRun:el.querySelector('.lane-next'),
               activity:el.querySelector('.lane-activity'),activityLabel:el.querySelector('.activity-label'),
               activityElapsed:el.querySelector('.activity-elapsed')};
  note.onclick=()=>{
@@ -284,6 +290,7 @@ function laneContext(lane){
  return {
   goal,
   source,
+  operator_state:lane.operator_state ?? context.operator_state,
   status_label:firstText(context.status_label,closed ? (lane.terminal_slot?.saved ? '종료 · 자세 저장 완료' : '종료') : null),
   resume_target_run_id:context.resume_target_run_id,
   resume_requested_at:context.resume_requested_at,
@@ -294,6 +301,51 @@ function laneContext(lane){
   current_direction:firstText(context.current_direction,lane.current_direction,direction,'방향 기록 대기'),
   latest_operator_guidance:firstText(context.latest_operator_guidance,lane.operator_guidance),
  };
+}
+function operatorPresentation(lane,context){
+ const closed=lane.activity==='closed' || endedLaneStatuses.has(lane.status);
+ const closure=firstText(lane.closure_reason,lane.reason);
+ const operatorStopped=lane.status==='operator_feedback' || closure.endsWith('_operator_feedback') || closure==='human_finish';
+ const errored=errorLaneStatuses.has(lane.status) || ['technical_interruption','technical_error','validation_failed'].includes(closure);
+ const completed=['goal_reached','completed'].includes(lane.status);
+ const starting=['starting','initializing','preparing','warming','queued'].includes(lane.status) || lane.activity==='loading_source';
+ const waiting=['waiting_plan_review','awaiting_web_feedback','waiting_resources'].includes(lane.activity) || context.resume_target_run_id;
+ let tone='waiting', label=firstText(context.status_label,labels[lane.status],'상태 확인 중');
+ let detail='', next='';
+ if(closed){
+  if(errored){tone='error';label='기술 중단'}
+  else if(completed){tone='complete';label='목표 달성'}
+  else if(operatorStopped){tone='stopped';label='운영자 지시로 종료'}
+  else{tone='stopped';label='시연 종료'}
+  const terminal=lane.terminal_slot;
+  const saved=terminal?.saved && Number.isSafeInteger(terminal.step) ? `${terminal.step.toLocaleString('ko-KR')}전이 종료 자세 저장` : '';
+  const cause=firstText(lane.closure_evidence,context.wait_reason,reasons[closure]);
+  detail=[cause,saved].filter(Boolean).join(' · ');
+  if(context.resume_target_run_id){
+   const match=/^atlas-demo(\d+)-a\d+$/.exec(context.resume_target_run_id);
+   next=match ? `다음 시연 ${Number(match[1])}번 시작 준비 중` : '다음 시연 시작 준비 중';
+  }else if(saved){next='저장 자세에서 이어갈 다음 지시 대기'}
+ }else if(waiting){tone='waiting'}
+ else if(starting){tone='starting'}
+ else if(activeLane(lane)){tone='running'}
+ const published=context.operator_state;
+ const publishedDetail=[firstText(published?.detail),firstText(published?.checkpoint)].filter(Boolean).join(' · ');
+ return {
+  tone:operatorTones.has(published?.tone) ? published.tone : tone,
+  label:firstText(published?.label,label),
+  detail:firstText(publishedDetail,detail),
+  motion:firstText(published?.motion),
+  next:firstText(published?.next,next),
+ };
+}
+function renderOperatorPresentation(panel,operator,score){
+ panel.el.dataset.tone=operator.tone;
+ text(panel.status,Number.isFinite(score) ? `${operator.label} · ${score}/50` : operator.label);
+ for(const [node,value] of [[panel.detail,operator.detail],[panel.motion,operator.motion],[panel.nextRun,operator.next]]){
+  node.hidden=!value;
+  text(node,value);
+ }
+ panel.brief.hidden=!(operator.detail || operator.next || operator.motion);
 }
 function renderConversation(lanes){
  const published=state.control_context?.conversation;
@@ -397,8 +449,9 @@ function refresh(){
   text(p.el.querySelector('.lane'),(l.lane==='left'?'왼쪽':'오른쪽')+' · Atlas '+l.demo+' · 시도 '+attemptNumber(l));
   text(p.el.querySelector('h2'),AtlasGroups.caption(group));
   const context=laneContext(l);
-  const statusLabel=l.recovery?.active && l.status==='running' ? '자동 복구 중' : firstText(context.status_label,labels[l.status],l.status);
-  text(p.el.querySelector('.status'),[statusLabel,!AtlasGroups.hasSource(l)&&Number.isFinite(l.score)?l.score+'/50':null].filter(Boolean).join(' · '));
+  const operator=operatorPresentation(l,context);
+  if(!context.operator_state && l.recovery?.active && l.status==='running')operator.label='자동 복구 중';
+  renderOperatorPresentation(p,operator,!AtlasGroups.hasSource(l) ? l.score : null);
   const m=perf.lanes?.[l.lane];text(get('rate'),m?.run_id===l.run_id&&m.rate!=null?m.rate.toFixed(1):'—');
   text(get('step'),(l.display_step??l.step)?.toLocaleString('ko-KR'));text(get('latency'),l.last_actor_wall_s==null?'—':Number(l.last_actor_wall_s).toFixed(1));
   const ended=l.ended_at||l.finished_at||(['waiting_peer','goal_reached','stalled','completed','finished','error','failed','blocked','interrupted'].includes(l.status)?l.updated_at:null);
@@ -463,6 +516,11 @@ function show(side){
  if(l){
   const group=AtlasGroups.identify(l);
   const context=laneContext(l);
+  const operator=operatorPresentation(l,context);
+  line('운영 상태',operator.label);
+  if(operator.detail && operator.detail!==context.current_state)line('상태 설명',operator.detail);
+  if(operator.motion)line('실제 이동',operator.motion);
+  if(operator.next)line('다음 시연',operator.next);
   for(const [key,label] of contextRows){
    if(context[key])line(label,context[key]);
   }

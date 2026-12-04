@@ -174,3 +174,15 @@ def project_base_motion(geometry, obs, robot, velocity):
     radial_projection = float(direction @ radial)
     return dict(clockwise_projection=angular_projection, radial_projection=radial_projection,
                 radius_m=radius, motion_world_xy=motion.tolist())
+
+
+def matching_projected_plan(computed, archived):
+    """Compare recorded plan geometry across hosts at floating-point precision."""
+    if not isinstance(archived, dict) or computed.keys() != archived.keys():
+        return False
+    adjusted = dict(computed)
+    for key in ('clockwise_projection', 'radial_projection', 'radius_m', 'steering_rad', 'bias_rad'):
+        value = archived.get(key)
+        if key in computed and type(value) in (float, int) and np.isclose(value, computed[key], rtol=0., atol=1e-12):
+            adjusted[key] = value
+    return adjusted == archived

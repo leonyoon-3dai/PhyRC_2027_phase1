@@ -7,12 +7,16 @@ import re
 import h5py
 import numpy as np
 
+from participant.collection.checkpoint import verify_checkpoint
 from participant.collection import atlas_forearm_draw as forearm, named_actions
 from participant.ops.atlas_evidence_hash import sha256
 from participant.collection.codex_actor import SOL_MODEL
 from participant.ops import atlas_branch, atlas_branch_campaign as campaign, atlas_branch_source as sources
 from participant.ops import atlas_restore_practice as practice
-from participant.ops.atlas_recorded_terminal import CONTINUITY_DIR, matches_native_settle, supported_boundary
+from participant.ops.atlas_overview_orbit import matching_projected_plan
+from participant.ops.atlas_recorded_terminal import (
+    CONTINUITY_DIR, _verify_released_r1_slot, matches_native_settle, supported_boundary,
+)
 
 
 DIRECTORY = Path('atlas-branches/review-slots')
@@ -33,6 +37,30 @@ HOLDING_BACKAWAY_HANDOFFS = (campaign.R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES
                             | {run:profile for run,profile in GRIPPER_VIEW_HANDOFFS.items() if profile['lane']=='left'})
 HOLDING_COMPOUND_HANDOFFS = {run:profile for run,profile in GRIPPER_VIEW_HANDOFFS.items()
                             if profile['lane']=='right'}
+RIGHT_VIEW_CONTINUATIONS = campaign.R1_GRIPPER_VIEW_RIGHT_CONTINUATION_SOURCES
+FACE_WEARER_AFTER_EXTENSION = {
+    **{run: profile for run,profile in campaign.R1_FACE_WEARER_AFTER_EXTENSION_SOURCES.items()
+       if profile.get('periodic_source')},
+    **campaign.R1_FACE_WEARER_RIGHT_REVIEW_SOURCES,
+}
+HOLDING_MOTION_AFTER_YAW = (campaign.R1_HELD_EXTENSION_AFTER_YAW_SOURCES
+                            | campaign.R1_HELD_EXTENSION_LEFT_REVIEW_RETRY_SOURCES
+                            | campaign.R1_HELD_EXTENSION_RIGHT_YAW_REVIEW_SOURCES
+                            | campaign.R1_HELD_LIFT_SOURCES)
+FORWARD_AFTER_LIFT = {run: profile for run,profile in campaign.R1_GRIPPER_AXIS_FORWARD_HELD_SOURCES.items()
+                      if profile.get('periodic_source')}
+PERIODIC_R1_FRONT_GRASPS = {run: profile for run,profile in campaign.R1_FRONT_GRASP_CCW_SOURCES.items()
+                            if profile.get('periodic_source')}
+NATIVE_HELD_MOTION_DONORS = (campaign.SHARED_FORWARD_HELD_SOURCES | campaign.R0_REAR_R1_MOTION_HELD_SOURCES
+                             | campaign.R0_CLOCKWISE_REAR_RESUME_SOURCES | campaign.R0_CLOCKWISE_REAR_FAST_RELEASE_SOURCES
+                             | campaign.R0_REAR_HEAD_LIFT_BACK_SOURCES | campaign.R0_BACK_LIFT_HELD_SOURCES
+                             | campaign.R0_REAR_ORBIT_ONLY_SOURCES | campaign.R0_WITHDRAW_HELD_SOURCES
+                             | campaign.R1_OPEN_WITHDRAW_SOURCES)
+NATIVE_HELD_MOTION_HANDOFFS = (campaign.R0_REAR_R1_MOTION_HELD_SOURCES | campaign.R0_CLOCKWISE_REAR_RESUME_SOURCES
+                               | campaign.R0_CLOCKWISE_REAR_FAST_RELEASE_SOURCES | campaign.R0_RETRACT_HELD_SOURCES
+                               | campaign.R0_BACK_LIFT_HELD_SOURCES | campaign.R0_REAR_HEAD_LIFT_BACK_SOURCES
+                               | campaign.R0_WITHDRAW_HELD_SOURCES | campaign.R0_REAR_ORBIT_ONLY_SOURCES
+                               | campaign.R1_OPEN_WITHDRAW_SOURCES | PERIODIC_R1_FRONT_GRASPS)
 BACKAWAY_DONORS = campaign.R1_GRIPPER_AXIS_BACKAWAY_SOURCES | campaign.R1_GRIPPER_AXIS_BACKAWAY_RETRY_SOURCES
 ONE_ANCHOR_HANDOFFS = {
     'atlas-demo0083-a01': ('atlas-demo0081-a01', 50, CONTINUITY_DIR/'atlas-demo0079-a01-for-0081-a01.json',
@@ -99,10 +127,32 @@ ONE_ANCHOR_HANDOFFS = {
                'r0_approach_and_lower') for target,profile in HOLDING_BACKAWAY_HANDOFFS.items()},
     **{target:(profile['donor'],profile['step'],Path(campaign.R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES[profile['donor']]['path']),
                'r0_approach_and_lower') for target,profile in HOLDING_COMPOUND_HANDOFFS.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_GRIPPER_VIEW_RIGHT_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in RIGHT_VIEW_CONTINUATIONS.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_HELD_EXTENSION_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in FACE_WEARER_AFTER_EXTENSION.items()},
+    **{target:(profile['donor'],profile['step'],Path(FACE_WEARER_AFTER_EXTENSION[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in HOLDING_MOTION_AFTER_YAW.items()},
+    **{target:(profile['donor'],profile['step'],Path(campaign.R1_HELD_LIFT_SOURCES[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in FORWARD_AFTER_LIFT.items()},
+    **{target:(profile['donor'],profile['step'],Path(NATIVE_HELD_MOTION_DONORS[profile['donor']]['path']),
+               'r0_approach_and_lower') for target,profile in NATIVE_HELD_MOTION_HANDOFFS.items()},
 }
 HOLDING_YAW_PHASE = 'r1_clockwise_yaw_while_holding'
 HOLDING_BACKAWAY_PHASE = 'r1_gripper_axis_backaway'
 HOLDING_COMPOUND_PHASE = 'r1_forward_then_clockwise_yaw'
+HOLDING_RIGHT_VIEW_PHASE = 'r1_gripper_view_right'
+HELD_EXTENSION_PHASE = 'r1_held_extension'
+HELD_LIFT_PHASE = 'r1_held_lift'
+FACE_WEARER_PHASE = 'r1_face_wearer'
+SHARED_FORWARD_PHASE = 'shared_forward_held'
+REAR_R1_LOWER_PHASE = 'r0_rear_r1_lower_held'
+REAR_R1_YAW_PHASE = 'r0_rear_r1_yaw_held'
+REAR_R1_FORWARD_PHASE = 'r0_rear_r1_forward_held'
+R0_CLOCKWISE_REAR_PHASE = 'r0_clockwise_rear_held'
+R0_REAR_HEAD_PHASE = 'r0_rear_head_lift_back'
+R0_BACK_LIFT_PHASE = 'r0_back_lift_held'
+R1_OPEN_WITHDRAW_PHASE = 'r1_open_withdraw'
 REAR_ORBIT_TARGET = 'atlas-demo0098-a01'
 REAR_ORBIT_SLOT_SHA256 = '2a555b5e4ad1d25f343e5e8fc97eb0709caf4762f5d5ea58efc6e5a77609b6d9'
 FIXED_BASE_HANDOFFS = {
@@ -144,21 +194,28 @@ def _descriptor(out, donor_run, step, target_run):
 
 
 def verify_r1_periodic_motion(capture, episode, report, history, step, *, gripper_forward=False, slow_yaw=False,
-                              holding_yaw=False, holding_backaway=False, holding_compound=False, final_telescope_stop=False):
+                              holding_yaw=False, holding_backaway=False, holding_compound=False, holding_right_view=False,
+                              holding_extension=False, holding_face_wearer=False, holding_lift=False,
+                              holding_forward=False, final_telescope_stop=False):
     """Recompute the native R1 commands and settled measures through a selected review."""
     from participant.ops import atlas_r1_left_arm_view as view, atlas_r1_hem_regrasp as hem
     from participant.ops import atlas_r1_gripper_axis_backaway as backaway
     from participant.ops import atlas_r1_front_orbit as held
     from participant.ops import atlas_r1_forward_then_clockwise_yaw as compound
+    from participant.ops import atlas_r1_held_extension as held_extension
+    from participant.ops import atlas_r1_face_wearer as face_wearer
+    from participant.ops import atlas_r1_held_lift as held_lift
 
     geometry=report['r0_rear_geometry']
     scales=practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
     shapes=dict(base_pose_world=(2,7),grasp_pose_base=(2,7),joint_position=(2,13),
                 fingertip_position_base=(2,2,3),gripper_close_command=(2,1))
-    holding = holding_yaw or holding_backaway or holding_compound
+    straight_holding = holding_backaway or holding_right_view or holding_forward
+    holding_position = holding_extension or holding_face_wearer or holding_lift
+    holding = holding_yaw or straight_holding or holding_compound or holding_position
     if holding:
         shapes['fingertip_origin_distance']=(2,)
-    if holding_backaway or holding_compound:
+    if straight_holding or holding_compound or holding_position:
         shapes['controller_target']=(2,9)
     grips=(True,holding)
     obs=episode['obs']
@@ -167,12 +224,22 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
     if gripper_forward:
         tracking=view.gripper_forward_start(origin)
         phase=view.GRIPPER_FORWARD
-    elif holding_backaway:
-        tracking=backaway.start(geometry,origin)
-        phase=backaway.PHASE
+    elif straight_holding:
+        tracking=backaway.start(geometry,origin,gripper_view_right=holding_right_view,
+                               gripper_axis_forward=holding_forward)
+        phase=tracking['phase']
     elif holding_compound:
         tracking=compound.start(geometry,origin)
         phase=compound.PHASE
+    elif holding_extension:
+        tracking=held_extension.start(geometry,origin)
+        phase=held_extension.PHASE
+    elif holding_face_wearer:
+        tracking=face_wearer.start(geometry,origin,continue_clockwise=True)
+        phase=face_wearer.PHASE
+    elif holding_lift:
+        tracking=held_lift.start(geometry,origin)
+        phase=held_lift.PHASE
     else:
         tracking=view.clockwise_yaw_start(origin,hold_current_arm=slow_yaw or holding_yaw)
         phase=HOLDING_YAW_PHASE if holding_yaw else view.CLOCKWISE_YAW
@@ -189,7 +256,7 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
         if gripper_forward:
             command,plan=view._forward_line_candidate(geometry,before,tracking,2,scales['BASE_LINEAR_RATE'],gripper_forward=True)
             motion=view.measure_forward_line(geometry,before,moved,after,plan,tracking,gripper_forward=True)
-        elif holding_backaway:
+        elif straight_holding:
             command,plan=backaway.candidate(geometry,before,tracking,2,scales['BASE_LINEAR_RATE'])
             if final_telescope_stop and settled==step:
                 # Diagnose the original stop with only the cumulative telescope reference reset.
@@ -205,6 +272,15 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
         elif holding_compound:
             command,plan=compound.candidate(geometry,before,tracking,2,scales)
             motion=compound.measure(geometry,before,moved,after,plan,tracking)
+        elif holding_extension:
+            command,plan=held_extension.candidate(geometry,before,tracking,2,scales['ARM_RATE'])
+            motion=held_extension.measure(geometry,before,moved,after,plan,tracking)
+        elif holding_face_wearer:
+            command,plan=face_wearer.candidate(geometry,before,tracking,2,scales['BASE_ANGULAR_RATE'])
+            motion=face_wearer.measure(geometry,before,moved,after,plan,tracking)
+        elif holding_lift:
+            command,plan=held_lift.candidate(geometry,before,tracking,2,scales['LIFT_RATE'])
+            motion=held_lift.measure(geometry,before,moved,after,plan,tracking)
         else:
             command,plan=view._clockwise_yaw_candidate(geometry,before,2,scales['BASE_ANGULAR_RATE'],
                                                        held_arm=tracking.get('held_r1_joints'),holding_both=holding_yaw)
@@ -220,13 +296,225 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
             plan['motion_phase']=phase
             provenance=pulse.get('model')==SOL_MODEL and pulse.get('effort')=='ultra'
         motion['r0_pad_world_drift_mm']=round(drift,3)
+        decision = dict(worker=1,steps=2,**plan)
+        recorded_decision = pulse.get('decision') or {}
         if (pulse.get('phase')!=phase or not provenance
                 or (pulse.get('action_end_step'),pulse.get('settled_step'))!=(end,settled)
-                or pulse.get('decision')!=dict(worker=1,steps=2,**plan)
+                or not matching_projected_plan(decision,recorded_decision)
                 or not np.array_equal(np.asarray(pulse.get('applied_action'),dtype=np.float32),command)
                 or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=grips)
                 or pulse.get('measured_motion')!=motion or not (motion['verified_direction'] or telescope_only_stop) or drift>=5.):
             raise ValueError('The selected R1 review differs from its native movement')
+
+
+def verify_native_bilateral_motion(capture, episode, report, history, step, *, phase):
+    """Replay operator-managed simultaneous motion through the archived native stop."""
+    from participant.ops import atlas_r0_clockwise_rear_held as orbit, atlas_r0_rear_r1_yaw_held as rear_motion
+    from participant.ops import atlas_shared_forward_held as forward_motion
+
+    fields=('base_pose_world','grasp_pose_base','controller_target','gripper_close_command',
+            'fingertip_position_base','joint_position')
+    geometry=report['r0_rear_geometry']
+    scales=practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
+    obs,next_obs=episode['obs'],episode['next_obs']
+    initial={field:obs[field][0] for field in fields}
+    simultaneous_rear=phase in (rear_motion.PHASE,rear_motion.LOWER_PHASE,rear_motion.FORWARD_PHASE)
+    lower=phase==rear_motion.LOWER_PHASE
+    forward=phase==rear_motion.FORWARD_PHASE
+    tracking=rear_motion.start(geometry,initial,lower=lower,forward=forward) if simultaneous_rear else forward_motion.start(initial)
+    if [pulse.get('start_step') for pulse in history]!=list(range(0,step,4)):
+        raise ValueError('The selected bilateral motion requires its complete native settled pulse history')
+    for pulse in history:
+        start=pulse['start_step']
+        end,settled=start+2,start+4
+        before={field:obs[field][start] for field in fields}
+        moved={field:next_obs[field][end-1] for field in fields}
+        after={field:next_obs[field][settled-1] for field in fields}
+        if simultaneous_rear:
+            if not tracking['r0_rear_held'] and tracking['remaining_rear_deg']<=orbit.REAR_TOLERANCE_DEG:
+                tracking.update(r0_rear_held=True,r0_rear_hold_step=start)
+            command,plan=rear_motion.candidate(geometry,before,tracking,scales,lower=lower,forward=forward)
+            measured=rear_motion.measure(geometry,before,moved,after,tracking,lower=lower,forward=forward)
+        else:
+            command,plan=forward_motion.candidate(geometry,before,tracking,scales['BASE_LINEAR_RATE'])
+            measured=forward_motion.measure(geometry,before,moved,after,tracking)
+        if (pulse.get('phase')!=phase or pulse.get('operator_authorized') is not True
+                or pulse.get('model') is not None or pulse.get('effort') is not None
+                or (pulse.get('action_end_step'),pulse.get('settled_step'),pulse.get('neutral_steps'))!=(end,settled,2)
+                or not matching_projected_plan(plan|{'steps':2},pulse.get('decision') or {})
+                or not np.array_equal(command,np.asarray(pulse.get('applied_action'),dtype=np.float32))
+                or not matches_native_settle(episode,pulse,start,end,settled)
+                or measured!=pulse.get('measured_motion')):
+            raise ValueError('The bilateral motion differs from its archived synchronized native pulses')
+    if history[-1].get('measured_motion')!=report.get(f'last_{phase}_motion'):
+        raise ValueError('The bilateral motion terminal must match the last native settled observation')
+
+
+def verify_native_r0_clockwise_rear_motion(capture, episode, report, history, step, *, release_speed=None):
+    """Replay the original R0 orbit and its initial R1 release when present."""
+    from participant.ops import atlas_r0_clockwise_rear_held as orbit
+
+    fields=('base_pose_world','grasp_pose_base','controller_target','gripper_close_command',
+            'fingertip_position_base','joint_position')
+    geometry=report['r0_rear_geometry']
+    scales=practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
+    obs,next_obs=episode['obs'],episode['next_obs']
+    initial={field:obs[field][0] for field in fields}
+    release=release_speed is not None
+    grips=(True,not release)
+    if ((report.get('source_r1_release_before_r0_clockwise_rear') is True)!=release
+            or report.get('source_r0_clockwise_rear_speed_multiplier')!=release_speed
+            or not np.all(initial['gripper_close_command'])):
+        raise ValueError('The selected R0 orbit differs from the archived release and speed instructions')
+    orbit_start=orbit.STEPS+orbit.RELEASE_SETTLE if release else 0
+    if [pulse.get('start_step') for pulse in history]!=([0] if release else [])+list(range(orbit_start,step,4)):
+        raise ValueError('The selected R0 orbit requires its complete settled history')
+    tracking=orbit.start(geometry,initial)
+    for pulse in history:
+        start=pulse['start_step']
+        releasing=release and start==0
+        end=start+orbit.STEPS
+        settled=orbit_start if releasing else end+2
+        before={field:obs[field][start] for field in fields}
+        moved={field:next_obs[field][end-1] for field in fields}
+        after={field:next_obs[field][settled-1] for field in fields}
+        if releasing:
+            command,plan=orbit.release_candidate(geometry,before)
+            measured=orbit.measure_release(geometry,before,after)
+            if report.get(f'{orbit.PHASE}_release_motion')!=dict(measured,settled_step=settled):
+                raise ValueError('The R1 release differs from its archived native settled observation')
+            tracking=orbit.start(geometry,after)
+        else:
+            command,plan=orbit.candidate(geometry,before,tracking,scales,r1_released=release,
+                                         speed_multiplier=release_speed if release else 1.)
+            measured=orbit.measure(geometry,before,moved,after,tracking)
+        if (pulse.get('phase')!=orbit.PHASE or pulse.get('operator_authorized') is not True
+                or pulse.get('model') is not None or pulse.get('effort') is not None
+                or (pulse.get('action_end_step'),pulse.get('settled_step'),pulse.get('neutral_steps'))!=(end,settled,settled-end)
+                or not matching_projected_plan(dict(plan,worker=1 if releasing else 0,steps=orbit.STEPS),pulse.get('decision') or {})
+                or not np.array_equal(command,np.asarray(pulse.get('applied_action'),dtype=np.float32))
+                or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=grips)
+                or measured!=pulse.get('measured_motion')):
+            raise ValueError('The R0 orbit differs from its archived native chassis pulses')
+    if history[-1].get('measured_motion')!=report.get(f'last_{orbit.PHASE}_motion'):
+        raise ValueError('The R0 orbit terminal must match the last native settled observation')
+
+
+def verify_native_r0_rear_head_motion(capture, episode, report, history, total, *, orbit_only=False):
+    """Replay the clockwise arrival, orientation, and any lift or backward pulses."""
+    from participant.ops import atlas_r0_rear_head_lift_back as motion
+
+    fields = ('base_pose_world','grasp_pose_base','controller_target','gripper_close_command',
+              'fingertip_position_base','joint_position')
+    scales = practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
+    geometry = report['r0_rear_geometry']
+    obs, next_obs = episode['obs'], episode['next_obs']
+    tracking = motion.start(geometry,{field:obs[field][0] for field in fields})
+    phase = motion.PHASE
+    settle = motion.gates.SETTLE
+    if ((report.get('source_r0_rear_orbit_only') is True)!=orbit_only or not history
+            or [pulse.get('start_step') for pulse in history]!=list(range(0,total,motion.STEPS+settle))):
+        raise ValueError('The R0 rear alignment requires its complete settled pulse history')
+
+    stage = 'orbit'
+    milestones = dict.fromkeys(('rear_arrival_step','aim_aligned_step','lift_settled_step'))
+    for pulse in history:
+        start = pulse['start_step']
+        end = start+motion.STEPS
+        settled = end+settle
+        before = {field:obs[field][start] for field in fields}
+        moved = {field:next_obs[field][end-1] for field in fields}
+        after = {field:next_obs[field][settled-1] for field in fields}
+        if stage=='orbit' and tracking['remaining_rear_deg']<=motion.orbit.REAR_TOLERANCE_DEG:
+            if orbit_only:
+                raise ValueError('The orbit-only donor recorded a pulse after reaching the rear')
+            stage = 'aim'
+            milestones['rear_arrival_step'] = start
+        if stage=='aim' and abs(tracking['r0_heading_error_deg'])<=motion.AIM_TOLERANCE_DEG:
+            stage = 'lift'
+            tracking['pre_lift_m'] = float(motion._r0_joints(before)[3])
+            milestones['aim_aligned_step'] = start
+        command, plan = motion.candidate(geometry,before,tracking,scales,stage)
+        measured = motion.measure(geometry,before,moved,after,tracking,stage)
+        if (pulse.get('phase')!=phase or pulse.get('operator_authorized') is not True
+                or pulse.get('model') is not None or pulse.get('effort') is not None
+                or (pulse.get('action_end_step'),pulse.get('settled_step'),pulse.get('neutral_steps'))!=(end,settled,settle)
+                or not matching_projected_plan(plan,pulse.get('decision') or {})
+                or not np.array_equal(command,np.asarray(pulse.get('applied_action'),dtype=np.float32))
+                or not np.array_equal(obs['gripper_close_command'][start].ravel(),motion.EXPECTED_GRIPS)
+                or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=motion.EXPECTED_GRIPS)
+                or measured!=pulse.get('measured_motion')):
+            raise ValueError('The R0 rear alignment differs from its archived native pulses')
+        if stage=='lift':
+            tracking['backward_world_xy'] = (-motion._gripper_axis(after)).tolist()
+            tracking['withdrawal_origin_world_xy'] = motion._bases(after)[0,:2].tolist()
+            milestones['lift_settled_step'] = settled
+            stage = 'backward'
+    if (orbit_only and report.get(f'{phase}_stage')=='rear_hold'
+            and tracking['remaining_rear_deg']<=motion.orbit.REAR_TOLERANCE_DEG):
+        milestones['rear_arrival_step'] = settled
+        stage = 'rear_hold'
+    if (settled!=total or stage!=report.get(f'{phase}_stage')
+            or any(report.get(f'{phase}_{key}')!=value for key,value in milestones.items())
+            or measured!=report.get(f'last_{phase}_motion')):
+        raise ValueError('The R0 rear alignment terminal differs from its native stage history')
+
+
+def _verify_native_withdrawal_motion(capture, episode, report, history, total, motion, candidate):
+    """Replay every command, neutral settle and recorded measurement of a withdrawal."""
+    fields = ('base_pose_world','grasp_pose_base','controller_target','gripper_close_command',
+              'fingertip_position_base','joint_position')
+    scales = practice.read(capture/'run_metadata.json')['public_interface']['action_scales']
+    obs, next_obs = episode['obs'], episode['next_obs']
+    tracking = motion.start({field:obs[field][0] for field in fields})
+    phase = motion.PHASE
+    settle = motion.gates.SETTLE
+    span = motion.STEPS+settle
+    if total<=0 or total%span or [pulse.get('start_step') for pulse in history]!=list(range(0,total,span)):
+        raise ValueError('The withdrawal requires its complete settled pulse history')
+
+    for pulse in history:
+        start = pulse['start_step']
+        end = start+motion.STEPS
+        settled = end+settle
+        before = {field:obs[field][start] for field in fields}
+        after = {field:next_obs[field][settled-1] for field in fields}
+        command, plan = candidate(before,tracking,scales,start)
+        measured = motion.measure(before,after,tracking)
+        if (pulse.get('phase')!=phase or pulse.get('operator_authorized') is not True
+                or pulse.get('model') is not None or pulse.get('effort') is not None
+                or (pulse.get('action_end_step'),pulse.get('settled_step'),pulse.get('neutral_steps'))!=(end,settled,settle)
+                or not matching_projected_plan(plan,pulse.get('decision') or {})
+                or not np.array_equal(command,np.asarray(pulse.get('applied_action'),dtype=np.float32))
+                or not np.array_equal(obs['gripper_close_command'][start].ravel(),motion.EXPECTED_GRIPS)
+                or not matches_native_settle(episode,pulse,start,end,settled,expected_grips=motion.EXPECTED_GRIPS)
+                or measured!=pulse.get('measured_motion')):
+            raise ValueError('The withdrawal differs from its archived native pulses')
+    if measured!=report.get(f'last_{phase}_motion') or tracking!=report.get(f'{phase}_tracking'):
+        raise ValueError('The withdrawal terminal differs from its native motion history')
+
+
+def verify_native_r0_back_lift_motion(capture, episode, report, history, total, *, withdraw_only=False):
+    """Replay the archived R0 withdrawal and any regularly spaced lift pulses."""
+    from participant.ops import atlas_r0_back_lift_held as motion
+
+    if (report.get('source_r0_withdraw_only') is True)!=withdraw_only:
+        raise ValueError('The archived R0 withdrawal differs from its approved lift mode')
+
+    def candidate(before, tracking, scales, start):
+        return motion.candidate(before,tracking,scales,start,lift_enabled=not withdraw_only)
+
+    _verify_native_withdrawal_motion(capture,episode,report,history,total,motion,candidate)
+
+
+def verify_native_r1_open_withdraw_motion(capture, episode, report, history, total):
+    """Replay the archived translation of the open R1 base under the original R0 hold."""
+    from participant.ops import atlas_r1_open_withdraw as motion
+
+    def candidate(before, tracking, scales, _start):
+        return motion.candidate(before,tracking,scales)
+
+    _verify_native_withdrawal_motion(capture,episode,report,history,total,motion,candidate)
 
 
 def verify_r1_holding_attachments(slot_path, origin_slot, counts):
@@ -300,6 +588,55 @@ def verify_r1_extension_motion(episode, history, step):
 
 
 def _evidence(out, donor_run, step, target_run, lane):
+    if target_run in campaign.R0_LOCAL_BACKWARD_SOURCES:
+        from participant.ops import atlas_r0_orbit_lower_source
+
+        return atlas_r0_orbit_lower_source.local_backward_descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R0_ORBIT_LOWER_SOURCES:
+        from participant.ops import atlas_r0_orbit_lower_source
+
+        return atlas_r0_orbit_lower_source.descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R0_SLOW_FORWARD_RESTART_SOURCES:
+        from participant.ops import atlas_r0_slow_forward_restart_source
+
+        return atlas_r0_slow_forward_restart_source.descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R0_REAR_ORBIT_RESTART_SOURCES:
+        from participant.ops import atlas_r0_rear_orbit_restart_source
+
+        return atlas_r0_rear_orbit_restart_source.descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R0_LOWER_ONLY_SOURCES:
+        profile = campaign.R0_LOWER_ONLY_SOURCES[target_run]
+        if profile.get('lower_only_start_reuse'):
+            from participant.ops import atlas_r0_lower_repeat_source
+
+            return atlas_r0_lower_repeat_source.descriptor(out, donor_run, step, target_run, lane)
+        if profile.get('lower_after_orbit'):
+            from participant.ops import atlas_r0_lower_after_orbit_source
+
+            return atlas_r0_lower_after_orbit_source.descriptor(out, donor_run, step, target_run, lane)
+        if profile.get('lower_after_forward') or profile.get('lower_after_local_backward'):
+            from participant.ops import atlas_r0_lower_after_forward_source
+
+            return atlas_r0_lower_after_forward_source.descriptor(out, donor_run, step, target_run, lane)
+        from participant.ops import atlas_r0_lower_only_source
+
+        return atlas_r0_lower_only_source.descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R0_BACKWARD_LOWER_SOURCES:
+        from participant.ops import atlas_r0_backward_lower_source
+
+        return atlas_r0_backward_lower_source.descriptor(out, donor_run, step, target_run, lane)
+    if (campaign.R1_RELEASE_R0_BACK_SOURCES.get(target_run) or {}).get('periodic_source'):
+        from participant.ops import atlas_r1_release_r0_back_source
+
+        return atlas_r1_release_r0_back_source.descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R0_BACK_R1_FORWARD_SOURCES:
+        from participant.ops import atlas_r0_back_r1_forward_source
+
+        return atlas_r0_back_r1_forward_source.descriptor(out, donor_run, step, target_run, lane)
+    if target_run in campaign.R1_COUNTERCLOCKWISE_OPERATOR_SOURCES:
+        from participant.ops import atlas_r1_counterclockwise_operator_source
+
+        return atlas_r1_counterclockwise_operator_source.descriptor(out, donor_run, step, target_run, lane)
     folder = out / 'atlas-continuations' / donor_run
     capture = folder / 'rollout'
     report_path, actions_path = folder / 'report.json', folder / 'actions.json'
@@ -339,12 +676,53 @@ def _evidence(out, donor_run, step, target_run, lane):
     holding_yaw_donor = HOLDING_YAW_HANDOFFS.get(target_run)
     holding_backaway_donor = HOLDING_BACKAWAY_HANDOFFS.get(target_run)
     holding_compound_donor = HOLDING_COMPOUND_HANDOFFS.get(target_run)
+    holding_right_view_donor = RIGHT_VIEW_CONTINUATIONS.get(target_run)
+    held_extension_donor = FACE_WEARER_AFTER_EXTENSION.get(target_run)
+    face_wearer_donor = HOLDING_MOTION_AFTER_YAW.get(target_run)
+    held_lift_donor = FORWARD_AFTER_LIFT.get(target_run)
+    next_joint_motion = campaign.R0_REAR_R1_MOTION_HELD_SOURCES.get(target_run)
+    rear_yaw_donor = next_joint_motion if next_joint_motion and next_joint_motion.get('r0_rear_r1_forward_held') else None
+    shared_forward_donor = next_joint_motion if not rear_yaw_donor else None
+    rear_lower_donor = campaign.R0_CLOCKWISE_REAR_RESUME_SOURCES.get(target_run)
+    faster_release = campaign.R0_CLOCKWISE_REAR_FAST_RELEASE_SOURCES.get(target_run)
+    retract_after_release = campaign.R0_RETRACT_HELD_SOURCES.get(target_run)
+    back_lift_after_release = campaign.R0_BACK_LIFT_HELD_SOURCES.get(target_run)
+    rear_head_lift_back = campaign.R0_REAR_HEAD_LIFT_BACK_SOURCES.get(target_run)
+    withdraw_handoff = campaign.R0_WITHDRAW_HELD_SOURCES.get(target_run) or campaign.R1_OPEN_WITHDRAW_SOURCES.get(target_run)
+    withdraw_continuation = bool(withdraw_handoff and campaign.R0_WITHDRAW_HELD_SOURCES.get(donor_run,{}).get('r0_withdraw_only'))
+    withdraw_after_rear_head = withdraw_handoff if not withdraw_continuation else None
+    withdraw_after_orbit_only = withdraw_after_rear_head and donor_run in campaign.R0_REAR_ORBIT_ONLY_SOURCES
+    front_grasp_after_withdraw = PERIODIC_R1_FRONT_GRASPS.get(target_run)
+    rear_orbit_after_back_lift = campaign.R0_REAR_ORBIT_ONLY_SOURCES.get(target_run)
+    back_lift_donor = rear_orbit_after_back_lift or withdraw_continuation
+    released_orbit_handoff = retract_after_release or back_lift_after_release or rear_head_lift_back
+    released_orbit = campaign.R0_CLOCKWISE_REAR_FAST_RELEASE_SOURCES.get(donor_run) if released_orbit_handoff else None
+    r0_orbit_donor = released_orbit or faster_release and donor_run in campaign.R0_CLOCKWISE_REAR_RESUME_SOURCES
+    open_r1_held_donor = released_orbit or withdraw_handoff or rear_orbit_after_back_lift or front_grasp_after_withdraw
+    native_held_donor = (shared_forward_donor or rear_lower_donor or rear_yaw_donor or faster_release
+                         or released_orbit_handoff or withdraw_handoff or rear_orbit_after_back_lift
+                         or front_grasp_after_withdraw)
+    holding_change_donor = held_extension_donor or face_wearer_donor or held_lift_donor or native_held_donor
+    extension_clearance_donor = campaign.R1_FACE_WEARER_RIGHT_REVIEW_SOURCES.get(target_run)
     telescope_stop = bool(holding_backaway_donor and donor_run=='atlas-demo0173-a02')
-    holding_donor = holding_yaw_donor or holding_backaway_donor or holding_compound_donor
+    holding_donor = (holding_yaw_donor or holding_backaway_donor or holding_compound_donor
+                     or holding_right_view_donor or holding_change_donor)
     holding_phase = (HOLDING_BACKAWAY_PHASE if holding_backaway_donor
+                     else HOLDING_RIGHT_VIEW_PHASE if holding_right_view_donor
+                     else HELD_EXTENSION_PHASE if held_extension_donor
+                     else FACE_WEARER_PHASE if face_wearer_donor
+                     else HELD_LIFT_PHASE if held_lift_donor
+                     else SHARED_FORWARD_PHASE if shared_forward_donor
+                     else REAR_R1_LOWER_PHASE if rear_lower_donor
+                     else REAR_R1_YAW_PHASE if rear_yaw_donor
+                     else R0_CLOCKWISE_REAR_PHASE if r0_orbit_donor
+                     else R0_REAR_HEAD_PHASE if withdraw_after_rear_head
+                     else R0_BACK_LIFT_PHASE if back_lift_donor
+                     else R1_OPEN_WITHDRAW_PHASE if front_grasp_after_withdraw
+                     else REAR_R1_FORWARD_PHASE if faster_release
                      else HOLDING_COMPOUND_PHASE if holding_compound_donor else HOLDING_YAW_PHASE)
     holding_flag = f'source_{holding_phase}'
-    archived_selection = grasp_from_earlier_extension or holding_donor
+    archived_selection = grasp_from_earlier_extension or (holding_donor if not extension_clearance_donor else None)
     r1_yaw_donor = gripper_forward or vertical_yellow_grasp or (straight_cloth_grasp if not extension_donor else None)
     r1_periodic = r1_yaw_donor or clockwise_after_gripper or extension_donor or holding_donor
     r1_parent_phase = (campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE if extension_donor
@@ -386,6 +764,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or clockwise_after_gripper and report.get('source_r1_gripper_forward') is not True
                             or extension_donor and report.get('source_r1_continuous_arm_extension') is not True
                             or holding_donor and report.get(holding_flag) is not True
+                            or face_wearer_donor and report.get('source_r1_face_wearer_continuation') is not True
                             or r1_periodic and (report.get('source_guidance_phase')!=r1_parent_phase
                                                 or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
                                                 or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
@@ -405,6 +784,8 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Periodic source was not saved on a scheduled boundary of a closed lane')
     closure = (report.get('status'),report.get('closure_reason'))
     controlled_stop = closure==('stopped_by_window',None) and report.get('reason')=='campaign_drain_requested'
+    extension_clearance_stop = (extension_clearance_donor is not None
+                                and closure==('uncertain','r1_held_extension_native_clearance_stop'))
     closed_as_expected = (closure==('operator_feedback','continuous_r0_lower_operator_feedback') if descent_orbit
                           else controlled_stop or faster_straight_donor and closure==('operator_feedback','straight_rear_operator_feedback')
                           or r1_yaw_donor and closure==('operator_feedback','r1_blue_edge_operator_feedback')
@@ -412,12 +793,22 @@ def _evidence(out, donor_run, step, target_run, lane):
                           or extension_donor and closure==('operator_feedback','r1_continuous_arm_extension_operator_feedback')
                           or (holding_yaw_donor or holding_backaway_donor)
                              and closure==('uncertain',f'{holding_phase}_native_motion_stop')
-                          or holding_compound_donor and closure==('operator_feedback',f'{holding_phase}_operator_feedback'))
+                          or extension_clearance_stop
+                          or (holding_compound_donor or holding_right_view_donor or holding_change_donor)
+                             and closure==('operator_feedback',f'{holding_phase}_operator_feedback'))
     if one_anchor and (not closed_as_expected or report.get('error') is not None
                        or report.get('r0_crown_continue') is not True or report.get('neck_dressing') is not True
                        or donor_profile and report.get(donor_profile) is not True
                        or report.get('parent_source') != one_anchor_target[2].as_posix()):
         raise ValueError('A one-anchor source requires the approved R0 branch and its clean closed capture')
+    if extension_clearance_donor:
+        terminal = report.get('terminal_slot') or {}
+        if (not extension_clearance_stop or report.get('operator_plan_feedback') is not None
+                or report.get('closure_evidence')!='The R1 telescope sweep lacks wearer, chair or robot clearance'
+                or terminal.get('saved') is not True
+                or total!=terminal.get('step') or total!=extension_clearance_donor['donor_terminal_step']
+                or terminal.get('sha256')!=extension_clearance_donor['donor_terminal_sha256']):
+            raise ValueError('Continued yaw requires the exact right extension run closed by its native clearance check')
     slots = [record for record in report.get('review_slots', []) if record.get('step') == step]
     if len(slots) != 1:
         raise ValueError('Closed lane lacks one exact registered periodic slot')
@@ -430,6 +821,9 @@ def _evidence(out, donor_run, step, target_run, lane):
         raise ValueError('Straight rear movement requires the exact native 40-transition descent slot')
     if r1_periodic and record.get('slot_sha256')!=r1_periodic['slot_sha256']:
         raise ValueError('R1 continuation requires the exact selected review slot')
+    if holding_right_view_donor and holding_right_view_donor['previous_terminal_step']==step and (
+            total!=step or (report.get('terminal_slot') or {}).get('sha256')!=record['slot_sha256']):
+        raise ValueError('The R1 source at closure must match both copies of the exact 40-transition slot')
     if telescope_stop and (total!=step or (report.get('terminal_slot') or {}).get('sha256')!=record['slot_sha256']):
         raise ValueError('The left R1 source must match both saved copies of the exact settled boundary')
     changed_motion = orbit_boundary or straight_boundary
@@ -449,11 +843,40 @@ def _evidence(out, donor_run, step, target_run, lane):
         selection = feedback.validate_record(selected)
         created = datetime.fromisoformat(selection['created_at'])
         finished = datetime.fromisoformat(report['finished_utc'])
-        selected_during_donor = (holding_compound_donor and not holding_compound_donor.get('r1_gripper_view_right')
+        selected_during_donor = ((holding_right_view_donor or holding_change_donor or holding_compound_donor
+                                  and not holding_compound_donor.get('r1_gripper_view_right'))
                                  and datetime.fromisoformat(report['opened_utc'])<=created<=finished)
-        if (selection.get('run_id')!=donor_run or selection.get('step')!=step or selection.get('phase')!='suffix'
-                or selection.get('frame_sha256')!=record['frame_sha256']
-                or not selected_during_donor and created<=finished):
+        if holding_change_donor:
+            # A stop note binds the later frame and closure. The campaign may use a checkpoint selected after the stop.
+            stop=report.get('operator_plan_feedback') or {}
+            terminal=report.get('terminal_slot') or {}
+            donor_terminal_step=holding_change_donor.get('donor_terminal_step',holding_change_donor['previous_terminal_step'])
+            donor_terminal_sha256=holding_change_donor.get('donor_terminal_sha256',holding_change_donor['previous_terminal_sha256'])
+            note_step=holding_change_donor['operator_note_step']
+            note_frame=folder/'frames'/f'{note_step:06d}.jpg'
+            matches_stop=all(stop.get(key)==selection.get(key) for key in ('id','step','frame_sha256','observation'))
+            if ((released_orbit and report.get(f'{R0_CLOCKWISE_REAR_PHASE}_stage')=='rear_hold')
+                    or (withdraw_after_orbit_only and report.get(f'{R0_REAR_HEAD_PHASE}_stage')=='rear_hold')):
+                hold=report.get('plan_hold') or {}
+                arrival_key = (f'{R0_REAR_HEAD_PHASE}_rear_arrival_step' if withdraw_after_orbit_only
+                               else f'{R0_CLOCKWISE_REAR_PHASE}_rear_hold_step')
+                matches_stop=(report.get(arrival_key)==note_step==total
+                              and hold.get('step')==note_step and hold.get('frame_sha256')==selection.get('frame_sha256')
+                              and hold.get('status')=='released' and hold.get('wake_reason')=='new_feedback'
+                              and stop in hold.get('operator_feedback',[])
+                              and all(stop.get(key)==selection.get(key) for key in ('id','side','observation')))
+            if (closure!=('operator_feedback',f'{holding_phase}_operator_feedback') or not selected_during_donor
+                    or not step<note_step<=total or selection.get('run_id')!=donor_run or selection.get('phase')!='suffix'
+                    or selection.get('step')!=note_step or note_frame.resolve()!=note_frame
+                    or selection.get('frame_sha256')!=sha256(note_frame)
+                    or not matches_stop
+                    or stop.get('observation')!=report.get('closure_evidence')
+                    or terminal.get('saved') is not True or terminal.get('step')!=total
+                    or total!=donor_terminal_step or terminal.get('sha256')!=donor_terminal_sha256):
+                raise ValueError('Changed R1 motion requires its original stop note and earlier reviewed slot')
+        elif (selection.get('run_id')!=donor_run or selection.get('step')!=step or selection.get('phase')!='suffix'
+              or selection.get('frame_sha256')!=record['frame_sha256']
+              or (not selected_during_donor and (holding_right_view_donor or created<=finished))):
             raise ValueError('The archived R1 review requires a new exact reviewed-frame operator selection')
     elif r1_periodic and closure[0]=='operator_feedback':
         feedback=report.get('operator_plan_feedback') or {}
@@ -485,19 +908,44 @@ def _evidence(out, donor_run, step, target_run, lane):
     start, end = action.get('start_step'), action.get('action_end_step')
     review = action.get('independent_review') or {}
     review_action_bounds = (review.get('start_step'),review.get('action_end_step'))
-    interrupted_review = telescope_stop and not review and action.get('review_status')=='in_progress_at_stop'
+    interrupted_review = ((telescope_stop or bool(holding_right_view_donor)) and not review
+                          and action.get('review_status')=='in_progress_at_stop')
+    if holding_right_view_donor and (not interrupted_review or action.get('original_native_attachments_retained')!=[True,True]):
+        raise ValueError('The continued R1 approach requires the archived pending review and both original cloth attachments')
     # The two original hem runs saved review span and clock before adding redundant action bounds.
     original_hem_review = (hem_phase and review_action_bounds==(None,None)
                            and review.get('review_span')==[step-cadence,step]
                            and review.get('simulation_time_s')==record['simulation_time_s'])
     holding_review = holding_donor and review_action_bounds==(None,None)
     if (type(start) is not int or type(end) is not int or not 0 <= start < end < step
-            or action.get('neutral_steps') != step-end or not interrupted_review and step != review.get('settled_step')
-            or not (original_hem_review or holding_review) and (start,end) != review_action_bounds
-            or not r1_periodic and review.get('source_anchor_lost') is not False
-            or not interrupted_review and not review.get('evidence')):
+            or action.get('neutral_steps') != step-end
+            or not native_held_donor and (not interrupted_review and step != review.get('settled_step')
+                or not (original_hem_review or holding_review) and (start,end) != review_action_bounds
+                or not r1_periodic and review.get('source_anchor_lost') is not False
+                or not interrupted_review and not review.get('evidence'))):
         raise ValueError('Periodic slot lacks independent evidence at its exact settled action')
-    if holding_donor:
+    if native_held_donor:
+        restore=report.get('source_check') or {}
+        expected_restore=('shared_forward_held_native_restore' if shared_forward_donor else
+                          'r0_rear_head_lift_back_native_restore' if withdraw_after_rear_head else
+                          'r0_back_lift_held_native_restore' if back_lift_donor else
+                          'r1_open_withdraw_native_restore' if front_grasp_after_withdraw else
+                          'r0_clockwise_rear_held_native_restore' if r0_orbit_donor else 'r0_rear_r1_native_restore')
+        expected_counts=[256,0] if open_r1_held_donor else [256,256]
+        retained_attachments = (action.get(f'{holding_phase}_r0_retained_r1_released') is True
+                                if withdraw_handoff or rear_orbit_after_back_lift or front_grasp_after_withdraw else
+                                action.get('original_native_attachments_retained')==[True,not bool(released_orbit)])
+        measured = action.get('measured_motion') or {}
+        verified_direction = (measured.get('r0_pulse_backward_mm',0.)>0.
+                              if back_lift_donor else measured.get('r1_pulse_backward_mm',0.)>0.
+                              if front_grasp_after_withdraw else measured.get('verified_direction') is True)
+        if (restore.get('review_kind')!=expected_restore
+                or restore.get('native_restore_checked') is not True or restore.get('verdict')!='native_pose_and_jaws_match'
+                or action.get('native_latch_counts')!=expected_counts
+                or not retained_attachments
+                or not verified_direction):
+            raise ValueError('The selected native motion slot differs from its archived cloth attachment state')
+    elif holding_donor:
         if not interrupted_review and (action.get('review_status')!='completed' or review.get('review_kind')!=holding_phase
                 or review.get('support')!='both' or review.get('hazard')!='none'
                 or review.get('verified_grip_loss') is not False or review.get('verified_obstruction') is not False
@@ -506,6 +954,9 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or not {'overview','robot_0_wrist','robot_1_wrist'}<=set(review.get('views',()))
                 or not set(review.get('views',()))<=set(atlas_branch.CAMERAS)):
             raise ValueError('The selected R1 review requires independently verified retained cloth on both grips')
+        if holding_change_donor and (action.get('native_latch_counts')!=[256,256]
+                or action.get('original_native_attachments_retained')!=[True,True] or review.get('cloth')!='following'):
+            raise ValueError('The selected R1 review must retain both original attachment sets and show cloth following')
     elif extension_donor:
         from participant.ops import atlas_r1_left_arm_view as view
 
@@ -606,7 +1057,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or not views & {'overview', 'robot_0_head', 'robot_1_head'} or not views <= set(atlas_branch.CAMERAS)):
             raise ValueError('Periodic review lacks the approved R0 motion or retained one-anchor evidence')
     clock = record['simulation_time_s']
-    grips = (True, not one_anchor or bool(holding_donor))
+    grips = (True, not open_r1_held_donor and (not one_anchor or bool(holding_donor)))
     with h5py.File(policy, 'r') as capture_file:
         episode = capture_file['data/demo_0']
         obs = episode['next_obs']
@@ -622,10 +1073,26 @@ def _evidence(out, donor_run, step, target_run, lane):
             r0_motion = dict(axis=named_actions.CHANNELS[axis], amount=float(native_r0[axis]))
         if extension_donor:
             verify_r1_extension_motion(episode,history,step)
+        elif withdraw_after_rear_head:
+            verify_native_r0_rear_head_motion(capture,episode,report,history,total,
+                                              orbit_only=bool(withdraw_after_orbit_only))
+        elif back_lift_donor:
+            verify_native_r0_back_lift_motion(capture,episode,report,history,total,withdraw_only=withdraw_continuation)
+        elif front_grasp_after_withdraw:
+            verify_native_r1_open_withdraw_motion(capture,episode,report,history,total)
+        elif r0_orbit_donor:
+            release_speed=released_orbit['r0_clockwise_rear_speed_multiplier'] if released_orbit else None
+            verify_native_r0_clockwise_rear_motion(capture,episode,report,history,total,release_speed=release_speed)
+        elif native_held_donor:
+            verify_native_bilateral_motion(capture,episode,report,history,total,phase=holding_phase)
         elif r1_periodic:
             verify_r1_periodic_motion(capture,episode,report,history,step,gripper_forward=bool(clockwise_after_gripper),
                                       slow_yaw=bool(grasp_after_slow_yaw),holding_yaw=bool(holding_yaw_donor),
                                       holding_backaway=bool(holding_backaway_donor),holding_compound=bool(holding_compound_donor),
+                                      holding_right_view=bool(holding_right_view_donor),
+                                      holding_extension=bool(held_extension_donor),
+                                      holding_face_wearer=bool(face_wearer_donor),
+                                      holding_lift=bool(held_lift_donor),
                                       final_telescope_stop=telescope_stop)
         elif motion_profile and not (descent_boundary or orbit_boundary):
             from participant.ops import atlas_neck_dressing as neck
@@ -729,6 +1196,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                       or clockwise_after_gripper and parent.get('source_r1_gripper_forward') is not True
                       or extension_donor and parent.get('source_r1_continuous_arm_extension') is not True
                       or holding_donor and parent.get(holding_flag) is not True
+                      or withdraw_continuation and parent.get('source_r0_withdraw_only') is not True
+                      or face_wearer_donor and parent.get('source_r1_face_wearer_continuation') is not True
                       or r1_periodic and parent.get('source_guidance_phase')!=r1_parent_phase
                       or faster_straight_donor and parent.get('source_straight_rear_speed_scale')!=donor_speed_scale
                       or fixed_base and parent.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
@@ -749,12 +1218,37 @@ def _evidence(out, donor_run, step, target_run, lane):
     slot = capture / 'checkpoints' / key / f'slot_{key}.npz'
     if holding_donor:
         origin_slot = out/parent['slot_path'].removeprefix('/output/')
-        verify_r1_holding_attachments(slot,origin_slot,action.get('native_latch_counts'))
+        if open_r1_held_donor:
+            _verify_released_r1_slot(slot,origin_slot)
+        else:
+            verify_r1_holding_attachments(slot,origin_slot,action.get('native_latch_counts'))
+    if native_held_donor:
+        terminal_path=folder/'terminal-slot.json'
+        terminal=practice.read(terminal_path)
+        terminal_key=f'terminal-{total:06d}'
+        terminal_slot=capture/'checkpoints'/terminal_key/f'slot_{terminal_key}.npz'
+        terminal_frame=folder/'frames'/f'{total:06d}.jpg'
+        terminal_receipt=terminal_slot.parent/'receipt.json'
+        receipt=verify_checkpoint(terminal_slot,source_group=sources.ORIGIN)
+        if (terminal_path.resolve()!=terminal_path or terminal.get('run_id')!=donor_run or terminal.get('saved') is not True
+                or terminal.get('step')!=total
+                or terminal.get('sha256')!=native_held_donor.get('donor_terminal_sha256',native_held_donor['previous_terminal_sha256'])
+                or terminal.get('slot_path')!=terminal_slot.relative_to(out).as_posix()
+                or terminal.get('frame_sha256')!=sha256(terminal_frame) or terminal.get('receipt_sha256')!=sha256(terminal_receipt)
+                or receipt.get('run_id')!=donor_run or receipt.get('observation_step')!=total
+                or receipt.get('slot_sha256')!=terminal['sha256']):
+            raise ValueError('The later stop must match the exact native donor terminal')
+        if open_r1_held_donor:
+            _verify_released_r1_slot(terminal_slot,origin_slot)
+        else:
+            verify_r1_holding_attachments(terminal_slot,origin_slot,[256,256])
     if interrupted_review:
         review=dict(review_kind=holding_phase,settled_step=step,review_status=action['review_status'])
     data = dict(schema=sources.SCHEMA, kind='recorded_terminal', periodic_source=True, operator_selected=True,
                 terminal_continuity=False, physically_verified_end=False, original_fresh_evaluation=False,
-                post_action_review_pending=False, recheck_terminal_support=True, target_run=target_run, branch_lane=lane,
+                post_action_review_pending=bool(holding_right_view_donor or holding_change_donor) and not native_held_donor,
+                recheck_terminal_support=not native_held_donor,
+                target_run=target_run, branch_lane=lane,
                 source_run=donor_run, source_group=sources.ORIGIN, source_step=step, slot_observation_step=step,
                 source_gate=parent['source_gate'], reference_review=review, reference_pose=pose,
                 covered_white_stripes=landmarks, last_draw_side=(review.get('draw_side') or review.get('action_side')
@@ -841,6 +1335,47 @@ def _evidence(out, donor_run, step, target_run, lane):
         data['source_r1_vertical_yellow_grasp']=True
         flag='source_r1_gripper_view_right' if holding_compound_donor.get('r1_gripper_view_right') else 'source_r1_gripper_view_left'
         data[flag]=True
+    if holding_right_view_donor:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r1_gripper_view_right=True,
+                    source_r1_gripper_view_right_continuation=True)
+    if held_extension_donor:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r1_face_wearer=True,
+                    source_r1_face_wearer_continuation=True)
+    if face_wearer_donor:
+        data['source_r1_vertical_yellow_grasp']=True
+        for flag in ('r1_held_extension','r1_held_extension_fit_clearance','r1_held_lift'):
+            if face_wearer_donor.get(flag):
+                data[f'source_{flag}']=True
+    if held_lift_donor:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r1_gripper_axis_forward_while_holding=True)
+    if shared_forward_donor:
+        motion_flag='source_r0_rear_r1_yaw_held' if shared_forward_donor.get('r0_rear_r1_yaw_held') else 'source_r0_rear_r1_lower_held'
+        data.update(source_r1_vertical_yellow_grasp=True,**{motion_flag:True})
+    if rear_lower_donor:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_clockwise_rear_held=True)
+    if rear_yaw_donor:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_rear_r1_forward_held=True)
+    if faster_release:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_clockwise_rear_held=True,
+                    source_r1_release_before_r0_clockwise_rear=True,
+                    source_r0_clockwise_rear_speed_multiplier=faster_release['r0_clockwise_rear_speed_multiplier'])
+    if retract_after_release:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_retract_held=True)
+    if back_lift_after_release:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_back_lift_held=True)
+    if rear_head_lift_back:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_rear_head_lift_back=True)
+    if withdraw_handoff:
+        data['source_r1_vertical_yellow_grasp']=True
+        if withdraw_handoff.get('r1_open_withdraw'):
+            data['source_r1_open_withdraw']=True
+        else:
+            data.update(source_r0_back_lift_held=True,source_r0_withdraw_only=True)
+    if rear_orbit_after_back_lift:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r0_rear_head_lift_back=True,source_r0_rear_orbit_only=True)
+    if front_grasp_after_withdraw:
+        data.update(source_r1_vertical_yellow_grasp=True,source_r1_front_grasp_ccw=True,
+                    source_r1_front_grasp_color=front_grasp_after_withdraw['r1_front_grasp_color'])
     if straight_cloth_grasp:
         from participant.ops import atlas_r1_vertical_yellow as skill
 
@@ -852,7 +1387,31 @@ def _evidence(out, donor_run, step, target_run, lane):
                 raise ValueError('Straight R1 cloth grasp requires the saved above/below open jaw pose')
         data['source_r1_straight_cloth_grasp']=True
     if archived_selection:
-        data.update(source_operator_visual_selection=selection['id'],source_operator_visual_selection_sha256=sha256(selected/'record.json'))
+        note_key = ('source_operator_stop_note' if archived_selection.get('operator_selection_supersedes_stop_note')
+                    else 'source_operator_visual_selection')
+        data.update({note_key: selection['id'], f'{note_key}_sha256': sha256(selected/'record.json')})
+    if front_grasp_after_withdraw and front_grasp_after_withdraw.get('r1_front_grasp_base_entry'):
+        reused_run=front_grasp_after_withdraw['reused_run']
+        reused_relative=front_grasp_after_withdraw['reused_path']
+        reused_path=out/reused_relative
+        reused=sources.read_source(reused_path)
+        reused_hash=sha256(reused_path)
+        reused_report=practice.read(out/'atlas-continuations'/reused_run/'report.json')
+        source_fields=('branch_lane','source_run','source_group','source_step','slot_observation_step','slot_path',
+                       'slot_sha256','slot_receipt_sha256','source_frame','source_frame_sha256','reference_pose')
+        if (reused.get('target_run')!=reused_run
+                or any(reused.get(key)!=data[key] for key in source_fields)
+                or reused.get('source_r1_front_grasp_ccw') is not True
+                or reused.get('source_r1_front_grasp_color')!=data['source_r1_front_grasp_color']
+                or reused_report.get('run_id')!=reused_run or reused_report.get('branch_lane')!=lane
+                or reused_report.get('parent_source')!=reused_relative
+                or reused_report.get('source_identity_sha256')!=reused_hash
+                or reused_report.get('parent_source_sha256')!=reused_hash
+                or (reused_report.get('source_run'),reused_report.get('source_step'),reused_report.get('source_slot_sha256'))
+                    !=(data['source_run'],data['source_step'],data['slot_sha256'])):
+            raise ValueError('R1 base entry requires the original same-lane front-grasp starting pose')
+        data.update(source_r1_front_grasp_base_entry=True,source_reused_start=reused_relative,
+                    source_reused_start_sha256=reused_hash)
     if hem_phase:
         data['source_guidance_motion'] = dict(measured,phase='r0_clockwise_rear_orbit',step=step,settled=True)
     if one_anchor and target_run == 'atlas-demo0088-a02':

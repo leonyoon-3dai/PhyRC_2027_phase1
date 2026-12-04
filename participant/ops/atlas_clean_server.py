@@ -32,7 +32,10 @@ HF = ROOT / '.venv/bin/hf'
 MODEL_CLI = ROOT / '.runtime/codex-0.166.0/node_modules/.bin/codex'
 SERVICE = 'phyrc-dressing-atlas.service'
 REPO = 'leonayoon/phyrc-dressing-atlas'
+BACKUP_BRANCH = re.compile(r'(?:main|atlas-final-[0-9]{8})')
 sys.path.insert(0, str(ROOT))
+
+from participant.ops.atlas_evidence_hash import reuse_evidence_hashes
 
 
 def save(path, value):
@@ -93,12 +96,17 @@ def bootstrap_python():
          'pillow==11.0.0'])
 
 
-def claim():
+def claim(backup_branch=None):
     if STATE.is_file():
-        return read(STATE)
+        state = read(STATE)
+        if backup_branch and backup_branch != state.get('backup_branch', 'main'):
+            raise SystemExit('This checkout is pinned to a different Atlas backup branch.')
+        return state
     if (ATLAS / 'campaign.json').exists() or HOLD.exists() or any((OUT/'collections').glob('atlas-demo*')):
         raise SystemExit('This host or checkout already has an Atlas campaign. Use a fresh clone on the clean server.')
     state = dict(id=uuid.uuid4().hex, git_commit=git_head(), phase='new')
+    if backup_branch:
+        state['backup_branch'] = backup_branch
     save(STATE, state)
     return state
 
@@ -158,6 +166,56 @@ def record_capture_hashes(backup, state):
             expected[key] = members[key]['sha256']
     save(CAPTURE_HASHES,expected)
     state['capture_index_sha256'] = checksum(CAPTURE_HASHES)
+
+
+def verified_repeat_hold(ledger, files):
+    handoff = 'output/atlas/next-session.json'
+    if handoff not in files:
+        return None
+    handoff_path = ROOT / handoff
+    if checksum(handoff_path) != files[handoff]['sha256']:
+        raise ValueError('The next-session record differs from its snapshot entry')
+    plans = read(handoff_path).get('resume_plans')
+    if plans is None:
+        return None
+
+    from participant.ops import atlas_branch_campaign as branches, dressing_atlas
+    from participant.ops.atlas_branch_source import read_source
+
+    kinds = {'repeat_r0_lower_only': ('lower_only_start_reuse', 'source_r0_lower_repeat'),
+             'repeat_r0_orbit_back_lower': ('orbit_back_lower_start_reuse', 'source_r0_orbit_repeat')}
+    check = dict(ledger, operator_branch_sources=list(ledger.get('operator_branch_sources', ())))
+    approved, requests = [], {}
+    if not isinstance(plans, list) or not 1 <= len(plans) <= len(ledger['lanes']):
+        raise ValueError('The next-session repeat plans must identify the intended lanes')
+    for plan in plans:
+        target = plan['run_id']
+        profile = branches.AUTONOMOUS_GUIDANCE_STARTS.get(target)
+        flag, prefix = kinds[plan['kind']]
+        side = plan.get('lane')
+        if (side in requests or not profile or not profile.get(flag) or side != profile['lane']
+                or plan.get('source') != profile['path'] or plan.get('repeat_of') != profile['previous']
+                or plan.get('source_run') != profile['donor'] or plan.get('source_step') != profile['step']):
+            raise ValueError('The next-session repeat differs from its approved motion profile')
+        source_name = 'output/' + profile['path']
+        source_path = ROOT / source_name
+        if (plan.get('source_sha256') != files.get(source_name, {}).get('sha256')
+                or checksum(source_path) != plan['source_sha256']):
+            raise ValueError('The repeat pose descriptor differs from its snapshot entry')
+        source = read_source(source_path)
+        if (source.get(f'{prefix}_of') != plan['repeat_of']
+                or source.get(f'{prefix}_transitions') != plan['transitions']):
+            raise ValueError('The repeat boundary differs from the archived demonstration')
+        lane = next(row for row in ledger['lanes'] if row['lane'] == side)
+        request = dict(after_run=profile['previous'], run_id=target, source=profile['path'],
+                       method=lane['continuation_method'], r0_crown_lead=True, r0_crown_continue=True,
+                       r0_approach_and_lower=True, r0_autonomous_review=True, guidance=plan['guidance'])
+        if dressing_atlas.stage_independent_lane(check, lane, request) is lane:
+            raise ValueError('The archived successor cannot be staged on the restored lane')
+        approved.append(target)
+        requests[side] = request
+    return dict(reason=dressing_atlas.FEEDBACK_HOLD_REASON, independent_lanes=True,
+                approved_run_ids=approved, lane_requests=requests)
 
 
 def verify_continuation(row,files):
@@ -243,6 +301,7 @@ def verify_continuation(row,files):
         checked_file(OUT/parent['parent_training_report'], parent['parent_training_sha256'])
 
 
+@reuse_evidence_hashes()
 def verify(state, *, full=False):
     import h5py
     from scripts.atlas_backup import (RECONSTRUCTED_DIR, span_evidence, terminal_members, verify_posthoc_draw,
@@ -334,11 +393,14 @@ def verify(state, *, full=False):
                 raise ValueError(f'Missing review frame at {rid}:{step}')
         checked += 1
     cards = read(ATLAS/'skills.json').get('cards',{}) if (ATLAS/'skills.json').exists() else {}
-    return dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,qc_continuations=continuations,
+    evidence = dict(hf_revision=revision,git_commit=git_head(),qc_captures=checked,qc_continuations=continuations,
                 terminal_slots=terminal_count,skill_cards=len(cards),
                 hdf5_sha256_rechecked=len(captures) if full else 0,
                 queued_or_existing_lanes=[r['run_id'] for r in ledger['lanes']],
                 window=ledger.get('collection_window',{}).get('status'))
+    if repeat := verified_repeat_hold(ledger, files):
+        evidence['next_runs_on_resume'] = repeat['approved_run_ids']
+    return evidence
 
 
 def restore(state, requested):
@@ -349,7 +411,7 @@ def restore(state, requested):
     if requested and state.get('revision') and requested != state['revision']:
         raise SystemExit('This checkout is pinned. Use a fresh clone for a different snapshot.')
     if not state.get('revision'):
-        state['revision'] = pin_revision(backup,requested)
+        state['revision'] = pin_revision(backup, requested or state.get('backup_branch', 'main'))
         save(STATE,state)
     if state['phase'] == 'new':
         manifest = backup.download('snapshot.json',state['revision'])
@@ -364,7 +426,7 @@ def restore(state, requested):
             raise ValueError('Unexpected snapshot member')
         snapshot_download(repo_id=REPO,repo_type='dataset',revision=state['revision'],allow_patterns=names,max_workers=6)
         backup.WORK.mkdir(mode=0o700,parents=True,exist_ok=True)
-        with (backup.WORK/'lock').open('a') as handle:
+        with (backup.WORK/'lock').open('a') as handle, reuse_evidence_hashes():
             fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
             backup.restore(state['revision'],keep_checkout_source=True)
     if not state.get('capture_index_sha256'):
@@ -402,16 +464,26 @@ def verify_backup_account(*, login_requested=False):
             raise SystemExit('The service account still lacks private dataset write access.')
 
 
+def release_launch(state):
+    approved = state.get('resume_launch_hold')
+    if HOLD.is_file() and approved is not None and read(HOLD) == approved:
+        pass
+    elif HOLD.exists() or approved is not None:
+        guard(state)
+        if approved is None:
+            HOLD.unlink()
+        else:
+            save(HOLD, approved)
+    state['phase'] = 'running'
+    save(STATE, state)
+
+
 def resume(state):
     if state.get('phase') == 'running':
         print('The campaign was already handed to systemd. Inspect the supervisor status for this checkout.')
         return
     if state.get('phase') == 'releasing':
-        if HOLD.exists():
-            guard(state)
-            HOLD.unlink()
-        state['phase']='running'
-        save(STATE,state)
+        release_launch(state)
         return
     if state.get('phase') not in ('restored','starting'):
         raise SystemExit('Finish restore and verification first.')
@@ -422,7 +494,7 @@ def resume(state):
             raise SystemExit('A collector supervisor already runs on this host.')
         from scripts import atlas_backup as backup
         verify_backup_account()
-        if backup.private_info().sha != state['revision']:
+        if backup.private_info(state.get('backup_branch', 'main')).sha != state['revision']:
             raise SystemExit('The private dataset advanced. Restore its current revision in a fresh clone before becoming its writer.')
         prepare(state)
         if subprocess.run([MODEL_CLI,'login','status'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
@@ -467,27 +539,32 @@ def resume(state):
     if current.get('status') not in ('armed','running') and not request.exists():
         save(request,dict(id=uuid.uuid4().hex,requested_at=datetime.now(timezone.utc).isoformat(),
                           mode='until_feedback',duration_minutes=None))
-    run([ROOT/'participant/ops/start_atlas_backup.sh'])
+    backup_command = [ROOT/'participant/ops/start_atlas_backup.sh']
+    if state.get('backup_branch', 'main') != 'main':
+        backup_command.append(state['backup_branch'])
+    run(backup_command)
     if not paired:
         run([ROOT/'participant/ops/start_atlas_restore_practice.sh'])
     guard(state)
+    state['resume_launch_hold'] = verified_repeat_hold(campaign, read(MANIFEST)['files'])
     state['phase']='releasing'
     save(STATE,state)
-    HOLD.unlink()
-    state['phase']='running'
-    save(STATE,state)
-    print('The two campaign lanes and private backups are active.')
+    release_launch(state)
+    print('The campaign supervisor and private backups are active.')
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command',nargs='?',default='restore',choices=('restore','verify','resume','connect','plan','login'))
     parser.add_argument('--revision',help='Immutable private dataset SHA (latest on first restore by default)')
+    parser.add_argument('--backup-branch', help='Branch this restored host will publish to on resume')
     parser.add_argument('--data-only',action='store_true',help='Defer Docker/Isaac build and smoke test until resume')
     parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args()
     if args.revision and not re.fullmatch(r'[0-9a-f]{40}',args.revision):
         parser.error('--revision requires a full immutable 40-character Hub commit SHA')
+    if args.backup_branch and (args.command not in ('restore', 'plan') or not BACKUP_BRANCH.fullmatch(args.backup_branch)):
+        parser.error('--backup-branch applies to restore or plan and must be main or atlas-final-YYYYMMDD')
     if args.command=='login':
         with lock():
             if HF.is_file():
@@ -506,7 +583,7 @@ def main():
     if not args.worker:
         if args.command=='restore':
             with lock():
-                state=claim()
+                state=claim(args.backup_branch)
                 if state['phase'] in ('starting','releasing','running'):
                     raise SystemExit('This checkout is already serving a campaign.')
                 guard(state,create=True)

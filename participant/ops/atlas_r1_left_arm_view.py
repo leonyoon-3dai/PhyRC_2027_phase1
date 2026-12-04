@@ -537,7 +537,7 @@ def _clockwise_yaw_candidate(geometry, obs, steps, angular_rate, *, held_arm=Non
 
 
 def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, continuous=False,
-                          held_limits=CLOCKWISE_YAW_FIXED_ARM_LIMITS):
+                          held_limits=CLOCKWISE_YAW_FIXED_ARM_LIMITS, clearance_check=_clear):
     expected_grips = list(plan.get('expected_grips',[True,False]))
     motion = side.measure_motion({'r1_side_view_geometry':geometry},before,after,side.YAW,plan,
                                  expected_grips=expected_grips)
@@ -566,7 +566,7 @@ def measure_clockwise_yaw(geometry, before, moved, after, plan, tracking, *, con
                 peak_center_slip_mm=tracking['peak_center_slip_mm'],
                 measured_clearance={key:round(value,4) for key,value in margins.items()},
                 verified_direction=motion['verified_direction'] and center_ok and arm_ok
-                and _clear(margins) and _clear(_clearance(geometry,moved)))
+                and clearance_check(margins) and clearance_check(_clearance(geometry,moved)))
 
 
 def blue_tip_action(geometry, obs, directive, scales, steps, *, outward_view_only=False,

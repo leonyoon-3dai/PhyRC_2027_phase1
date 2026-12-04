@@ -78,3 +78,63 @@ class ControlContextTests(unittest.TestCase):
                 self.assertEqual(context['transitions_until_review'],26)
                 self.assertIn('누적 120전이',context['current_state'])
                 self.assertFalse(context['waiting_operator'])
+
+    def test_saved_terminal_distinguishes_operator_stop_completion_and_next_run(self):
+        self.report(activity='closed',status='operator_feedback',closure_reason='r0_clockwise_rear_held_operator_feedback',
+                    terminal_slot=dict(saved=True,step=80),capture_qc=True)
+        stopped=lane_context(self.out,self.lane)['operator_state']
+        self.assertEqual((stopped['tone'],stopped['label'],stopped['next']),
+                         ('stopped','사용자 지시로 종료','다음 계획 없음 · 사용자 지시 대기'))
+        self.assertEqual(stopped['checkpoint'],'80전이 종료 자세 저장 · 기록 검증 통과')
+        next_state=lane_context(self.out,self.lane,self.approval)['operator_state']
+        self.assertEqual(next_state['next'],'101번 시작 준비 중 · 실행 요청 등록됨')
+        self.report(activity='closed',status='completed',terminal_slot=dict(saved=True,step=80))
+        self.assertEqual(lane_context(self.out,self.lane)['operator_state']['label'],'목표 도달')
+
+    def test_preparing_plan_does_not_count_as_approved_resume(self):
+        self.report(activity='closed',status='operator_feedback')
+        plan=dict(after_run=self.run,run_id='atlas-demo0103-a01',source_run=self.run,
+                  source_step=60,description='R0·R1 동시 전진')
+        state=lane_context(self.out,self.lane,dict(preparing_lanes={'left':plan}))
+        self.assertIn('다음 계획 준비 중 · 103번 · 101번 60전이',state['operator_state']['next'])
+        self.assertIsNone(state['resume_target_run_id'])
+        stale=lane_context(self.out,self.lane,dict(preparing_lanes={'left':dict(plan,after_run='atlas-demo0099-a01')}))
+        self.assertEqual(stale['operator_state']['next'],'다음 계획 없음 · 사용자 지시 대기')
+
+    def test_r0_orbit_reports_progress_and_checkpoint_without_camera_review(self):
+        live=dict(self.lane,status='running',activity='executing_action',step=56)
+        self.report(activity='executing_action',working_phase='r0_clockwise_rear_held',neck_dressing=True,
+                    r0_autonomous_review=True,review_every_transitions=40,next_review_step=80,acknowledged_steps=56,
+                    r0_clockwise_rear_held_tracking=dict(clockwise_deg=6.5,remaining_rear_deg=60.2,clockwise_travel_mm=112.4))
+        context=lane_context(self.out,live)
+        self.assertEqual(context['operator_state']['tone'],'running')
+        self.assertEqual(context['operator_state']['motion'],'시계 방향 6.5° · 뒤쪽까지 60.2° · 원호 이동 112mm')
+        self.assertIn('다음 자세 저장',context['operator_state']['detail'])
+        self.assertNotIn('영상 판독',context['operator_state']['detail'])
+
+    def test_clockwise_backing_and_lowering_reports_preparation_motion_and_stop(self):
+        lane = dict(self.lane, status='queued', activity=None, source_r0_orbit_back_lower=True,
+                    source_r0_rear_head_lift_back=True, source_run='atlas-demo0099-a01', source_checkpoint_step=392)
+        queued = lane_context(self.out,lane)
+        self.assertIn('392전이 저장 자세',queued['current_state'])
+        self.assertIn('시계 방향 원호로 후진',queued['current_state'])
+        self.assertIn('R1은 열린 그리퍼와 현재 자세를 유지',queued['goal'])
+        report = dict(working_phase='r0_orbit_back_lower',neck_dressing=True,r0_autonomous_review=True,
+                      review_every_transitions=40,next_review_step=80,acknowledged_steps=56,
+                      r0_orbit_back_lower_clockwise_deg=6.5,r0_orbit_back_lower_clockwise_travel_mm=112.4,
+                      r0_orbit_back_lower_r0_lower_mm=3.1,r0_orbit_back_lower_r0_backward_mm=17.2)
+        live = dict(lane,status='running')
+        self.report(activity='executing_action',**report)
+        context = lane_context(self.out,live)
+        self.assertEqual(context['status_label'],'R0 시계 방향 후진 · 팔 하강 중')
+        self.assertIn('차체 기준 후진 17.2mm',context['operator_state']['motion'])
+        self.assertIn('다음 자세 저장',context['operator_state']['detail'])
+        self.report(activity='executing_action',r0_orbit_back_lower_lift_at_limit=True,**report)
+        self.assertEqual(lane_context(self.out,live)['status_label'],'R0 시계 방향 원호 후진 중')
+        self.report(activity='closed',status='operator_feedback',closure_reason='r0_orbit_back_lower_operator_feedback',
+                    terminal_slot=dict(saved=True,step=56),capture_qc=True,
+                    **dict(report, r0_orbit_back_lower_r0_backward_mm=-8.1))
+        stopped = lane_context(self.out,live)['operator_state']
+        self.assertIn('시계 방향 이동과 팔 하강을 종료',stopped['detail'])
+        self.assertIn('차체 기준 전진 8.1mm',stopped['motion'])
+        self.assertEqual(stopped['checkpoint'],'56전이 종료 자세 저장 · 기록 검증 통과')

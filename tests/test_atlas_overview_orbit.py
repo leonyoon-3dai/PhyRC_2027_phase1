@@ -6,6 +6,13 @@ from participant.ops import atlas_overview_orbit as orbit
 
 
 class OverviewOrbitTests(unittest.TestCase):
+    def test_projected_plan_allows_only_roundoff_in_derived_scalars(self):
+        plan = dict(worker=1, radial_projection=0.1579820099099177, motion_world_xy=[0.06, 0.0])
+        self.assertTrue(orbit.matching_projected_plan(plan, dict(plan, radial_projection=0.15798200990991768)))
+        self.assertFalse(orbit.matching_projected_plan(plan, dict(plan, radial_projection=0.1579)))
+        self.assertFalse(orbit.matching_projected_plan(plan, dict(plan, worker=0)))
+        self.assertFalse(orbit.matching_projected_plan(plan, dict(plan, motion_world_xy=[0.06, 1e-15])))
+
     def test_public_floor_and_base_marks_locate_the_wearer_center(self):
         focal=orbit.SIZE/2/np.tan(np.deg2rad(orbit.OVERVIEW['horizontal_fov_deg'])/2)
         normal=np.array([0.,-.88,-np.sqrt(1-.88**2)])

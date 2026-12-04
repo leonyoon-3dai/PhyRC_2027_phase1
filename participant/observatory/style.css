@@ -120,11 +120,53 @@ main:not(.mobile-guide){
 }
 
 #lanes .panel,.lane-top{grid-template-columns:minmax(0,1fr);min-inline-size:0}
-.lane-top{display:grid;grid-template-rows:auto minmax(1.9rem,auto)}
+.lane-top{display:grid;grid-template-rows:repeat(3,auto);align-content:start}
+.lane-top .panelHead{grid-row:1}
+.lane-top .lane-brief{grid-row:2}
+.lane-top .lane-activity{grid-row:3}
 #lanes .viewport{min-inline-size:0;align-self:start}
 @supports (grid-template-rows:subgrid){
  @media(min-width:751px){
   #lanes{row-gap:0}
   #lanes .panel{grid-row:span 5;grid-template-rows:subgrid;align-self:stretch}
  }
+}
+
+.panel {
+ --lane-tone-ink:#414f60;
+ --lane-tone-fill:#eceff3;
+ --lane-tone-border:#97a0ae;
+}
+.panel[data-tone="starting"] {--lane-tone-ink:#204970;--lane-tone-fill:#e5eef8;--lane-tone-border:#719bc6}
+.panel[data-tone="running"] {--lane-tone-ink:#1e5839;--lane-tone-fill:#e3f0e5;--lane-tone-border:#6a9a74}
+.panel[data-tone="complete"] {--lane-tone-ink:#0c5b51;--lane-tone-fill:#ddf1eb;--lane-tone-border:#63a697}
+.panel[data-tone="stopped"] {--lane-tone-ink:#714705;--lane-tone-fill:#fff0d7;--lane-tone-border:#c0903f}
+.panel[data-tone="error"] {--lane-tone-ink:#842f30;--lane-tone-fill:#fae7e5;--lane-tone-border:#c3756b}
+.panel .status {
+ background:var(--lane-tone-fill);
+ color:var(--lane-tone-ink);
+ border:1px solid var(--lane-tone-border);
+ border-radius:4px;
+ font-size:.875rem;
+ text-align:center;
+}
+.lane-brief {
+ margin:0 14px 7px;
+ padding:.42rem .6rem;
+ border-left:3px solid var(--lane-tone-border);
+ border-radius:3px;
+ background:var(--lane-tone-fill);
+ color:var(--lane-tone-ink);
+ font-size:.875rem;
+ line-height:1.45;
+ overflow-wrap:anywhere;
+}
+.lane-brief[hidden],.lane-brief p[hidden] {display:none}
+.lane-brief p {margin:0}
+.lane-brief p:not([hidden])~p:not([hidden]) {margin-top:.22rem}
+.lane-motion {font-variant-numeric:tabular-nums}
+.lane-next {font-weight:700}
+@media(max-width:750px),(orientation:landscape) and (max-height:500px){
+ .lane-brief {margin:0 6px 4px;padding:.35rem .45rem}
+ .panel .status {padding:.22rem .4rem}
 }

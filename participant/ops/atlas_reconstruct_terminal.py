@@ -169,7 +169,8 @@ def descriptor(folder):
             or len(set(evidence['views']))<2 or report['status']!='compared' or receipt!=report['slot']
             or receipt['observation_step']!=0 or receipt['simulation_time_s']!=recipe['original_simulation_time_s']
             or receipt['slot_path']!=practice.out_path(slot) or sha256(slot.parent/'receipt.json')!=report['slot_receipt_sha256']
-            or any(report[k]!=d or not d['grip_intent_matches'] for k,d in drifts.items())
+            or any(not practice.matching_pose_change(d,report[k]) or not d['grip_intent_matches']
+                   for k,d in drifts.items())
             or report['within_pose_limits']!=all(practice.within_pose_limit(d) for d in drifts.values())
             or sha256(qc_path)!=report['cold_qc_sha256'] or not qc['quality_passed'] or qc['validated_transitions']!=2
             or any(sha256(folder/'cold'/name)!=qc['sha256'][name] for name in ('policy.hdf5','audit.hdf5'))

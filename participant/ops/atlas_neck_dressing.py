@@ -3365,11 +3365,42 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     holding_yaw = source.get('source_r1_clockwise_yaw_while_holding') is True
     front_orbit = source.get('source_r1_clockwise_front_orbit') is True
     backaway = source.get('source_r1_gripper_axis_backaway') is True
+    gripper_axis_forward = source.get('source_r1_gripper_axis_forward_while_holding') is True
     forward_then_yaw = source.get('source_r1_forward_then_clockwise_yaw') is True
     view_left_then_yaw = source.get('source_r1_gripper_view_left_then_clockwise_yaw') is True
     view_left = source.get('source_r1_gripper_view_left') is True
     view_right = source.get('source_r1_gripper_view_right') is True
-    both_closed = any((holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,view_left,view_right))
+    wearer_right = source.get('source_r1_wearer_right') is True
+    face_wearer = source.get('source_r1_face_wearer') is True
+    held_extension = source.get('source_r1_held_extension') is True
+    held_lift = source.get('source_r1_held_lift') is True
+    release_retract_face = source.get('source_r1_release_retract_face') is True
+    release_resume_open = release_retract_face and source.get('source_r1_release_retract_face_resume_open') is True
+    frontal_face = source.get('source_r1_frontal_face') is True
+    close_approach = source.get('source_r1_close_approach') is True
+    r1_open_withdraw = source.get('source_r1_open_withdraw') is True
+    r1_front_grasp_ccw = source.get('source_r1_front_grasp_ccw') is True
+    r1_lower_then_yaw = source.get('source_r1_lower_then_yaw') is True
+    r1_forward_operator = source.get('source_r1_forward_operator') is True
+    r1_counterclockwise_operator = source.get('source_r1_counterclockwise_operator') is True
+    clockwise_rear_held = source.get('source_r0_clockwise_rear_held') is True
+    retract_held = source.get('source_r0_retract_held') is True
+    back_lift_held = source.get('source_r0_back_lift_held') is True
+    rear_head_lift_back = source.get('source_r0_rear_head_lift_back') is True
+    r0_orbit_back_lower = source.get('source_r0_orbit_back_lower') is True
+    shared_forward = source.get('source_shared_forward_held') is True
+    r0_back_r1_forward = source.get('source_r0_back_r1_forward') is True
+    r1_release_r0_back = source.get('source_r1_release_r0_back') is True
+    r0_backward_lower = source.get('source_r0_backward_lower') is True
+    r0_lower_only = source.get('source_r0_lower_only') is True
+    r0_slow_forward = source.get('source_r0_slow_forward') is True
+    r0_local_backward = source.get('source_r0_local_backward') is True
+    rear_r1_motion = any(source.get(key) is True for key in ('source_r0_rear_r1_yaw_held','source_r0_rear_r1_lower_held',
+                                                            'source_r0_rear_r1_forward_held'))
+    both_closed = any((holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,
+                       view_left,view_right,wearer_right,face_wearer,held_extension,held_lift,gripper_axis_forward,
+                       release_retract_face and not release_resume_open,clockwise_rear_held,shared_forward,
+                       r0_back_r1_forward,r1_release_r0_back,rear_r1_motion))
     if crown_retreat and not (crown_continue and source.get('r0_continue_with_retreat') is True):
         raise ValueError('Simultaneous R1 retreat requires the approved G5 continuation checkpoint')
     if crown_shoulder and not (crown_continue and not crown_retreat and source.get('r0_left_shoulder_view') is True):
@@ -3404,6 +3435,9 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                                 and source_check.get('review_kind')=='front_orbit_native_restore')
         backaway_restore = (backaway and source_check.get('native_restore_checked') is True
                              and source_check.get('review_kind')=='gripper_axis_backaway_native_restore')
+        forward_held_restore = (gripper_axis_forward and source_check.get('native_restore_checked') is True
+                                and source_check.get('review_kind')=='gripper_axis_forward_held_native_restore'
+                                and source_check.get('verified_support') is True)
         forward_then_yaw_restore = (forward_then_yaw and source_check.get('native_restore_checked') is True
                                      and source_check.get('review_kind')=='forward_then_clockwise_yaw_native_restore')
         view_left_then_yaw_restore = (view_left_then_yaw and source_check.get('native_restore_checked') is True
@@ -3412,11 +3446,99 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
                              and source_check.get('review_kind')=='gripper_view_left_native_restore')
         view_right_restore = (view_right and source_check.get('native_restore_checked') is True
                               and source_check.get('review_kind')=='gripper_view_right_native_restore')
+        wearer_right_restore = (wearer_right and source_check.get('native_restore_checked') is True
+                                and source_check.get('review_kind')=='wearer_right_native_restore'
+                                and source_check.get('verified_support') is True)
+        face_wearer_restore = (face_wearer and source_check.get('native_restore_checked') is True
+                               and source_check.get('review_kind')=='face_wearer_native_restore'
+                               and source_check.get('verified_support') is True)
+        held_extension_restore = (held_extension and source_check.get('native_restore_checked') is True
+                                  and source_check.get('review_kind')=='held_extension_native_restore'
+                                  and source_check.get('verified_support') is True)
+        held_lift_restore = (held_lift and source_check.get('native_restore_checked') is True
+                             and source_check.get('review_kind')=='held_lift_native_restore'
+                             and source_check.get('verified_support') is True)
+        release_retract_face_restore = (release_retract_face and source_check.get('native_restore_checked') is True
+                                        and source_check.get('review_kind')=='release_retract_face_native_restore'
+                                        and source_check.get('anchor_retained') is True)
+        frontal_face_restore = (frontal_face and source_check.get('native_restore_checked') is True
+                                and source_check.get('review_kind')=='frontal_face_native_restore'
+                                and source_check.get('anchor_retained') is True)
+        close_approach_restore = (close_approach and source_check.get('native_restore_checked') is True
+                                  and source_check.get('review_kind')=='close_approach_native_restore')
+        r1_open_withdraw_restore = (r1_open_withdraw and source_check.get('native_restore_checked') is True
+                                    and source_check.get('review_kind')=='r1_open_withdraw_native_restore')
+        r1_front_grasp_ccw_restore = (r1_front_grasp_ccw and source_check.get('native_restore_checked') is True
+                                     and source_check.get('review_kind')=='r1_front_grasp_ccw_native_restore')
+        r1_lower_then_yaw_restore = (r1_lower_then_yaw and source_check.get('native_restore_checked') is True
+                                    and source_check.get('review_kind')=='r1_lower_then_yaw_native_restore')
+        r1_forward_operator_restore = (r1_forward_operator and source_check.get('native_restore_checked') is True
+                                       and source_check.get('review_kind') == 'r1_forward_operator_native_restore')
+        r1_counterclockwise_operator_restore = (r1_counterclockwise_operator
+                                               and source_check.get('native_restore_checked') is True
+                                               and source_check.get('review_kind') == 'r1_counterclockwise_operator_native_restore')
+        clockwise_rear_held_restore = (clockwise_rear_held and source_check.get('native_restore_checked') is True
+                                       and source_check.get('review_kind')=='r0_clockwise_rear_held_native_restore')
+        retract_held_restore = (retract_held and source_check.get('native_restore_checked') is True
+                                and source_check.get('review_kind')=='r0_retract_held_native_restore')
+        back_lift_held_restore = (back_lift_held and source_check.get('native_restore_checked') is True
+                                  and source_check.get('review_kind')=='r0_back_lift_held_native_restore')
+        rear_restore_kind = ('r0_orbit_back_lower_native_restore' if r0_orbit_back_lower
+                             else 'r0_rear_head_lift_back_native_restore')
+        rear_head_lift_back_restore = (rear_head_lift_back and source_check.get('native_restore_checked') is True
+                                       and source_check.get('review_kind') == rear_restore_kind)
+        shared_forward_restore = (shared_forward and source_check.get('native_restore_checked') is True
+                                  and source_check.get('review_kind')=='shared_forward_held_native_restore')
+        r0_back_r1_forward_restore = (r0_back_r1_forward and source_check.get('native_restore_checked') is True
+                                      and source_check.get('review_kind') == 'r0_back_r1_forward_native_restore')
+        r1_release_r0_back_restore = (r1_release_r0_back and source_check.get('native_restore_checked') is True
+                                      and source_check.get('review_kind') == 'r1_release_r0_back_native_restore')
+        r0_backward_lower_restore = (r0_backward_lower and source_check.get('native_restore_checked') is True
+                                     and source_check.get('review_kind') == 'r0_backward_lower_native_restore')
+        r0_lower_only_restore = (r0_lower_only and source_check.get('native_restore_checked') is True
+                                 and source_check.get('review_kind') == 'r0_lower_only_native_restore')
+        r0_slow_forward_restore = (r0_slow_forward and source_check.get('native_restore_checked') is True
+                                   and source_check.get('review_kind') == 'r0_slow_forward_native_restore')
+        r0_local_backward_restore = (r0_local_backward and source_check.get('native_restore_checked') is True
+                                     and source_check.get('review_kind') == 'r0_local_backward_native_restore')
+        rear_r1_motion_restore = (rear_r1_motion and source_check.get('native_restore_checked') is True
+                                  and source_check.get('review_kind')=='r0_rear_r1_native_restore')
         if not (crown_lead and source.get('r0_crown_continue') is True
                 and atlas_skills.closed_grips(obs) == [True,both_closed]
                 and (source_check.get('anchor_retained') is True or direct_close_restore or holding_yaw_restore
                      or front_orbit_restore or backaway_restore or forward_then_yaw_restore
-                     or view_left_then_yaw_restore or view_left_restore or view_right_restore)
+                     or view_left_then_yaw_restore or view_left_restore or view_right_restore
+                     or wearer_right_restore or face_wearer_restore or held_extension_restore or held_lift_restore
+                     or forward_held_restore or release_retract_face_restore or frontal_face_restore or close_approach_restore
+                     or clockwise_rear_held_restore or retract_held_restore or back_lift_held_restore or rear_head_lift_back_restore
+                     or shared_forward_restore or r0_back_r1_forward_restore or rear_r1_motion_restore or r1_open_withdraw_restore
+                     or r1_release_r0_back_restore or r0_backward_lower_restore or r0_lower_only_restore
+                     or r0_slow_forward_restore or r0_local_backward_restore
+                     or r1_front_grasp_ccw_restore or r1_lower_then_yaw_restore or r1_forward_operator_restore
+                     or r1_counterclockwise_operator_restore)
+                and (not wearer_right or wearer_right_restore) and (not face_wearer or face_wearer_restore)
+                and (not held_extension or held_extension_restore) and (not held_lift or held_lift_restore)
+                and (not gripper_axis_forward or forward_held_restore)
+                and (not release_retract_face or release_retract_face_restore)
+                and (not frontal_face or frontal_face_restore)
+                and (not close_approach or close_approach_restore)
+                and (not r1_open_withdraw or r1_open_withdraw_restore)
+                and (not r1_front_grasp_ccw or r1_front_grasp_ccw_restore)
+                and (not r1_lower_then_yaw or r1_lower_then_yaw_restore)
+                and (not r1_forward_operator or r1_forward_operator_restore)
+                and (not r1_counterclockwise_operator or r1_counterclockwise_operator_restore)
+                and (not clockwise_rear_held or clockwise_rear_held_restore)
+                and (not retract_held or retract_held_restore)
+                and (not back_lift_held or back_lift_held_restore)
+                and (not rear_head_lift_back or rear_head_lift_back_restore)
+                and (not shared_forward or shared_forward_restore)
+                and (not r0_back_r1_forward or r0_back_r1_forward_restore)
+                and (not r1_release_r0_back or r1_release_r0_back_restore)
+                and (not r0_backward_lower or r0_backward_lower_restore)
+                and (not r0_lower_only or r0_lower_only_restore)
+                and (not r0_slow_forward or r0_slow_forward_restore)
+                and (not r0_local_backward or r0_local_backward_restore)
+                and (not rear_r1_motion or rear_r1_motion_restore)
                 and source_check.get('anchor_robot') == 0):
             raise ValueError('G5 continuation requires the approved restored jaw configuration and source support')
     elif atlas_skills.closed_grips(obs) != [True, True] or not (source_check.get('verified_support') or initial_anchor_only):
@@ -3431,12 +3553,65 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         if source.get('source_guidance_phase')==campaign.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
             return _run_r1_continuous_arm_extension(folder,source,sim,obs,report,actions,on_update)
         if source.get('source_guidance_phase')==campaign.R1_VERTICAL_YELLOW_GRASP_PHASE:
-            if both_closed:
-                from participant.ops import (atlas_r1_forward_then_clockwise_yaw, atlas_r1_front_orbit,
-                                             atlas_r1_gripper_axis_backaway, atlas_r1_holding_yaw)
+            if rear_r1_motion:
+                from participant.ops import atlas_r0_rear_r1_yaw_held
 
-                profile = next((module for enabled,module in ((forward_then_yaw or view_left_then_yaw,atlas_r1_forward_then_clockwise_yaw),
-                                (backaway or view_left or view_right,atlas_r1_gripper_axis_backaway),
+                return atlas_r0_rear_r1_yaw_held.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if shared_forward or r0_back_r1_forward or r1_release_r0_back:
+                from participant.ops import atlas_shared_forward_held
+
+                return atlas_shared_forward_held.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if clockwise_rear_held:
+                from participant.ops import atlas_r0_clockwise_rear_held
+
+                return atlas_r0_clockwise_rear_held.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if retract_held:
+                from participant.ops import atlas_r0_retract_held
+
+                return atlas_r0_retract_held.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if back_lift_held or r0_backward_lower or r0_lower_only or r0_slow_forward or r0_local_backward:
+                from participant.ops import atlas_r0_back_lift_held
+
+                return atlas_r0_back_lift_held.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if rear_head_lift_back:
+                from participant.ops import atlas_r0_rear_head_lift_back
+
+                return atlas_r0_rear_head_lift_back.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if close_approach:
+                from participant.ops import atlas_r1_close_approach
+
+                return atlas_r1_close_approach.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if r1_open_withdraw:
+                from participant.ops import atlas_r1_open_withdraw
+
+                return atlas_r1_open_withdraw.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if r1_front_grasp_ccw:
+                from participant.ops import atlas_r1_front_grasp_ccw
+
+                return atlas_r1_front_grasp_ccw.run(folder,source,actor,sim,obs,report,actions,on_update,_dispatch)
+            if r1_lower_then_yaw or r1_forward_operator or r1_counterclockwise_operator:
+                from participant.ops import atlas_r1_lower_then_yaw
+
+                return atlas_r1_lower_then_yaw.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if frontal_face:
+                from participant.ops import atlas_r1_front_alignment
+
+                return atlas_r1_front_alignment.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if release_retract_face:
+                from participant.ops import atlas_r1_release_retract_face
+
+                return atlas_r1_release_retract_face.run(folder,source,sim,obs,report,actions,on_update,_dispatch)
+            if both_closed:
+                from participant.ops import (atlas_r1_face_wearer, atlas_r1_held_extension,
+                                             atlas_r1_forward_then_clockwise_yaw, atlas_r1_front_orbit,
+                                             atlas_r1_gripper_axis_backaway, atlas_r1_held_lift, atlas_r1_holding_yaw)
+
+                profile = next((module for enabled,module in ((held_lift,atlas_r1_held_lift),
+                                (held_extension,atlas_r1_held_extension),
+                                (face_wearer,atlas_r1_face_wearer),
+                                (forward_then_yaw or view_left_then_yaw,atlas_r1_forward_then_clockwise_yaw),
+                                (backaway or view_left or view_right or wearer_right or gripper_axis_forward,
+                                 atlas_r1_gripper_axis_backaway),
                                 (front_orbit,atlas_r1_front_orbit)) if enabled),None)
                 return atlas_r1_holding_yaw.run(folder,source,sim,obs,report,actions,on_update,_dispatch,
                                                profile=profile)

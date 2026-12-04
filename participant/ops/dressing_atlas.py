@@ -344,6 +344,182 @@ def validate_zero_motion_grasp_predecessor(previous, profile, terminal_slot):
     return sha256(report_path)
 
 
+def validate_zero_motion_yaw_predecessor(previous, profile, terminal_slot):
+    run = previous['run_id']
+    original = branches.R1_FACE_WEARER_AFTER_EXTENSION_SOURCES[run]
+    folder = OUT/'atlas-continuations'/run
+    report_path, actions_path = folder/'report.json', folder/'actions.json'
+    report = read(report_path)
+    capture = read(folder/'rollout/capture.json')
+    identity = sha256(OUT/original['path'])
+    transcript = [json.loads(line) for line in (folder/'rollout/operator.jsonl').read_text().splitlines()]
+    requests = [(item.get('tool'),item.get('executed_steps'),item.get('end_step')) for item in transcript
+                if item.get('event')=='request_finished']
+    if (terminal_slot['sha256']!=profile['previous_terminal_sha256']
+            or report.get('run_id')!=run or report.get('branch_lane')!=profile['lane'] or report.get('activity')!='closed'
+            or report.get('status')!='uncertain' or report.get('closure_reason')!='r1_face_wearer_native_clearance_stop'
+            or report.get('error') is not None or not report.get('finished_utc')
+            or report.get('acknowledged_steps')!=0 or report.get('decision_count')!=0
+            or report.get('capture_qc') is not False or report.get('physical_started') is not True
+            or report.get('source_r1_face_wearer_continuation') is not True
+            or (report.get('source_check') or {}).get('verified_support') is not True
+            or not all(report.get(f'terminal_r{i}_gripper_closed') is True for i in (0,1))
+            or report.get('parent_source')!=original['path'] or report.get('source_identity_sha256')!=identity
+            or report.get('parent_source_sha256')!=identity
+            or (report.get('source_run'),report.get('source_step'),report.get('source_slot_sha256'))
+                !=(original['donor'],original['step'],original['slot_sha256'])
+            or report.get('actions_sha256')!=sha256(actions_path) or read(actions_path)!=[]
+            or capture.get('schema')!='participant-live-capture-v2' or capture.get('steps')!=0
+            or capture.get('termination_reason')!='operator_finished' or capture.get('requests')!=1
+            or requests!=[('finish_episode',0,0)]):
+        raise ValueError('The earlier right checkpoint requires the exact intervening zero-motion yaw clearance stop')
+    return sha256(report_path)
+
+
+def validate_zero_motion_extension_predecessor(previous, profile, terminal_slot):
+    from participant.ops.atlas_branch_source import read_source
+    from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+    run = previous['run_id']
+    original = branches.R1_HELD_EXTENSION_AFTER_YAW_SOURCES[run]
+    folder = OUT/'atlas-continuations'/run
+    report_path, actions_path = folder/'report.json', folder/'actions.json'
+    report = read(report_path)
+    capture = read(folder/'rollout/capture.json')
+    source_path = OUT/original['path']
+    identity = sha256(source_path)
+    transcript = [json.loads(line) for line in (folder/'rollout/operator.jsonl').read_text().splitlines()]
+    requests = [(item.get('tool'),item.get('executed_steps'),item.get('end_step')) for item in transcript
+                if item.get('event')=='request_finished']
+    if (terminal_slot['sha256']!=profile['previous_terminal_sha256']
+            or report.get('run_id')!=run or report.get('branch_lane')!=profile['lane'] or report.get('activity')!='closed'
+            or report.get('status')!='uncertain' or report.get('source_restore_rejected') is not True
+            or report.get('error') is not None or not report.get('finished_utc')
+            or report.get('acknowledged_steps')!=0 or report.get('decision_count')!=0
+            or report.get('capture_qc') is not False or report.get('physical_started') is not True
+            or report.get('source_r1_held_extension') is not True
+            or (report.get('source_check') or {}).get('verdict')!='uncertain'
+            or report.get('parent_source')!=original['path'] or report.get('source_identity_sha256')!=identity
+            or report.get('parent_source_sha256')!=identity
+            or (report.get('source_run'),report.get('source_step'),report.get('source_slot_sha256'))
+                !=(original['donor'],original['step'],original['slot_sha256'])
+            or report.get('actions_sha256')!=sha256(actions_path) or read(actions_path)!=[]
+            or capture.get('schema')!='participant-live-capture-v2' or capture.get('steps')!=0
+            or capture.get('termination_reason')!='operator_finished' or capture.get('requests')!=1
+            or requests!=[('finish_episode',0,0)]):
+        raise ValueError('The extension recheck requires the exact intervening zero-motion visual stop')
+    restored = folder/'rollout/checkpoints/terminal-000000/slot_terminal-000000.npz'
+    if sha256(restored)!=terminal_slot['sha256']:
+        raise ValueError('The extension recheck terminal slot differs from its recorded identity')
+    source = read_source(source_path)
+    verify_r1_holding_attachments(restored,OUT/Path(source['slot_path']).relative_to('/output'),[256,256])
+    return sha256(report_path)
+
+
+def validate_zero_motion_frontal_predecessor(previous, profile, terminal_slot):
+    import numpy as np
+    from participant.ops.atlas_branch_source import read_source
+
+    run = previous['run_id']
+    original = branches.R1_FRONTAL_FACE_SOURCES[run]
+    folder = OUT/'atlas-continuations'/run
+    report_path, actions_path = folder/'report.json', folder/'actions.json'
+    report = read(report_path)
+    capture = read(folder/'rollout/capture.json')
+    source_path = OUT/original['path']
+    identity = sha256(source_path)
+    review = report.get('source_check') or {}
+    transcript = [json.loads(line) for line in (folder/'rollout/operator.jsonl').read_text().splitlines()]
+    requests = [(item.get('tool'),item.get('executed_steps'),item.get('end_step')) for item in transcript
+                if item.get('event')=='request_finished']
+    if (terminal_slot['sha256']!=profile['previous_terminal_sha256'] or report.get('run_id')!=run
+            or report.get('branch_lane')!=profile['lane'] or (report.get('activity'),report.get('status'))!=('closed','error')
+            or report.get('error')!="ImportError: cannot import name 'atlas_r1_frontal_face' from 'participant.ops' (unknown location)"
+            or not report.get('finished_utc') or report.get('closure_reason') is not None
+            or report.get('acknowledged_steps')!=0 or report.get('decision_count')!=0
+            or report.get('capture_qc') is not False or report.get('physical_started') is not True
+            or report.get('source_r1_frontal_face') is not True or review.get('anchor_retained') is not True
+            or review.get('native_restore_checked') is not True or review.get('review_kind')!='frontal_face_native_restore'
+            or report.get('parent_source')!=original['path'] or report.get('source_identity_sha256')!=identity
+            or report.get('parent_source_sha256')!=identity
+            or (report.get('source_run'),report.get('source_step'),report.get('source_slot_sha256'))
+                !=(profile['donor'],profile['step'],profile['slot_sha256'])
+            or report.get('actions_sha256')!=sha256(actions_path) or read(actions_path)!=[]
+            or capture.get('schema')!='participant-live-capture-v2' or capture.get('steps')!=0
+            or capture.get('termination_reason')!='operator_finished' or capture.get('requests')!=1
+            or requests!=[('finish_episode',0,0)]):
+        raise ValueError('Frontal recheck requires the exact intervening zero-motion startup interruption')
+    restored = folder/'rollout/checkpoints/terminal-000000/slot_terminal-000000.npz'
+    if sha256(restored)!=terminal_slot['sha256']:
+        raise ValueError('Frontal recheck terminal slot differs from its recorded identity')
+    source = read_source(source_path)
+    with np.load(restored,allow_pickle=False) as trial, \
+            np.load(OUT/Path(source['slot_path']).relative_to('/output'),allow_pickle=False) as donor:
+        if (int(trial['r1_grab_ci'])!=-1 or int(donor['r1_grab_ci'])!=-1
+                or not len(trial['r0_grab_idx']) or not np.array_equal(trial['r0_grab_idx'],donor['r0_grab_idx'])):
+            raise ValueError('Frontal recheck must retain the original R0 cloth hold with R1 open')
+    return sha256(report_path)
+
+
+def validate_r0_retract_startup_retry(previous, profile, terminal_slot):
+    folder=OUT/'atlas-continuations'/previous['run_id']
+    report_path=folder/'report.json'
+    report,state,capture=(read(path) for path in (report_path,folder/'state.json',folder/'rollout/capture.json'))
+    actions=read(folder/'actions.json')
+    original=branches.R0_RETRACT_HELD_SOURCES[previous['run_id']]
+    if (previous.get('reason')!='technical_interruption' or previous.get('step')!=0
+            or previous.get('source_r0_retract_held') is not True or terminal_slot.get('step')!=0
+            or previous.get('branch_source')!=original['path']
+            or previous.get('source_identity_sha256')!=sha256(OUT/original['path'])
+            or state.get('status')!='error' or state.get('reason')!='technical_error' or state.get('step')!=0
+            or report.get('acknowledged_steps')!=0 or report.get('capture_qc') is not False
+            or report.get('source_check',{}).get('verdict')!='native_pose_and_jaws_match'
+            or capture.get('steps')!=0 or capture.get('complete') is not False
+            or len(actions)!=1 or actions[0].get('start_step')!=0
+            or any(key in actions[0] for key in ('applied_action','action_end_step','settled_step'))):
+        raise ValueError('The R0 retraction retry requires the original interrupted zero-transition record')
+    return sha256(report_path)
+
+
+def validate_r1_front_grasp_start_retry(previous, profile, terminal_slot):
+    folder=OUT/'atlas-continuations'/previous['run_id']
+    report_path=folder/'report.json'
+    report=read(report_path)
+    source=OUT/branches.R1_FRONT_GRASP_CCW_SOURCES[previous['run_id']]['path']
+    review=report.get('r1_front_grasp_ccw_visual_review') or {}
+    views=set(review.get('views',()))
+    if (previous.get('step')!=0 or terminal_slot.get('step')!=0 or previous.get('qc') is not False
+            or previous.get('source_identity_sha256')!=sha256(source)
+            or report.get('activity')!='closed' or report.get('status')!='uncertain'
+            or report.get('closure_reason')!='r1_front_grasp_ccw_target_unconfirmed'
+            or report.get('acknowledged_steps')!=0 or report.get('capture_qc') is not False
+            or report.get('source_check',{}).get('verdict')!='native_pose_and_jaws_match'
+            or report.get('source_r1_front_grasp_color')!=profile['r1_front_grasp_color']
+            or review.get('grounded') is not False or views!={'robot_1_wrist','robot_1_head','robot_0_wrist'}
+            or read(folder/'rollout/capture.json').get('steps')!=0 or read(folder/'actions.json')!=[]):
+        raise ValueError('The R1 grasp retry requires its original zero-transition camera-gate stop')
+    return sha256(report_path)
+
+
+def validate_r1_front_grasp_entry_retry(previous, profile, terminal_slot):
+    folder=OUT/'atlas-continuations'/previous['run_id']
+    report_path=folder/'report.json'
+    report=read(report_path)
+    original=branches.R1_FRONT_GRASP_CCW_SOURCES[previous['run_id']]
+    if (previous.get('step')!=0 or terminal_slot.get('step')!=0 or previous.get('qc') is not False
+            or previous.get('source_identity_sha256')!=sha256(OUT/original['path'])
+            or report.get('activity')!='closed' or report.get('status')!='operator_feedback'
+            or report.get('closure_reason')!='r1_front_grasp_ccw_operator_feedback'
+            or report.get('working_phase')!='r1_front_grasp_ccw_approach'
+            or report.get('source_r1_front_grasp_base_entry') is not True
+            or report.get('source_r1_front_grasp_color')!=profile['r1_front_grasp_color']
+            or report.get('acknowledged_steps')!=0 or report.get('capture_qc') is not False
+            or report.get('source_check',{}).get('verdict')!='native_pose_and_jaws_match'
+            or read(folder/'rollout/capture.json').get('steps')!=0 or read(folder/'actions.json')!=[]):
+        raise ValueError('The R1 base entry retry requires the original zero-transition operator stop')
+    return sha256(report_path)
+
+
 def stage_independent_lane(data, row, request, *, automatic=False):
     previous_id = request['after_run']
     target_id = request['run_id']
@@ -394,6 +570,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
     same_source=retry and r0_rear_guide
     guided_retry=bool(guided and guided.get('retry'))
     pre_physics_retry=bool(guided and guided.get('pre_physics_retry'))
+    close_approach_startup=bool(guided and guided.get('close_approach_startup_predecessor'))
     zero_motion_retry=bool(guided and guided.get('zero_motion_retry'))
     zero_motion_terminal=bool(guided and guided.get('zero_motion_terminal'))
     zero_motion_predecessor=bool(guided and guided.get('zero_motion_predecessor'))
@@ -428,10 +605,13 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             donor=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['donor']),{})
             if donor.get('status')!='closed' or donor.get('lane')!=row['lane']:
                 raise ValueError('Guided motion requires its earlier verified donor on the same lane')
-        if pre_physics_retry and (not groups.technical_only(previous) or previous.get('physical_started') is not False
-                or previous.get('start_only_observation') is not False or previous.get('terminal_slot') is not None
-                or previous.get('branch_source')!=branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES[previous_id]['path']):
-            raise ValueError('The R1 backaway retry requires the exact pre-physics failure on the same source')
+        if pre_physics_retry:
+            original_profiles = (branches.R1_CLOSE_APPROACH_SOURCES if close_approach_startup
+                                 else branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES)
+            if (not groups.technical_only(previous) or previous.get('physical_started') is not False
+                    or previous.get('start_only_observation') is not False or previous.get('terminal_slot') is not None
+                    or previous.get('branch_source')!=original_profiles[previous_id]['path']):
+                raise ValueError('The R1 retry requires the exact pre-physics failure on the same source')
         terminal_slot=terminal.archive_record(OUT,donor if pre_physics_retry else previous)
         if (not terminal_slot or not terminal_slot['saved']
                 or (terminal_slot['step']!=0 if zero_motion_retry or zero_motion_terminal or zero_motion_predecessor
@@ -440,7 +620,16 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         if 'previous_terminal_step' in guided and (terminal_slot['step'],terminal_slot['sha256'])!=(
                 guided['previous_terminal_step'],guided['previous_terminal_sha256']):
             raise ValueError('Guided motion requires the exact native terminal of its preceding lane run')
-        if 'previous_feedback_note_id' in guided:
+        if 'previous_closure_reason' in guided:
+            prior = read(OUT/'atlas-continuations'/previous_id/'report.json')
+            if (prior.get('run_id'),prior.get('branch_lane'),prior.get('activity'),
+                    prior.get('closure_reason'),prior.get('closure_evidence')) != (
+                    previous_id,row['lane'],'closed',guided['previous_closure_reason'],guided['previous_closure_evidence']):
+                raise ValueError('Guided motion requires the recorded clearance stop on its preceding lane')
+            if guided.get('r1_held_lift') and (prior.get('source_run'),prior.get('source_step'),
+                    prior.get('source_slot_sha256')) != (guided['donor'],guided['step'],guided['slot_sha256']):
+                raise ValueError('R1 lift requires the same original start as the preceding extension')
+        if guided.get('previous_feedback_note_id'):
             prior = read(OUT/'atlas-continuations'/previous_id/'report.json')
             prior_note = prior.get('operator_plan_feedback') or {}
             if (prior.get('run_id')!=previous_id or prior.get('status')!='operator_feedback'
@@ -449,14 +638,27 @@ def stage_independent_lane(data, row, request, *, automatic=False):
                         (prior.get('source_run'),prior.get('source_step'),prior.get('source_slot_sha256'))
                         !=(guided['donor'],guided['step'],guided['slot_sha256'])):
                 raise ValueError('Guided motion requires the recorded stop from the same original source')
-        if guided.get('r1_gripper_view_right') and (
+        if guided.get('r1_gripper_view_right') and not guided.get('r1_gripper_view_right_continuation') and (
                 previous.get('source_run'),previous.get('source_checkpoint_step'),previous.get('source_slot_sha256')
                 )!=(guided['donor'],guided['step'],guided['slot_sha256']):
             raise ValueError('R1 observer-right motion requires the same initial checkpoint as its preceding run')
         if zero_motion_retry:
             retry_report_hash=validate_r1_clockwise_yaw_start_retry(previous,guided)
         if zero_motion_predecessor:
-            predecessor_report_hash=validate_zero_motion_grasp_predecessor(previous,guided,terminal_slot)
+            validate_predecessor = (validate_zero_motion_yaw_predecessor
+                                    if guided.get('face_wearer_clearance_predecessor')
+                                    else validate_zero_motion_extension_predecessor
+                                    if guided.get('held_extension_visual_predecessor')
+                                    else validate_zero_motion_frontal_predecessor
+                                    if guided.get('frontal_face_import_predecessor')
+                                    else validate_r0_retract_startup_retry
+                                    if guided.get('r0_retract_startup_retry')
+                                    else validate_r1_front_grasp_start_retry
+                                    if guided.get('r1_front_grasp_start_retry')
+                                    else validate_r1_front_grasp_entry_retry
+                                    if guided.get('r1_front_grasp_entry_retry')
+                                    else validate_zero_motion_grasp_predecessor)
+            predecessor_report_hash=validate_predecessor(previous,guided,terminal_slot)
         if 'reused_run' in guided:
             reused_start=next((entry for entry in reversed(data['completed']) if entry['run_id']==guided['reused_run']),{})
             if (reused_start.get('status')!='closed' or reused_start.get('lane')!=row['lane']
@@ -483,7 +685,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         branches.review_display_offset(target_id,source,autonomous)
         branches.guided_start_source(target_id,row['lane'],relative.as_posix(),source)
         if pre_physics_retry and (source.get('source_startup_retry') or {}).get('original_descriptor_sha256')!=previous.get('source_identity_sha256'):
-            raise ValueError('The R1 backaway retry requires the unchanged source of its failed first attempt')
+            raise ValueError('The R1 retry requires the unchanged source of its failed first attempt')
         if (source.get('r0_crown_continue') is True)!=r0_crown_continue:
             raise ValueError('An open-R1 G5 source requires its explicit continuation profile')
         if (source.get('r0_continue_with_retreat') is True)!=r0_continue_with_retreat:
@@ -703,6 +905,79 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_clockwise_front_orbit'] = selection['source_r1_clockwise_front_orbit'] = True
         if guided.get('r1_gripper_axis_backaway'):
             child['source_r1_gripper_axis_backaway'] = selection['source_r1_gripper_axis_backaway'] = True
+        if guided.get('r1_gripper_axis_forward_while_holding'):
+            child['source_r1_gripper_axis_forward_while_holding'] = True
+            selection['source_r1_gripper_axis_forward_while_holding'] = True
+        if guided.get('r1_release_retract_face'):
+            child['source_r1_release_retract_face'] = selection['source_r1_release_retract_face'] = True
+        if guided.get('r1_release_retract_face_resume_open'):
+            child['source_r1_release_retract_face_resume_open'] = True
+            selection['source_r1_release_retract_face_resume_open'] = True
+        if guided.get('r1_frontal_face'):
+            child['source_r1_frontal_face'] = selection['source_r1_frontal_face'] = True
+        if guided.get('r1_close_approach'):
+            child['source_r1_close_approach'] = selection['source_r1_close_approach'] = True
+        if guided.get('r0_clockwise_rear_held'):
+            child['source_r0_clockwise_rear_held'] = selection['source_r0_clockwise_rear_held'] = True
+        if guided.get('r0_retract_held'):
+            child['source_r0_retract_held'] = selection['source_r0_retract_held'] = True
+        if guided.get('r0_back_lift_held'):
+            child['source_r0_back_lift_held'] = selection['source_r0_back_lift_held'] = True
+        if guided.get('r0_withdraw_only'):
+            child['source_r0_withdraw_only'] = selection['source_r0_withdraw_only'] = True
+        if guided.get('r1_open_withdraw'):
+            child['source_r1_open_withdraw'] = selection['source_r1_open_withdraw'] = True
+        if guided.get('r1_front_grasp_ccw'):
+            child['source_r1_front_grasp_ccw'] = selection['source_r1_front_grasp_ccw'] = True
+            color = guided['r1_front_grasp_color']
+            child['source_r1_front_grasp_color'] = selection['source_r1_front_grasp_color'] = color
+            if guided.get('r1_front_grasp_base_entry'):
+                child['source_r1_front_grasp_base_entry'] = selection['source_r1_front_grasp_base_entry'] = True
+        if guided.get('r1_lower_then_yaw'):
+            child['source_r1_lower_then_yaw'] = selection['source_r1_lower_then_yaw'] = True
+        if guided.get('r1_forward_operator'):
+            child['source_r1_forward_operator'] = selection['source_r1_forward_operator'] = True
+            if guided.get('r1_forward_operator_lower'):
+                child['source_r1_forward_operator_lower'] = selection['source_r1_forward_operator_lower'] = True
+        if guided.get('r1_counterclockwise_operator'):
+            child['source_r1_counterclockwise_operator'] = selection['source_r1_counterclockwise_operator'] = True
+        if guided.get('r0_rear_head_lift_back'):
+            child['source_r0_rear_head_lift_back'] = selection['source_r0_rear_head_lift_back'] = True
+        if guided.get('r0_orbit_back_lower'):
+            child['source_r0_orbit_back_lower'] = selection['source_r0_orbit_back_lower'] = True
+        if guided.get('r0_orbit_lower'):
+            child['source_r0_orbit_lower'] = selection['source_r0_orbit_lower'] = True
+        if guided.get('r0_rear_orbit_only'):
+            child['source_r0_rear_orbit_only'] = selection['source_r0_rear_orbit_only'] = True
+        if guided.get('r0_rear_orbit_start_reuse'):
+            child['source_r0_rear_orbit_start_reuse'] = selection['source_r0_rear_orbit_start_reuse'] = True
+        if guided.get('r1_release_before_r0_clockwise_rear'):
+            child['source_r1_release_before_r0_clockwise_rear'] = True
+            selection['source_r1_release_before_r0_clockwise_rear'] = True
+        if 'r0_clockwise_rear_speed_multiplier' in guided:
+            speed = guided['r0_clockwise_rear_speed_multiplier']
+            child['source_r0_clockwise_rear_speed_multiplier'] = selection['source_r0_clockwise_rear_speed_multiplier'] = speed
+        if guided.get('shared_forward_held'):
+            child['source_shared_forward_held'] = selection['source_shared_forward_held'] = True
+        if guided.get('r0_back_r1_forward'):
+            child['source_r0_back_r1_forward'] = selection['source_r0_back_r1_forward'] = True
+        if guided.get('r1_release_r0_back'):
+            child['source_r1_release_r0_back'] = selection['source_r1_release_r0_back'] = True
+        if guided.get('r0_backward_lower'):
+            child['source_r0_backward_lower'] = selection['source_r0_backward_lower'] = True
+        if guided.get('r0_lower_only'):
+            child['source_r0_lower_only'] = selection['source_r0_lower_only'] = True
+            if guided.get('reconstructed_source'):
+                child['reconstructed_source'] = selection['reconstructed_source'] = True
+        if guided.get('r0_slow_forward'):
+            child['source_r0_slow_forward'] = selection['source_r0_slow_forward'] = True
+        if guided.get('r0_local_backward'):
+            child['source_r0_local_backward'] = selection['source_r0_local_backward'] = True
+        if guided.get('r0_slow_forward_start_reuse'):
+            child['source_r0_slow_forward_start_reuse'] = selection['source_r0_slow_forward_start_reuse'] = True
+        for flag in ('r0_rear_r1_yaw_held','r0_rear_r1_lower_held','r0_rear_r1_forward_held'):
+            if guided.get(flag):
+                child['source_'+flag] = selection['source_'+flag] = True
         if guided.get('r1_forward_then_clockwise_yaw'):
             child['source_r1_forward_then_clockwise_yaw'] = selection['source_r1_forward_then_clockwise_yaw'] = True
         if guided.get('r1_gripper_view_left_then_clockwise_yaw'):
@@ -711,6 +986,19 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_gripper_view_left'] = selection['source_r1_gripper_view_left'] = True
         if guided.get('r1_gripper_view_right'):
             child['source_r1_gripper_view_right'] = selection['source_r1_gripper_view_right'] = True
+        if guided.get('r1_wearer_right'):
+            child['source_r1_wearer_right'] = selection['source_r1_wearer_right'] = True
+        if guided.get('r1_face_wearer'):
+            child['source_r1_face_wearer'] = selection['source_r1_face_wearer'] = True
+        if guided.get('r1_face_wearer_continuation'):
+            child['source_r1_face_wearer_continuation'] = selection['source_r1_face_wearer_continuation'] = True
+        if guided.get('r1_held_extension'):
+            child['source_r1_held_extension'] = selection['source_r1_held_extension'] = True
+        if guided.get('r1_held_lift'):
+            child['source_r1_held_lift'] = selection['source_r1_held_lift'] = True
+        if guided.get('r1_face_wearer_operator_clearance_override'):
+            child['source_r1_face_wearer_operator_clearance_override'] = True
+            selection['source_r1_face_wearer_operator_clearance_override'] = True
         if guided.get('r1_continuous_arm_extension'):
             child['source_r1_continuous_arm_extension'] = selection['source_r1_continuous_arm_extension'] = True
         if 'straight_rear_speed_scale' in guided:
@@ -1037,6 +1325,130 @@ def request_r1_gripper_axis_backaway_retry():
                              'Restore the original reconstructed checkpoint. Preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Back the R1 base straight away opposite the initial horizontal R1 gripper axis in short pulses.')
 
 
+def request_r1_gripper_axis_forward_held():
+    request_live_guided_runs(
+        branches.R1_GRIPPER_AXIS_FORWARD_HELD_SOURCES,
+        'Restore the selected saved posture and verify both cloth holds. Keep both arm poses and '
+        'both headings fixed. Translate only the R1 base straight in the restored gripper’s horizontal facing direction.',
+    )
+
+
+def request_r1_release_retract_face(*, resume_open=False):
+    profiles = {run:profile for run,profile in branches.R1_RELEASE_RETRACT_FACE_SOURCES.items()
+                if bool(profile.get('r1_release_retract_face_resume_open')) == resume_open}
+    request_live_guided_runs(
+        profiles,
+        'Restore each lane at its recorded terminal. Keep R0 and its original cloth hold fixed. '
+        'Open only the R1 gripper, retract its telescope slightly, then drive the R1 base a short distance '
+        'parallel to the wearer’s forward direction. Finally turn the R1 base in place to face the wearer’s face.',
+    )
+
+
+def request_r1_frontal_face(lane):
+    previous = next(row['run_id'] for row in read(LEDGER)['lanes'] if row['lane']==lane)
+    profiles = {run:profile for run,profile in branches.R1_FRONTAL_FACE_SOURCES.items()
+                if profile['lane']==lane and profile['previous']==previous}
+    if not profiles:
+        raise ValueError('No approved frontal motion follows the current lane')
+    request_live_guided_runs(
+        profiles,
+        'Restore the saved posture with the R0 hold intact and R1 open. Bring R1 to the wearer’s frontal line '
+        'and turn its base so the open gripper faces the wearer.',
+    )
+
+
+def request_r1_close_approach():
+    current = {row['lane']:row['run_id'] for row in read(LEDGER)['lanes']}
+    profiles = {run:profile for run,profile in branches.R1_CLOSE_APPROACH_SOURCES.items()
+                if profile['previous']==current.get(profile['lane'])}
+    if not profiles:
+        raise ValueError('No approved close-and-approach motion follows the current lanes')
+    request_live_guided_runs(
+        profiles,
+        'Restore each lane at its frontal alignment terminal. Close only the R1 gripper in place, then move '
+        'only the R1 base toward the wearer. Proceed without camera assessment and wait for operator stop feedback.',
+    )
+
+
+def request_r0_clockwise_rear_held():
+    request_live_guided_runs(
+        branches.R0_CLOCKWISE_REAR_HELD_SOURCES,
+        'Restore each saved terminal with both grippers holding the cloth. Keep R1 and both arm targets fixed. '
+        'Move the R0 base clockwise on an arc toward the wearer’s rear to guide the cloth. Continue without camera judgment.',
+    )
+
+
+def request_r0_clockwise_rear_resume():
+    request_live_guided_runs(
+        branches.R0_CLOCKWISE_REAR_RESUME_SOURCES,
+        'Restore the selected right periodic checkpoint. Keep R1 at its restored pose with both grips held, '
+        'and continue only the R0 base along its clockwise arc toward the wearer’s rear.',
+    )
+
+
+def request_r0_clockwise_rear_release():
+    request_live_guided_runs(
+        branches.R0_CLOCKWISE_REAR_RELEASE_SOURCES,
+        'Restart at each earlier R0 orbit’s original saved posture. Open only the R1 gripper in place. '
+        'Keep R0 holding the cloth and move its base clockwise along the same rear arc. Wait for operator feedback.',
+    )
+
+
+def request_shared_forward_held():
+    request_live_guided_runs(
+        branches.SHARED_FORWARD_HELD_SOURCES,
+        'Restore the original starting checkpoint with both cloth holds. Move both bases simultaneously '
+        'in the restored R1 gripper’s forward world-horizontal direction while retaining both arm and jaw targets.',
+    )
+
+
+def request_r0_rear_r1_motion_held():
+    current = {row['lane']:row['run_id'] for row in read(LEDGER)['lanes']}
+    profiles = {run:profile for run,profile in branches.R0_REAR_R1_MOTION_HELD_SOURCES.items()
+                if profile['previous']==current.get(profile['lane'])}
+    if not profiles:
+        raise ValueError('No approved paired R0 and R1 motion follows the current lanes')
+    request_live_guided_runs(
+        profiles,
+        'Restore the exact operator-selected periodic checkpoints with both cloth holds. Move R0 clockwise around the wearer '
+        'toward the rear and perform the selected simultaneous R1 motion.',
+    )
+
+
+def record_preparing_plans(profiles, description=None):
+    """Expose in-progress setup for closed lanes without approving a launch."""
+    hold = launch_hold() or {}
+    if hold and hold.get('reason') != FEEDBACK_HOLD_REASON:
+        raise ValueError('The existing launch hold has a different purpose')
+    rows = {row['lane']:row for row in read(LEDGER)['lanes']}
+    plans = dict(hold.get('preparing_lanes',{}))
+    for run, profile in profiles.items():
+        lane = profile['lane']
+        row = rows[lane]
+        if row['run_id']!=profile['previous'] or row['status']!='waiting_peer':
+            raise ValueError('The preparing plan must follow the current closed lane')
+        prior = plans.get(lane) or {}
+        prior_description = prior.get('description') if prior.get('run_id')==run and prior.get('after_run')==row['run_id'] else None
+        plans[lane] = dict(run_id=run, after_run=profile['previous'], source_run=profile['donor'],
+                           source_step=profile['step'], description=description or prior_description or '출발 자세와 동작 확인')
+    write(ATLAS/'defer-launch',dict(hold,reason=FEEDBACK_HOLD_REASON,independent_lanes=True,preparing_lanes=plans))
+
+
+def record_selected_terminal_start(lane, run):
+    """Remember an operator-selected pose while waiting for a motion plan."""
+    hold = launch_hold() or {}
+    if hold.get('reason') != FEEDBACK_HOLD_REASON or hold.get('independent_lanes') is not True:
+        raise ValueError('A terminal start selection requires the independent operator feedback hold')
+    row = next(item for item in read(LEDGER)['lanes'] if item['lane'] == lane)
+    slot = row.get('terminal_slot') or {}
+    if row['run_id'] != run or row['status'] != 'waiting_peer' or row.get('qc') is not True or slot.get('saved') is not True:
+        raise ValueError('Select the current closed demonstration with a verified terminal checkpoint')
+    selected = dict(hold.get('selected_terminal_starts', {}))
+    selected[lane] = dict(source_run=run, source_step=slot['step'], slot_sha256=slot['sha256'])
+    write(ATLAS/'defer-launch', dict(hold, selected_terminal_starts=selected))
+    return selected[lane]
+
+
 def request_r1_forward_then_clockwise_yaw():
     request_live_guided_runs(branches.R1_FORWARD_THEN_CLOCKWISE_YAW_SOURCES,
                              'Restore the selected pose and preserve both cloth holds, R0 pose and R1 arm, wrist and lift. Move the R1 base briefly along its own forward heading, then turn it clockwise in place in short pulses.')
@@ -1057,13 +1469,122 @@ def request_r1_gripper_view_right():
                              'Restore the same approved start while holding R0 and both grasps. Translate only the R1 base toward the right seen by an observer facing its gripper head-on. Hold the R1 chassis heading, arm, wrist and lift.')
 
 
-def request_live_guided_runs(profiles, guidance):
+def request_r1_gripper_view_right_continuation():
+    request_live_guided_runs(
+        branches.R1_GRIPPER_VIEW_RIGHT_CONTINUATION_SOURCES,
+        'Restore the saved 40-transition poses and verify both cloth holds. '
+        'Keep R0 fixed and translate only the R1 base toward the right seen by an observer facing its gripper head-on. '
+        'Hold the R1 chassis heading, arm, wrist and lift.',
+        allow_armed=True,
+    )
+
+
+def request_r1_wearer_right():
+    request_live_guided_runs(
+        branches.R1_WEARER_RIGHT_SOURCES,
+        'Restore each closed lane at its terminal checkpoint and verify both cloth holds. '
+        'Move only the R1 base toward the wearer’s anatomical right on a straight line perpendicular '
+        'to the wearer’s forward axis. Keep the R0 pose, R1 heading, arm, wrist and lift fixed.',
+    )
+
+
+def request_r1_face_wearer():
+    request_drained_pair(
+        branches.R1_FACE_WEARER_SOURCES,
+        'Restore the selected terminal checkpoints and verify both cloth holds. '
+        'Keep both base centers and the R1 arm, wrist and lift fixed. Rotate only the R1 base '
+        'in short pulses until the gripper faces the wearer, then stop.',
+    )
+
+
+def request_r1_face_wearer_continuation():
+    request_live_guided_runs(
+        branches.R1_FACE_WEARER_CONTINUATION_SOURCES,
+        'Verify both cloth holds at the restored terminal. Continue rotating only the R1 base clockwise '
+        'toward the wearer. Keep both holds and the arm targets fixed, and stop when the gripper faces the wearer.',
+    )
+
+
+def request_r1_held_extension():
+    request_live_guided_runs(
+        branches.R1_HELD_EXTENSION_SOURCES,
+        'Restore the saved terminal and verify both cloth holds. Keep both bases, the R1 lift and wrist fixed. '
+        'Extend only the R1 arm forward along its existing axis while preserving the grasps and clearance.',
+    )
+
+
+def request_r1_held_lift():
+    request_live_guided_runs(
+        branches.R1_HELD_LIFT_SOURCES,
+        'Restore right Atlas 196 at transition 80 and verify both cloth holds. Hold both bases, '
+        'the R1 telescope and wrist fixed. Raise only the R1 lift.',
+    )
+
+
+def request_r1_face_wearer_left_clearance_override():
+    request_live_guided_runs(
+        branches.R1_FACE_WEARER_LEFT_CLEARANCE_OVERRIDE_SOURCES,
+        'Restore the left Atlas 197 terminal and verify both cloth holds. Continue clockwise base-only '
+        'rotation. The operator approved proceeding past the R1-to-R0 clearance floor in this simulation.',
+    )
+
+
+def request_r1_face_wearer_after_extension():
+    request_live_guided_runs(
+        branches.R1_FACE_WEARER_AFTER_EXTENSION_SOURCES,
+        'Restore the operator-selected checkpoint for each lane and verify both cloth holds. '
+        'Keep the R1 arm at the restored length and turn only its base clockwise toward the wearer.',
+    )
+
+
+def request_r1_yaw_from_right_review():
+    request_live_guided_runs(
+        branches.R1_FACE_WEARER_RIGHT_REVIEW_SOURCES,
+        'Restore right Atlas 192 at transition 120 and verify both holds. '
+        'Keep the restored arm length and turn only the R1 base clockwise toward the wearer.',
+    )
+
+
+def request_r1_extension_from_left_yaw_review():
+    request_live_guided_runs(
+        branches.R1_HELD_EXTENSION_AFTER_YAW_SOURCES,
+        'Restore left Atlas 191 at transition 200 and verify both cloth holds. '
+        'Keep both bases, the R1 wrist and lift fixed. Extend only the R1 arm along its current axis.',
+    )
+
+
+def request_r1_extension_from_left_yaw_review_retry():
+    request_live_guided_runs(
+        branches.R1_HELD_EXTENSION_LEFT_REVIEW_RETRY_SOURCES,
+        'Restore left Atlas 191 at transition 200. Check the original holds with the wrist and head views. '
+        'Keep both bases, the R1 wrist and lift fixed. Extend only the R1 arm along its current axis.',
+    )
+
+
+def request_r1_extension_from_right_yaw_review():
+    request_live_guided_runs(
+        branches.R1_HELD_EXTENSION_RIGHT_YAW_REVIEW_SOURCES,
+        'Restore right Atlas 196 at transition 80 and verify both cloth holds. '
+        'Keep both bases, the R1 wrist and lift fixed. Extend only the R1 arm along its current axis.',
+    )
+
+
+def request_r1_yaw_from_left_extension_terminal():
+    request_live_guided_runs(
+        branches.R1_FACE_WEARER_LEFT_TERMINAL_SOURCES,
+        'Restore left Atlas 195 at its final boundary and verify both holds. '
+        'Keep the restored arm length and turn only the R1 base clockwise toward the wearer.',
+    )
+
+
+def request_live_guided_runs(profiles, guidance, *, allow_armed=False):
     from participant.ops.atlas_recorded_terminal import select_final_terminal, select_zero_terminal
     from participant.ops.atlas_review_slot_source import freeze_periodic_source
 
     data=read(LEDGER)
     window=data.get('collection_window',{})
-    if (not data.get('independent_lanes') or DRAIN.exists() or window.get('status')!='running'
+    allowed_statuses = ('armed', 'running') if allow_armed else ('running',)
+    if (not data.get('independent_lanes') or DRAIN.exists() or window.get('status') not in allowed_statuses
             or window.get('mode')!='until_feedback'):
         raise ValueError('Guided continuation requires the ongoing independent until-feedback collection')
     rows={row['lane']:row for row in data['lanes']}
@@ -1073,6 +1594,8 @@ def request_live_guided_runs(profiles, guidance):
     hold=launch_hold() or {}
     if hold and hold.get('reason')!=FEEDBACK_HOLD_REASON:
         raise ValueError('The existing launch hold has a different purpose')
+    record_preparing_plans(profiles)
+    hold=launch_hold()
     requests=dict(hold.get('lane_requests',{}))
     approved=list(hold.get('approved_run_ids',[]))
     verification=dict(data,operator_branch_sources=list(data.get('operator_branch_sources',[])))
@@ -1080,25 +1603,38 @@ def request_live_guided_runs(profiles, guidance):
         lane=profile['lane']
         row=rows[lane]
         source=OUT/profile['path']
-        if profile.get('pre_physics_retry') and not source.is_file():
+        if profile.get('pre_physics_retry') and not profile.get('close_approach_startup_predecessor') and not source.is_file():
             from participant.ops.atlas_reconstruct_front_orbit import freeze
 
             source=freeze(retry=True)
         if profile.get('reconstructed_source') and not source.is_file():
-            raise ValueError('Freeze the verified isolated four-transition replay before staging left Atlas 173')
+            raise ValueError(f'Freeze the verified isolated replay before staging {target}')
         reuse_frozen=source.is_file() and (
             profile.get('zero_motion_retry') or profile.get('r1_gripper_forward')
             or profile.get('r1_continuous_arm_extension') or profile.get('r1_grasp_at_pose')
             or profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
             or profile.get('r1_clockwise_yaw_while_holding') or profile.get('reconstructed_source')
+            or profile.get('r0_orbit_back_lower')
             or target in branches.R1_OPERATOR_GRASP_CONTINUATION_SOURCES
             or target in branches.R1_CLOCKWISE_AFTER_VERTICAL_GRASP_SOURCES
             or profile.get('periodic_source') and (profile.get('r1_clockwise_yaw_continue')
                                                   or profile.get('r1_vertical_yellow_grasp')))
-        if not reuse_frozen and profile.get('periodic_source'):
+        if not reuse_frozen and profile.get('r1_forward_operator'):
+            from participant.ops.atlas_r1_forward_operator_source import freeze
+
+            source=freeze(target)
+        elif not reuse_frozen and profile.get('r1_lower_then_yaw'):
+            from participant.ops.atlas_r1_lower_then_yaw_source import freeze
+
+            source=freeze(target)
+        elif not reuse_frozen and profile.get('periodic_source'):
             source=freeze_periodic_source(OUT,profile['donor'],profile['step'],target)
         elif not reuse_frozen and profile.get('zero_motion_terminal'):
             source=select_zero_terminal(target)
+        elif not reuse_frozen and profile.get('r0_orbit_back_lower'):
+            from participant.ops.atlas_r0_lower_after_forward_source import freeze_terminal_source
+
+            source=freeze_terminal_source(OUT,target)
         elif not reuse_frozen:
             source=select_final_terminal(target)
         request=dict(after_run=row['run_id'],run_id=target,source=source.relative_to(OUT).as_posix(),
@@ -1564,6 +2100,95 @@ def project_continuation(row):
                         info['plan']='두 파지와 R0 자세 유지 · R1 차체를 착용자 앞쪽으로 시계 방향 원호 이동'
                     if row.get('source_r1_gripper_axis_backaway'):
                         info['plan']='두 파지와 팔 자세 유지 · R1 차체만 집게가 향한 방향의 반대로 직선 후진'
+                    if row.get('source_r1_gripper_axis_forward_while_holding'):
+                        info['plan']='두 파지와 팔 자세 유지 · R1 차체만 복원된 집게가 향하는 방향으로 직선 전진'
+                    if row.get('source_r1_release_retract_face'):
+                        info['plan']='R0 파지 유지 · R1 파지 해제 및 팔 소폭 접기 · 착용자 정면 축 방향 이동 · 얼굴 쪽으로 차체 회전'
+                        info['stop_conditions']='R1 그리퍼가 착용자 얼굴 방향에 정렬 · 파지 이탈 · 동작 또는 경로 확인 불가 · 운영자 중지'
+                    if row.get('source_r1_frontal_face') or row.get('source_r1_release_retract_face_resume_open'):
+                        info['plan']='R0 파지와 열린 R1 집게 유지 · 착용자 정면선 위로 R1 이동 · 그리퍼를 얼굴 쪽으로 회전'
+                        if row.get('source_r1_release_retract_face_resume_open'):
+                            info['plan']='R1 팔을 접어 로봇 사이 간격 확보 · '+info['plan']
+                    if row.get('source_r1_close_approach'):
+                        info['plan']='R1 집게 제자리 닫기 · R1 차체만 착용자 쪽으로 전진 · 영상 판독 없이 사용자 중지까지 진행'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_clockwise_rear_held'):
+                        info['plan']='두 파지와 R1 자세 유지 · R0 차체를 시계 방향 원호로 착용자 뒤쪽에 옮겨 옷감 안내'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_retract_held'):
+                        info['plan']='두 베이스와 열린 R1 유지 · R0 파지를 유지하며 팔 길이를 줄여 옷감 안내'
+                        info['stop_conditions']='사용자 중지 지시 · R0 팔 수축 한계'
+                    if row.get('source_r0_back_lift_held'):
+                        info['plan']='R0 파지·팔 길이 유지 · 소폭씩 팔 상승 · R0 그리퍼 방향 반대로 베이스 후진'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_withdraw_only'):
+                        info['plan']='R0 파지와 팔 자세 유지 · 그리퍼가 향하는 방향의 정반대로 베이스만 후진'
+                    if row.get('source_r1_open_withdraw'):
+                        info['plan']='R0 정지·파지 유지 · 열린 R1 그리퍼 방향의 반대로 R1 베이스만 후진'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r1_front_grasp_ccw'):
+                        target_cloth = ('손목 화면의 가장 높은 노란 옷감' if row.get('source_r1_front_grasp_color')=='yellow'
+                                        else '정면의 가까운 파란 옷감')
+                        info['plan']=f'R0 파지 유지 · R1 {target_cloth} 파지 · 확인 후 R1 손목 반시계 방향 회전'
+                        if row.get('source_r1_front_grasp_base_entry'):
+                            info['plan']='R1 베이스 시계 방향 소폭 회전 후 직진 · '+info['plan']
+                        info['stop_conditions']='파지 변화 · 회전 한계 · 사용자 중지 지시'
+                    if row.get('source_r1_lower_then_yaw'):
+                        info['plan']='R0 파지 유지 · R1 높이 소폭 하강 · R1 베이스 시계 방향 회전'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r1_forward_operator'):
+                        info['plan']=('R1 팔 높이 소폭 하강 · R1 베이스 직진' if row.get('source_r1_forward_operator_lower')
+                                      else 'R1 베이스 현재 방향으로 직진')
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r1_counterclockwise_operator'):
+                        info['plan']='R1 그리퍼 닫기 · 옷감 파지 확인 후 R1 베이스 반시계 방향 회전'
+                        info['stop_conditions']='사용자 중지 지시 · 옷감 파지 확인 대기'
+                    if row.get('source_r0_rear_head_lift_back'):
+                        info['plan']='R0 시계 방향으로 후방 이동 · 뒤통수 방향 정렬 · 소폭 상승 후 같은 방향을 보며 후진'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_orbit_back_lower'):
+                        info['plan']='R0 파지 유지 · 시계 방향 원호로 후진하며 팔 하강 · R1 정지'
+                        info['stop_conditions']='사용자 중지 지시 · R0 파지 상태 변경'
+                    if row.get('source_r0_rear_orbit_only'):
+                        info['plan']='R0 파지와 팔 자세 유지 · 시계 방향 원호로 착용자 뒤쪽 이동'
+                        info['stop_conditions']='사용자 중지 지시 · 착용자 뒤쪽 도달 시 대기'
+                    if row.get('source_r0_orbit_lower'):
+                        info['plan']='R0 파지 유지 · 착용자 둘레 시계 방향 원호 이동과 팔 하강 동시 진행'
+                        info['stop_conditions']='사용자 중지 지시 · R0 파지 상태 변경'
+                    if row.get('source_r1_release_before_r0_clockwise_rear'):
+                        info['plan']='R1 집게를 제자리에서 열기 · R0 파지 유지 · R0만 같은 시계 방향 원호로 착용자 뒤쪽 이동'
+                        if speed := row.get('source_r0_clockwise_rear_speed_multiplier'):
+                            info['plan']+=f' · 이동 명령 {speed:g}배'
+                    if row.get('source_shared_forward_held'):
+                        info['plan']='두 파지와 팔 목표 유지 · R0와 R1이 R1 그리퍼의 수평 방향으로 동시에 전진'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_back_r1_forward'):
+                        info['plan']='두 파지 유지 · 각 베이스 방향 기준 R0 후진과 R1 전진 동시 진행'
+                        info['stop_conditions']='사용자 중지 지시 · 파지 상태 변경'
+                    if row.get('source_r1_release_r0_back'):
+                        info['plan']='R1 그리퍼 열기 · 옷감을 놓은 뒤 R0 파지 유지하며 계속 후진'
+                        info['stop_conditions']='사용자 중지 지시 · 옷감 해제 확인 실패 · R0 파지 상태 변경'
+                    if row.get('source_r0_backward_lower'):
+                        info['plan']='R0 파지 유지 · 베이스 후진과 함께 R0 팔 높이 조금씩 하강'
+                        info['stop_conditions']='사용자 중지 지시 · R0 파지 상태 변경'
+                    if row.get('source_r0_lower_only'):
+                        info['plan']='두 베이스 정지 · R0 파지 유지하며 팔 높이만 조금씩 하강'
+                        info['stop_conditions']='사용자 중지 지시 · 리프트 하강 한계 · R0 파지 상태 변경'
+                    if row.get('source_r0_slow_forward'):
+                        info['plan']='R0 파지와 팔 자세 유지 · R0 베이스 현재 방향으로 천천히 전진'
+                        info['stop_conditions']='사용자 중지 지시 · R0 파지 상태 변경'
+                    if row.get('source_r0_local_backward'):
+                        info['plan']='R0 파지와 팔 자세 유지 · R0 베이스 정면의 반대 방향으로 후진'
+                        info['stop_conditions']='사용자 중지 지시 · R0 파지 상태 변경'
+                    if row.get('source_r0_rear_r1_yaw_held'):
+                        info['plan']='두 파지 유지 · R1 제자리 시계 방향 회전 · R0 시계 방향 후방 원호 이동'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_rear_r1_lower_held'):
+                        info['plan']='두 파지 유지 · R1 팔 높이 하강 · R0 시계 방향 후방 원호 이동'
+                        info['stop_conditions']='사용자 중지 지시'
+                    if row.get('source_r0_rear_r1_forward_held'):
+                        info['plan']='두 파지 유지 · R1 그리퍼 방향으로 천천히 직진 · R0 시계 방향 후방 원호 이동'
+                        info['stop_conditions']='사용자 중지 지시'
                     if row.get('source_r1_forward_then_clockwise_yaw'):
                         info['plan']='두 파지와 팔 자세 유지 · R1 차체 정면으로 짧게 전진 후 제자리에서 시계 방향 회전'
                     if row.get('source_r1_gripper_view_left_then_clockwise_yaw'):
@@ -1572,6 +2197,16 @@ def project_continuation(row):
                         info['plan']='두 파지와 팔·차체 방향 유지 · R1 차체만 집게를 마주 보는 관찰자 기준 왼쪽으로 직선 이동'
                     if row.get('source_r1_gripper_view_right'):
                         info['plan']='두 파지와 팔·차체 방향 유지 · R1 차체만 집게를 마주 보는 관찰자 기준 오른쪽으로 직선 이동'
+                    if row.get('source_r1_wearer_right'):
+                        info['plan']='두 파지와 팔·차체 방향 유지 · R1 차체만 사람 정면 축에 수직으로 착용자 오른쪽 이동'
+                    if row.get('source_r1_face_wearer'):
+                        info['plan']='두 파지와 팔 자세 유지 · R1 차체만 제자리에서 회전해 집게를 착용자 쪽으로 향하게 함'
+                    if row.get('source_r1_face_wearer_operator_clearance_override'):
+                        info['plan']='197번 종료 자세 복원 · 두 파지와 팔 길이 유지 · R1 시계 방향 회전 · 로봇 간 250mm 예외 적용'
+                    if row.get('source_r1_held_extension'):
+                        info['plan']='두 파지와 베이스·손목 자세 유지 · R1 팔만 현재 축으로 앞으로 연장'
+                    if row.get('source_r1_held_lift'):
+                        info['plan']='196번 80전이 자세 복원 · 두 파지와 베이스·팔 길이·손목 유지 · R1 팔 높이만 상승'
                 elif row.get('source_guidance_phase')==branches.R1_CONTINUOUS_ARM_EXTENSION_PHASE:
                     info['plan']='두 차체와 R1 손목·높이 고정 · R0 파지 유지 · 열린 R1 팔 전진 · 피드백까지 진행'
                 elif row.get('source_guidance_phase')==branches.R1_BLUE_EDGE_VIEW_PHASE:
@@ -1633,8 +2268,17 @@ def project_continuation(row):
         if row['status'] == 'waiting_peer' and (state.get('closure_reason') or '').startswith(
                 ('r1_clockwise_yaw_', 'r1_gripper_forward_', 'r1_vertical_yellow_grasp_', 'r1_continuous_arm_extension_',
                  'r1_clockwise_front_orbit_', 'r1_gripper_axis_backaway_', 'r1_forward_then_clockwise_yaw_',
-                 'r1_gripper_view_left_', 'r1_gripper_view_right_')):
-            reached = ('r1_vertical_yellow_grasp_verified', 'r1_clockwise_front_orbit_front_reached')
+                 'r1_gripper_view_left_', 'r1_gripper_view_right_', 'r1_wearer_right_', 'r1_face_wearer_',
+                 'r1_held_extension_', 'r1_held_lift_', 'r1_gripper_axis_forward_while_holding_',
+                 'r1_release_retract_face_', 'r1_frontal_face_', 'r1_close_approach_', 'r0_clockwise_rear_held_', 'r0_retract_held_',
+                 'r0_back_lift_held_', 'r0_rear_head_lift_back_', 'r0_orbit_lower_', 'r1_open_withdraw_', 'r1_front_grasp_ccw_',
+                 'r1_lower_then_yaw_', 'r1_forward_operator_', 'r1_counterclockwise_operator_', 'shared_forward_held_',
+                 'r0_back_r1_forward_', 'r1_release_r0_back_', 'r0_backward_lower_', 'r0_lower_only_', 'r0_slow_forward_',
+                 'r0_local_backward_',
+                 'r0_rear_r1_yaw_held_', 'r0_rear_r1_lower_held_', 'r0_rear_r1_forward_held_')):
+            reached = ('r1_vertical_yellow_grasp_verified', 'r1_clockwise_front_orbit_front_reached',
+                       'r1_face_wearer_alignment_reached','r1_release_retract_face_alignment_reached',
+                       'r1_frontal_face_alignment_reached')
             info['status'] = 'goal_reached' if state['closure_reason'] in reached else 'closed'
     return public_branch_row(info)
 
@@ -1647,6 +2291,50 @@ def continuation_notice(folder, state):
         return state.get('closure_evidence') or 'R1 시계 방향 원호 이동 종료 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_gripper_axis_backaway_'):
         return state.get('closure_evidence') or 'R1 집게 축 방향 직선 후진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_gripper_axis_forward_while_holding_'):
+        return state.get('closure_evidence') or 'R1 집게 방향 직선 전진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_release_retract_face_'):
+        return state.get('closure_evidence') or 'R1 얼굴 방향 정렬 시연 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_frontal_face_'):
+        return state.get('closure_evidence') or 'R1 착용자 정면선 정렬 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_close_approach_'):
+        return state.get('closure_evidence') or 'R1 착용자 방향 전진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_clockwise_rear_held_'):
+        return state.get('closure_evidence') or 'R0 착용자 뒤쪽 원호 이동 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_retract_held_'):
+        return state.get('closure_evidence') or 'R0 팔 수축 동작 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_back_lift_held_'):
+        return state.get('closure_evidence') or 'R0 팔 상승과 베이스 후진 동작 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_rear_head_lift_back_'):
+        return state.get('closure_evidence') or 'R0 뒤통수 방향 정렬과 후진 동작 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_orbit_lower_'):
+        return state.get('closure_evidence') or 'R0 시계 방향 원호 이동과 팔 하강 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_open_withdraw_'):
+        return state.get('closure_evidence') or 'R1 그리퍼 축 후진 동작 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_front_grasp_ccw_'):
+        return state.get('closure_evidence') or 'R1 옷감 파지와 반시계 방향 손목 회전 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_lower_then_yaw_'):
+        return state.get('closure_evidence') or 'R1 팔 하강과 시계 방향 베이스 회전 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_forward_operator_'):
+        return state.get('closure_evidence') or 'R1 베이스 전진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_counterclockwise_operator_'):
+        return state.get('closure_evidence') or 'R1 그리퍼 파지와 반시계 방향 베이스 회전 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('shared_forward_held_'):
+        return state.get('closure_evidence') or 'R0와 R1 동시 전진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_back_r1_forward_'):
+        return state.get('closure_evidence') or 'R0 후진과 R1 전진 동시 동작 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_release_r0_back_'):
+        return state.get('closure_evidence') or 'R1 파지 해제와 R0 베이스 후진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_backward_lower_'):
+        return state.get('closure_evidence') or 'R0 베이스 후진과 팔 하강 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_lower_only_'):
+        return state.get('closure_evidence') or 'R0 팔 하강 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_slow_forward_'):
+        return state.get('closure_evidence') or 'R0 베이스 저속 전진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r0_local_backward_'):
+        return state.get('closure_evidence') or 'R0 베이스 후진 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith(('r0_rear_r1_yaw_held_', 'r0_rear_r1_lower_held_', 'r0_rear_r1_forward_held_')):
+        return state.get('closure_evidence') or 'R0와 R1 동시 착의 동작 종료 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_forward_then_clockwise_yaw_'):
         return state.get('closure_evidence') or 'R1 짧은 전진과 시계 방향 회전 종료 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_gripper_view_left_then_clockwise_yaw_'):
@@ -1655,6 +2343,14 @@ def continuation_notice(folder, state):
         return state.get('closure_evidence') or 'R1 관찰자 기준 왼쪽 직선 이동 종료 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_gripper_view_right_'):
         return state.get('closure_evidence') or 'R1 관찰자 기준 오른쪽 직선 이동 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_wearer_right_'):
+        return state.get('closure_evidence') or 'R1 착용자 오른쪽 직선 이동 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_face_wearer_'):
+        return state.get('closure_evidence') or 'R1 집게 방향 정렬 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_held_extension_'):
+        return state.get('closure_evidence') or 'R1 팔 연장 종료 · 종료 자세 기록'
+    if isinstance(reason, str) and reason.startswith('r1_held_lift_'):
+        return state.get('closure_evidence') or 'R1 팔 높이 상승 종료 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_gripper_forward_'):
         return state.get('closure_evidence') or 'R1 그리퍼 방향 이동 중단 · 종료 자세 기록'
     if isinstance(reason, str) and reason.startswith('r1_vertical_yellow_grasp_'):
@@ -2436,6 +3132,22 @@ def main():
                            help='Stage Atlas 177/180 from the exact selected native slots for observer-left translation')
     migration.add_argument('--stage-r1-gripper-view-right', action='store_true',
                            help='Stage Atlas 179/182 from their preceding runs’ original starts for observer-right translation')
+    migration.add_argument('--continue-r1-gripper-view-right', action='store_true',
+                           help='Stage the same observer-right translation from the preserved Atlas 179/182 step 40 poses')
+    migration.add_argument('--stage-r1-wearer-right', action='store_true',
+                           help='Stage wearer-right R1 translation from the Atlas 181/184 terminal checkpoints')
+    migration.add_argument('--stage-r1-face-wearer', action='store_true',
+                           help='Stage in-place R1 rotation from the Atlas 183/186 terminal checkpoints')
+    migration.add_argument('--continue-r1-face-wearer', action='store_true',
+                           help='Continue clockwise from the Atlas 185/188 terminal checkpoints')
+    migration.add_argument('--stage-r1-held-extension', action='store_true',
+                           help='Extend R1 from the Atlas 187/190 terminal checkpoints')
+    migration.add_argument('--stage-r1-yaw-after-extension', action='store_true',
+                           help='Turn R1 clockwise from the Atlas 189 review and Atlas 192 terminal checkpoints')
+    migration.add_argument('--stage-r1-yaw-from-right-review', action='store_true',
+                           help='Turn right R1 clockwise from the Atlas 192 step 120 checkpoint')
+    migration.add_argument('--stage-r1-extension-from-left-yaw-review', action='store_true',
+                           help='Extend left R1 forward from the Atlas 191 step 200 checkpoint')
     migration.add_argument('--activate-branches', action='store_true', help='Regroup the drained archive and stage G3 round one')
     migration.add_argument('--activate-groups', action='store_true', help='Enable Group 3 under the stopped supervisor lock')
     migration.add_argument('--prefer-checkpoint', nargs=3, metavar=('RUN','GATE','STEP'),
@@ -2774,6 +3486,62 @@ def main():
             parser.error(str(exc) or 'The original Atlas 177/180 starts are unavailable')
         print('Atlas 179/182 staged from the exact Atlas 173-a02 step 40 and Atlas 178 step 80 native review slots.')
         return
+    if args.continue_r1_gripper_view_right:
+        try:
+            request_r1_gripper_view_right_continuation()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The preserved Atlas 179/182 step 40 poses are unavailable')
+        print('Observer-right continuations staged from the preserved Atlas 179/182 step 40 poses.')
+        return
+    if args.stage_r1_wearer_right:
+        try:
+            request_r1_wearer_right()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact Atlas 181/184 terminal checkpoints are unavailable')
+        print('Atlas 183/186 staged for wearer-right translation perpendicular to the wearer’s forward axis.')
+        return
+    if args.stage_r1_face_wearer:
+        try:
+            request_r1_face_wearer()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact Atlas 183/186 terminal checkpoints are unavailable')
+        print('Atlas 185/188 staged to turn R1 toward the wearer.')
+        return
+    if args.continue_r1_face_wearer:
+        try:
+            request_r1_face_wearer_continuation()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact Atlas 185/188 terminal checkpoints are unavailable')
+        print('Atlas 187/190 staged to continue clockwise toward the wearer.')
+        return
+    if args.stage_r1_held_extension:
+        try:
+            request_r1_held_extension()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The exact Atlas 187/190 terminal checkpoints are unavailable')
+        print('Atlas 189/192 staged to extend R1 forward from their terminal poses.')
+        return
+    if args.stage_r1_yaw_after_extension:
+        try:
+            request_r1_face_wearer_after_extension()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The selected Atlas 189/192 checkpoints are unavailable')
+        print('Atlas 191/194 staged to turn clockwise from Atlas 189 step 160 and Atlas 192 step 132.')
+        return
+    if args.stage_r1_yaw_from_right_review:
+        try:
+            request_r1_yaw_from_right_review()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The Atlas 192 120-transition checkpoint is unavailable')
+        print('Right Atlas 196 staged to turn clockwise from Atlas 192 step 120.')
+        return
+    if args.stage_r1_extension_from_left_yaw_review:
+        try:
+            request_r1_extension_from_left_yaw_review()
+        except (OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+            parser.error(str(exc) or 'The Atlas 191 200-transition checkpoint is unavailable')
+        print('Left Atlas 193 staged to extend R1 from Atlas 191 step 200.')
+        return
     if args.set_pair_sources:
         from participant.ops.atlas_branch_source import read_source
         if not (DRAIN.is_file() or (ATLAS / 'defer-launch').is_file()):
@@ -2914,10 +3682,38 @@ def main():
                     or report.get('source_r1_clockwise_yaw_while_holding') is True
                     or report.get('source_r1_clockwise_front_orbit') is True
                     or report.get('source_r1_gripper_axis_backaway') is True
+                    or report.get('source_r1_gripper_axis_forward_while_holding') is True
+                    or report.get('source_r1_release_retract_face') is True
+                    or report.get('source_r1_frontal_face') is True
+                    or report.get('source_r1_close_approach') is True
+                    or report.get('source_r0_clockwise_rear_held') is True
+                    or report.get('source_r0_retract_held') is True
+                    or report.get('source_r0_back_lift_held') is True
+                    or report.get('source_r0_rear_head_lift_back') is True
+                    or report.get('source_r0_orbit_lower') is True
+                    or report.get('source_r1_open_withdraw') is True
+                    or report.get('source_r1_front_grasp_ccw') is True
+                    or report.get('source_r1_lower_then_yaw') is True
+                    or report.get('source_r1_forward_operator') is True
+                    or report.get('source_r1_counterclockwise_operator') is True
+                    or report.get('source_shared_forward_held') is True
+                    or report.get('source_r0_back_r1_forward') is True
+                    or report.get('source_r1_release_r0_back') is True
+                    or report.get('source_r0_backward_lower') is True
+                    or report.get('source_r0_lower_only') is True
+                    or report.get('source_r0_slow_forward') is True
+                    or report.get('source_r0_local_backward') is True
+                    or report.get('source_r0_rear_r1_yaw_held') is True
+                    or report.get('source_r0_rear_r1_lower_held') is True
+                    or report.get('source_r0_rear_r1_forward_held') is True
                     or report.get('source_r1_forward_then_clockwise_yaw') is True
                     or report.get('source_r1_gripper_view_left_then_clockwise_yaw') is True
                     or report.get('source_r1_gripper_view_left') is True
                     or report.get('source_r1_gripper_view_right') is True
+                    or report.get('source_r1_wearer_right') is True
+                    or report.get('source_r1_face_wearer') is True
+                    or report.get('source_r1_held_extension') is True
+                    or report.get('source_r1_held_lift') is True
                     or guidance_phase in (branches.BLUE_HEM_REGRASP_PHASE,branches.LEFT_FRONT_REGRASP_PHASE,
                                           branches.FIXED_BASE_BLUE_HEM_PROBE_PHASE,branches.BLUE_HEM_VIEW_CLEARANCE_PHASE))
                     and report.get('status')=='running' and type(step) is int and alive(row)):

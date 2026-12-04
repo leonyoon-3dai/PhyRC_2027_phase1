@@ -218,9 +218,13 @@ class ApproachRestartTests(unittest.TestCase):
                 final_step=0 if zero_motion_retry or zero_motion_predecessor else profile['step'] if same_terminal else (
                     160 if periodic and donor!=previous else max(220,profile['step']+16))
                 final_step=profile.get('previous_terminal_step',final_step)
+                normal_terminal_retry=pre_physics_retry and not reconstructed
+                if normal_terminal_retry:
+                    final_step=profile['step']
                 source_hash=profile.get('slot_sha256','b'*64)
                 old_slot=dict(saved=True,step=final_step,
-                              sha256=profile.get('previous_terminal_sha256',source_hash if same_terminal else 'a'*64))
+                              sha256=profile.get('previous_terminal_sha256',
+                                                 source_hash if same_terminal or normal_terminal_retry else 'a'*64))
                 row=dict(fresh(lane,previous_demo,9,'next_gate',int(previous.rsplit('a',1)[-1])),
                          status='waiting_peer',branch_round=branch_round,
                          step=final_step,qc=not (zero_motion_retry or zero_motion_terminal or zero_motion_predecessor),
@@ -228,12 +232,14 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('retry'):
                     row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash,
                                continuation_method='trace_cuff_edge')
-                if profile.get('r1_gripper_view_right'):
+                if profile.get('r1_gripper_view_right') and not profile.get('r1_gripper_view_right_continuation'):
                     row.update(source_run=donor,source_checkpoint_step=profile['step'],source_slot_sha256=source_hash)
                 terminal_path=out/'atlas-continuations'/previous/'terminal-slot.json'
                 terminal_path.parent.mkdir(parents=True)
                 if pre_physics_retry:
-                    original_path=atlas.branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES[previous]['path']
+                    original_profiles = (atlas.branches.R1_CLOSE_APPROACH_SOURCES if profile.get('close_approach_startup_predecessor')
+                                         else atlas.branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES)
+                    original_path=original_profiles[previous]['path']
                     row.update(step=0,qc=False,physical_started=False,start_only_observation=False,
                                terminal_slot=None,branch_source=original_path,source_identity_sha256='a'*64,
                                reason='technical_interruption')
@@ -244,6 +250,12 @@ class ApproachRestartTests(unittest.TestCase):
                                         source_step=profile['step'],source_slot_sha256=source_hash,
                                         operator_plan_feedback=dict(id=profile['previous_feedback_note_id']))
                     atlas.write(terminal_path.with_name('report.json'),prior_report)
+                if 'previous_closure_reason' in profile:
+                    atlas.write(terminal_path.with_name('report.json'),dict(
+                        run_id=previous,branch_lane=lane,activity='closed',source_run=donor,
+                        source_step=profile['step'],source_slot_sha256=source_hash,
+                        closure_reason=profile['previous_closure_reason'],
+                        closure_evidence=profile['previous_closure_evidence']))
                 if zero_motion_retry:
                     original=atlas.branches.R1_CONTINUED_CLOCKWISE_YAW_SOURCES[previous]['path']
                     original_path=out/original
@@ -264,7 +276,7 @@ class ApproachRestartTests(unittest.TestCase):
                         source_run=donor,source_step=profile['step'],source_slot_sha256=source_hash,
                         actions_sha256=atlas.sha256(actions_path)))
                 step=profile['step']
-                source=dict(source_run=donor,source_step=step,slot_observation_step=step,kind='recorded_terminal',
+                source=dict(source_run=donor,source_step=step,slot_observation_step=profile.get('slot_observation_step',step),kind='recorded_terminal',
                             source_gate='both_elbows',target_run=target,branch_lane=lane,anchor_robot=0,
                             slot_sha256=source_hash,r0_crown_continue=True,r0_approach_and_lower=True,
                             r0_autonomous_review=True,display_step_offset=0,periodic_source=periodic,
@@ -323,7 +335,10 @@ class ApproachRestartTests(unittest.TestCase):
                     source['source_r1_continuous_arm_extension']=True
                 if zero_motion_terminal:
                     source.update(zero_motion=True,source_capture_qc=False)
-                if zero_motion_predecessor:
+                yaw_clearance_predecessor=profile.get('face_wearer_clearance_predecessor',False)
+                if (zero_motion_predecessor and not yaw_clearance_predecessor
+                        and not profile.get('frontal_face_import_predecessor') and not profile.get('r0_retract_startup_retry')
+                        and not profile.get('r1_front_grasp_start_retry') and not profile.get('r1_front_grasp_entry_retry')):
                     source['source_operator_visual_selection']=profile['operator_note_id']
                 if profile.get('r1_operator_close'):
                     source.update(source_r1_operator_close=True,source_operator_visual_selection=profile['operator_note_id'])
@@ -351,6 +366,123 @@ class ApproachRestartTests(unittest.TestCase):
                 if profile.get('r1_gripper_view_right'):
                     source.update(source_r1_gripper_view_right=True,
                                   source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r1_gripper_view_right_continuation'):
+                    source.update(source_r1_gripper_view_right_continuation=True, post_action_review_pending=True)
+                if profile.get('r1_wearer_right'):
+                    source.update(source_r1_wearer_right=True, post_action_review_pending=True)
+                if profile.get('r1_face_wearer'):
+                    source.update(source_r1_face_wearer=True, post_action_review_pending=True)
+                if profile.get('r1_face_wearer_continuation'):
+                    source['source_r1_face_wearer_continuation'] = True
+                if profile.get('r1_face_wearer_operator_clearance_override'):
+                    source['source_r1_face_wearer_operator_clearance_override'] = True
+                if profile.get('r1_gripper_axis_forward_while_holding'):
+                    source.update(source_r1_gripper_axis_forward_while_holding=True, post_action_review_pending=True,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_release_retract_face'):
+                    source.update(source_r1_release_retract_face=True, post_action_review_pending=True)
+                if profile.get('r1_release_retract_face_resume_open'):
+                    source['source_r1_release_retract_face_resume_open'] = True
+                if profile.get('r1_frontal_face'):
+                    source.update(source_r1_frontal_face=True, post_action_review_pending=True)
+                if profile.get('r1_close_approach'):
+                    source.update(source_r1_close_approach=True, post_action_review_pending=False)
+                if profile.get('r0_clockwise_rear_held'):
+                    source.update(source_r0_clockwise_rear_held=True, post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_retract_held'):
+                    source.update(source_r0_retract_held=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_back_lift_held'):
+                    source.update(source_r0_back_lift_held=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_withdraw_only'):
+                    source['source_r0_withdraw_only'] = True
+                if profile.get('r1_open_withdraw'):
+                    source.update(source_r1_open_withdraw=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_front_grasp_ccw'):
+                    source.update(source_r1_front_grasp_ccw=True,source_r1_front_grasp_color=profile['r1_front_grasp_color'],
+                                  post_action_review_pending=False,source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_front_grasp_base_entry'):
+                    source['source_r1_front_grasp_base_entry'] = True
+                if profile.get('r1_lower_then_yaw'):
+                    source.update(source_r1_lower_then_yaw=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_forward_operator'):
+                    source.update(source_r1_forward_operator=True, post_action_review_pending=False,
+                                  source_r1_forward_operator_lower=profile.get('r1_forward_operator_lower') is True,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_counterclockwise_operator'):
+                    source.update(source_r1_counterclockwise_operator=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_rear_head_lift_back'):
+                    source.update(source_r0_rear_head_lift_back=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_rear_orbit_only'):
+                    source['source_r0_rear_orbit_only'] = True
+                if profile.get('r0_orbit_lower'):
+                    source['source_r0_orbit_lower'] = True
+                if profile.get('r0_orbit_back_lower'):
+                    source['source_r0_orbit_back_lower'] = True
+                if profile.get('orbit_back_lower_start_reuse'):
+                    source.update(source_r0_orbit_back_lower_start_reuse=True,
+                                  source_r0_orbit_repeat_of=profile['r0_orbit_repeat_of'],
+                                  source_r0_orbit_repeat_transitions=profile['r0_orbit_repeat_transitions'],
+                                  source_operator_visual_selection=profile['operator_note_id'],
+                                  source_operator_stop_note=profile['previous_feedback_note_id'])
+                if profile.get('r0_rear_orbit_start_reuse'):
+                    source['source_r0_rear_orbit_start_reuse'] = True
+                if profile.get('r1_release_before_r0_clockwise_rear'):
+                    source['source_r1_release_before_r0_clockwise_rear'] = True
+                if 'r0_clockwise_rear_speed_multiplier' in profile:
+                    source['source_r0_clockwise_rear_speed_multiplier'] = profile['r0_clockwise_rear_speed_multiplier']
+                if profile.get('shared_forward_held'):
+                    source.update(source_shared_forward_held=True, post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_back_r1_forward'):
+                    source.update(source_r0_back_r1_forward=True, post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_release_r0_back'):
+                    source.update(source_r1_release_r0_back=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_backward_lower'):
+                    source.update(source_r0_backward_lower=True,post_action_review_pending=False,
+                                  source_operator_visual_selection=profile['operator_note_id'])
+                if profile.get('r0_lower_only'):
+                    selection=('source_operator_visual_selection'
+                               if profile.get('lower_after_local_backward') or profile.get('lower_only_start_reuse')
+                               else 'source_operator_stop_note')
+                    source.update(source_r0_lower_only=True,post_action_review_pending=False,
+                                  **{selection:profile['operator_note_id']})
+                if profile.get('lower_only_start_reuse'):
+                    source.update(source_r0_lower_only_start_reuse=True,
+                                  source_r0_lower_repeat_of=profile['r0_lower_repeat_of'],
+                                  source_r0_lower_repeat_transitions=profile['r0_lower_repeat_transitions'],
+                                  source_operator_stop_note=profile['previous_feedback_note_id'])
+                if profile.get('r0_slow_forward'):
+                    source.update(source_r0_slow_forward=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_local_backward'):
+                    source.update(source_r0_local_backward=True,post_action_review_pending=False,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r0_slow_forward_start_reuse'):
+                    source['source_r0_slow_forward_start_reuse'] = True
+                for flag in ('r0_rear_r1_yaw_held','r0_rear_r1_lower_held','r0_rear_r1_forward_held'):
+                    if profile.get(flag):
+                        source.update({'source_'+flag:True, 'post_action_review_pending':False,
+                                       'source_operator_stop_note':profile['operator_note_id']})
+                if profile.get('r1_held_lift'):
+                    source.update(source_r1_held_lift=True, post_action_review_pending=True,
+                                  source_operator_stop_note=profile['operator_note_id'])
+                if profile.get('r1_held_extension'):
+                    source.update(source_r1_held_extension=True, post_action_review_pending=True)
+                    if 'operator_note_id' in profile:
+                        note_key = ('source_operator_stop_note' if profile.get('operator_selection_supersedes_stop_note')
+                                    else 'source_operator_visual_selection')
+                        source[note_key] = profile['operator_note_id']
+                    if profile.get('r1_held_extension_fit_clearance'):
+                        source['source_r1_held_extension_fit_clearance'] = True
                 if reconstructed:
                     source['reconstructed_source']=True
                 if pre_physics_retry:
@@ -368,11 +500,16 @@ class ApproachRestartTests(unittest.TestCase):
                     completed.append(dict(run_id=donor,lane=lane,status='closed',step=final_step if pre_physics_retry else step,qc=True,
                                           terminal_slot=old_slot if pre_physics_retry else dict(saved=True,step=step,sha256=source_hash)))
                 if reused:
+                    reused_sha256 = profile.get('reused_sha256','c'*64)
                     source.update(source_reused_start=profile['reused_path'],
-                                  source_reused_start_sha256='c'*64)
-                    completed.append(dict(run_id=profile['reused_run'],lane=lane,status='closed',
-                                           branch_source=profile['reused_path'],source_identity_sha256='c'*64,
-                                           source_run=donor,source_checkpoint_step=step,source_slot_sha256='b'*64))
+                                  source_reused_start_sha256=reused_sha256)
+                    reused_evidence = dict(run_id=profile['reused_run'],lane=lane,status='closed',
+                                           branch_source=profile['reused_path'],source_identity_sha256=reused_sha256,
+                                           source_run=donor,source_checkpoint_step=step,source_slot_sha256=source_hash)
+                    if profile['reused_run']==previous:
+                        completed[0].update(reused_evidence)
+                    else:
+                        completed.append(reused_evidence)
                 relative=profile['path']
                 (out/relative).parent.mkdir(parents=True,exist_ok=True)
                 atlas.write(out/relative,source)
@@ -381,13 +518,26 @@ class ApproachRestartTests(unittest.TestCase):
                              r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True)
                 if profile.get('retry'):
                     request.update(retry=True,method=row['continuation_method'])
+                predecessor_validator = ('validate_zero_motion_yaw_predecessor' if yaw_clearance_predecessor
+                                         else 'validate_zero_motion_extension_predecessor'
+                                         if profile.get('held_extension_visual_predecessor')
+                                         else 'validate_zero_motion_frontal_predecessor'
+                                         if profile.get('frontal_face_import_predecessor')
+                                         else 'validate_r0_retract_startup_retry'
+                                         if profile.get('r0_retract_startup_retry')
+                                         else 'validate_r1_front_grasp_start_retry'
+                                         if profile.get('r1_front_grasp_start_retry')
+                                         else 'validate_r1_front_grasp_entry_retry'
+                                         if profile.get('r1_front_grasp_entry_retry')
+                                         else 'validate_zero_motion_grasp_predecessor')
                 with patch.object(atlas,'OUT',out),patch.object(atlas_branch_source,'read_source',atlas.read), \
                      patch.object(atlas.terminal,'archive_record',return_value=old_slot), \
-                     patch.object(atlas,'validate_zero_motion_grasp_predecessor',return_value='f'*64) as verify_predecessor:
+                     patch.object(atlas,predecessor_validator,return_value='f'*64) as verify_predecessor:
                     staged=atlas.stage_independent_lane(data,row,request)
                     self.assertEqual((staged['parent_run_id'],staged['source_run'],staged['source_checkpoint_step']),
                                      (previous,donor,step))
                     self.assertEqual(staged.get('source_display_step'),profile.get('source_display_step'))
+                    self.assertEqual(staged.get('source_r0_clockwise_rear_speed_multiplier'),profile.get('r0_clockwise_rear_speed_multiplier'))
                     self.assertEqual(staged.get('source_fixed_base_first_axis'),profile.get('source_fixed_base_first_axis'))
                     self.assertEqual(staged.get('source_base_yaw_first_sign'),profile.get('source_base_yaw_first_sign'))
                     self.assertEqual(staged.get('source_base_yaw_command_magnitude'),profile.get('source_base_yaw_command_magnitude'))
@@ -460,14 +610,22 @@ class ApproachRestartTests(unittest.TestCase):
                     if zero_motion_predecessor:
                         verify_predecessor.assert_called_once_with(completed[0],profile,old_slot)
                         self.assertEqual(data['operator_branch_sources'][-1]['prior_zero_motion_report_sha256'],'f'*64)
-                        atlas.write(out/relative,dict(source,source_operator_visual_selection='e'*64))
+                        invalid_source = (dict(source,source_operator_stop_note='e'*64)
+                                          if (profile.get('r0_retract_startup_retry') or profile.get('r1_front_grasp_start_retry')
+                                              or profile.get('r1_front_grasp_entry_retry'))
+                                          else dict(source,post_action_review_pending=False)
+                                          if yaw_clearance_predecessor or profile.get('frontal_face_import_predecessor')
+                                          else dict(source,source_operator_visual_selection='e'*64))
+                        atlas.write(out/relative,invalid_source)
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
+                        atlas.write(out/relative,source)
                     if periodic and donor!=previous:
-                        completed[-1]['step']=step-1
+                        donor_evidence=next(entry for entry in completed if entry['run_id']==donor)
+                        donor_evidence['step']=step-1
                         with self.assertRaisesRegex(ValueError,'verified donor closed before'):
                             atlas.stage_independent_lane(data,row,request)
-                        completed[-1]['step']=step
+                        donor_evidence['step']=step
                     if not periodic and donor!=previous:
                         atlas.write(out/relative,dict(source,source_run=previous))
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
@@ -614,10 +772,15 @@ class ApproachRestartTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError,'exact approved source'):
                             atlas.stage_independent_lane(data,row,request)
                         atlas.write(out/relative,source)
-                        completed[0]['source_slot_sha256']='e'*64
-                        with self.assertRaisesRegex(ValueError,'same initial checkpoint'):
-                            atlas.stage_independent_lane(data,row,request)
-                        completed[0]['source_slot_sha256']=source_hash
+                        if profile.get('r1_gripper_view_right_continuation'):
+                            atlas.write(out/relative,dict(source,post_action_review_pending=False))
+                            with self.assertRaisesRegex(ValueError,'exact approved source'):
+                                atlas.stage_independent_lane(data,row,request)
+                        else:
+                            completed[0]['source_slot_sha256']='e'*64
+                            with self.assertRaisesRegex(ValueError,'same initial checkpoint'):
+                                atlas.stage_independent_lane(data,row,request)
+                            completed[0]['source_slot_sha256']=source_hash
                     if (profile.get('r1_operator_close') or profile.get('r1_operator_extend_before_close')
                             or profile.get('r1_clockwise_yaw_while_holding') or profile.get('r1_clockwise_front_orbit')
                             or profile.get('r1_gripper_axis_backaway') or profile.get('r1_forward_then_clockwise_yaw')

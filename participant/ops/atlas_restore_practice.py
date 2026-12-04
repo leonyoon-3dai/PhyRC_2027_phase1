@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -91,6 +92,22 @@ def pose_change(before, after):
     changes['grip_intent_matches'] = np.array_equal(a['gripper_close_command'], b['gripper_close_command'])
     changes['grasp_lift_m'] = (b['grasp_pose_base'][:, 2] - a['grasp_pose_base'][:, 2]).tolist()
     return changes
+
+
+def matching_pose_change(current, archived):
+    """Check pose changes while allowing machine roundoff in derived angles."""
+    if not isinstance(archived, dict) or current.keys() != archived.keys():
+        return False
+    for key, value in current.items():
+        recorded = archived[key]
+        if key.endswith('_rotation_deg'):
+            if (not isinstance(recorded, list) or len(recorded) != len(value)
+                    or not all(type(b) in (float, int) and math.isclose(a, b, rel_tol=0., abs_tol=1e-10)
+                               for a, b in zip(value, recorded, strict=True))):
+                return False
+        elif value != recorded:
+            return False
+    return True
 
 
 def lift_state(obs):

@@ -98,6 +98,12 @@ def read_source(path):
     data=practice.read(path)
     out=practice.OUT
     originals=out/'atlas-branches/sources'
+    reconstructed_grasp=path==out/'atlas-branches/reconstructed/234-step-000300/source.json'
+    reconstructed_grasp_entry=path==out/'atlas-branches/reconstructed/234-step-000300/source-for-0238-a01.json'
+    reconstructed_grasp_retry=path==out/'atlas-branches/reconstructed/234-step-000300/source-for-0238-a02.json'
+    verified_grasp_replay=reconstructed_grasp or reconstructed_grasp_entry or reconstructed_grasp_retry
+    verified_release_replay=path==out/'atlas-branches/reconstructed/243-step-000060/source.json'
+    verified_lower_from_forward_replay=path==out/'atlas-branches/reconstructed/256-step-000020/source.json'
     if data['schema']!=SCHEMA or data['source_group']!=ORIGIN:
         raise ValueError('Invalid branch lineage')
     if path.parent==originals:
@@ -113,9 +119,42 @@ def read_source(path):
 
         if reconstruction.retry_descriptor(out)!=data:
             raise ValueError('Unrecognized Atlas 173 pre-physics retry source')
+    elif verified_release_replay:
+        from participant.ops import atlas_reconstruct_r1_release as reconstruction
+
+        if reconstruction.descriptor(out)!=data:
+            raise ValueError('Unrecognized Atlas 243 reconstructed source')
+    elif verified_lower_from_forward_replay:
+        from participant.ops import atlas_reconstruct_r0_lower_from_forward as reconstruction
+
+        if reconstruction.descriptor(out)!=data:
+            raise ValueError('Unrecognized Atlas 256 reconstructed source')
+    elif verified_grasp_replay:
+        from participant.ops import atlas_reconstruct_r1_grasp as reconstruction
+
+        validate = (reconstruction.entry_retry_descriptor if reconstructed_grasp_retry else
+                    reconstruction.entry_descriptor if reconstructed_grasp_entry else reconstruction.descriptor)
+        validated = validate(out)
+        if validated!=data:
+            raise ValueError('Reconstructed R1 grasp source differs from the validated native replay')
     elif path.parent==out/'atlas-branches/review-slots':
         from participant.ops import atlas_review_slot_source
         atlas_review_slot_source.validate(path,data)
+    elif data.get('source_r1_lower_then_yaw') is True:
+        from participant.ops import atlas_r1_lower_then_yaw_source
+
+        atlas_r1_lower_then_yaw_source.validate(path,data)
+    elif data.get('source_r1_forward_operator') is True:
+        from participant.ops import atlas_r1_forward_operator_source
+
+        atlas_r1_forward_operator_source.validate(path,data)
+    elif data.get('source_r0_orbit_back_lower') is True:
+        from participant.ops import atlas_branch_campaign, atlas_r0_lower_after_forward_source
+
+        target = data.get('target_run')
+        profile = atlas_branch_campaign.R0_ORBIT_BACK_LOWER_SOURCES.get(target)
+        if not profile or path != out/profile['path'] or data != atlas_r0_lower_after_forward_source.terminal_descriptor(out,target):
+            raise ValueError('Clockwise backward arc source differs from the exact approved terminal')
     elif data['kind']=='recorded_terminal':
         from participant.ops import atlas_recorded_terminal
         atlas_recorded_terminal.validate(path,data)
@@ -185,7 +224,10 @@ def read_source(path):
     if data['kind']!='seed_prefix':
         slot=out/Path(data['slot_path']).relative_to('/output')
         receipt=verify_checkpoint(slot,source_group=data['source_group'])
-        expected_step=0 if data['kind']=='reconstructed_terminal' else data['source_step']
+        expected_step=(0 if data['kind']=='reconstructed_terminal' else
+                       data['slot_observation_step'] if (verified_grasp_replay or verified_release_replay
+                                                       or verified_lower_from_forward_replay)
+                       else data['source_step'])
         if (receipt['slot_sha256']!=data['slot_sha256'] or receipt['observation_step']!=expected_step
                 or sha256(slot.parent/'receipt.json')!=data['slot_receipt_sha256']):
             raise ValueError('Branch source physical checkpoint differs')

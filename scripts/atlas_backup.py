@@ -88,6 +88,24 @@ CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:0
                                r'0168-a01-for-0170-a01|'
                                r'0165-a01-for-0167-a01|'
                                r'0167-a01-for-0169-a01|0170-a01-for-0172-a01|'
+                               r'0181-a01-for-0183-a01|0184-a01-for-0186-a01|'
+                               r'0183-a01-for-0185-a01|0186-a01-for-0188-a01|'
+                               r'0185-a01-for-0187-a01|0188-a01-for-0190-a01|'
+                               r'0187-a01-for-0189-a01|0190-a01-for-0192-a01|'
+                               r'0192-a01-for-0194-a01|'
+                               r'0195-a01-for-0197-a01|'
+                               r'0197-a01-for-0199-a01|'
+                               r'0199-a01-for-0201-a01|'
+                               r'0201-a01-for-0203-a01|0202-a01-for-0204-a01|'
+                               r'0203-a01-for-0205-a01|0204-a01-for-0206-a01|'
+                               r'0203-a01-for-0207-a01|0206-a01-for-0208-a01|'
+                               r'0207-a01-for-0209-a01|0208-a01-for-0210-a01|'
+                               r'0207-a01-for-0211-a01|0208-a01-for-0212-a01|'
+                               r'0211-a01-for-0213-a01|0212-a01-for-0214-a01|'
+                               r'0211-a01-for-0215-a01|0212-a01-for-0216-a01|'
+                               r'0211-a01-for-0217-a01|0212-a01-for-0218-a01|'
+                               r'0235-a02-for-0237-a01|0238-a02-for-0240-a01|'
+                               r'0237-a01-for-0239-a01|0240-a01-for-0242-a01|0261-a01-for-026[35]-a01|'
                                r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
 PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
@@ -184,7 +202,35 @@ TERMINAL_SELECTIONS = ('output/atlas-continuations/atlas-demo0050-a01/operator-s
                        'output/atlas-continuations/atlas-demo0168-a01/operator-select-terminal-0170-a01.json',
                        'output/atlas-continuations/atlas-demo0165-a01/operator-select-terminal-0167-a01.json',
                        'output/atlas-continuations/atlas-demo0170-a01/operator-select-terminal-0172-a01.json',
-                       'output/atlas-continuations/atlas-demo0167-a01/operator-select-terminal-0169-a01.json')
+                       'output/atlas-continuations/atlas-demo0167-a01/operator-select-terminal-0169-a01.json',
+                       'output/atlas-continuations/atlas-demo0181-a01/operator-select-terminal-0183-a01.json',
+                       'output/atlas-continuations/atlas-demo0184-a01/operator-select-terminal-0186-a01.json',
+                       'output/atlas-continuations/atlas-demo0183-a01/operator-select-terminal-0185-a01.json',
+                       'output/atlas-continuations/atlas-demo0186-a01/operator-select-terminal-0188-a01.json',
+                       'output/atlas-continuations/atlas-demo0185-a01/operator-select-terminal-0187-a01.json',
+                       'output/atlas-continuations/atlas-demo0188-a01/operator-select-terminal-0190-a01.json',
+                       'output/atlas-continuations/atlas-demo0187-a01/operator-select-terminal-0189-a01.json',
+                       'output/atlas-continuations/atlas-demo0190-a01/operator-select-terminal-0192-a01.json',
+                       'output/atlas-continuations/atlas-demo0192-a01/operator-select-terminal-0194-a01.json',
+                       'output/atlas-continuations/atlas-demo0195-a01/operator-select-terminal-0197-a01.json',
+                       'output/atlas-continuations/atlas-demo0197-a01/operator-select-terminal-0199-a01.json',
+                       'output/atlas-continuations/atlas-demo0199-a01/operator-select-terminal-0201-a01.json',
+                       'output/atlas-continuations/atlas-demo0201-a01/operator-select-terminal-0203-a01.json',
+                       'output/atlas-continuations/atlas-demo0202-a01/operator-select-terminal-0204-a01.json',
+                       'output/atlas-continuations/atlas-demo0203-a01/operator-select-terminal-0205-a01.json',
+                       'output/atlas-continuations/atlas-demo0204-a01/operator-select-terminal-0206-a01.json',
+                       'output/atlas-continuations/atlas-demo0203-a01/operator-select-terminal-0207-a01.json',
+                       'output/atlas-continuations/atlas-demo0206-a01/operator-select-terminal-0208-a01.json',
+                       'output/atlas-continuations/atlas-demo0207-a01/operator-select-terminal-0209-a01.json',
+                       'output/atlas-continuations/atlas-demo0208-a01/operator-select-terminal-0210-a01.json',
+                       'output/atlas-continuations/atlas-demo0207-a01/operator-select-terminal-0211-a01.json',
+                       'output/atlas-continuations/atlas-demo0208-a01/operator-select-terminal-0212-a01.json',
+                       'output/atlas-continuations/atlas-demo0211-a01/operator-select-terminal-0213-a01.json',
+                       'output/atlas-continuations/atlas-demo0212-a01/operator-select-terminal-0214-a01.json',
+                       'output/atlas-continuations/atlas-demo0211-a01/operator-select-terminal-0215-a01.json',
+                       'output/atlas-continuations/atlas-demo0212-a01/operator-select-terminal-0216-a01.json',
+                       'output/atlas-continuations/atlas-demo0211-a01/operator-select-terminal-0217-a01.json',
+                       'output/atlas-continuations/atlas-demo0212-a01/operator-select-terminal-0218-a01.json')
 ORBIT_SOURCE_97 = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0097-a01.json'
 ORBIT_REUSED_START = 'output/atlas-branches/continuity/atlas-demo0091-a01-for-0095-a01.json'
 OPERATOR_REVIEW_96 = 'output/atlas-continuations/atlas-demo0096-a01/operator-review-000040.json'
@@ -195,7 +241,8 @@ VERIFIED_APPROACH_FILES = (VERIFIED_APPROACH_MANIFEST,*(f'{VERIFIED_APPROACH_DIR
 VERIFIED_APPROACH_REPORT = 'output/atlas-continuations/atlas-demo0095-a01/report.json'
 ZERO_TERMINAL_ROLLOUTS = tuple(f'output/atlas-continuations/{run}/rollout'
                                for run in ('atlas-demo0053-a01','atlas-demo0054-a01','atlas-demo0160-a01','atlas-demo0163-a01',
-                                           'atlas-demo0164-a01','atlas-demo0166-a01'))
+                                           'atlas-demo0164-a01','atlas-demo0166-a01','atlas-demo0197-a01','atlas-demo0205-a01',
+                                           'atlas-demo0235-a02','atlas-demo0238-a02'))
 ZERO_TERMINAL_EVIDENCE = {'source_observation':'slot_reset/after_settle.npz','source_protocol':'operator.jsonl',
                           'source_capture':'capture.json','source_metadata':'run_metadata.json'}
 ZERO_TERMINAL_EXTRAS = tuple(f'{rollout}/{ZERO_TERMINAL_EVIDENCE[k]}' for rollout in ZERO_TERMINAL_ROLLOUTS
@@ -221,6 +268,8 @@ FRONT_ORBIT_REPLAY_RETRY = f'{FRONT_ORBIT_REPLAY_DIR}/source-for-0173-a02.json'
 FRONT_ORBIT_REPLAY_SOURCES = (FRONT_ORBIT_REPLAY_SOURCE,FRONT_ORBIT_REPLAY_RETRY)
 FRONT_ORBIT_STARTUP_LOG = 'output/atlas/runs/atlas-demo0173-a01/client.log'
 FRONT_ORBIT_STARTUP_STATE = 'output/atlas-continuations/atlas-demo0173-a01/state.json'
+CLOSE_APPROACH_STARTUP_LOGS = tuple(f'output/atlas/runs/{run}/client.log'
+                                   for run in ('atlas-demo0209-a01','atlas-demo0210-a01'))
 FRONT_ORBIT_REPLAY_FILES = {
     'recipe.json':'recipe_sha256','replayed.jpg':'frame_sha256','replay/run_metadata.json':'metadata_sha256',
     'replay/capture.json':'capture_sha256','replay/validation.json':'validation_sha256',
@@ -232,6 +281,50 @@ FRONT_ORBIT_REPLAY_RECEIPT = (Path(FRONT_ORBIT_REPLAY_SLOT).parent/'receipt.json
 FRONT_ORBIT_REPLAY_MEMBERS = frozenset((*FRONT_ORBIT_REPLAY_SOURCES,FRONT_ORBIT_REPLAY_SLOT,FRONT_ORBIT_REPLAY_RECEIPT,
                                        FRONT_ORBIT_STARTUP_LOG,FRONT_ORBIT_STARTUP_STATE,
                                        *(f'{FRONT_ORBIT_REPLAY_DIR}/{name}' for name in FRONT_ORBIT_REPLAY_FILES)))
+GRASP_REPLAY_DIR = 'output/atlas-branches/reconstructed/234-step-000300'
+GRASP_REPLAY_SOURCE = f'{GRASP_REPLAY_DIR}/source.json'
+GRASP_REPLAY_ENTRY = f'{GRASP_REPLAY_DIR}/source-for-0238-a01.json'
+GRASP_REPLAY_ENTRY_RETRY = f'{GRASP_REPLAY_DIR}/source-for-0238-a02.json'
+GRASP_REPLAY_SOURCES = (GRASP_REPLAY_SOURCE,GRASP_REPLAY_ENTRY,GRASP_REPLAY_ENTRY_RETRY)
+GRASP_REPLAY_KEY = 'reconstructed-234-step-000300'
+GRASP_REPLAY_SLOT = f'{GRASP_REPLAY_DIR}/replay/checkpoints/{GRASP_REPLAY_KEY}/slot_{GRASP_REPLAY_KEY}.npz'
+REPLAY_FRAMES = ('replayed.jpg','restored.jpg','settled.jpg')
+REPLAY_PHASES = ('replay','cold')
+REPLAY_CAPTURES = {
+    'validation.json':'validation_sha256','policy.hdf5':'policy_sha256','audit.hdf5':'audit_sha256'
+}
+RELEASE_REPLAY_DIR = 'output/atlas-branches/reconstructed/243-step-000060'
+RELEASE_REPLAY_SOURCE = f'{RELEASE_REPLAY_DIR}/source.json'
+RELEASE_REPLAY_KEY = 'reconstructed-243-step-000060'
+RELEASE_REPLAY_SLOT = f'{RELEASE_REPLAY_DIR}/replay/checkpoints/{RELEASE_REPLAY_KEY}/slot_{RELEASE_REPLAY_KEY}.npz'
+RELEASE_COLD_KEY = 'verified-243-step-000060'
+RELEASE_COLD_SLOT = f'{RELEASE_REPLAY_DIR}/cold/checkpoints/{RELEASE_COLD_KEY}/slot_{RELEASE_COLD_KEY}.npz'
+RELEASE_ANCHOR_SLOT = 'output/atlas-continuations/atlas-demo0243-a01/rollout/checkpoints/review-000040/slot_review-000040.npz'
+LOWER_REPLAY_DIR = 'output/atlas-branches/reconstructed/256-step-000020'
+LOWER_REPLAY_SOURCE = f'{LOWER_REPLAY_DIR}/source.json'
+LOWER_REPLAY_KEY = 'reconstructed-256-step-000020'
+LOWER_REPLAY_SLOT = f'{LOWER_REPLAY_DIR}/replay/checkpoints/{LOWER_REPLAY_KEY}/slot_{LOWER_REPLAY_KEY}.npz'
+LOWER_COLD_KEY = 'verified-256-step-000020'
+LOWER_COLD_SLOT = f'{LOWER_REPLAY_DIR}/cold/checkpoints/{LOWER_COLD_KEY}/slot_{LOWER_COLD_KEY}.npz'
+LOWER_ANCHOR_SLOT = 'output/atlas-continuations/atlas-demo0250-a01/rollout/checkpoints/review-000120/slot_review-000120.npz'
+NATIVE_REPLAY_SLOTS = {
+    GRASP_REPLAY_SOURCE:GRASP_REPLAY_SLOT, RELEASE_REPLAY_SOURCE:RELEASE_REPLAY_SLOT,
+    LOWER_REPLAY_SOURCE:LOWER_REPLAY_SLOT,
+}
+REPLAY_RESTORE_CHECKPOINTS = {
+    RELEASE_REPLAY_SOURCE:(RELEASE_COLD_SLOT,RELEASE_ANCHOR_SLOT),
+    LOWER_REPLAY_SOURCE:(LOWER_COLD_SLOT,LOWER_ANCHOR_SLOT),
+}
+REPLAY_SOURCES = (*FRONT_ORBIT_REPLAY_SOURCES,*GRASP_REPLAY_SOURCES,*REPLAY_RESTORE_CHECKPOINTS)
+REPLAY_MEMBERS = frozenset((
+    *GRASP_REPLAY_SOURCES,*REPLAY_RESTORE_CHECKPOINTS,
+    *(member for slot in (*NATIVE_REPLAY_SLOTS.values(),RELEASE_COLD_SLOT,LOWER_COLD_SLOT)
+      for member in (slot,(Path(slot).parent/'receipt.json').as_posix())),
+    *(f'{directory}/{member}' for directory in (GRASP_REPLAY_DIR,RELEASE_REPLAY_DIR,LOWER_REPLAY_DIR)
+      for member in ('recipe.json',*REPLAY_FRAMES)),
+    *(f'{directory}/{phase}/{name}' for directory in (GRASP_REPLAY_DIR,RELEASE_REPLAY_DIR,LOWER_REPLAY_DIR)
+      for phase in REPLAY_PHASES for name in ('run_metadata.json','capture.json',*REPLAY_CAPTURES)),
+))
 RECONSTRUCTED = re.compile(re.escape(RECONSTRUCTED_DIR) + r'/(?:source\.json|attempt-0[12]/(?:'
                            r'(?:recipe|report|prefix-progress)\.json|prefix-actions\.npy|'
                            r'(?:replayed|restored|settled)\.jpg|prefix-frames/\d{6}\.jpg|'
@@ -257,7 +350,8 @@ def safe(name):
             or CANDIDATE_INDEX.fullmatch(name) or CANDIDATE_SLOT.fullmatch(name)
             or BRANCH_ROOT.fullmatch(name) or BRANCH_EVIDENCE.fullmatch(name) or TERMINAL.fullmatch(name)
             or REVIEW_SLOT.fullmatch(name)
-            or RECONSTRUCTED.fullmatch(name) or name in FRONT_ORBIT_REPLAY_MEMBERS
+            or RECONSTRUCTED.fullmatch(name) or name in FRONT_ORBIT_REPLAY_MEMBERS or name in REPLAY_MEMBERS
+            or name in CLOSE_APPROACH_STARTUP_LOGS
             or VISUAL_FEEDBACK.fullmatch(name) or VISUAL_SKILL.fullmatch(name)
             or POSTHOC_DRAW.fullmatch(name) or name in SPAN_MEMBERS or name in RECORDED_TERMINALS
             or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)
@@ -328,7 +422,39 @@ def periodic_review_members(root, report_path, report):
     expected=list(range(origin+cadence-offset%cadence,end+1,cadence))
     capped=(limit is not None and report.get('status')=='budget_exhausted' and report.get('closure_reason')=='operator_transition_limit'
             and report.get('acknowledged_steps')==limit)
-    if [slot['step'] for slot in slots]!=(expected if capped else expected[:len(slots)]):
+    observed=[slot['step'] for slot in slots]
+    extras=set()
+    if report.get('source_r1_release_retract_face') is True:
+        from participant.ops import atlas_r1_release_retract_face as motion
+
+        resume_open=report.get('source_r1_release_retract_face_resume_open') is True
+        release=motion.STEPS+motion.RELEASE_SETTLE
+        if not resume_open and end>=release:
+            extras.add(release)
+        recovery=report.get('r1_release_retract_face_clearance_recovery_step')
+        if recovery is not None:
+            if not resume_open or type(recovery) is not int or not 0<recovery<=end or recovery%4:
+                raise ValueError(f'Invalid R1 clearance recovery checkpoint: {run_id}')
+            extras.add(recovery)
+        if report.get('closure_reason')=='r1_release_retract_face_alignment_reached':
+            extras.add(end)
+    if report.get('source_r1_release_r0_back') is True:
+        from participant.ops import atlas_shared_forward_held as motion
+
+        release=motion.STEPS+motion.RELEASE_SETTLE
+        if end>=release:
+            extras.add(release)
+        verified=report.get('r1_release_r0_back_release_verified_step')
+        if verified is not None and (type(verified) is not int or verified!=release or release not in observed):
+            raise ValueError(f'R1 release checkpoint is missing or changed: {run_id}')
+    if (report.get('source_r1_frontal_face') is True
+            and report.get('status')=='completed'
+            and report.get('closure_reason')=='r1_frontal_face_alignment_reached'):
+        extras.add(end)
+    if report.get('source_r1_frontal_face') is True and report.get('closure_reason')=='r1_frontal_face_alignment_reached':
+        extras.add(end)
+    scheduled=[step for step in observed if step not in extras or step in expected]
+    if observed!=sorted(set(observed)) or scheduled!=(expected if capped else expected[:len(scheduled)]):
         raise ValueError(f'Periodic checkpoint order differs: {run_id}')
     if (reconstructed and (origin!=4 or reconstructed.get('step')!=4 or end<4)
             or origin and end>origin and not reconstructed):
@@ -499,7 +625,8 @@ def span_evidence(root, files=None):
 def verify_stripe_members(root, files):
     for name in files:
         if not ((name.endswith('/end-source.json') and BRANCH_EVIDENCE.fullmatch(name))
-                or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in FRONT_ORBIT_REPLAY_SOURCES):
+                or CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name)
+                or name in FRONT_ORBIT_REPLAY_SOURCES or name in REPLAY_RESTORE_CHECKPOINTS):
             continue
         source = json.loads((root/name).read_bytes())
         landmarks = source.get('covered_white_stripes',{})
@@ -510,9 +637,35 @@ def verify_stripe_members(root, files):
                     raise ValueError('White stripe reference is missing from the pinned snapshot')
 
 
+def replay_checkpoint_evidence(checkpoint, slot):
+    if checkpoint.get('slot_path')!='/' + slot:
+        raise ValueError('Reconstructed source differs from its native checkpoint')
+    return {slot:checkpoint['slot_sha256'], (Path(slot).parent/'receipt.json').as_posix():checkpoint['slot_receipt_sha256']}
+
+
+def native_replay_evidence(source, directory, slot):
+    if source.get('reconstructed_source') is not True:
+        raise ValueError('Reconstructed source lacks its native replay checkpoint')
+    proof = source['source_reconstruction']
+    members = {
+        **replay_checkpoint_evidence(source,slot),
+        f'{directory}/recipe.json':proof['recipe_sha256'],
+        **{f'{directory}/{name}':proof['frames_sha256'][name] for name in REPLAY_FRAMES},
+    }
+    for phase in REPLAY_PHASES:
+        path = f'{directory}/{phase}'
+        members[f'{path}/run_metadata.json'] = proof['metadata_sha256'][phase]
+        members[f'{path}/capture.json'] = proof['capture_sha256'][phase]
+        members.update({f'{path}/{name}':proof[f'{phase}_qc'][field] for name,field in REPLAY_CAPTURES.items()})
+    return members
+
+
 def verify_recorded_sources(root, files, ledger_path):
     """Every assigned continuity source must restore its precise terminal and any earlier proved gain."""
+    from participant.ops import atlas_branch_campaign as campaign
     from participant.ops.atlas_branch_source import read_source
+    from participant.ops.atlas_branch_campaign import (R0_CLOCKWISE_REAR_RELEASE_SOURCES, R0_REAR_ORBIT_RESTART_SOURCES,
+                                                       R1_CLOSE_APPROACH_SOURCES, SHARED_FORWARD_HELD_SOURCES)
     from participant.ops.atlas_recorded_terminal import operator_close_request
     for name in FINAL_REQUESTS:
         if name not in files:
@@ -530,14 +683,14 @@ def verify_recorded_sources(root, files, ledger_path):
         ledger = json.loads(ledger_path.read_bytes())
         for row in (*ledger.get('lanes',[]), *ledger.get('completed',[])):
             name = 'output/' + (row.get('branch_source') or '')
-            if name.startswith(('output/atlas-branches/continuity/','output/atlas-branches/review-slots/')) or name in FRONT_ORBIT_REPLAY_SOURCES:
+            if name.startswith(('output/atlas-branches/continuity/','output/atlas-branches/review-slots/')) or name in REPLAY_SOURCES:
                 pin = files.get(name,{}).get('sha256')
-                if (not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in FRONT_ORBIT_REPLAY_SOURCES)
+                if (not (CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in REPLAY_SOURCES)
                         or not pin or pin != row.get('source_identity_sha256')):
                     raise ValueError('Campaign continuity source is missing or differs from its pinned identity')
     for name,entry in files.items():
         if name not in RECORDED_TERMINALS and not (
-                CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in FRONT_ORBIT_REPLAY_SOURCES):
+                CONTINUITY_SOURCE.fullmatch(name) or PERIODIC_SOURCE.fullmatch(name) or name in REPLAY_SOURCES):
             continue
         recorded = root/name
         if recorded.resolve() != recorded or digest(recorded) != entry['sha256']:
@@ -552,8 +705,19 @@ def verify_recorded_sources(root, files, ledger_path):
             'output/'+selected['parent_source']:selected['parent_source_sha256'],
             f'{folder}/report.json':selected['source_report_sha256'],
         }
-        if not (selected.get('periodic_source') or selected.get('reconstructed_source')):
-            evidence['output/'+selected['terminal_record']]=selected['terminal_record_sha256']
+        terminal_handoff = (selected.get('source_r1_counterclockwise_operator') is True
+                            or selected.get('source_r0_back_r1_forward') is True
+                            or selected.get('source_r1_release_r0_back') is True
+                            or selected.get('source_r0_backward_lower') is True
+                            or selected.get('source_r0_lower_only') is True
+                            or selected.get('source_r0_orbit_lower') is True
+                            or selected.get('source_r0_orbit_back_lower') is True
+                            or selected.get('source_r0_local_backward') is True)
+        if terminal_handoff or not (selected.get('periodic_source') or selected.get('reconstructed_source')):
+            terminal = 'output/'+selected['terminal_record']
+            if terminal_handoff and terminal != f'{folder}/terminal-slot.json':
+                raise ValueError('Continuation source terminal belongs to a different donor')
+            evidence[terminal] = selected['terminal_record_sha256']
         if name in FRONT_ORBIT_REPLAY_SOURCES:
             if slot.as_posix()!=FRONT_ORBIT_REPLAY_SLOT or selected.get('reconstructed_source') is not True:
                 raise ValueError('Atlas 171 reconstruction is missing its canonical replay checkpoint')
@@ -565,6 +729,35 @@ def verify_recorded_sources(root, files, ledger_path):
             evidence.update({FRONT_ORBIT_REPLAY_SOURCE:startup['original_descriptor_sha256'],
                              FRONT_ORBIT_STARTUP_STATE:startup['state_sha256'],
                              FRONT_ORBIT_STARTUP_LOG:startup['client_log_sha256']})
+        if name in GRASP_REPLAY_SOURCES:
+            evidence.update(native_replay_evidence(selected,GRASP_REPLAY_DIR,GRASP_REPLAY_SLOT))
+        if name in REPLAY_RESTORE_CHECKPOINTS:
+            directory = Path(name).parent.as_posix()
+            cold_slot, anchor_slot = REPLAY_RESTORE_CHECKPOINTS[name]
+            proof = selected['source_reconstruction']
+            recipe = json.loads((root/directory/'recipe.json').read_bytes())
+            evidence.update(native_replay_evidence(selected,directory,NATIVE_REPLAY_SLOTS[name]))
+            evidence.update(replay_checkpoint_evidence(proof['cold_checkpoint'],cold_slot))
+            anchor = dict(slot_path=recipe['source_slot'],slot_sha256=recipe['source_slot_sha256'],
+                          slot_receipt_sha256=recipe['source_slot_receipt_sha256'])
+            evidence.update(replay_checkpoint_evidence(anchor,anchor_slot))
+        if selected.get('source_r1_front_grasp_base_entry') is True:
+            reused = 'output/' + selected['source_reused_start']
+            if not (reused==GRASP_REPLAY_SOURCE or PERIODIC_SOURCE.fullmatch(reused)):
+                raise ValueError('The front-grasp entry requires an archived starting checkpoint')
+            evidence[reused] = selected['source_reused_start_sha256']
+        close_retry=R1_CLOSE_APPROACH_SOURCES.get(selected.get('target_run')) or {}
+        if close_retry.get('close_approach_startup_predecessor'):
+            startup=selected['source_startup_retry']
+            previous=close_retry['previous']
+            members=dict(original_descriptor='output/'+R1_CLOSE_APPROACH_SOURCES[previous]['path'],
+                         state=f'output/atlas-continuations/{previous}/state.json',
+                         client_log=f'output/atlas/runs/{previous}/client.log')
+            if (startup.get('run_id')!=previous or name!='output/'+close_retry['path']
+                    or members['client_log'] not in CLOSE_APPROACH_STARTUP_LOGS
+                    or any('output/'+startup[key]!=path for key,path in members.items())):
+                raise ValueError('R1 approach startup evidence belongs to a different source')
+            evidence.update({path:startup[key+'_sha256'] for key,path in members.items()})
         if selected.get('zero_motion'):
             rollout=f'{folder}/rollout'
             if rollout not in ZERO_TERMINAL_ROLLOUTS:
@@ -605,6 +798,58 @@ def verify_recorded_sources(root, files, ledger_path):
             if not VISUAL_FEEDBACK.fullmatch(selection):
                 raise ValueError('Archived visual selection lacks its canonical record')
             evidence[selection] = selected['source_operator_visual_selection_sha256']
+        if selected.get('source_operator_stop_note'):
+            stop_note = f"output/atlas/visual-feedback/{selected['source_operator_stop_note']}/record.json"
+            if not VISUAL_FEEDBACK.fullmatch(stop_note):
+                raise ValueError('Archived operator stop lacks its canonical record')
+            evidence[stop_note] = selected['source_operator_stop_note_sha256']
+        if selected.get('source_prior_orbit_stop'):
+            orbit=selected['source_prior_orbit_stop']
+            target=selected.get('target_run')
+            profile=R0_CLOCKWISE_REAR_RELEASE_SOURCES.get(target) or SHARED_FORWARD_HELD_SOURCES.get(target) or {}
+            members={'output/'+path:pin for path,pin in orbit['evidence'].items()}
+            if ((orbit.get('run_id'),orbit.get('step'),orbit.get('operator_note_id'))
+                    !=(profile.get('previous'),profile.get('previous_terminal_step'),profile.get('previous_feedback_note_id'))
+                    or any(not safe(path) for path in members)):
+                raise ValueError('The archived R0 orbit stop belongs to a different lane or terminal')
+            evidence.update(members)
+        orbit_restart = selected.get('source_r0_rear_orbit_start_reuse') is True
+        forward_restart = selected.get('source_r0_slow_forward_start_reuse') is True
+        lower_repeat = selected.get('source_r0_lower_only_start_reuse') is True
+        orbit_repeat = selected.get('source_r0_orbit_back_lower_start_reuse') is True
+        if orbit_restart or forward_restart or lower_repeat or orbit_repeat:
+            if lower_repeat:
+                profiles, restart_key = campaign.R0_LOWER_ONLY_SOURCES, 'source_prior_lower_repeat_stop'
+            elif orbit_repeat:
+                profiles, restart_key = campaign.R0_ORBIT_BACK_LOWER_SOURCES, 'source_prior_orbit_repeat_stop'
+            else:
+                profiles = R0_REAR_ORBIT_RESTART_SOURCES if orbit_restart else campaign.R0_SLOW_FORWARD_RESTART_SOURCES
+                restart_key = 'source_prior_orbit_restart_stop'
+            profile = profiles[selected['target_run']]
+            restart = selected[restart_key]
+            previous, step, note = (profile[key] for key in
+                                     ('previous','previous_terminal_step','previous_feedback_note_id'))
+            previous_dir = f'output/atlas-continuations/{previous}'
+            terminal_key = f'terminal-{step:06d}'
+            terminal_dir = f'{previous_dir}/rollout/checkpoints/{terminal_key}'
+            expected = {
+                f'{previous_dir}/report.json', f'{previous_dir}/actions.json', f'{previous_dir}/terminal-slot.json',
+                f'{previous_dir}/rollout/validation.json', f'{previous_dir}/rollout/policy.hdf5',
+                f'{previous_dir}/rollout/audit.hdf5', f'{previous_dir}/frames/{step:06d}.jpg',
+                f'{terminal_dir}/receipt.json', f'{terminal_dir}/slot_{terminal_key}.npz',
+            }
+            members = {'output/'+path:pin for path,pin in restart['evidence'].items()}
+            reused = 'output/'+selected['source_reused_start']
+            reused_pattern = CONTINUITY_SOURCE if orbit_repeat else PERIODIC_SOURCE
+            if (name != 'output/'+profile['path']
+                    or (restart.get('run_id'),restart.get('step'),restart.get('operator_note_id')) != (previous,step,note)
+                    or selected.get('source_operator_stop_note') != note or set(members) != expected
+                    or reused != 'output/'+profile['reused_path'] or not reused_pattern.fullmatch(reused)
+                    or (lower_repeat or orbit_repeat) and (selected.get('source_reused_start_sha256') != profile['reused_sha256']
+                                                          or selected.get('source_operator_visual_selection') != profile['operator_note_id'])):
+                raise ValueError('Restart differs from its approved original position or prior stop')
+            evidence.update(members)
+            evidence[reused] = selected['source_reused_start_sha256']
         if name == ORBIT_SOURCE_97:
             if 'output/'+selected.get('source_reused_start','') != ORBIT_REUSED_START:
                 raise ValueError('Rear orbit source differs from the earlier approved starting pose')
@@ -636,16 +881,16 @@ def source_names():
             yield name
 
 
-def snapshot(previous, tmp):
+def snapshot(previous, tmp, *, include_unvalidated_native=False):
     files = dict(previous.get('files', {}))
     ops = []
-    def add(name, path, expected=None):
+    def add(name, path, expected=None, **metadata):
         if not safe(name):
             raise ValueError(f'Unexpected Atlas artifact {name}')
         if path.is_symlink() or path.resolve() != path.absolute() or not path.is_file():
             raise ValueError(f'Expected a regular file: {path}')
         sha = expected or digest(path)
-        row = {'sha256': sha, 'bytes': path.stat().st_size, 'mode': path.stat().st_mode & 0o777}
+        row = {'sha256': sha, 'bytes': path.stat().st_size, 'mode': path.stat().st_mode & 0o777, **metadata}
         if files.get(name) != row:
             ops.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=str(path)))
             files[name] = row
@@ -729,6 +974,23 @@ def snapshot(previous, tmp):
     if (ROOT/FRONT_ORBIT_REPLAY_RETRY).is_file():
         copy_small(FRONT_ORBIT_REPLAY_RETRY,ROOT/FRONT_ORBIT_REPLAY_RETRY)
         copy_small(FRONT_ORBIT_STARTUP_LOG,ROOT/FRONT_ORBIT_STARTUP_LOG)
+    for name,slot in NATIVE_REPLAY_SLOTS.items():
+        if not (ROOT/name).is_file():
+            continue
+        copy_small(name,ROOT/name)
+        source = json.loads((tmp/name).read_bytes())
+        evidence = native_replay_evidence(source,Path(name).parent.as_posix(),slot)
+        if name in REPLAY_RESTORE_CHECKPOINTS:
+            cold_slot, _ = REPLAY_RESTORE_CHECKPOINTS[name]
+            evidence.update(replay_checkpoint_evidence(source['source_reconstruction']['cold_checkpoint'],cold_slot))
+        for member,expected in evidence.items():
+            add(member,ROOT/member,expected)
+    for name in (GRASP_REPLAY_ENTRY,GRASP_REPLAY_ENTRY_RETRY):
+        if (ROOT/name).is_file():
+            copy_small(name,ROOT/name)
+    for name in CLOSE_APPROACH_STARTUP_LOGS:
+        if (ROOT/name).is_file():
+            copy_small(name,ROOT/name)
     branches = ROOT/'output/atlas-branches'
     for artifact in (branches/'campaign-before-g3.json', branches/'sources/26-prefix-239.json',
                      branches/'sources/26-slot-203.json'):
@@ -878,10 +1140,18 @@ def snapshot(previous, tmp):
             name = frame.relative_to(ROOT).as_posix()
             if CONTINUATION.fullmatch(name) and int(frame.stem) <= report.get('acknowledged_steps',0):
                 add(name,frame)
-        if not report.get('finished_utc'):
-            continue
         validation = folder/'rollout/validation.json'
+        finished = report.get('finished_utc')
+        if not finished and not include_unvalidated_native:
+            continue
         qc = json.loads(validation.read_bytes()) if validation.is_file() else {}
+        if include_unvalidated_native and qc.get('quality_passed') is not True:
+            for basename in ('policy.hdf5', 'audit.hdf5'):
+                raw = folder / 'rollout' / basename
+                if raw.is_file():
+                    add(raw.relative_to(ROOT).as_posix(), raw, quality_passed=False)
+        if not finished:
+            continue
         patterns = ('restore-result.json', 'practice.gif',
                     'rollout/*.json', 'rollout/*.hdf5', 'rollout/checkpoints/practice-*/*')
         for pattern in patterns:
@@ -1000,8 +1270,8 @@ def verified_captures(files, operations, tmp):
                        'mode': 0o600, 'transitions': receipt['validated_transitions']}
 
 
-def sync():
-    info = private_info()
+def sync(branch=None):
+    info = private_info(branch)
     exists = API.file_exists(REPO, 'snapshot.json', repo_type='dataset', revision=info.sha)
     manifest_path = download('snapshot.json', info.sha) if exists else None
     prev = json.loads(manifest_path.read_bytes()) if exists else {}
@@ -1029,7 +1299,7 @@ def sync():
             pending_intent = intent.with_suffix('.tmp')
             pending_intent.write_text(hashlib.sha256(manifest_bytes).hexdigest() + '\n')
             pending_intent.replace(intent)
-            commit = API.create_commit(REPO, repo_type='dataset', parent_commit=info.sha, operations=ops,
+            commit = API.create_commit(REPO, repo_type='dataset', revision=branch, parent_commit=info.sha, operations=ops,
                                        commit_message='Checkpoint Atlas campaign, verified evidence and source')
             if download('snapshot.json', commit.oid).read_bytes() != ops[-1].path_or_fileobj:
                 raise ValueError('Remote snapshot readback differs')
@@ -1040,6 +1310,159 @@ def sync():
             print(f'Private revision {commit.oid}, {len(files)} artifacts', flush=True)
         if capture_error:
             raise capture_error
+
+
+FINAL_BRANCH = re.compile(r'atlas-final-[0-9]{8}')
+FINAL_PROGRESS = 'atlas-finalization/progress.json'
+FINAL_SCHEMA = 'phyrc-atlas-finalization-v1'
+
+
+def final_branch(value):
+    if not FINAL_BRANCH.fullmatch(value):
+        raise argparse.ArgumentTypeError('Use a dedicated atlas-final-YYYYMMDD branch')
+    return value
+
+
+def final_capture_coverage(files):
+    count = 0
+    for path in ROOT.glob('output/atlas-continuations/atlas-demo*-a*/rollout/validation.json'):
+        validation = json.loads(path.read_bytes())
+        if validation.get('quality_passed') is not True:
+            continue
+        for name in ('validation.json', 'capture.json', 'policy.hdf5', 'audit.hdf5'):
+            key = (path.parent / name).relative_to(ROOT).as_posix()
+            entry = files.get(key)
+            expected = validation.get('sha256', {}).get(name)
+            if entry is None or expected is not None and entry['sha256'] != expected:
+                raise ValueError(f'QC-passed capture is absent from the final snapshot or differs: {key}')
+        count += 1
+    return count
+
+
+def final_batches(operations):
+    batch, size = [], 0
+    for operation in operations:
+        size_to_add = operation.upload_info.size if isinstance(operation, CommitOperationAdd) else 0
+        if batch and (len(batch) >= 128 or size + size_to_add > 768 * 1024 * 1024):
+            yield batch
+            batch, size = [], 0
+        batch.append(operation)
+        size += size_to_add
+    if batch:
+        yield batch
+
+
+def final_upload_bytes(operations):
+    return sum(op.upload_info.size for op in operations if isinstance(op, CommitOperationAdd))
+
+
+def verify_final_batch(revision, operations, files):
+    names = [operation.path_in_repo for operation in operations]
+    entries = {entry.path: entry for entry in API.get_paths_info(
+        REPO, names, repo_type='dataset', revision=revision)}
+    for operation in operations:
+        name = operation.path_in_repo
+        remote = entries.get(name)
+        if isinstance(operation, CommitOperationDelete):
+            if remote is not None:
+                raise ValueError(f'Final artifact deletion did not read back: {name}')
+            continue
+        expected = files[name]
+        if remote is None or remote.size != expected['bytes']:
+            raise ValueError(f'Final artifact size differs on readback: {name}')
+        if remote.lfs:
+            if remote.lfs.sha256 != expected['sha256']:
+                raise ValueError(f'Final artifact SHA-256 differs on readback: {name}')
+        else:
+            data = Path(operation.path_or_fileobj).read_bytes()
+            head = f'blob {len(data)}\0'.encode()
+            if (hashlib.sha256(data).hexdigest() != expected['sha256']
+                    or hashlib.sha1(head + data).hexdigest() != remote.blob_id):
+                raise ValueError(f'Final Git artifact differs on readback: {name}')
+
+
+def finalize(branch, expected_main, *, plan=False):
+    branch = final_branch(branch)
+    if not re.fullmatch(r'[0-9a-f]{40}', expected_main or '') or private_info('main').sha != expected_main:
+        raise ValueError('Finalization requires the exact current private main revision')
+    previous = json.loads(download('snapshot.json', expected_main).read_bytes())
+    if previous.get('schema') != 'phyrc-atlas-snapshot-v1' or previous.get('base_commit') != BASE:
+        raise ValueError('The private main history is not a supported Atlas snapshot')
+    with tempfile.TemporaryDirectory(dir=WORK) as directory, reuse_evidence_hashes():
+        tmp = Path(directory)
+        files, operations = snapshot(previous, tmp, include_unvalidated_native=True)
+        verified_captures(files, operations, tmp)
+        count = final_capture_coverage(files)
+        expected = {name: row['sha256'] for name, row in files.items()}
+        for operation in operations:
+            if (isinstance(operation, CommitOperationAdd)
+                    and operation.upload_info.sha256.hex() != expected[operation.path_in_repo]):
+                raise ValueError(f'Final upload differs from inventoried bytes: {operation.path_in_repo}')
+        manifest = {'schema': 'phyrc-atlas-snapshot-v1', 'base_commit': BASE, 'files': files}
+        encoded = json.dumps(manifest, sort_keys=True, indent=2).encode()
+        sha = hashlib.sha256(encoded).hexdigest()
+        unvalidated = [entry for entry in files.values() if entry.get('quality_passed') is False]
+        summary = dict(branch=branch, history_revision=expected_main, snapshot_sha256=sha, files=len(files),
+                       bytes=sum(entry['bytes'] for entry in files.values()), local_qc_native_captures=count,
+                       unvalidated_native_files=len(unvalidated),
+                       unvalidated_native_bytes=sum(entry['bytes'] for entry in unvalidated),
+                       changed_paths=len(operations), upload_bytes=final_upload_bytes(operations))
+        print(json.dumps(summary, sort_keys=True), flush=True)
+        if plan:
+            return summary
+        API.create_branch(REPO, repo_type='dataset', branch=branch, revision=expected_main, exist_ok=True)
+        head = private_info(branch).sha
+        if head == expected_main:
+            progress = {'schema': FINAL_SCHEMA, 'history_revision': expected_main, 'completed_paths': {}}
+        else:
+            progress = json.loads(download(FINAL_PROGRESS, head).read_bytes())
+            if progress.get('schema') != FINAL_SCHEMA or progress.get('history_revision') != expected_main:
+                raise ValueError('The existing final branch belongs to a different history')
+            if sealed := progress.get('snapshot_sha256'):
+                if hashlib.sha256(download('snapshot.json', head).read_bytes()).hexdigest() != sealed:
+                    raise ValueError('The final branch manifest differs from its recorded seal')
+                if (progress['summary'].get('snapshot_sha256') != sealed
+                        or progress['summary'].get('history_revision') != expected_main):
+                    raise ValueError('The final branch summary differs from its recorded seal')
+                result = dict(progress['summary'], revision=head)
+                print(json.dumps(result, sort_keys=True), flush=True)
+                return result
+        completed = progress['completed_paths']
+        changed_names = {op.path_in_repo for op in operations}
+        if any(name not in changed_names and sha != expected.get(name) for name, sha in completed.items()):
+            raise ValueError('The finalized local data reverted a previously staged artifact')
+        pending = [op for op in operations if op.path_in_repo not in completed
+                   or completed[op.path_in_repo] != expected.get(op.path_in_repo)]
+        pending_names = {op.path_in_repo for op in pending}
+        resume = [op for op in operations if op.path_in_repo not in pending_names]
+        verified_paths, verified_bytes = len(resume), final_upload_bytes(resume)
+        for batch in final_batches(resume):
+            verify_final_batch(head, batch, files)
+        for batch in final_batches(pending):
+            completed.update((op.path_in_repo, expected.get(op.path_in_repo)) for op in batch)
+            marker = CommitOperationAdd(path_in_repo=FINAL_PROGRESS, path_or_fileobj=json.dumps(progress, sort_keys=True).encode())
+            commit = API.create_commit(REPO, revision=branch, repo_type='dataset', parent_commit=head,
+                                       operations=[*batch, marker], commit_message='Stage verified Atlas final artifacts')
+            verify_final_batch(commit.oid, batch, files)
+            head = commit.oid
+            verified_paths += len(batch)
+            verified_bytes += final_upload_bytes(batch)
+            print(json.dumps({'staged_paths': verified_paths, 'staged_verified_bytes': verified_bytes,
+                              'planned_paths': len(operations), 'upload_bytes': summary['upload_bytes'],
+                              'revision': head}), flush=True)
+        if private_info('main').sha != expected_main:
+            raise ValueError('Private main advanced before final snapshot publication')
+        progress['snapshot_sha256'] = sha
+        progress['summary'] = summary
+        marker = CommitOperationAdd(path_in_repo=FINAL_PROGRESS, path_or_fileobj=json.dumps(progress, sort_keys=True).encode())
+        index = CommitOperationAdd(path_in_repo='snapshot.json', path_or_fileobj=encoded)
+        commit = API.create_commit(REPO, revision=branch, repo_type='dataset', parent_commit=head,
+                                   operations=[index, marker], commit_message='Seal complete Atlas final snapshot')
+        if download('snapshot.json', commit.oid).read_bytes() != encoded:
+            raise ValueError('Final snapshot readback differs from the published manifest')
+        result = dict(summary, revision=commit.oid)
+        print(json.dumps(result, sort_keys=True), flush=True)
+        return result
 
 
 def restore(revision, *, keep_checkout_source=False):
@@ -1114,20 +1537,32 @@ def restore(revision, *, keep_checkout_source=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('sync', 'watch', 'restore'))
+    parser.add_argument('command', choices=('sync', 'watch', 'restore', 'finalize'))
     parser.add_argument('--revision', default='main')
+    parser.add_argument('--branch', type=final_branch)
+    parser.add_argument('--expected-main')
+    parser.add_argument('--plan', action='store_true')
     args = parser.parse_args()
+    if args.command == 'finalize' and (not args.branch or not args.expected_main):
+        parser.error('finalize requires --branch and --expected-main')
+    if args.command != 'finalize' and (args.expected_main or args.plan):
+        parser.error('--expected-main and --plan are only valid with finalize')
+    if args.command == 'restore' and args.branch:
+        parser.error('restore accepts a branch or immutable pin through --revision')
     WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (WORK / 'lock').open('a') as lock:
+    lock_name = f'{args.branch}.lock' if args.command == 'finalize' else 'lock'
+    with (WORK / lock_name).open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.command == 'restore':
             restore(args.revision)
         elif args.command == 'sync':
-            sync()
+            sync(args.branch)
+        elif args.command == 'finalize':
+            finalize(args.branch, args.expected_main, plan=args.plan)
         else:
             while True:
                 try:
-                    sync()
+                    sync(args.branch)
                 except Exception as exc:
                     print(f'Backup pending: {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
                 time.sleep(120)

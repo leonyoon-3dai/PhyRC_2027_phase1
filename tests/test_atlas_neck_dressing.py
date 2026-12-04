@@ -11,6 +11,7 @@ import numpy as np
 
 from participant.collection import named_actions
 from participant.ops import atlas_branch, atlas_neck_dressing as neck, atlas_overview_orbit, atlas_plan_hold
+from participant.ops import atlas_r1_front_grasp_ccw as front_grasp
 from participant.ops import atlas_r1_hem_regrasp as hem
 from participant.ops import atlas_r1_vertical_yellow as yellow
 
@@ -35,6 +36,29 @@ def crown_plan(purpose, steps=2):
         decision['collar_followed'] = False
         decision['action']['robot_1'].update(gripper=-1., base_forward=.06)
     return decision
+
+
+class FrontGraspEntryTests(unittest.TestCase):
+    def test_base_entry_profile_begins_with_clockwise_alignment(self):
+        source = dict(source_r1_front_grasp_color='blue',source_r1_front_grasp_base_entry=True,
+                      slot_path='/output/test.npz',source_r0_rear_geometry={})
+        obs = dict(base_pose_world=[[-1,0,0,1,0,0,0],[1,0,0,1,0,0,0]],
+                   controller_target=np.zeros((2,9)),gripper_close_command=[True,False])
+        report = {}
+
+        with (TemporaryDirectory() as temporary,
+              patch.object(front_grasp,'native_attachments',return_value=(np.arange(256),[256,0],True)),
+              patch.object(front_grasp.practice,'read',return_value={'public_interface':{'action_scales':{}}}),
+              patch.object(front_grasp.practice,'check_window'),
+              patch.object(front_grasp.atlas_plan_hold,'live_frame_notes',return_value=[]),
+              patch.object(front_grasp.gates,'write_report'),
+              patch.object(front_grasp,'observe',side_effect=RuntimeError('first camera request')) as observe):
+            folder = Path(temporary)
+            with self.assertRaisesRegex(RuntimeError,'first camera request'):
+                front_grasp.run(folder,source,Mock(),Mock(observation_step=0),obs,report,[],None,Mock())
+
+        self.assertEqual(observe.call_args.args[4],front_grasp.ALIGN)
+        self.assertEqual(report['working_phase'],front_grasp.ALIGN)
 
 
 class ContinuousR1ExtensionTests(unittest.TestCase):

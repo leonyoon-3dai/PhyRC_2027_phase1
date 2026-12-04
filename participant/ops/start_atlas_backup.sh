@@ -2,6 +2,15 @@
 # Periodically publish private snapshots while the campaign runs or is paused.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+branch=${1-}
+if (( $# > 1 )) || [[ -n "$branch" && ! "$branch" =~ ^atlas-final-[0-9]{8}$ ]]; then
+    echo 'Usage: start_atlas_backup.sh [atlas-final-YYYYMMDD]' >&2
+    exit 2
+fi
+watch_arguments=watch
+if [[ -n "$branch" ]]; then
+    watch_arguments+=" --branch $branch"
+fi
 test -x "$root/.venv/bin/python"
 "$root/.venv/bin/python" -c 'import huggingface_hub'
 hf auth whoami >/dev/null
@@ -16,7 +25,7 @@ User=$(id -un)
 WorkingDirectory=$root
 Environment=HOME=$HOME
 Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart="$root/.venv/bin/python" -u "$root/scripts/atlas_backup.py" watch
+ExecStart="$root/.venv/bin/python" -u "$root/scripts/atlas_backup.py" $watch_arguments
 Restart=always
 RestartSec=30
 TimeoutStopSec=180
@@ -29,4 +38,9 @@ UMask=0077
 WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
-sudo systemctl enable --now phyrc-atlas-backup.service
+if [[ -n "$branch" ]]; then
+    sudo systemctl enable phyrc-atlas-backup.service
+    sudo systemctl restart phyrc-atlas-backup.service
+else
+    sudo systemctl enable --now phyrc-atlas-backup.service
+fi

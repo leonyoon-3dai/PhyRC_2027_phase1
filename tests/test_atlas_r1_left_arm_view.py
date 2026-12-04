@@ -9,6 +9,10 @@ from participant.ops import atlas_r1_left_arm_view as view
 from participant.ops import atlas_r1_front_orbit as orbit
 from participant.ops import atlas_r1_gripper_axis_backaway as backaway
 from participant.ops import atlas_r1_forward_then_clockwise_yaw as advance
+from participant.ops import atlas_r1_face_wearer as face_wearer
+from participant.ops import atlas_r1_held_extension as held_extension
+from participant.ops import atlas_r1_held_lift as held_lift
+from participant.ops import atlas_r1_release_retract_face as release
 
 
 GEOMETRY = dict(center_world_xy=[0.,0.],rear_world_xy=[0.,.5])
@@ -33,6 +37,187 @@ def directive(phase, **changes):
 
 
 class R1LeftArmViewTests(unittest.TestCase):
+    def test_release_recovery_only_accepts_separating_intergripper_clearance(self):
+        clear = dict(view.CLEARANCE_FLOORS)
+        initial = dict(clear, fingertip_r0_m=.245)
+        improved = dict(clear, fingertip_r0_m=.249)
+        self.assertTrue(release._recovery_path_clear([initial, improved, clear]))
+        self.assertFalse(release._recovery_path_clear([improved, initial, clear]))
+        self.assertFalse(release._recovery_path_clear([initial, dict(improved, grasp_wearer_m=.299), clear]))
+        self.assertFalse(release._recovery_path_clear([initial, clear, dict(clear, fingertip_r0_m=.24999)]))
+
+    def test_r1_release_retract_advance_then_yaw_uses_one_stage_at_a_time(self):
+        scales = dict(ARM_RATE=1.21, BASE_LINEAR_RATE=.616, BASE_ANGULAR_RATE=2.86)
+        source = obs(x=1.2, y=.8, yaw=205.)
+        source.update(gripper_close_command=np.array([True, True]), controller_target=np.zeros((2, 9)))
+        source['joint_position'][1, 4:8] = .32 / 4
+        source['controller_target'][1, 1] = .32
+        tracking = release.start(GEOMETRY, source)
+        action, plan = release.candidate(GEOMETRY, source, tracking, scales)
+        self.assertEqual(np.argwhere(action).tolist(), [[1, 8]])
+        self.assertEqual(action[1, 8], -1.)
+
+        opened = {key: np.copy(value) for key, value in source.items()}
+        opened['gripper_close_command'][1] = False
+        opened['controller_target'][1, 5] = .5
+        opened['joint_position'][1, -2:] = .5
+        self.assertTrue(release.measure(GEOMETRY, source, opened, opened, plan, tracking)['verified_direction'])
+        self.assertEqual(tracking['stage'], release.RETRACT)
+        action, plan = release.candidate(GEOMETRY, opened, tracking, scales)
+        self.assertEqual(np.argwhere(action).tolist(), [[1, 4]])
+        self.assertLess(action[1, 4], 0.)
+
+        retracted = {key: np.copy(value) for key, value in opened.items()}
+        retracted['controller_target'][1, 1] -= release.RETRACT_M
+        retracted['joint_position'][1, 4:8] -= release.RETRACT_M / 4
+        retracted['grasp_pose_base'][1, 0] -= release.RETRACT_M
+        retracted['fingertip_position_base'][1, :, 0] -= release.RETRACT_M
+        self.assertTrue(release.measure(GEOMETRY, opened, retracted, retracted, plan, tracking)['verified_direction'])
+        self.assertEqual(tracking['stage'], release.ADVANCE)
+        action, plan = release.candidate(GEOMETRY, retracted, tracking, scales)
+        self.assertFalse(np.any(action[0]))
+        self.assertTrue(np.any(action[1, :2]))
+        self.assertFalse(np.any(action[1, 2:]))
+
+        advanced = {key: np.copy(value) for key, value in retracted.items()}
+        advanced['base_pose_world'][1, :2] += release.ADVANCE_M * np.asarray(tracking['wearer_forward_world_xy'])
+        self.assertTrue(release.measure(GEOMETRY, retracted, advanced, advanced, plan, tracking)['verified_direction'])
+        self.assertEqual(tracking['stage'], release.FACE)
+        action, plan = release.candidate(GEOMETRY, advanced, tracking, scales)
+        self.assertEqual(np.argwhere(action).tolist(), [[1, 2]])
+        self.assertEqual(np.sign(action[1, 2]), np.sign(tracking['aim_error_deg']))
+        advanced['controller_target'][0, 0] += .01
+        with self.assertRaisesRegex(ValueError, 'original R0 anchor'):
+            release.candidate(GEOMETRY, advanced, tracking, scales)
+
+    def test_operator_yaw_exception_applies_only_to_the_approved_left_gripper_floor(self):
+        initial = dict(obs(x=1.2, y=-.8, yaw=146.), gripper_close_command=[True, True],
+                       controller_target=np.zeros((2, 9)))
+        source = dict(face_wearer.OPERATOR_CLEARANCE_SOURCE,
+                      source_r1_face_wearer_operator_clearance_override=True)
+        with self.assertRaisesRegex(ValueError, 'verified left'):
+            face_wearer.start(GEOMETRY, initial, continue_clockwise=True,
+                              source=dict(source, target_run='atlas-demo0201-a01'))
+        standard = face_wearer.start(GEOMETRY, initial, continue_clockwise=True)
+        override = face_wearer.start(GEOMETRY, initial, continue_clockwise=True, source=source)
+        margins = view._clearance(GEOMETRY, initial)
+        margins['fingertip_r0_m'] = .249
+        with patch.object(view, '_clearance', return_value=margins):
+            with self.assertRaises(view.MotionClearanceError):
+                face_wearer.candidate(GEOMETRY, initial, standard, 2, 2.86)
+            action, plan = face_wearer.candidate(GEOMETRY, initial, override, 2, 2.86)
+            self.assertEqual(np.argwhere(action).tolist(), [[1, 2]])
+            self.assertLess(action[1, 2], 0.)
+            self.assertTrue(plan['operator_clearance_override'])
+            self.assertGreater(plan['r0_gripper_envelope_gap_m'], 0.)
+            settled = dict(initial, base_pose_world=obs(x=1.2, y=-.8, yaw=145.6)['base_pose_world'])
+            self.assertTrue(face_wearer.measure(GEOMETRY, initial, settled, settled, plan, override)['verified_direction'])
+            overlapping = {key: np.array(value, copy=True) for key, value in initial.items()}
+            for key in ('base_pose_world', 'grasp_pose_base', 'fingertip_position_base'):
+                overlapping[key][0] = overlapping[key][1]
+            with self.assertRaisesRegex(view.MotionClearanceError, 'overlaps'):
+                face_wearer.candidate(GEOMETRY, overlapping, override, 2, 2.86)
+            margins['grasp_wearer_m'] = .299
+            with self.assertRaises(view.MotionClearanceError):
+                face_wearer.candidate(GEOMETRY, initial, override, 2, 2.86)
+
+    def test_held_lift_shortens_sweep_and_verifies_only_upward_motion(self):
+        initial = dict(obs(x=1.2, y=-.8, yaw=146.), gripper_close_command=[True, True],
+                       controller_target=np.zeros((2, 9)))
+        tracking = held_lift.start(GEOMETRY, initial)
+        margins = view._clearance(GEOMETRY, initial)
+        margins['fingertip_r0_m'] = .2577
+        with patch.object(view, '_clearance', return_value=margins):
+            action, plan = held_lift.candidate(GEOMETRY, initial, tracking, 2, 1.54)
+        self.assertEqual(np.argwhere(action).tolist(), [[1, 3]])
+        self.assertAlmostEqual(action[1, 3], .03)
+        self.assertGreaterEqual(plan['predicted_clearance']['fingertip_r0_m'], .25)
+
+        settled = {key: np.array(value, copy=True) for key, value in initial.items()}
+        settled['joint_position'][1, 3] += .004
+        settled['controller_target'][1, 0] += .004
+        settled['grasp_pose_base'][1, 2] += .004
+        settled['fingertip_position_base'][1, :, 2] += .004
+        measured = held_lift.measure(GEOMETRY, initial, settled, settled, plan, tracking)
+        self.assertTrue(measured['verified_direction'])
+        self.assertAlmostEqual(measured['total_lift_mm'], 4.)
+        self.assertAlmostEqual(measured['pad_upward_mm'], 4.)
+        settled['controller_target'][1, 1] += .004
+        self.assertFalse(held_lift.measure(GEOMETRY, initial, settled, settled, plan, tracking)['verified_direction'])
+
+    def test_held_extension_commands_only_telescope_and_verifies_settled_forward_motion(self):
+        initial = dict(obs(x=1.2, y=-.8, yaw=146.), gripper_close_command=[True, True],
+                       controller_target=np.zeros((2, 9)))
+        tracking = held_extension.start(GEOMETRY, initial)
+        action, plan = held_extension.candidate(GEOMETRY, initial, tracking, 2, 1.21)
+        self.assertEqual(np.argwhere(action).tolist(), [[1, 4]])
+        self.assertGreater(action[1, 4], 0.)
+        self.assertEqual(plan['expected_grips'], [True, True])
+
+        settled = {key: np.array(value, copy=True) for key, value in initial.items()}
+        settled['joint_position'][1, 4:8] += .001
+        settled['controller_target'][1, 1] += .004
+        settled['grasp_pose_base'][1, 0] += .004
+        settled['fingertip_position_base'][1, :, 0] += .004
+        measured = held_extension.measure(GEOMETRY, initial, settled, settled, plan, tracking)
+        self.assertTrue(measured['verified_direction'])
+        self.assertAlmostEqual(measured['total_extension_mm'], 4.)
+        self.assertAlmostEqual(measured['pad_forward_mm'], 4.)
+        settled['gripper_close_command'][1] = False
+        self.assertFalse(held_extension.measure(GEOMETRY, initial, settled, settled, plan, tracking)['verified_direction'])
+
+    def test_face_wearer_turns_in_place_by_the_shortest_gripper_bearing(self):
+        for initial_yaw, sign in ((129.,1),(146.,-1)):
+            with self.subTest(initial_yaw=initial_yaw):
+                yaw = initial_yaw
+                current = dict(obs(x=1.2,y=-.8,yaw=yaw),gripper_close_command=[True,True],
+                               controller_target=np.zeros(18))
+                tracking = face_wearer.start(GEOMETRY,current)
+                for _ in range(25):
+                    if abs(tracking['aim_error_deg'])<=face_wearer.ALIGNMENT_TOLERANCE_DEG:
+                        break
+                    action,plan = face_wearer.candidate(GEOMETRY,current,tracking,2,2.86)
+                    self.assertEqual(np.argwhere(action).tolist(),[[1,2]])
+                    self.assertEqual(plan['yaw_sign'],sign)
+                    yaw += plan['nominal_yaw_deg']
+                    settled = dict(current,base_pose_world=obs(x=1.2,y=-.8,yaw=yaw)['base_pose_world'])
+                    motion = face_wearer.measure(GEOMETRY,current,settled,settled,plan,tracking)
+                    self.assertTrue(motion['verified_direction'])
+                    self.assertGreater(motion['aim_progress_deg'],0.)
+                    current = settled
+                self.assertLessEqual(abs(tracking['aim_error_deg']),face_wearer.ALIGNMENT_TOLERANCE_DEG)
+                self.assertEqual(tracking['peak_center_slip_mm'],0.)
+                with self.assertRaisesRegex(ValueError,'already within'):
+                    face_wearer.candidate(GEOMETRY,current,tracking,2,2.86)
+
+    def test_face_wearer_rejects_grasp_retargeting_and_cumulative_base_drift(self):
+        initial = dict(obs(x=1.2,y=-.8,yaw=129.),gripper_close_command=[True,True],
+                       controller_target=np.zeros(18))
+        tracking = face_wearer.start(GEOMETRY,initial)
+        retargeted = dict(initial,controller_target=np.r_[.001,np.zeros(17)])
+        with self.assertRaisesRegex(ValueError,'arm targets held'):
+            face_wearer.candidate(GEOMETRY,retargeted,tracking,2,2.86)
+        before = dict(initial,base_pose_world=obs(x=1.205,y=-.8,yaw=129.)['base_pose_world'])
+        _,plan = face_wearer.candidate(GEOMETRY,before,tracking,2,2.86)
+        after = dict(initial,base_pose_world=obs(x=1.206,y=-.8,yaw=129.4)['base_pose_world'])
+        measured = face_wearer.measure(GEOMETRY,before,after,after,plan,tracking)
+        self.assertFalse(measured['verified_direction'])
+        self.assertAlmostEqual(measured['peak_center_slip_mm'],6.)
+
+    def test_face_wearer_continuation_checks_each_clockwise_pulse(self):
+        initial = dict(obs(x=1.2,y=-.8,yaw=146.),gripper_close_command=[True,True],
+                       controller_target=np.zeros(18))
+        tracking = face_wearer.start(GEOMETRY,initial,continue_clockwise=True)
+        before = dict(initial,base_pose_world=obs(x=1.205,y=-.8,yaw=146.)['base_pose_world'])
+        _,plan = face_wearer.candidate(GEOMETRY,before,tracking,2,2.86)
+        self.assertEqual(plan['yaw_sign'],-1)
+        after = dict(initial,base_pose_world=obs(x=1.206,y=-.8,yaw=145.6)['base_pose_world'])
+        measured = face_wearer.measure(GEOMETRY,before,after,after,plan,tracking)
+        self.assertTrue(measured['verified_direction'])
+        self.assertAlmostEqual(measured['peak_center_slip_mm'],6.)
+        slipped = dict(after,base_pose_world=obs(x=1.209,y=-.8,yaw=145.6)['base_pose_world'])
+        self.assertFalse(face_wearer.measure(GEOMETRY,before,slipped,slipped,plan,tracking)['verified_direction'])
+
     def test_blue_tip_positioning_never_moves_r0_or_orders_a_grasp(self):
         current = obs()
         scales = dict(BASE_LINEAR_RATE=.616,BASE_ANGULAR_RATE=2.86,LIFT_RATE=1.54,ARM_RATE=1.21,WRIST_RATE=5.5)
@@ -304,6 +489,41 @@ class R1LeftArmViewTests(unittest.TestCase):
         opened = dict(settled,gripper_close_command=[True,False])
         self.assertFalse(backaway.measure(GEOMETRY,current,opened,opened,plan,tracking)['verified_direction'])
 
+    def test_r1_held_forward_uses_public_gripper_axis_and_preserves_fixed_targets(self):
+        current = obs(x=1.2,y=-.8,yaw=146.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros((2,9)))
+        current['grasp_pose_base'][1,3:] = [np.cos(.3),0.,0.,np.sin(.3)]
+        tracking = backaway.start(GEOMETRY,current,gripper_axis_forward=True)
+        axis = np.array([np.cos(np.deg2rad(146.)+.6),np.sin(np.deg2rad(146.)+.6)])
+        np.testing.assert_allclose(tracking['axis_world_xy'],axis)
+
+        def margins(geometry, obs, movement_xy=(0.,0.)):
+            return dict(start_margins,fingertip_r0_m=.256-np.linalg.norm(movement_xy))
+
+        start_margins = view._clearance(GEOMETRY,current)
+        with patch.object(view,'_clearance',side_effect=margins):
+            action,plan = backaway.candidate(GEOMETRY,current,tracking,2,.616)
+        self.assertEqual(plan['purpose'],backaway.GRIPPER_AXIS_FORWARD_PHASE)
+        self.assertFalse(np.any(action[0]))
+        self.assertFalse(np.any(action[1,2:]))
+        self.assertAlmostEqual(np.linalg.norm(action[1,:2]),.05)
+        self.assertGreater(np.dot(plan['motion_world_xy'],axis),.049)
+        self.assertGreaterEqual(plan['predicted_clearance']['fingertip_r0_m'],.25)
+
+        bases = current['base_pose_world'].copy()
+        bases[1,:2] += .003*axis
+        settled = dict(current,base_pose_world=bases)
+        measurement = backaway.measure(GEOMETRY,current,settled,settled,plan,tracking)
+        self.assertTrue(measurement['verified_direction'])
+        self.assertAlmostEqual(measurement['total_forward_mm'],3.)
+        self.assertAlmostEqual(measurement['r1_pad_forward_mm'],3.)
+        changed_targets = settled['controller_target'].copy()
+        changed_targets[1,2] += .01
+        changed = dict(settled,controller_target=changed_targets)
+        with self.assertRaisesRegex(ValueError,'original closed-gripper targets'):
+            backaway.candidate(GEOMETRY,changed,tracking,2,.616)
+        self.assertFalse(backaway.measure(GEOMETRY,current,settled,changed,plan,tracking)['verified_direction'])
+
     def test_r1_viewer_left_only_continues_after_two_pulses_at_fixed_heading(self):
         current = obs(x=.68,y=-.70,yaw=157.)
         current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
@@ -356,6 +576,27 @@ class R1LeftArmViewTests(unittest.TestCase):
         self.assertFalse(backaway.measure(GEOMETRY,current,stalled,stalled,plan,tracking)['verified_direction'])
         opened = dict(settled,gripper_close_command=[True,False])
         self.assertFalse(backaway.measure(GEOMETRY,current,opened,opened,plan,tracking)['verified_direction'])
+
+    def test_r1_wearer_right_tracks_the_anatomical_axis_at_fixed_heading(self):
+        current = obs(x=.68,y=-.70,yaw=157.)
+        current.update(gripper_close_command=[True,True],controller_target=np.zeros(18))
+        current['joint_position'][1,4:8] = .135/4
+        tracking = backaway.start(GEOMETRY,current,wearer_right=True)
+        axis = np.asarray(tracking['axis_world_xy'])
+        wearer_rear = np.subtract(GEOMETRY['rear_world_xy'],GEOMETRY['center_world_xy'])
+        self.assertAlmostEqual(float(axis@wearer_rear),0.)
+        self.assertGreater(float(axis@np.array([-wearer_rear[1],wearer_rear[0]])),0.)
+        action,plan = backaway.candidate(GEOMETRY,current,tracking,2,.616)
+        self.assertEqual(plan['purpose'],backaway.WEARER_RIGHT_PHASE)
+        self.assertFalse(np.any(action[0]))
+        self.assertFalse(np.any(action[1,2:]))
+
+        bases = current['base_pose_world'].copy()
+        bases[1,:2] += .003*axis
+        settled = dict(current,base_pose_world=bases)
+        motion = backaway.measure(GEOMETRY,current,settled,settled,plan,tracking)
+        self.assertTrue(motion['verified_direction'])
+        self.assertAlmostEqual(motion['r1_wearer_right_mm'],3.)
 
     def test_r1_advances_twice_then_uses_only_clockwise_yaw_with_both_grasps(self):
         current = obs(x=.68,y=-.70,yaw=180.)
