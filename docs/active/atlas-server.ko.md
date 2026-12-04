@@ -2,21 +2,13 @@
 
 Brev의 새 Ubuntu x86-64 GPU 서버에서 GitHub 저장소 주소를 Codex에 주고 **“Atlas 클린 서버 복원과 검증을 진행하고, 시연은 내 재개 요청을 기다려 주세요”**라고 요청할 수 있습니다. 아래 진입점은 현재 Git checkout의 수집 코드와 비공개 Hugging Face 데이터셋의 고정 revision을 조합합니다. 복원한 두 레인에는 시작 보류 표시가 생깁니다. [GitHub 저장소](https://github.com/leonyoon-3dai/PhyRC_2027_phase1) · [비공개 HF 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas)
 
+## 12월 4일 최종 백업 복원
+
+[복구 절차](atlas-recovery-20261204.md)의 고정 리비전 `0bd22b99f5d2b5543ece5a0e036dcaf753a8eeaf`를 사용합니다. 약 100 GB의 아카이브 다운로드 캐시, 풀어 놓은 데이터와 GPU 런타임을 위한 공간을 확보합니다. 복원이 끝나면 `verify`에서 종료 원장, 캡처와 이어하기, 좌우 재현 계획을 확인합니다. 갤러리 및 라이브 연결 설정은 [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결)을 따릅니다. [12월 4일 마감 기록](20261204-atlas-review.ko.md)
+
 ## 12월 3일 마감 복원
 
-최신 Git checkout에서 12월 3일 마감의 고정 비공개 백업을 복원합니다. 확인 대상은 `drained` 원장, 좌측 179번의 **사용자 지정 40전이 정기 슬롯과 실제 64전이 종료 슬롯**, 우측 182번의 **40전이 종료 슬롯**, 양쪽 HDF5와 `output/atlas/next-session.json`입니다. [12월 3일 마감과 서버 인계](20261203-atlas-review.ko.md) · [고정 비공개 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/90879cbdb6b8c568d7a67fc783fff3f12250ee5d)
-
-```bash
-python3 participant/ops/atlas_clean_server.py plan
-python3 participant/ops/atlas_clean_server.py restore --data-only --revision 90879cbdb6b8c568d7a67fc783fff3f12250ee5d
-python3 participant/ops/atlas_clean_server.py verify
-```
-
-HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종료 원장과 두 시연의 해시·전이 수를 확인합니다. 다음 시연 계획은 비워 두었으므로, 새 서버에서는 사용자가 시작점과 동작을 입력할 때까지 수집 대기 상태를 유지합니다. 실행 준비용 GPU와 터널을 나중에 구성할 때는 기존 비공개 Site에 새 원본을 연결합니다. 원장, 정기 슬롯, 백업은 Site와 독립적으로 복원할 수 있습니다. [관제실 재연결](atlas-observatory.ko.md#클린-서버와-https-연결) · [12월 2일 이전 마감 기록](20261202-atlas-review.ko.md)
-
-### 12월 2일 마감 복원
-
-12월 2일의 종료 시연과 당시 고정 revision은 별도 마감 기록에서 확인합니다. [12월 2일 기록](20261202-atlas-review.ko.md)
+12월 3일의 동일 시점을 재현할 때는 그 날짜의 고정 SHA를 지정합니다. 좌측 179번의 40전이 보존 슬롯과 64전이 종료 슬롯, 우측 182번의 40전이 종료 슬롯이 해당 기록입니다. [12월 3일 인계](20261203-atlas-review.ko.md) · [12월 3일 고정 백업](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/90879cbdb6b8c568d7a67fc783fff3f12250ee5d) · [12월 2일 마감](20261202-atlas-review.ko.md)
 
 ## 새 서버에서 실행
 
@@ -25,21 +17,11 @@ HF에 로그인한 계정으로 데이터를 복원합니다. `verify`에서 종
 ```bash
 git clone --branch main https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
 cd PhyRC_2027_phase1
-python3 participant/ops/atlas_clean_server.py
-python3 participant/ops/atlas_clean_server.py verify
 ```
 
-기본 명령은 디렉터리에 캠페인이 없는지 확인하고, Python 3.12 가상환경과 Hugging Face CLI를 준비합니다. 복원·로그인·재개 모두 사용자 도구 디렉터리에 `hf`가 없으면 uv로 설치하고, 필요한 경우 새 터미널의 PATH를 설정합니다. 일반 터미널에서 `hf auth login --help`로 설치를 확인하고, 인증이 필요하면 `hf auth login`을 실행합니다. 현재 계정으로 비공개 데이터셋을 읽을 수 있으면 기존 인증을 재사용합니다. 터미널이 없는 작업에는 접근 가능한 `HF_TOKEN`을 호스트의 비밀 관리 기능으로 전달할 수 있습니다. 개인 토큰·Codex 로그인 파일·관제실 키는 호스트마다 따로 설정합니다.
+복원 명령은 디렉터리에 캠페인이 없는지 확인하고, Python 3.12 가상환경과 Hugging Face CLI를 준비합니다. 복원·로그인·재개 모두 사용자 도구 디렉터리에 `hf`가 없으면 uv로 설치하고, 필요한 경우 새 터미널의 PATH를 설정합니다. 일반 터미널에서 `hf auth login --help`로 설치를 확인하고, 인증이 필요하면 `hf auth login`을 실행합니다. 현재 계정으로 비공개 데이터셋을 읽을 수 있으면 기존 인증을 재사용합니다. 터미널이 없는 작업에는 접근 가능한 `HF_TOKEN`을 호스트의 비밀 관리 기능으로 전달할 수 있습니다. 개인 토큰·Codex 로그인 파일·관제실 키는 호스트마다 따로 설정합니다.
 
-Git 소스는 clone 시 checkout한 커밋을 유지합니다. 원래 물리 시뮬레이터·자산의 고정 버전은 저장소의 실행 잠금 파일을 따릅니다. HF `main`은 처음 한 번만 조회해 불변 SHA로 고정합니다. 이후 재실행은 같은 SHA에서 이어갑니다. 고정 revision을 직접 지정하려면 `--revision <40자리 SHA>`를 사용합니다. 데이터부터 확인할 CPU 서버와 GPU 준비를 미룰 때는 다음 명령을 씁니다. `plan`은 실행 범위를 표시합니다.
-
-```bash
-python3 participant/ops/atlas_clean_server.py plan
-python3 participant/ops/atlas_clean_server.py restore --data-only --revision 981a4dbbba554c744e412575a9678d2bbf627a08
-python3 participant/ops/atlas_clean_server.py verify
-```
-
-11/30 마감 revision의 데이터 아카이브는 약 9.7 GiB입니다. 다운로드 캐시와 압축 해제 후 데이터, 작업용 임시 공간을 확보합니다. GPU 서버에는 Isaac 이미지·자산 여유 공간도 필요합니다. `restore`는 파일 크기·SHA-256 및 캡처 내부 매니페스트를 검증합니다. `verify`는 로컬에서 원장·스킬·분석·관제 SQLite, QC 전이 수, 최초·마지막 영상 프레임, 각 `policy.hdf5`와 `audit.hdf5`의 SHA-256을 확인합니다. 마지막 JSON에 Git SHA, HF SHA, 검증한 시연 수, 스킬 구간 수, 대기 중인 실제 run ID가 인쇄됩니다. 11/30 마감 시 운영 디렉터리와 분리한 새 checkout에서 실제로 복원했습니다. QC 완료 시연 23개, HDF5 46개의 해시, 검증된 스킬 구간 22개와 수집 중지 상태를 확인했습니다. 새 GPU 호스트의 드라이버·인증·터널 연결은 해당 호스트에서 점검합니다. [11/30 비공개 체크포인트](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/981a4dbbba554c744e412575a9678d2bbf627a08)
+복원 도구는 현재 Git 소스를 유지합니다. `restore`는 각 전송 파일의 크기·SHA-256과 캡처 내부 매니페스트를 검사합니다. `verify`는 원장·스킬·분석·관제 SQLite, 전이 수, 최초·마지막 영상 프레임과 정책·감사 HDF5를 확인합니다. 결과 JSON에는 Git SHA, 고정 HF SHA, 검증한 시연과 스킬 수, 재개 대상이 기록됩니다. `--data-only`를 쓰면 GPU 런타임 준비는 재개 시점까지 미뤄집니다.
 
 G2의 과거 슬롯 연습과 G3의 좌우 분기는 `output/atlas-continuations/<run_id>/`에 자체 원장·행동·신규 프레임과 검증된 롤아웃을 보관합니다. 클린 서버 복원 시 각 분기의 정책·감사 HDF5와 신규 전이 수를 별도로 확인합니다. G3 첫 좌측의 원본 239전이 재생은 신규 전이에서 제외합니다. 다음 라운드로 승계한 물리 슬롯은 독립 복원 후 정착 판독과 함께 검증합니다. 부모 검증 보고서의 해시, 실제 참조한 슬롯과 수령증 해시, 복원 후 0스텝과 종료 프레임을 대조합니다. 검증 결과의 `qc_captures`는 새 테이블 시연 수이고 `qc_continuations`는 이어하기 수입니다.
 
