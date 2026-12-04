@@ -3400,7 +3400,8 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     both_closed = any((holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,
                        view_left,view_right,wearer_right,face_wearer,held_extension,held_lift,gripper_axis_forward,
                        release_retract_face and not release_resume_open,clockwise_rear_held,shared_forward,
-                       r0_back_r1_forward,r1_release_r0_back,rear_r1_motion))
+                       r0_back_r1_forward,r1_release_r0_back,rear_r1_motion,
+                       r0_backward_lower and source.get('source_r0_keep_both_grips') is True))
     if crown_retreat and not (crown_continue and source.get('r0_continue_with_retreat') is True):
         raise ValueError('Simultaneous R1 retreat requires the approved G5 continuation checkpoint')
     if crown_shoulder and not (crown_continue and not crown_retreat and source.get('r0_left_shoulder_view') is True):

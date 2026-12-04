@@ -1541,6 +1541,15 @@ POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0285-a01'] = dict(
     slot_sha256='cb123d44a8149bfc964a5156f1497479a35460fbd39da3f0458e01d0ae0c7734',
 )
 
+POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0286-a02'] = dict(
+    POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0286-a01'],
+    previous='atlas-demo0286-a01', retry=True, restore_recheck=True,
+    retry_start_error='ValueError: G5 continuation requires the approved restored jaw configuration and source support',
+    path='atlas-branches/continuity/atlas-demo0284-a03-for-0286-a02.json',
+    previous_terminal_step=0,
+    previous_terminal_sha256='1db1303413a33a4f3675b6974b15db1b1e77f299e4268bf176b551bf153368c2',
+)
+
 AUTONOMOUS_GUIDANCE_STARTS = {
     **POST_CLOSE_TRANSLATION_SOURCES,
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,

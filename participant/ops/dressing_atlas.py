@@ -745,7 +745,10 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         actions=read(action_log)
         drained_zero=(report.get('status')=='stopped_by_window' and report.get('reason')=='campaign_drain_requested'
                       and report.get('error') is None)
-        eligible=(drained_zero or report.get('source_restore_rejected') is True
+        retry_start_error = guided.get('retry_start_error') if restore_recheck else None
+        approved_start_error = bool(retry_start_error and report.get('error') == retry_start_error
+                                    and report.get('source_check', {}).get('verdict') == 'native_pose_and_jaws_match')
+        eligible=(drained_zero or approved_start_error or report.get('source_restore_rejected') is True
                   or report.get('source_check',{}).get('verdict')=='retained'
                   and report.get('closure_reason') in ('gripper_alignment_no_safe_path','restore_no_confirmed_direction'))
         if not (previous.get('step') == 0 and (previous.get('physical_started') is True or drained_zero) and not previous.get('qc')
