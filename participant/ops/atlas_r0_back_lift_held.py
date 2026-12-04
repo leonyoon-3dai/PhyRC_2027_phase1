@@ -11,7 +11,7 @@ from participant.ops.atlas_r0_retract_held import EXPECTED_GRIPS, native_attachm
 from participant.ops.atlas_r1_front_orbit import _fixed_targets
 from participant.ops.atlas_r1_hem_regrasp import _rotate, _world_pad
 from participant.ops.atlas_r1_left_arm_view import STEP_SECONDS
-from participant.ops.atlas_r1_lower_then_yaw import FORWARD_SPEED, _r1_heading
+from participant.ops.atlas_r1_lower_then_yaw import FORWARD_SPEED, LIFT_UPPER_LIMIT_M, _r1_heading, _r1_joint_values
 
 
 PHASE = 'r0_back_lift_held'
@@ -73,7 +73,7 @@ def candidate(obs, tracking, scales, step, *, lift_enabled=True):
     return validate_action(action, STEPS), plan
 
 
-def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False, r1_forward=False):
+def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False, r1_forward=False, r1_raise=False):
     lift_rate = scales['LIFT_RATE']
     linear_rate = scales['BASE_LINEAR_RATE'] if backward or r1_forward else 0.
     lift_target = float(_fixed_targets(obs)[0, 0])
@@ -96,6 +96,10 @@ def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False, r1
         action[1, 0] = FORWARD_SPEED
         plan.update(purpose='lower_r0_and_advance_r1', workers=[0, 1],
                     nominal_r1_forward_mm=round(1000. * FORWARD_SPEED * linear_rate * duration_s, 3))
+    if r1_raise:
+        rise = min(LOWER_PER_PULSE_M, max(0., LIFT_UPPER_LIMIT_M - float(_fixed_targets(obs)[1, 0])))
+        action[1, 3] = rise / (lift_rate * duration_s)
+        plan.update(purpose='lower_r0_and_raise_r1', workers=[0, 1], nominal_r1_raise_mm=1000. * rise)
     return validate_action(action, STEPS), plan
 
 
@@ -162,6 +166,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     backward_lower = source.get('source_r0_backward_lower') is True
     r1_forward = backward_lower and source.get('source_r0_lower_r1_forward') is True
     lower_only = source.get('source_r0_lower_only') is True
+    r1_raise = lower_only and source.get('source_r0_lower_r1_raise') is True
     slow_forward = source.get('source_r0_slow_forward') is True
     local_backward = source.get('source_r0_local_backward') is True
     repeat_steps = source.get('source_r0_lower_repeat_transitions')
@@ -187,6 +192,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     else:
         phase = PHASE
     fixed_r0 = slice(None) if withdraw_only or local_translation else slice(1, None)
+    fixed_r1 = slice(1, None) if r1_raise else slice(None)
     tracking = start(obs, base_local=lowering or local_translation)
     targets = np.asarray(tracking['fixed_targets'])
     if r1_forward:
@@ -202,6 +208,10 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     if r1_forward:
         report.update(working_phase='r0_lower_r1_forward', working_robots=[0, 1],
                       r0_backward_lower_r1_forward_mm=0.)
+    if r1_raise:
+        initial_r1_lift = float(_r1_joint_values(obs)[0])
+        report.update(working_phase='r0_lower_r1_raise', working_robots=[0, 1],
+                      r0_lower_only_r1_raise_mm=0.)
     if repeat_steps is not None:
         report.update(repeat_of=source['source_r0_lower_repeat_of'], repeat_target_step=repeat_steps)
     if withdraw_only:
@@ -245,18 +255,20 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             return finish('native_grip_changed', '기존 그리퍼 상태가 바뀌었습니다.')
         current = _fixed_targets(obs)
         if not direct_backward_lower and (not np.allclose(current[0, fixed_r0], targets[0, fixed_r0], rtol=0., atol=1.e-5)
-                or not np.allclose(current[1], targets[1], rtol=0., atol=1.e-5)):
+                or not np.allclose(current[1, fixed_r1], targets[1, fixed_r1], rtol=0., atol=1.e-5)):
             evidence = ('R0 또는 R1의 지정된 팔 관절 목표가 바뀌었습니다.' if local_translation else
                         'R0의 팔 길이·손목 또는 R1의 관절 목표가 바뀌었습니다.')
             return finish('native_fixed_target_changed', evidence)
 
         if (lower_only or keep_both) and tracking['lift_at_limit']:
             return finish('lift_limit', 'R0 리프트의 하한에 도달해 정착 자세에서 하강을 마쳤습니다.', status='completed')
+        if r1_raise and LIFT_UPPER_LIMIT_M - current[1, 0] <= 1.e-6:
+            return finish('lift_limit', 'R1 리프트의 상한에 도달했습니다.', status='completed')
         if local_translation or lowering:
             try:
                 action, plan = (local_base_candidate(tracking, scales, backward=local_backward) if local_translation else
                                 lower_candidate(obs, tracking, scales, backward=backward_lower and not r1_forward,
-                                                keep_both=keep_both, r1_forward=r1_forward))
+                                                keep_both=keep_both, r1_forward=r1_forward, r1_raise=r1_raise))
             except ValueError as error:
                 return finish('native_command_unavailable', str(error))
         else:
@@ -290,7 +302,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             actual_lower_mm = 1000. * (target_before - target_after)
             # Detect the simulator's lift clamp from the acknowledged controller target.
             tracking['lift_at_limit'] = (target_after <= 1.e-6
-                                         or not r1_forward and actual_lower_mm + .002 < plan['nominal_lower_mm']
+                                         or not (r1_forward or r1_raise) and actual_lower_mm + .002 < plan['nominal_lower_mm']
                                          or plan['lift_at_limit'])
             motion.update(r0_lower_mm=round(-motion['r0_lift_mm'], 3),
                           r0_lift_target_change_mm=round(actual_lower_mm, 3), lift_at_limit=tracking['lift_at_limit'])
@@ -307,6 +319,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             r1_position = np.asarray(obs['base_pose_world']).reshape(2, 7)[1, :2]
             motion['r1_forward_mm'] = round(1000. * float((r1_position - r1_start) @ r1_axis), 3)
             report[f'{phase}_r1_forward_mm'] = motion['r1_forward_mm']
+        if r1_raise:
+            motion['r1_raise_mm'] = round(1000. * (float(_r1_joint_values(obs)[0]) - initial_r1_lift), 3)
+            report[f'{phase}_r1_raise_mm'] = motion['r1_raise_mm']
         item['measured_motion'] = report[motion_key] = motion
         step = sim.observation_step
         if step == report['next_review_step']:
