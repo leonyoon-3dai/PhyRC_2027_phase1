@@ -29,6 +29,7 @@ class BranchRoundTest(unittest.TestCase):
                               source_r1_vertical_yellow_grasp=True,
                               source_r1_forward_operator=profile.get('r1_forward_operator'),
                               source_r0_local_backward=profile.get('r0_local_backward'),
+                              source_r0_lower_only=profile.get('r0_lower_only'),
                               source_post_close_translation_steps=profile['post_close_translation_steps'],
                               periodic_source=profile.get('periodic_source', False),
                               post_action_review_pending=False, slot_sha256=profile['slot_sha256'],

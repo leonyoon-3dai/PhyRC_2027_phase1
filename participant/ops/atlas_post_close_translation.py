@@ -1,4 +1,4 @@
-"""Select a QC-verified terminal for a bounded operator-requested base movement."""
+"""Select a QC-verified checkpoint for a specific operator-requested motion."""
 
 from datetime import datetime
 from pathlib import Path
@@ -88,6 +88,7 @@ def descriptor(target):
         anchor_robot=0, source_guidance_phase=profile['phase'], source_r1_vertical_yellow_grasp=True,
         source_r1_forward_operator=profile.get('r1_forward_operator') is True,
         source_r0_local_backward=profile.get('r0_local_backward') is True,
+        **({'source_r0_lower_only': True} if profile.get('r0_lower_only') else {}),
         source_post_close_translation_steps=profile['post_close_translation_steps'],
         reference_pose=pose, reference_review=report['source_check'], simulation_time_s=clock,
         source_frame=frame.relative_to(out).as_posix(), source_frame_sha256=frame_hash,
