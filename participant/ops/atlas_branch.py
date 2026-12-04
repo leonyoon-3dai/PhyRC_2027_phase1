@@ -1203,7 +1203,8 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                      release_retract_face and not release_resume_open,clockwise_rear_held,shared_forward,
                      r0_back_r1_forward,r1_release_r0_back,rear_r1_motion,
                      r0_backward_lower and source.get('source_r0_keep_both_grips') is True,
-                     r1_forward_operator and source.get('source_r1_forward_without_review_holds') is True))
+                     r1_forward_operator and (source.get('source_r1_forward_without_review_holds') is True
+                                             or source.get('source_r1_raise_with_grips') is True)))
     native_restore=(native_close or both_closed or release_resume_open or frontal_face
                     or close_approach or native_r0 or r1_open_withdraw or r1_front_grasp_ccw or r1_lower_then_yaw
                     or r1_forward_operator or r1_counterclockwise_operator)

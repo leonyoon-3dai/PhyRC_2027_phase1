@@ -149,13 +149,20 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     combined = forward and source.get('source_r1_forward_and_lower') is True
     lower_only = lower_first and source.get(f'source_{FORWARD_PHASE}_lower_only') is True
     slot_path = practice.OUT/Path(source['slot_path']).relative_to('/output')
+    held_raise = forward and source.get('source_r1_raise_with_grips') is True
     direct_forward = forward and source.get('source_r1_forward_without_review_holds') is True
-    if direct_forward:
+    if held_raise:
+        from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+        counts = [256, 256]
+        verify_r1_holding_attachments(slot_path, slot_path, counts)
+        retained = True
+    elif direct_forward:
         with np.load(slot_path, allow_pickle=False) as checkpoint:
             counts = [len(checkpoint[f'{robot}_grab_idx']) for robot in ('r0', 'r1')]
     else:
         original,counts,retained = native_attachments(slot_path)
-    if not direct_forward and (atlas_skills.closed_grips(obs)!=EXPECTED_GRIPS or not retained):
+    if not direct_forward and (atlas_skills.closed_grips(obs)!=(GRASPED if held_raise else EXPECTED_GRIPS) or not retained):
         raise ValueError('이 R1 동작에는 R0의 기존 천 파지 및 열린 R1이 필요합니다.')
     scales = practice.read(folder/'rollout/run_metadata.json')['public_interface']['action_scales']
     fixed_targets = _fixed_targets(obs).copy()
@@ -165,7 +172,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                     lower_mm=0.)
     if forward:
         phase = FORWARD_PHASE
-        stage = FORWARD_AND_LOWER if combined else FORWARD_LOWER if lower_first else FORWARD
+        stage = GRASP_RAISE if held_raise else FORWARD_AND_LOWER if combined else FORWARD_LOWER if lower_first else FORWARD
         tracking.update(axis_world_xy=_r1_heading(obs).tolist(),forward_mm=0.,cross_mm=0.)
         motion_fields = 'lower_mm','forward_mm','cross_mm'
     elif counterclockwise:
@@ -180,7 +187,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         phase, stage = PHASE, LOWER
         tracking['clockwise_deg'] = 0.
         motion_fields = 'lower_mm','clockwise_deg'
-    lift_target = None if stage in (LOWER,FORWARD_LOWER,FORWARD_AND_LOWER) else float(fixed_targets[1,0])
+    lift_target = None if stage in (LOWER,FORWARD_LOWER,FORWARD_AND_LOWER,GRASP_RAISE) else float(fixed_targets[1,0])
     neutral = np.zeros((2,9),dtype=np.float32)
     checked,notes_by_frame = set(),{}
     report.update(working_phase=stage,working_robot=1,next_review_step=CADENCE,
@@ -194,6 +201,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         report[f'source_{phase}_lower_only'] = True
     if counterclockwise:
         report.update({f'{phase}_capture_verified':False, f'{phase}_r0_original_attachment_retained':True})
+    elif held_raise:
+        report[f'{phase}_both_grips_retained'] = True
     elif not direct_forward:
         report[f'{phase}_r0_retained_r1_released'] = True
 
@@ -321,6 +330,12 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                         stage = COUNTERCLOCKWISE_YAW
                 elif r1 is None or not np.array_equal(r1,original_r1):
                     return finish('native_grip_changed','저장 상태에서 R1의 기존 옷감 파지가 바뀌었습니다.')
+            elif held_raise:
+                try:
+                    verify_r1_holding_attachments(checkpoint_path, slot_path, counts)
+                except ValueError as exc:
+                    return finish('native_grip_changed', str(exc))
+                item['native_latch_counts'] = counts
             elif not direct_forward:
                 current,counts,retained = native_attachments(checkpoint_path)
                 item['native_latch_counts'] = report[f'{phase}_native_latch_counts'] = counts

@@ -79,7 +79,7 @@ def descriptor(target):
         grasp_key = f'review-{grasp_step:06d}'
         grasp_slot = folder / 'rollout/checkpoints' / grasp_key / f'slot_{grasp_key}.npz'
         verify_r1_holding_attachments(slot, grasp_slot, [256, 256])
-    elif profile.get('r1_forward_without_review_holds'):
+    elif profile.get('r1_forward_without_review_holds') or profile.get('r1_raise_with_grips'):
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
 
         verify_r1_holding_attachments(slot, out / Path(parent['slot_path']).relative_to('/output'), [256, 256])
@@ -93,7 +93,7 @@ def descriptor(target):
         if len(episode['actions']) != total or float(obs['simulation_time_s'][step - 1, 0]) != clock:
             raise ValueError('The native capture and checkpoint clocks differ')
         pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
-    if pose['gripper_close_command'] != [[True], [keep_both or bool(profile.get('r1_forward_without_review_holds'))]]:
+    if pose['gripper_close_command'] != [[True], [keep_both or bool(profile.get('r1_forward_without_review_holds') or profile.get('r1_raise_with_grips'))]]:
         raise ValueError('The translation requires the original gripper commands at the selected boundary')
     retry = {}
     if profile.get('pre_physics_retry'):
@@ -122,6 +122,7 @@ def descriptor(target):
         **({'source_r1_grasp_lower_forward': True} if profile.get('r1_grasp_lower_forward') else {}),
         **({'source_r1_forward_and_lower': True} if profile.get('r1_forward_and_lower') else {}),
         **({'source_r1_forward_without_review_holds': True} if profile.get('r1_forward_without_review_holds') else {}),
+        **({'source_r1_raise_with_grips': True} if profile.get('r1_raise_with_grips') else {}),
         **({'allow_restore_translation_drift': True} if profile.get('allow_restore_translation_drift') else {}),
         **({'source_r0_backward_lower': True, 'source_r0_keep_both_grips': True} if keep_both else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,
