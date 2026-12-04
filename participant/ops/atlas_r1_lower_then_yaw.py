@@ -21,6 +21,7 @@ COUNTERCLOCKWISE_PHASE = 'r1_counterclockwise_operator'
 COUNTERCLOCKWISE_CLOSE = f'{COUNTERCLOCKWISE_PHASE}_close'
 COUNTERCLOCKWISE_VERIFY = f'{COUNTERCLOCKWISE_PHASE}_verify'
 COUNTERCLOCKWISE_YAW = f'{COUNTERCLOCKWISE_PHASE}_yaw'
+GRASP_LOWER = 'r1_grasp_lower'
 GRASPED = [True,True]
 FORWARD_SPEED = .10
 LOWER_DISTANCE_M = .005
@@ -33,7 +34,7 @@ def candidate(obs, scales, stage):
     if stage == COUNTERCLOCKWISE_CLOSE:
         action[1,8] = 1.
         plan = dict(purpose='close_r1_at_current_pose')
-    elif stage in (LOWER, FORWARD_LOWER):
+    elif stage in (LOWER, FORWARD_LOWER, GRASP_LOWER):
         rate = scales['LIFT_RATE']
         lowering = min(LOWER_DISTANCE_M,float(_fixed_targets(obs)[1,0]))
         if not 0.<rate<=2. or lowering<.0005:
@@ -57,7 +58,7 @@ def candidate(obs, scales, stage):
         plan = dict(purpose='advance_r1_base',nominal_forward_mm=round(1000*FORWARD_SPEED*rate*duration,3))
     else:
         raise ValueError(f'Unexpected R1 lower-then-yaw stage: {stage}')
-    grips = GRASPED if stage in (COUNTERCLOCKWISE_CLOSE, COUNTERCLOCKWISE_YAW) else EXPECTED_GRIPS
+    grips = GRASPED if stage in (COUNTERCLOCKWISE_CLOSE, COUNTERCLOCKWISE_YAW, GRASP_LOWER) else EXPECTED_GRIPS
     return validate_action(action,STEPS),dict(plan,worker=1,steps=STEPS,expected_grips=grips.copy())
 
 
@@ -120,6 +121,7 @@ def _saved_grips(slot, original_r0):
 def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     forward = source.get(f'source_{FORWARD_PHASE}') is True
     counterclockwise = source.get(f'source_{COUNTERCLOCKWISE_PHASE}') is True
+    grasp_then_lower = counterclockwise and source.get('source_r1_grasp_then_lower') is True
     operator_only = forward or counterclockwise
     lower_first = forward and source.get(f'source_{FORWARD_PHASE}_lower') is True
     lower_only = lower_first and source.get(f'source_{FORWARD_PHASE}_lower_only') is True
@@ -142,7 +144,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         phase, stage = COUNTERCLOCKWISE_PHASE, COUNTERCLOCKWISE_CLOSE
         original_r1 = None
         tracking['deg'] = 0.
-        motion_fields = ('deg',)
+        motion_fields = ('deg','lower_mm') if grasp_then_lower else ('deg',)
     else:
         phase, stage = PHASE, LOWER
         tracking['clockwise_deg'] = 0.
@@ -191,7 +193,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                           '승인된 직선 이동의 첫 40전이에서 정착해 다음 지시를 기다립니다.', status='completed')
         if outcome := feedback():
             return outcome
-        expected_grips = GRASPED if stage==COUNTERCLOCKWISE_YAW else EXPECTED_GRIPS
+        expected_grips = GRASPED if stage in (COUNTERCLOCKWISE_YAW, GRASP_LOWER) else EXPECTED_GRIPS
         if atlas_skills.closed_grips(obs)!=expected_grips:
             return finish('native_grip_changed','기존 R0 또는 R1 그리퍼 명령 상태가 바뀌었습니다.')
         current = _fixed_targets(obs)
@@ -199,7 +201,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                 or not np.allclose(current[1,1:],fixed_arm,rtol=0.,atol=1.e-5)
                 or (lift_target is not None and abs(current[1,0]-lift_target)>1.e-5)):
             return finish('native_fixed_target_changed','유지해야 하는 팔 또는 그리퍼 목표가 바뀌었습니다.')
-        if lower_only and current[1, 0] < .0005:
+        if (lower_only or stage == GRASP_LOWER) and current[1, 0] < .0005:
             return finish('lift_limit', 'R1 리프트가 하한에 도달했습니다.', status='completed')
         try:
             action,plan = candidate(obs,scales,stage)
@@ -274,7 +276,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                     original_r1 = r1
                     fixed_arm = current[1,1:].copy()
                     report.update({f'{phase}_capture_verified':True,f'{phase}_capture_step':step})
-                    stage = COUNTERCLOCKWISE_YAW
+                    stage = GRASP_LOWER if grasp_then_lower else COUNTERCLOCKWISE_YAW
+                    if grasp_then_lower:
+                        lift_target = None
                 elif r1 is None or not np.array_equal(r1,original_r1):
                     return finish('native_grip_changed','저장 상태에서 R1의 기존 옷감 파지가 바뀌었습니다.')
             else:

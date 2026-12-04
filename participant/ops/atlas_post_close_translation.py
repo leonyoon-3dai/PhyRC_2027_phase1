@@ -95,6 +95,8 @@ def descriptor(target):
         display_step_offset=0, r0_autonomous_review=True, r0_crown_continue=True, r0_approach_and_lower=True,
         anchor_robot=0, source_guidance_phase=profile['phase'], source_r1_vertical_yellow_grasp=True,
         source_r1_forward_operator=profile.get('r1_forward_operator') is True,
+        **({'source_r1_counterclockwise_operator': True, 'source_r1_grasp_then_lower': True}
+           if profile.get('r1_grasp_then_lower') else {}),
         **({'source_r1_forward_operator_lower': True, 'source_r1_forward_operator_lower_only': True}
            if profile.get('r1_forward_operator_lower_only') else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,

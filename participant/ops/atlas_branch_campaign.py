@@ -1442,6 +1442,20 @@ POST_CLOSE_TRANSLATION_SOURCES = {
         r1_forward_operator_lower_only=True, post_close_translation_steps=0,
         operator_note_id='0afd250d78a70e9aca91cbf61e7efd9ae771fd735a233089ff75c1f17696ccb1', slot_sha256='f59cae4e2bacf349c4ee0aac97de4a0ef2cd6763c248afd1d6f15539eb578abe',
     ),
+    'atlas-demo0277-a01': dict(
+        lane='left', previous='atlas-demo0275-a02', donor='atlas-demo0275-a02', step=80,
+        path='atlas-branches/continuity/atlas-demo0275-a02-for-0277-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=80, periodic_source=True,
+        r1_vertical_yellow_grasp=True, r1_counterclockwise_operator=True, r1_grasp_then_lower=True, post_close_translation_steps=0,
+        operator_note_id='cf4ff708d499c1d656457685ea6d3498e5bb7fbe33e4b494d00a3c36319745a1', slot_sha256='8d1a6fc5164a7e08f6b7c66efef93357e7d3af1b7bb7302d54bdb468ec94725c',
+    ),
+    'atlas-demo0282-a01': dict(
+        lane='right', previous='atlas-demo0280-a02', donor='atlas-demo0280-a02', step=120,
+        path='atlas-branches/continuity/atlas-demo0280-a02-for-0282-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=120, periodic_source=True,
+        r1_vertical_yellow_grasp=True, r1_forward_operator=True, post_close_translation_steps=0,
+        operator_note_id='a0532c6f087fdeb127bff944d10c02cc95e1df7c4d4a430510b83871dbcdd5b7', slot_sha256='d80f3ff1ca894ec309f3c5ce2052ee43c116f2022195490d99f63327e33182c5',
+    ),
 }
 POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0275-a02'] = dict(
     POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0275-a01'],
@@ -1727,6 +1741,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_forward_operator_lower_only') is True)
                 != (profile.get('r1_forward_operator_lower_only') is True)
             or (source.get('source_r1_counterclockwise_operator') is True)!=(profile.get('r1_counterclockwise_operator') is True)
+            or (source.get('source_r1_grasp_then_lower') is True)!=(profile.get('r1_grasp_then_lower') is True)
             or (source.get('source_r0_back_r1_forward') is True)!=(profile.get('r0_back_r1_forward') is True)
             or (source.get('source_r1_release_r0_back') is True)!=(profile.get('r1_release_r0_back') is True)
             or (source.get('source_r0_backward_lower') is True)!=(profile.get('r0_backward_lower') is True)
