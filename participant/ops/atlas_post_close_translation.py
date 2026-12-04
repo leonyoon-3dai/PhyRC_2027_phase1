@@ -99,6 +99,7 @@ def descriptor(target):
            if profile.get('r1_grasp_then_lower') else {}),
         **({'source_r1_forward_operator_lower': True, 'source_r1_forward_operator_lower_only': True}
            if profile.get('r1_forward_operator_lower_only') else {}),
+        **({'source_r1_grasp_lower_forward': True} if profile.get('r1_grasp_lower_forward') else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,
         **({'source_r0_lower_only': True} if profile.get('r0_lower_only') else {}),
         source_post_close_translation_steps=profile['post_close_translation_steps'],
