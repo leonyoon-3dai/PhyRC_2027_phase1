@@ -1462,7 +1462,11 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
             expected_grips=[True,both_closed or not r0_crown_continue]
             grips_match=np.asarray(obs.get('gripper_close_command')).ravel().tolist()==expected_grips
             report.update(reset_drift=drift,within_original_pose_limit=pose_ok,source_reference_frame=source['source_frame'])
-            if (neck_dressing or support_only_start(source)) and not (pose_ok and grips_match):
+            translation_override = source.get('allow_restore_translation_drift') is True
+            rotation_ok = max(drift['base_pose_world_rotation_deg'] + drift['grasp_pose_base_rotation_deg']) <= 5
+            restore_ok = pose_ok or (translation_override and rotation_ok and drift['grip_intent_matches'])
+            report['restore_translation_override_applied'] = bool(restore_ok and not pose_ok)
+            if (neck_dressing or support_only_start(source)) and not (restore_ok and grips_match):
                 report.update(status='uncertain',source_restore_rejected=True,
                               source_review_skipped='restore_pose_or_gripper_check_failed',
                               reason='restored pose or gripper command failed the local check before video review')
@@ -1757,6 +1761,8 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                     accepted=accepted and supported_boundary(proof,obs.get('gripper_close_command'))
             verdict=('uncertain' if not accepted else 'native_pose_and_jaws_match' if native_restore and not independent_closed_review
                      else 'retained' if proof['verified_support'] else 'anchor_retained')
+            if verdict == 'native_pose_and_jaws_match' and report['restore_translation_override_applied']:
+                verdict = 'native_jaws_match_translation_override'
             report.update(source_check=dict(proof,verdict=verdict),
                           start_levels=proof['wrist_levels'],
                           start_garment_entry_levels=proof['garment_entry_levels'],start_forearm_positions=proof['forearm_positions'])
