@@ -1631,7 +1631,7 @@ def request_live_guided_runs(profiles, guidance, *, allow_armed=False):
             from participant.ops.atlas_r1_lower_then_yaw_source import freeze
 
             source=freeze(target)
-        elif not reuse_frozen and profile.get('periodic_source'):
+        elif not reuse_frozen and profile.get('periodic_source') and 'post_close_translation_steps' not in profile:
             source=freeze_periodic_source(OUT,profile['donor'],profile['step'],target)
         elif not reuse_frozen and profile.get('zero_motion_terminal'):
             source=select_zero_terminal(target)

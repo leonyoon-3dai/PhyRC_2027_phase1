@@ -30,6 +30,7 @@ class BranchRoundTest(unittest.TestCase):
                               source_r1_forward_operator=profile.get('r1_forward_operator'),
                               source_r0_local_backward=profile.get('r0_local_backward'),
                               source_post_close_translation_steps=profile['post_close_translation_steps'],
+                              periodic_source=profile.get('periodic_source', False),
                               post_action_review_pending=False, slot_sha256=profile['slot_sha256'],
                               source_operator_visual_selection=profile['operator_note_id'])
                 self.assertEqual(branch.guided_start_source(run, profile['lane'], profile['path'], source), profile)

@@ -51,3 +51,5 @@ NVIDIA L40에서 Isaac Sim 6.0.1 공식 스모크 테스트를 통과했습니�
 복원 후 끝난 네 시연의 캡처와 종료 슬롯은 기존 비공개 우선 백업에 개별 복원용으로 저장했습니다. [265번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0265-a01) · [268번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0268-a01) · [267번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0267-a01) · [270번](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d43175324bfadb967a0bf0190a9a167aba1969c3/priority/captures/atlas-demo0270-a01)
 
 사용자가 요청한 연속 이동은 267번 종료점의 좌측 269번과 270번 종료점의 우측 272번에서 수행합니다. 각각 R1 직진과 R0 후진을 유지합니다. 정기 슬롯은 계속 저장하며, 슬롯 저장이나 영상 판독만으로 실행을 마감하지 않습니다.
+
+좌측 269번은 추가 사용자 지시로 104전이에서 종료했고, 후속 좌측 271번의 출발에는 별도로 저장된 269번 **80전이 슬롯**을 선택했습니다. 271번은 R0 차체만 후진하도록 지정했습니다.

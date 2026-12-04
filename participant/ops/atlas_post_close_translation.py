@@ -26,25 +26,36 @@ def descriptor(target):
     parent_path = out / report['parent_source']
     parent = sources.read_source(parent_path)
     parent_hash = sha256(parent_path)
-    slot = out / terminal['slot_path']
+    periodic = profile.get('periodic_source') is True
+    total = report['acknowledged_steps']
+    boundary = next(x for x in report['review_slots'] if x['step'] == step) if periodic else terminal
+    key = f'review-{step:06d}'
+    slot = (folder / 'rollout/checkpoints' / key / f'slot_{key}.npz' if periodic
+            else out / terminal['slot_path'])
     receipt_path = slot.parent / 'receipt.json'
     receipt = verify_checkpoint(slot, source_group=sources.ORIGIN)
     frame = folder / 'frames' / f'{step:06d}.jpg'
     frame_hash, receipt_hash = sha256(frame), sha256(receipt_path)
     expected = dict(saved=True, step=step, sha256=profile['slot_sha256'])
-    clock = terminal['simulation_time_s']
+    clock = boundary['simulation_time_s']
+    if periodic:
+        slot_ok = (step < total and receipt.get('run_id') == 'rollout' and receipt.get('key') == key
+                   and boundary.get('slot_sha256') == expected['sha256']
+                   and boundary.get('receipt_sha256') == receipt_hash and boundary.get('frame_sha256') == frame_hash)
+    else:
+        slot_ok = (terminal.get('step') == step and report.get('terminal_slot') == expected
+                   and terminal.get('sha256') == expected['sha256'] and receipt.get('run_id') == donor
+                   and terminal.get('receipt_sha256') == receipt_hash and terminal.get('frame_sha256') == frame_hash
+                   and report.get('acknowledged_simulation_time_s') == clock)
     if (terminal.get('schema') != 'phyrc-atlas-terminal-slot-v1'
-            or any(terminal.get(k) != v for k, v in expected.items())
-            or report.get('terminal_slot') != expected or terminal.get('run_id') != donor
+            or not slot_ok or terminal.get('saved') is not True or terminal.get('run_id') != donor
             or report.get('run_id') != donor or report.get('branch_lane') != lane
-            or report.get('activity') != 'closed' or report.get('status') != 'completed'
+            or report.get('activity') != 'closed' or report.get('status') != ('operator_feedback' if periodic else 'completed')
             or report.get('capture_qc') is not True or report.get('physical_started') is not True
-            or report.get('error') is not None or report.get('acknowledged_steps') != step
-            or report.get('acknowledged_simulation_time_s') != clock
+            or report.get('error') is not None
             or receipt.get('world_time_s') != clock or receipt.get('simulation_time_s') != clock
             or receipt.get('slot_sha256') != expected['sha256'] or receipt.get('observation_step') != step
-            or receipt.get('run_id') != donor or receipt.get('slot_path') != practice.out_path(slot)
-            or terminal.get('receipt_sha256') != receipt_hash or terminal.get('frame_sha256') != frame_hash
+            or receipt.get('slot_path') != practice.out_path(slot)
             or report.get('actions_sha256') != sha256(actions)
             or report.get('parent_source_sha256') != parent_hash or report.get('source_identity_sha256') != parent_hash
             or parent.get('target_run') != donor or parent.get('branch_lane') != lane):
@@ -57,11 +68,11 @@ def descriptor(target):
         raise ValueError('Translation approval must identify the exact post-close terminal frame')
     _verify_released_r1_slot(slot, out / Path(parent['slot_path']).relative_to('/output'))
     rollout = folder / 'rollout'
-    evidence = capture_evidence(rollout, step)
+    evidence = capture_evidence(rollout, total)
     with h5py.File(rollout / 'policy.hdf5', 'r') as capture:
         episode = capture['data/demo_0']
         obs = episode['next_obs']
-        if len(episode['actions']) != step or float(obs['simulation_time_s'][step - 1, 0]) != clock:
+        if len(episode['actions']) != total or float(obs['simulation_time_s'][step - 1, 0]) != clock:
             raise ValueError('The native capture and checkpoint clocks differ')
         pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
     if pose['gripper_close_command'] != [[True], [False]]:
@@ -87,7 +98,7 @@ def descriptor(target):
         source_operator_visual_selection=profile['operator_note_id'],
         source_operator_visual_selection_sha256=sha256(approval_path), **inherited,
         source_validation_sha256=evidence['validation_sha256'], source_policy_sha256=evidence['policy_sha256'],
-        source_audit_sha256=evidence['audit_sha256'])
+        source_audit_sha256=evidence['audit_sha256'], **({'periodic_source': True} if periodic else {}))
 
 
 def validate(path, data):
