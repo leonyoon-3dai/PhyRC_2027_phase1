@@ -1464,7 +1464,7 @@ POST_CLOSE_TRANSLATION_SOURCES = {
         phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=80, periodic_source=True,
         r1_vertical_yellow_grasp=True, r1_counterclockwise_operator=True, r1_grasp_then_lower=True,
         r1_grasp_lower_forward=True, post_close_translation_steps=0,
-        operator_note_id='e22bff2eb0cb1c88506205948cf33997be423b453b96180888a35ee86342b500',
+        operator_note_id='d5599c7c1a6e553dc3c4a83ea66267b72f9fe8daaa873977832ef83f14035eb1',
         slot_sha256='794940cb60c3da69e4d53d6efe1a70209901fb04adc0b1a3f33de14ba8a6f0f0',
     ),
     'atlas-demo0282-a01': dict(
