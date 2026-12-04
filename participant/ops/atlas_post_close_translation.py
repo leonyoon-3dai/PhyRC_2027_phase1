@@ -132,6 +132,8 @@ def descriptor(target):
         **({'source_r0_backward_lower': True} if profile.get('r0_backward_lower') else {}),
         **({'source_r0_lower_r1_forward': True} if profile.get('r0_lower_r1_forward') else {}),
         **({'source_r0_back_r1_forward': True} if profile.get('r0_back_r1_forward') else {}),
+        **({'source_opposed_without_review_holds': True}
+           if profile.get('opposed_without_review_holds') else {}),
         **({'source_r0_backward_lower_without_review_holds': True}
            if profile.get('r0_backward_lower_without_review_holds') else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,

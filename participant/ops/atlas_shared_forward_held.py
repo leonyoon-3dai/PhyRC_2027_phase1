@@ -151,6 +151,7 @@ def _opposed_measure(geometry, before, moved, after, tracking, *, r1_released=Fa
 
 def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     opposed = source.get(f'source_{OPPOSED_PHASE}') is True
+    direct_opposed = opposed and source.get('source_opposed_without_review_holds') is True
     release = source.get(f'source_{RELEASE_PHASE}') is True
     phase = RELEASE_PHASE if release else OPPOSED_PHASE if opposed else PHASE
     stage = OPEN if release else phase
@@ -199,9 +200,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             return finish('operator_feedback', notes[-1]['observation'], status='operator_feedback')
         opening = stage == OPEN
         expected_grips = [True, stage != BACK]
-        if checked_targets and atlas_skills.closed_grips(obs) != expected_grips:
+        if checked_targets and not direct_opposed and atlas_skills.closed_grips(obs) != expected_grips:
             return finish('native_grip_changed', '지정된 그리퍼 상태가 바뀌었습니다.')
-        if checked_targets and not np.allclose(_fixed_targets(obs), tracking['initial_targets'], rtol=0., atol=1.e-5):
+        if checked_targets and not direct_opposed and not np.allclose(_fixed_targets(obs), tracking['initial_targets'], rtol=0., atol=1.e-5):
             return finish('native_fixed_target_changed', '유지해야 하는 팔과 손목 제어 목표가 바뀌었습니다.')
         try:
             if opening:
@@ -282,6 +283,6 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                     tracking.update(_opposed_start(obs))
                     report.update(working_robot=0, **{f'{phase}_release_verified_step': step})
                     stage = BACK
-            elif opposed and not all(retained):
+            elif opposed and not direct_opposed and not all(retained):
                 return finish('native_grip_changed', '저장 자세에서 유지해야 하는 옷감 파지 상태가 바뀌었습니다.')
         publish()
