@@ -1412,6 +1412,14 @@ POST_CLOSE_TRANSLATION_SOURCES = {
         operator_note_id='ceca14595db1401d5b30c20378e0eab05aa416594bd43921b8f09410a7d3599b',
         slot_sha256='ff4a5b1c1301937b130d4e60d1a77e212c7d1850422fd14645604913aa32079a',
     ),
+    'atlas-demo0273-a01': dict(
+        lane='left', previous='atlas-demo0271-a01', donor='atlas-demo0271-a01', step=240,
+        path='atlas-branches/continuity/atlas-demo0271-a01-for-0273-a01.json',
+        phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=240, periodic_source=True,
+        r1_vertical_yellow_grasp=True, r0_lower_only=True, post_close_translation_steps=0,
+        operator_note_id='40598199bb0d086d74fde212c22eb546d1c95b110866315559adf8b0919c6949',
+        slot_sha256='2ca2f309e26d335615dd8aa0650d0e7009635ee622df401f0de557d73dd23ac1',
+    ),
 }
 AUTONOMOUS_GUIDANCE_STARTS = {
     **POST_CLOSE_TRANSLATION_SOURCES,
