@@ -608,9 +608,11 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         if pre_physics_retry:
             original_profiles = (branches.R1_CLOSE_APPROACH_SOURCES if close_approach_startup
                                  else branches.R1_GRIPPER_AXIS_BACKAWAY_SOURCES)
+            original_path = (guided['retry_original_path'] if 'post_close_translation_steps' in guided
+                             else original_profiles[previous_id]['path'])
             if (not groups.technical_only(previous) or previous.get('physical_started') is not False
                     or previous.get('start_only_observation') is not False or previous.get('terminal_slot') is not None
-                    or previous.get('branch_source')!=original_profiles[previous_id]['path']):
+                    or previous.get('branch_source') != original_path):
                 raise ValueError('The R1 retry requires the exact pre-physics failure on the same source')
         terminal_slot=terminal.archive_record(OUT,donor if pre_physics_retry else previous)
         if (not terminal_slot or not terminal_slot['saved']
@@ -1603,7 +1605,8 @@ def request_live_guided_runs(profiles, guidance, *, allow_armed=False):
         lane=profile['lane']
         row=rows[lane]
         source=OUT/profile['path']
-        if profile.get('pre_physics_retry') and not profile.get('close_approach_startup_predecessor') and not source.is_file():
+        if (profile.get('pre_physics_retry') and 'post_close_translation_steps' not in profile
+                and not profile.get('close_approach_startup_predecessor') and not source.is_file()):
             from participant.ops.atlas_reconstruct_front_orbit import freeze
 
             source=freeze(retry=True)

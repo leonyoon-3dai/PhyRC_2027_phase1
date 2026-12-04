@@ -77,6 +77,14 @@ def descriptor(target):
         pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
     if pose['gripper_close_command'] != [[True], [False]]:
         raise ValueError('The translation requires the original R0 textile hold and open R1')
+    retry = {}
+    if profile.get('pre_physics_retry'):
+        original_path = out / profile['retry_original_path']
+        original = sources.read_source(original_path)
+        if (original.get('target_run') != profile['previous'] or original.get('slot_sha256') != expected['sha256']
+                or original.get('source_run') != donor or original.get('source_step') != step):
+            raise ValueError('Startup retry must reuse the exact original operator-selected pose')
+        retry['source_startup_retry'] = {'original_descriptor_sha256': sha256(original_path)}
     inherited = {k: parent[k] for k in ('source_gate', 'source_r0_rear_geometry', 'wrist_levels',
                  'garment_entry_levels', 'forearm_positions', 'covered_white_stripes', 'last_draw_side')}
     return dict(
@@ -87,6 +95,8 @@ def descriptor(target):
         display_step_offset=0, r0_autonomous_review=True, r0_crown_continue=True, r0_approach_and_lower=True,
         anchor_robot=0, source_guidance_phase=profile['phase'], source_r1_vertical_yellow_grasp=True,
         source_r1_forward_operator=profile.get('r1_forward_operator') is True,
+        **({'source_r1_forward_operator_lower': True, 'source_r1_forward_operator_lower_only': True}
+           if profile.get('r1_forward_operator_lower_only') else {}),
         source_r0_local_backward=profile.get('r0_local_backward') is True,
         **({'source_r0_lower_only': True} if profile.get('r0_lower_only') else {}),
         source_post_close_translation_steps=profile['post_close_translation_steps'],
@@ -97,7 +107,7 @@ def descriptor(target):
         source_report_sha256=sha256(report_path), source_actions_sha256=sha256(actions),
         parent_source=report['parent_source'], parent_source_sha256=parent_hash,
         source_operator_visual_selection=profile['operator_note_id'],
-        source_operator_visual_selection_sha256=sha256(approval_path), **inherited,
+        source_operator_visual_selection_sha256=sha256(approval_path), **inherited, **retry,
         source_validation_sha256=evidence['validation_sha256'], source_policy_sha256=evidence['policy_sha256'],
         source_audit_sha256=evidence['audit_sha256'], **({'periodic_source': True} if periodic else {}))
 

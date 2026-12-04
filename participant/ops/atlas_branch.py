@@ -1212,7 +1212,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
         periodic = (front_orbit or forward_then_yaw or view_left_then_yaw or view_left or view_right
                     or bool((face_wearer or held_extension or held_lift or gripper_axis_forward or rear_r1_motion
                              or clockwise_rear_held or native_r0 or r1_open_withdraw or r1_front_grasp_ccw
-                             or r1_counterclockwise_operator or r0_back_r1_forward or r1_release_r0_back) and guided
+                             or r1_forward_operator or r1_counterclockwise_operator or r0_back_r1_forward or r1_release_r0_back) and guided
                             and guided.get('periodic_source'))
                     or (backaway and folder.name=='atlas-demo0176-a01'))
         if (view_right or wearer_right or face_wearer or held_extension or held_lift or gripper_axis_forward

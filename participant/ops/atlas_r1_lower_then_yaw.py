@@ -122,6 +122,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     counterclockwise = source.get(f'source_{COUNTERCLOCKWISE_PHASE}') is True
     operator_only = forward or counterclockwise
     lower_first = forward and source.get(f'source_{FORWARD_PHASE}_lower') is True
+    lower_only = lower_first and source.get(f'source_{FORWARD_PHASE}_lower_only') is True
     slot_path = practice.OUT/Path(source['slot_path']).relative_to('/output')
     original,counts,retained = native_attachments(slot_path)
     if atlas_skills.closed_grips(obs)!=EXPECTED_GRIPS or not retained:
@@ -156,6 +157,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     report.update({f'{phase}_{key}':tracking[key] for key in motion_fields})
     if lower_first:
         report[f'source_{phase}_lower'] = True
+    if lower_only:
+        report[f'source_{phase}_lower_only'] = True
     if counterclockwise:
         report.update({f'{phase}_capture_verified':False, f'{phase}_r0_original_attachment_retained':True})
     else:
@@ -196,6 +199,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                 or not np.allclose(current[1,1:],fixed_arm,rtol=0.,atol=1.e-5)
                 or (lift_target is not None and abs(current[1,0]-lift_target)>1.e-5)):
             return finish('native_fixed_target_changed','유지해야 하는 팔 또는 그리퍼 목표가 바뀌었습니다.')
+        if lower_only and current[1, 0] < .0005:
+            return finish('lift_limit', 'R1 리프트가 하한에 도달했습니다.', status='completed')
         try:
             action,plan = candidate(obs,scales,stage)
         except ValueError as exc:
@@ -280,7 +285,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                 if not operator_only and not report[f'{phase}_r0_retained_r1_released']:
                     return finish('native_grip_changed','정착 저장점에서 기존 R0 파지와 R1의 분리를 확인하지 못했습니다.')
         publish()
-        if stage in (LOWER, FORWARD_LOWER):
+        if stage in (LOWER, FORWARD_LOWER) and not lower_only:
             lift_target = float(_fixed_targets(obs)[1,0])
             report[f'{phase}_lower_settled_step'] = step
             report[f'{phase}_lower_measured_mm'] = tracking['lower_mm']
