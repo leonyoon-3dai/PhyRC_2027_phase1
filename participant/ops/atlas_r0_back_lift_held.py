@@ -11,6 +11,7 @@ from participant.ops.atlas_r0_retract_held import EXPECTED_GRIPS, native_attachm
 from participant.ops.atlas_r1_front_orbit import _fixed_targets
 from participant.ops.atlas_r1_hem_regrasp import _rotate, _world_pad
 from participant.ops.atlas_r1_left_arm_view import STEP_SECONDS
+from participant.ops.atlas_r1_lower_then_yaw import FORWARD_SPEED, _r1_heading
 
 
 PHASE = 'r0_back_lift_held'
@@ -72,12 +73,12 @@ def candidate(obs, tracking, scales, step, *, lift_enabled=True):
     return validate_action(action, STEPS), plan
 
 
-def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False):
+def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False, r1_forward=False):
     lift_rate = scales['LIFT_RATE']
-    linear_rate = scales['BASE_LINEAR_RATE'] if backward else 0.
+    linear_rate = scales['BASE_LINEAR_RATE'] if backward or r1_forward else 0.
     lift_target = float(_fixed_targets(obs)[0, 0])
     if (not 0. < lift_rate <= 2. or not np.isfinite(lift_target)
-            or backward and not 0. < linear_rate <= 1.):
+            or (backward or r1_forward) and not 0. < linear_rate <= 1.):
         raise ValueError('R0 베이스와 리프트 속도 또는 목표를 확인하지 못했습니다.')
     duration_s = STEP_SECONDS * STEPS
     lower = 0. if tracking['lift_at_limit'] else min(LOWER_PER_PULSE_M, max(0., lift_target))
@@ -91,6 +92,10 @@ def lower_candidate(obs, tracking, scales, *, backward=True, keep_both=False):
         action[0, 0] = -speed
         plan.update(backward_world_xy=tracking['backward_world_xy'],
                     nominal_backward_mm=round(1000. * speed * linear_rate * duration_s, 3))
+    if r1_forward:
+        action[1, 0] = FORWARD_SPEED
+        plan.update(purpose='lower_r0_and_advance_r1', workers=[0, 1],
+                    nominal_r1_forward_mm=round(1000. * FORWARD_SPEED * linear_rate * duration_s, 3))
     return validate_action(action, STEPS), plan
 
 
@@ -155,6 +160,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
 
     withdraw_only = source.get('source_r0_withdraw_only') is True
     backward_lower = source.get('source_r0_backward_lower') is True
+    r1_forward = backward_lower and source.get('source_r0_lower_r1_forward') is True
     lower_only = source.get('source_r0_lower_only') is True
     slow_forward = source.get('source_r0_slow_forward') is True
     local_backward = source.get('source_r0_local_backward') is True
@@ -183,6 +189,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     fixed_r0 = slice(None) if withdraw_only or local_translation else slice(1, None)
     tracking = start(obs, base_local=lowering or local_translation)
     targets = np.asarray(tracking['fixed_targets'])
+    if r1_forward:
+        r1_axis = _r1_heading(obs)
+        r1_start = np.asarray(tracking['initial_pose']['base_pose_world'])[1, :2]
     scales = practice.read(folder / 'rollout/run_metadata.json')['public_interface']['action_scales']
     tracking_key, motion_key, counts_key = f'{phase}_tracking', f'last_{phase}_motion', f'{phase}_native_latch_counts'
     retained_key = f'{phase}_both_grips_retained' if keep_both else f'{phase}_r0_retained_r1_released'
@@ -190,6 +199,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                   r0_rear_geometry=source['source_r0_rear_geometry'],
                   autonomous_active_transitions=0, autonomous_neutral_transitions=0)
     report.update({f'source_{phase}': True, tracking_key: tracking, counts_key: counts, retained_key: retained})
+    if r1_forward:
+        report.update(working_phase='r0_lower_r1_forward', working_robots=[0, 1],
+                      r0_backward_lower_r1_forward_mm=0.)
     if repeat_steps is not None:
         report.update(repeat_of=source['source_r0_lower_repeat_of'], repeat_target_step=repeat_steps)
     if withdraw_only:
@@ -243,7 +255,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         if local_translation or lowering:
             try:
                 action, plan = (local_base_candidate(tracking, scales, backward=local_backward) if local_translation else
-                                lower_candidate(obs, tracking, scales, backward=backward_lower, keep_both=keep_both))
+                                lower_candidate(obs, tracking, scales, backward=backward_lower and not r1_forward,
+                                                keep_both=keep_both, r1_forward=r1_forward))
             except ValueError as error:
                 return finish('native_command_unavailable', str(error))
         else:
@@ -252,7 +265,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             action = repeat_actions[step // cadence]
             plan.update(repeat_of=report['repeat_of'], nominal_lower_mm=-1000. * float(action[0, 3])
                         * scales['LIFT_RATE'] * STEP_SECONDS * STEPS)
-        item = dict(index=len(actions), start_step=step, phase=phase, operator_authorized=True,
+        item = dict(index=len(actions), start_step=step, phase=report['working_phase'], operator_authorized=True,
                     model=None, effort=None, decision=plan)
         actions.append(item)
         report.update(activity='executing_action', decision_count=len(actions))
@@ -277,7 +290,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             actual_lower_mm = 1000. * (target_before - target_after)
             # Detect the simulator's lift clamp from the acknowledged controller target.
             tracking['lift_at_limit'] = (target_after <= 1.e-6
-                                         or actual_lower_mm + .002 < plan['nominal_lower_mm']
+                                         or not r1_forward and actual_lower_mm + .002 < plan['nominal_lower_mm']
                                          or plan['lift_at_limit'])
             motion.update(r0_lower_mm=round(-motion['r0_lift_mm'], 3),
                           r0_lift_target_change_mm=round(actual_lower_mm, 3), lift_at_limit=tracking['lift_at_limit'])
@@ -290,6 +303,10 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             motion['r0_pulse_forward_mm'] = -motion.pop('r0_pulse_backward_mm')
             motion['r0_cross_track_mm'] = -motion['r0_cross_track_mm']
             report['r0_slow_forward_r0_forward_mm'] = motion['r0_forward_mm']
+        if r1_forward:
+            r1_position = np.asarray(obs['base_pose_world']).reshape(2, 7)[1, :2]
+            motion['r1_forward_mm'] = round(1000. * float((r1_position - r1_start) @ r1_axis), 3)
+            report[f'{phase}_r1_forward_mm'] = motion['r1_forward_mm']
         item['measured_motion'] = report[motion_key] = motion
         step = sim.observation_step
         if step == report['next_review_step']:

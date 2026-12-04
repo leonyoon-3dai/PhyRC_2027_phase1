@@ -971,6 +971,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_release_r0_back'] = selection['source_r1_release_r0_back'] = True
         if guided.get('r0_backward_lower'):
             child['source_r0_backward_lower'] = selection['source_r0_backward_lower'] = True
+        if guided.get('r0_lower_r1_forward'):
+            child['source_r0_lower_r1_forward'] = selection['source_r0_lower_r1_forward'] = True
         if guided.get('r0_lower_only'):
             child['source_r0_lower_only'] = selection['source_r0_lower_only'] = True
             if guided.get('reconstructed_source'):
@@ -2183,7 +2185,10 @@ def project_continuation(row):
                     if row.get('source_r1_release_r0_back'):
                         info['plan']='R1 그리퍼 열기 · 옷감을 놓은 뒤 R0 파지 유지하며 계속 후진'
                         info['stop_conditions']='사용자 중지 지시 · 옷감 해제 확인 실패 · R0 파지 상태 변경'
-                    if row.get('source_r0_backward_lower'):
+                    if row.get('source_r0_lower_r1_forward'):
+                        info['plan']='두 파지 유지 · R1 차체 전진과 R0 팔 하강 동시 진행'
+                        info['stop_conditions']='사용자 중지 지시 · 파지 또는 유지 관절 목표 변경 · 리프트 하한'
+                    elif row.get('source_r0_backward_lower'):
                         info['plan']='R0 파지 유지 · 베이스 후진과 함께 R0 팔 높이 조금씩 하강'
                         info['stop_conditions']='사용자 중지 지시 · R0 파지 상태 변경'
                     if row.get('source_r0_lower_only'):
