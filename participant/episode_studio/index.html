@@ -36,8 +36,8 @@
     </div>
     <aside class="operations" aria-label="실행 조작과 기록">
       <section class="panel chat" aria-labelledby="chat-title">
-        <div class="panel-head"><div><h2 id="chat-title">사용자 채팅</h2><p>지시하고, 결과를 확인한 뒤 다음 동작을 입력하세요.</p></div></div>
-        <div id="messages" role="log" aria-live="polite" class="messages"><p class="empty">‘에피소드 시작’을 입력하면 독립 시연을 엽니다.</p></div>
+        <div class="panel-head"><div><h2 id="chat-title">사용자 채팅</h2></div></div>
+        <div id="messages" role="log" aria-live="polite" aria-labelledby="chat-title" tabindex="0" class="messages"><p class="empty">‘에피소드 시작’을 입력하면 독립 시연을 엽니다.</p></div>
         <form id="composer" autocomplete="off">
           <label for="chatInput">시뮬레이터 지시</label>
           <div class="compose-row"><textarea id="chatInput" name="command" rows="2" maxlength="1024" placeholder="예: R0 팔을 0.5초 동안 올려" required></textarea><button id="send" type="submit">전송</button></div>
@@ -46,7 +46,7 @@
       </section>
       <section class="panel io" aria-labelledby="io-title">
         <div class="panel-head"><div><h2 id="io-title">실시간 진행 · 입출력</h2><p>입력 해석, 동작, 기록과 오류</p></div></div>
-        <div id="events" role="log" aria-live="polite" class="events"><p class="empty">수집이 시작되면 실행 기록이 표시됩니다.</p></div>
+        <div id="events" role="log" aria-live="polite" aria-labelledby="io-title" tabindex="0" class="events"><p class="empty">수집이 시작되면 실행 기록이 표시됩니다.</p></div>
       </section>
     </aside>
   </div>
