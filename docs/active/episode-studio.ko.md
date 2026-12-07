@@ -41,8 +41,26 @@ hf download leonayoon/phyrc-interactive-episodes-v1 \
 
 ## 호스트 실행과 파일럿
 
-저장소의 GPU 런타임을 준비하고 작업 계정에 비공개 Hugging Face 데이터셋 권한을 설정합니다. 기존 Atlas 수집기는 마감·백업을 끝낸 뒤 멈춥니다. `participant/episode_studio/start.sh`는 전용 시뮬레이터 작업기, 루프백 HTTP, HTTPS 터널, HF 업로드 서비스를 설치합니다. 비공개 Site에는 새 원본 터널과 원본 키를 각각 `PHYRC_EPISODE_ORIGIN`, `PHYRC_EPISODE_KEY`로 설정합니다.
+새 Ubuntu GPU 호스트에 NVIDIA 드라이버, Docker와 NVIDIA Container Toolkit, Git, Node.js/npm, `uv`, `ffmpeg`, `xauth`, `openssl`을 준비합니다. 작업 계정에는 Docker 실행과 `sudo` 권한이 필요합니다. 에피소드를 시작할 때 남은 GPU 메모리 16 GiB와 가용 RAM 18 GiB를 확인합니다. [GPU 호스트 준비](../competition/SETUP.md#requirements) · [`uv` 준비](../OPERATIONS.md#호스트-도구)
 
-새 GPU 호스트에서 `participant/ops/bootstrap.sh --install`로 공식 런타임을 준비합니다. 변경된 터널 주소는 `journalctl -u phyrc-episode-tunnel -b --no-pager`에서 확인합니다. Site 원본 설정을 바꾼 뒤 같은 비공개 버전을 다시 배포합니다.
+```bash
+git clone https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
+cd PhyRC_2027_phase1
+export PATH="$HOME/.local/bin:$PATH"
+participant/ops/bootstrap.sh --install
+hf auth login
+participant/episode_studio/start.sh
+systemctl is-active phyrc-episode-{worker,origin,tunnel,upload}.service
+```
+
+`hf auth login`은 수집기 작업 계정으로 실행하고 [Episode Studio 비공개 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-interactive-episodes-v1)에 쓸 수 있는 인증을 사용합니다. 브라우저 버튼 조작은 시뮬레이터에 직접 전달됩니다. `start.sh`가 작업기, HTTP 원본, 터널과 업로더를 시작하면 화면에서 첫 에피소드를 엽니다. 새 서버의 운영 DB는 새로 초기화됩니다. 이전 원본은 분석할 에피소드만 내려받을 수 있습니다.
+
+기존 [비공개 Site](https://phyrc-episode-studio.jovial-hero-3705.chatgpt.site)의 호스트를 바꿀 때는 아래 순서로 다시 연결합니다.
+
+1. `sudo journalctl -u phyrc-episode-tunnel -b --no-pager`에서 새 `https://…trycloudflare.com` 주소를 확인합니다.
+2. Site의 `PHYRC_EPISODE_ORIGIN`에 이 주소를 설정하고, 새 호스트의 `~/.config/phyrc/episode-origin-key` 값은 `PHYRC_EPISODE_KEY` 시크릿에 입력합니다. 키는 자격 증명으로 취급합니다.
+3. 기존 저장 버전을 소유자 전용으로 다시 배포합니다. 사이트를 열어 **수집기 연결** 상태와 **시작** 버튼을 확인합니다. 첫 시작을 누르면 공식 마찰 0.5에서 초기화하고 전이 0의 다섯 카메라를 준비합니다.
 
 파일럿은 별도 테스트 루트에서 에피소드 시작, 다섯 카메라, 직접 제어, 실제 제어 프레임과 종료 저장을 검사할 수 있습니다. 파일럿 검증 기록에는 사용한 물리 프로필과 제어·저장 결과를 남깁니다.
+
+[2026년 12월 7일 수집 마감과 클린 서버 인계](../archive/episode-studio-20261207-closeout.ko.md)
