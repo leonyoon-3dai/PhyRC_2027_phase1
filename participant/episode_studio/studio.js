@@ -9,9 +9,12 @@ const eventLabels = {
   command_ack:'적용 결과', command_error:'실행 오류', episode_phase:'에피소드 상태'
 };
 const wristViews = [
-  ['yaw', '요', '위'],
-  ['pitch', '피치', '옆'],
-  ['roll', '롤', '앞']
+  {axis: 'yaw', label: '요', view: '위에서', color: '#80e0c7',
+    directions: [['wrist_yaw_left', '왼쪽 +'], ['wrist_yaw_right', '오른쪽 −']]},
+  {axis: 'pitch', label: '피치', view: '옆에서', color: '#95c6ff',
+    directions: [['wrist_pitch_up', '아래로 +'], ['wrist_pitch_down', '위로 −']]},
+  {axis: 'roll', label: '롤', view: '집게 끝에서 팔 쪽', color: '#d6b8ff',
+    directions: [['wrist_roll_left', '반시계 +'], ['wrist_roll_right', '시계 −']]}
 ];
 const groups = [
   ['몸체 앞뒤', [['forward','전진'], ['reverse','후진']]],
@@ -19,9 +22,7 @@ const groups = [
   ['베이스 회전', [['clockwise','시계'], ['counterclockwise','반시계']]],
   ['리프트', [['raise','상승'], ['lower','하강']]],
   ['팔 신축', [['extend','뻗기'], ['retract','당기기']]],
-  ['손목 요', [['wrist_yaw_left','+'], ['wrist_yaw_right','−']]],
-  ['손목 피치', [['wrist_pitch_up','+'], ['wrist_pitch_down','−']]],
-  ['손목 롤', [['wrist_roll_left','+'], ['wrist_roll_right','−']]],
+  ...wristViews.map(({label, directions}) => ['손목 ' + label, directions]),
   ['집게', [['open','열기'], ['close','닫기']]]
 ];
 const motionLabels = Object.fromEntries(groups.flatMap(([part, moves]) =>
@@ -93,32 +94,49 @@ const motionControls = buildMotionControls();
 
 function buildWristViews() {
   return [...document.querySelectorAll('[data-robot]')].map(card =>
-    wristViews.map(([axis, label, view]) => {
+    wristViews.map(({axis, label, view, color, directions}) => {
       const figure = document.createElement('figure');
       figure.className = 'wrist-view';
-      figure.dataset.wrist = axis;
+      figure.style.setProperty('--wrist-color', color);
       const caption = document.createElement('figcaption');
-      const name = document.createElement('span');
-      name.textContent = label + ' · ' + view;
+      const name = document.createElement('strong');
+      name.textContent = label;
       const angle = document.createElement('span');
       angle.className = 'wrist-angle';
-      angle.textContent = '—';
+      angle.textContent = '현재 —';
       caption.append(name, angle);
-      const diagram = document.createElement('div');
-      diagram.className = 'wrist-diagram';
-      diagram.setAttribute('aria-hidden', 'true');
-      const minus = document.createElement('span');
-      const plus = document.createElement('span');
-      minus.className = plus.className = 'wrist-sign';
-      minus.textContent = '−';
-      plus.textContent = '+';
+      const viewpoint = document.createElement('span');
+      viewpoint.className = 'wrist-viewpoint';
+      viewpoint.textContent = view;
       const canvas = document.createElement('canvas');
-      canvas.width = 86;
-      canvas.height = 42;
-      diagram.append(minus, canvas, plus);
-      figure.append(caption, diagram);
+      canvas.width = 156;
+      canvas.height = 100;
+      canvas.setAttribute('aria-hidden', 'true');
+      const preview = document.createElement('div');
+      preview.className = 'wrist-preview';
+      preview.setAttribute('role', 'group');
+      preview.setAttribute('aria-label', label + ' 방향 미리보기');
+      const display = {axis, color, angle, canvas, radians: null, direction: 0};
+      const buttons = directions.map(([, text], index) => {
+        const button = document.createElement('button');
+        const direction = index === 0 ? 1 : -1;
+        button.type = 'button';
+        button.textContent = text;
+        button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', () => {
+          display.direction = display.direction === direction ? 0 : direction;
+          buttons.forEach((item, position) =>
+            item.setAttribute('aria-pressed', String(display.direction === (position === 0 ? 1 : -1))));
+          viewpoint.textContent = display.direction ? view + ' · 예시' : view;
+          drawWrist(display);
+        });
+        preview.append(button);
+        return button;
+      });
+      figure.append(caption, viewpoint, canvas, preview);
       card.querySelector('.wrist-views').append(figure);
-      return {axis, angle, canvas, minus, plus};
+      drawWrist(display);
+      return display;
     }));
 }
 
@@ -325,74 +343,79 @@ function drawRobot(canvas, index, frames) {
   });
 }
 
-function drawWrist(canvas, axis, radians, color) {
+function drawWrist({canvas, axis, radians, color, direction}) {
   const ctx = canvas.getContext('2d');
   const {width, height} = canvas;
-  const x = width / 2;
-  const y = height / 2;
   const zero = axis === 'yaw' ? -Math.PI / 2 : 0;
-  const line = (x0,y0,x1,y1) => {
+  // The pitch joint rotates toward the floor at positive angles in this side view.
+  const screenTurn = axis === 'pitch' ? 1 : -1;
+  const example = direction * Math.PI / 5;
+  const stroke = points => {
     ctx.beginPath();
-    ctx.moveTo(x0,y0);
-    ctx.lineTo(x1,y1);
+    points.forEach(([x, y], index) => index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
     ctx.stroke();
   };
-  ctx.clearRect(0,0,width,height);
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.strokeStyle = '#9aaaba';
-  ctx.fillStyle = '#aebecd';
-  ctx.font = '11px system-ui, sans-serif';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([2,2]);
-  if (axis === 'yaw') {
-    line(0,0,0,-20);
-    ctx.fillText('0°', 5, -10);
-  } else {
-    line(axis === 'roll' ? -21 : 0,0,21,0);
-    ctx.fillText('0°', 20, -4);
-  }
-  ctx.setLineDash([]);
-  if (Number.isFinite(radians)) {
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = .5;
+  const circle = (x, y, radius) => {
     ctx.beginPath();
-    ctx.arc(0,0,10,zero,zero-radians,radians>0);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.rotate(-radians);
-    ctx.lineWidth = 2;
-    if (axis === 'yaw') {
-      line(0,0,0,-13);
-      line(-5,-13,5,-13);
-      line(-5,-13,-5,-18);
-      line(5,-13,5,-18);
-    } else if (axis === 'pitch') {
-      line(0,0,18,0);
-      line(14,0,18,-4);
+    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+    ctx.fill();
+  };
+  const gripper = (angle, reference) => {
+    ctx.save();
+    ctx.rotate(zero + screenTurn * angle);
+    ctx.lineWidth = reference ? 1.4 : 2.6;
+    ctx.strokeStyle = ctx.fillStyle = reference ? '#8c9ba9' : color;
+    if (reference) ctx.setLineDash([3, 3]);
+    if (axis === 'roll') {
+      stroke([[-25, -13], [-25, 0], [25, 0], [25, -13]]);
+      stroke([[-25, 13], [-25, 0], [25, 0], [25, 13]]);
+      if (!reference) circle(25, -9, 4);
     } else {
-      line(-17,0,17,0);
-      ctx.fillStyle = color;
-      ctx.fillRect(14,-3,5,6);
+      stroke([[0, 0], [24, 0]]);
+      stroke([[37, -7], [23, -7], [23, 7], [37, 7]]);
+      if (!reference) circle(37, -7, 2.7);
     }
+    ctx.restore();
+  };
+  ctx.clearRect(0, 0, width, height);
+  ctx.save();
+  ctx.translate(axis === 'yaw' ? width / 2 : 65, axis === 'yaw' ? 58 : 50);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#697888';
+  if (axis === 'yaw') stroke([[0, 29], [0, 5]]);
+  if (axis === 'pitch') stroke([[-35, 0], [-5, 0]]);
+  gripper(0, true);
+
+  if (direction) {
+    const end = zero + screenTurn * example;
+    const radius = 43;
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, zero, end, screenTurn * direction < 0);
+    ctx.stroke();
+    const tip = [radius * Math.cos(end), radius * Math.sin(end)];
+    const tangent = end + screenTurn * direction * Math.PI / 2;
+    stroke([[tip[0] - 8 * Math.cos(tangent - .48), tip[1] - 8 * Math.sin(tangent - .48)], tip,
+            [tip[0] - 8 * Math.cos(tangent + .48), tip[1] - 8 * Math.sin(tangent + .48)]]);
+    gripper(example, false);
+  } else if (Number.isFinite(radians)) {
+    gripper(radians, false);
   }
   ctx.fillStyle = '#bccbd8';
-  ctx.beginPath();
-  ctx.arc(0,0,2,0,2*Math.PI);
-  ctx.fill();
+  circle(0, 0, 3);
   ctx.restore();
 }
 
 function renderWrist(index, robot) {
-  const color = index === 0 ? '#80e0c7' : '#8bbafd';
-  for (const {axis, angle, canvas, minus, plus} of wristFigures[index]) {
-    const radians = robot['wrist_' + axis];
-    const degrees = Number.isFinite(radians) ? Number((radians * 180 / Math.PI).toFixed(1)) : null;
-    angle.textContent = degrees == null ? '—' :
+  for (const display of wristFigures[index]) {
+    display.radians = robot['wrist_' + display.axis];
+    const degrees = Number.isFinite(display.radians) ? Number((display.radians * 180 / Math.PI).toFixed(1)) : null;
+    const value = degrees == null ? '—' :
       (degrees > 0 ? '+' : degrees < 0 ? '−' : '') + Math.abs(degrees).toFixed(1) + '°';
-    minus.dataset.active = String(degrees < 0);
-    plus.dataset.active = String(degrees > 0);
-    drawWrist(canvas, axis, radians, color);
+    display.angle.textContent = '현재 ' + value;
+    drawWrist(display);
   }
 }
 
