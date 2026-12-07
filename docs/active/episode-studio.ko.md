@@ -26,10 +26,9 @@ Phase 1의 목표는 두 Stretch 4 로봇으로 앉은 마네킹에 셔츠를 �
 - 운영 DB는 `output/phyrc-interactive-episodes-v1/episodes.sqlite3`입니다. 입력, 실패와 응답은 별도 이벤트로 저장됩니다.
 - 종료 원본은 `saved/<episode-id>/` 아래에 에피소드 메타데이터와 두 HDF5, 캡처 정보 파일로 저장됩니다.
 - [새 비공개 원본 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-interactive-episodes-v1)은 에피소드 ID마다 별도 묶음과 메타데이터를 둡니다. 접근 권한이 있는 계정으로 필요한 경로만 받을 수 있습니다.
-- 새 호스트에서 새 에피소드부터 수집하려면 GitHub `main`의 코드, GPU 런타임과 Hugging Face 인증을 준비합니다. 이전 원본은 특정 시연을 분석할 때 해당 에피소드만 가져옵니다.
+- 새 호스트에서 새 에피소드부터 수집하려면 GitHub `main`의 코드, GPU 런타임과 Hugging Face 인증을 준비합니다. 이전 원본은 특정 시연을 분석할 때 [브라우저 인증](#hugging-face-브라우저-인증)을 마친 뒤 해당 에피소드만 가져옵니다.
 
 ```bash
-hf auth login
 hf download leonayoon/phyrc-interactive-episodes-v1 \
   "episodes/$episode_id/episode.json" "episodes/$episode_id/raw.tar" \
   --repo-type dataset --revision "$episode_revision" --local-dir "$episode_export_dir"
@@ -48,12 +47,37 @@ git clone https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git
 cd PhyRC_2027_phase1
 export PATH="$HOME/.local/bin:$PATH"
 participant/ops/bootstrap.sh --install
-hf auth login
+```
+
+### Hugging Face 브라우저 인증
+
+클린 서버에서 수집기 작업 계정으로 아래 명령을 실행합니다. Codex가 실행하면 출력된 Hugging Face 공식 로그인 주소와 일회용 코드만 운영자에게 전달합니다.
+
+```bash
+hf auth login --format agent
+```
+
+운영자는 브라우저에서 Hugging Face 계정으로 로그인하고 일회용 코드를 입력해 요청을 승인합니다. CLI가 인증을 서버에 저장하고 사용 중 액세스 토큰을 자동으로 갱신합니다. 터미널에서 직접 실행할 때는 `hf auth login`에서 브라우저 로그인을 선택합니다. [Hugging Face CLI 로그인 안내](https://huggingface.co/docs/huggingface_hub/v2.5.0/en/guides/cli#hf-auth-login)
+
+수집을 재개하기 전에 같은 작업 계정으로 비공개 데이터셋의 쓰기 권한을 확인합니다. 이 명령은 권한만 조회합니다.
+
+```bash
+.venv/bin/python - <<'PY'
+from huggingface_hub import HfApi
+
+HfApi().auth_check('leonayoon/phyrc-interactive-episodes-v1', repo_type='dataset', write=True)
+print('Hugging Face dataset write access verified.')
+PY
+```
+
+### 서비스 실행
+
+```bash
 participant/episode_studio/start.sh
 systemctl is-active phyrc-episode-{worker,origin,tunnel,upload}.service
 ```
 
-`hf auth login`은 수집기 작업 계정으로 실행하고 [Episode Studio 비공개 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-interactive-episodes-v1)에 쓸 수 있는 인증을 사용합니다. 브라우저 버튼 조작은 시뮬레이터에 직접 전달됩니다. `start.sh`가 작업기, HTTP 원본, 터널과 업로더를 시작하면 화면에서 첫 에피소드를 엽니다. 새 서버의 운영 DB는 새로 초기화됩니다. 이전 원본은 분석할 에피소드만 내려받을 수 있습니다.
+`start.sh`가 작업기, HTTP 원본, 터널과 업로더를 시작합니다. 새 서버의 운영 DB는 새로 초기화됩니다.
 
 기존 [비공개 Site](https://phyrc-episode-studio.jovial-hero-3705.chatgpt.site)의 호스트를 바꿀 때는 아래 순서로 다시 연결합니다.
 
