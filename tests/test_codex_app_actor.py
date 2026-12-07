@@ -38,8 +38,11 @@ for line in sys.stdin:
   assert r['params']['threadId']==thread
   assert r['params']['model']=='gpt-6-astra' and r['params']['effort']=='ultra'
   assert 'outputSchema' in r['params']
-  assert r['params']['input'][1]['type']=='localImage'
-  assert f'/{count-1:06d}/camera-00.png' in r['params']['input'][1]['path']
+  if scenario=='text_only':
+   assert len(r['params']['input'])==1 and r['params']['input'][0]['type']=='text'
+  else:
+   assert r['params']['input'][1]['type']=='localImage'
+   assert f'/{count-1:06d}/camera-00.png' in r['params']['input'][1]['path']
   if scenario=='bad_rpc':
    send({'id':99999,'result':{}});continue
   event('turn/started',{'threadId':thread,'turn':{'id':turn,'status':'inProgress','items':[]}})
@@ -58,6 +61,8 @@ for line in sys.stdin:
          'reasoningOutputTokens':count,'totalTokens':13*count}
   event('thread/tokenUsage/updated',{'threadId':thread,'turnId':turn,
    'tokenUsage':{'total':usage,'last':dict(usage,inputTokens=10,outputTokens=3)}})
+  event('thread/readState/changed',{'threadId':thread_arg,'readState':{'firstUnread':{'type':'turn','turnId':turn},
+   'revision':'test-read-state-revision'}})
   event('turn/moderationMetadata',{'threadId':thread,'turnId':turn,
    'metadata':{'prompt':{'is_blocked':scenario=='blocked_metadata'},'tool_call':{},'tool_response':{}}})
   if scenario=='unknown':event('item/newTool/delta',{'threadId':thread,'turnId':turn})
@@ -88,6 +93,7 @@ class FakeAppActor(AppActor):
         self._buffer = bytearray()
         self._event_bytes = self._request_id = 0
         self._turn = self._announced_thread = None
+        self._allow_text_only = scenario == 'text_only'
         self._usage_total = {}
         self.provision_wall_s = 0
         self.fixture = root / 'fake_server.py'
@@ -151,6 +157,14 @@ class AppActorTest(unittest.TestCase):
 
     def test_configuration_mismatch_is_not_silently_accepted(self):
         with self.assertRaises(ActorError): FakeAppActor(self.root, 'bad_config')
+
+    def test_text_only_turn_supports_strictly_correlated_thread_read_state(self):
+        self.actor = FakeAppActor(self.root, 'text_only')
+        self.assertEqual(self.actor.invoke('Recognize this text', [], SCHEMA)['decision'], {'answer': 1})
+        event = {'method': 'thread/readState/changed', 'params': {
+            'threadId': 'unrelated', 'readState': {'firstUnread': None, 'revision': 'test'}}}
+        with self.assertRaises(ActorError):
+            self.actor._notification(event, 0)
 
     def test_only_exact_bundled_helper_notice_is_accepted_before_turn(self):
         actor = object.__new__(AppActor)

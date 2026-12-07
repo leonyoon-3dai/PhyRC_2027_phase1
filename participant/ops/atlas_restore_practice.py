@@ -22,6 +22,9 @@ from participant.collection.checkpoint import sha256, verify_checkpoint
 from participant.collection.codex_actor import Actor, SOL_MODEL
 from participant.collection.codex_client import Simulator
 from participant.collection.continuation import iter_action_chunks, load_replay_prefix
+from participant.collection.physics_profile import (
+    CHECKPOINT_2, CHECKPOINT_3, friction_environment, verify_checkpoint3_material_sources,
+)
 from participant.collection.segment_frames import write_boundary
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -223,13 +226,18 @@ def wait_for_fresh(report):
     check_window()
 
 
-def prepare(gpu, lane_name=LANE):
+def prepare(gpu, lane_name=LANE, *, physics_profile=CHECKPOINT_2):
+    """Prepare an isolated study lane with its explicit official physics settings."""
+    friction = friction_environment(physics_profile)
     os.environ['PHYRC_STUDY_LANE'] = lane_name
     os.environ['PHYRC_STUDY_GPU_UUID'] = gpu
     for name in tuple(os.environ):
         if name.startswith(('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_')) or name == 'GARMENT_X_OFFSETS':
             del os.environ[name]
+    os.environ.update(friction)
     lane = ROOT / '.runtime/study-lanes' / lane_name
+    material = Path('PhyRC_Sim/Env_Config/Garment/ZeroSceneFriction.py')
+    official_material = ROOT / 'src' / material
     with (ROOT / 'cache/runtime.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         if not lane.is_dir():
@@ -240,7 +248,12 @@ def prepare(gpu, lane_name=LANE):
                 for name in ('PhyRC_Sim', 'RCareWorld-2.0'):
                     subprocess.run(['cp', '-a', '--reflink=auto', str(ROOT / '.runtime' / name) + '/.',
                                     str(target / name)], check=True)
+                if physics_profile == CHECKPOINT_3:
+                    shutil.copy2(official_material, target / material)
+                    verify_checkpoint3_material_sources(target / 'PhyRC_Sim')
                 target.rename(lane)
+        elif physics_profile == CHECKPOINT_3:
+            verify_checkpoint3_material_sources(lane / 'PhyRC_Sim')
 
 
 def open_source(run, gate, historical):

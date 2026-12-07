@@ -14,6 +14,7 @@ if [[ "$mode" == --check ]]; then
     printf 'Host prerequisites available. GPU/Vulkan runtime requires the official smoke test.\n'
     exit 0
 fi
+participant/ops/git-auto-push.sh --install
 if [[ ! -d .venv ]]; then uv venv --python 3.12 .venv; fi
 uv pip install --python .venv/bin/python numpy==1.26.4 h5py==3.12.1 pillow==11.0.0 psutil==6.1.1 huggingface_hub==2.5.0
 if ! command -v hf >/dev/null; then uv tool install huggingface_hub==2.5.0; fi

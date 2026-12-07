@@ -1694,6 +1694,124 @@ POST_CLOSE_TRANSLATION_SOURCES['atlas-demo0304-a01'] = dict(
     slot_sha256='a2155337b4d1386969e23147c8cb02fefd296f54b53c63751c43110eca591ad4',
 )
 
+DEC05_LEFT_RESUME_RUN = 'atlas-demo0297-a01'
+DEC05_LEFT_RESUME_GUIDANCE = (
+    "Resume from the saved left-lane pose. Move only the R0 base along a counterclockwise arc while keeping R0 "
+    "aimed toward the back of the wearer's head. Keep R1 fixed and both existing grasps closed."
+)
+POST_CLOSE_TRANSLATION_SOURCES[DEC05_LEFT_RESUME_RUN] = dict(
+    lane='left', previous='atlas-demo0295-a01', donor='atlas-demo0295-a01', step=52,
+    path='atlas-branches/continuity/atlas-demo0295-a01-for-0297-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=52,
+    r1_vertical_yellow_grasp=True, r0_clockwise_rear_held=True, r0_counterclockwise_rear_held=True,
+    r0_keep_both_grips=True, post_close_translation_steps=0,
+    donor_status='completed', donor_closure_reason='r0_lower_only_lift_limit',
+    operator_note_id='41003117b3a053a27de16e7f1a0a78a9bf96bd9213984a58d90e6a0d4c347b99',
+    slot_sha256='f78fd86674da5f3f1774bd6d1ffe5811a348160f892982d47da4f5137dd9aa8d',
+    frame_sha256='0992cf63a9fa3da23ee066f907d8d5ca45b3d50c62ec0cda82ecce81227fdb83',
+)
+
+OPEN_HEAD_VIEWS_LEFT_RUN = 'atlas-demo0299-a01'
+OPEN_HEAD_VIEWS_RIGHT_RUN = 'atlas-demo0310-a01'
+OPEN_HEAD_VIEWS_GUIDANCE = (
+    "Release both R0 and R1 grasps from the saved terminal. Then position R0 for a direct view of the back of the "
+    "wearer's head and R1 for a direct view of the wearer's face. Keep both grippers open during the positioning."
+)
+POST_CLOSE_TRANSLATION_SOURCES[OPEN_HEAD_VIEWS_LEFT_RUN] = dict(
+    lane='left', previous=DEC05_LEFT_RESUME_RUN, donor=DEC05_LEFT_RESUME_RUN, step=4,
+    path='atlas-branches/continuity/atlas-demo0297-a01-for-0299-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=4,
+    r1_vertical_yellow_grasp=True, open_gripper_head_views=True, r0_keep_both_grips=True,
+    r0_rear_geometry=dict(center_world_xy=[0.020722862603650416, 0.4180290465375128],
+                          rear_world_xy=[0.13986709987116158, 0.6673649649356106]),
+    post_close_translation_steps=0,
+    donor_status='uncertain', donor_closure_reason='r0_counterclockwise_rear_held_native_clearance_changed',
+    operator_note_id='75a4d74e39d877ffb77f403f224da8257d2a85f73d3c10991a649eda1ee59593',
+    slot_sha256='d65e6ccd7bbfc5c296beb8aa887d61e5a7976a00d367331577af3d17b55ae5a3',
+    frame_sha256='feaf4f2800a4c8ceafc17fb4412c30797f411f2eae521ece97833f6a7889d186',
+)
+
+DEC05_RIGHT_RESUME_RUN = 'atlas-demo0306-a01'
+DEC05_RIGHT_RESUME_GUIDANCE = (
+    'Resume from the saved right-lane pose. Keep both existing grasps, bases, arm extensions, and wrist joints fixed. '
+    'Continue lowering R0 and raising R1 together.'
+)
+POST_CLOSE_TRANSLATION_SOURCES[DEC05_RIGHT_RESUME_RUN] = dict(
+    lane='right', previous='atlas-demo0304-a01', donor='atlas-demo0304-a01', step=102,
+    path='atlas-branches/continuity/atlas-demo0304-a01-for-0306-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=102,
+    r1_vertical_yellow_grasp=True, r0_lower_only=True, r0_keep_both_grips=True, r0_lower_r1_raise=True,
+    post_close_translation_steps=0,
+    donor_status='stopped_by_window', donor_reason='campaign_drain_requested',
+    operator_note_id='949cad4416e7d8a6b2bd80b0a2d120b030fef7fe63c502d06b3b009c9978a4ea',
+    slot_sha256='5eb12fa03ba8f8f5a58242536c0128d9c19db117a3fc1074f16159ddb9c57b56',
+    frame_sha256='b88b625d3b13ac8c1ded9dfcde1d3be0963bd402efbf46feda3279736d1c10ea',
+)
+
+RIGHT_REVERSE_RAISE_RUN = 'atlas-demo0308-a01'
+RIGHT_REVERSE_RAISE_GUIDANCE = (
+    'Resume from the saved right-lane terminal. Move the R0 base straight backward along its own heading while '
+    'raising the R1 arm at the same time. Keep both existing grasps and all other joints and base motions fixed.'
+)
+POST_CLOSE_TRANSLATION_SOURCES[RIGHT_REVERSE_RAISE_RUN] = dict(
+    lane='right', previous=DEC05_RIGHT_RESUME_RUN, donor=DEC05_RIGHT_RESUME_RUN, step=256,
+    path='atlas-branches/continuity/atlas-demo0306-a01-for-0308-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=256,
+    r1_vertical_yellow_grasp=True, r0_local_backward=True, r0_back_r1_raise=True, r0_keep_both_grips=True,
+    post_close_translation_steps=0,
+    donor_status='operator_feedback', donor_closure_reason='r0_lower_only_operator_feedback',
+    operator_note_id='4e6e21ac4323f185f696c4840f118f424f368fdaa300dc6f1abfae1be763efdd',
+    slot_sha256='43def30645760c1a4045064c156c5e299ba48c050034dd2f02c4d97fbc4b7b29',
+    frame_sha256='2d2d2abc0501c59476843ec8411373b3bc716ad1813688109c71804c902c8c48',
+)
+
+POST_CLOSE_TRANSLATION_SOURCES[OPEN_HEAD_VIEWS_RIGHT_RUN] = dict(
+    lane='right', previous=RIGHT_REVERSE_RAISE_RUN, donor=RIGHT_REVERSE_RAISE_RUN, step=4,
+    path='atlas-branches/continuity/atlas-demo0308-a01-for-0310-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=4,
+    r1_vertical_yellow_grasp=True, open_gripper_head_views=True, r0_keep_both_grips=True,
+    r0_rear_geometry=dict(center_world_xy=[-0.006642877121372459, 0.3674121960176146],
+                          rear_world_xy=[0.2653890855449591, 0.9366998158019944]),
+    post_close_translation_steps=0,
+    donor_status='uncertain', donor_closure_reason='r0_back_r1_raise_native_fixed_target_changed',
+    operator_note_id='f376d7dc1f4ec2b6b768a8d571bb42d8afaa0e8f806d45a6e938860a973c1051',
+    slot_sha256='1e1a16a6c9613f73c91cc7b3300cd86b4f4daa28d2801f6fa0d9728f39a720e5',
+    frame_sha256='1f9a1b95f024afc030a8e79e96e1939a6f97ff1113ae525432f0fc5328e46beb',
+)
+
+OPEN_DUAL_REVERSE_LEFT_RUN = 'atlas-demo0301-a01'
+OPEN_DUAL_REVERSE_RIGHT_RUN = 'atlas-demo0312-a01'
+OPEN_DUAL_REVERSE_GUIDANCE = (
+    'From the saved terminal, keep both R0 and R1 grippers released. Move both bases straight backward at the same time, '
+    'each along its own heading. Keep both base headings and all arm and wrist joints fixed.'
+)
+POST_CLOSE_TRANSLATION_SOURCES[OPEN_DUAL_REVERSE_LEFT_RUN] = dict(
+    lane='left', previous=OPEN_HEAD_VIEWS_LEFT_RUN, donor=OPEN_HEAD_VIEWS_LEFT_RUN, step=12,
+    path='atlas-branches/continuity/atlas-demo0299-a01-for-0301-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=12,
+    r1_vertical_yellow_grasp=True, open_dual_reverse=True,
+    r0_rear_geometry=POST_CLOSE_TRANSLATION_SOURCES[OPEN_HEAD_VIEWS_LEFT_RUN]['r0_rear_geometry'],
+    post_close_translation_steps=0,
+    donor_status='uncertain', donor_closure_reason='open_gripper_head_views_release_unconfirmed',
+    operator_note_id='d329e233a277e3b8b71235817b5f74fa544644544aede3d162e5b3e73f71ca6e',
+    slot_sha256='095fb201a403358b9224cbd4596410946eb1cb29db89e5a251b67b8023545a92',
+    receipt_sha256='e194f1e21552fd353adcca0aa4a8886512d082f44366b57c5297436274c46765',
+    frame_sha256='28b9c38ed620c82d3f6a0b9d3c8d736abfb7eb656ff61a587a0935e09f479c5e',
+)
+POST_CLOSE_TRANSLATION_SOURCES[OPEN_DUAL_REVERSE_RIGHT_RUN] = dict(
+    lane='right', previous=OPEN_HEAD_VIEWS_RIGHT_RUN, donor=OPEN_HEAD_VIEWS_RIGHT_RUN, step=12,
+    path='atlas-branches/continuity/atlas-demo0310-a01-for-0312-a01.json',
+    phase=R1_VERTICAL_YELLOW_GRASP_PHASE, source_display_step=12,
+    r1_vertical_yellow_grasp=True, open_dual_reverse=True,
+    r0_rear_geometry=POST_CLOSE_TRANSLATION_SOURCES[OPEN_HEAD_VIEWS_RIGHT_RUN]['r0_rear_geometry'],
+    post_close_translation_steps=0,
+    donor_status='uncertain', donor_closure_reason='open_gripper_head_views_visual_route_unconfirmed',
+    operator_note_id='1cde1a1e9d50373f2756d071c817d00c3675c9dadaab33898d6309f4d1b81626',
+    slot_sha256='dd4cb0de7735f8fbd4464c61bb1ea64f2e63b04337b55da0425feb105642d578',
+    receipt_sha256='bddc7597790f440ad1767777878dde04ff4ddcb5bda86cb142bea4bcf04a3466',
+    frame_sha256='e4acb64e398c74762f1bf3b14089b083082dd6a4a681975c042a0ee73aae0423',
+)
+
 AUTONOMOUS_GUIDANCE_STARTS = {
     **POST_CLOSE_TRANSLATION_SOURCES,
     'atlas-demo0097-a01': dict(lane='left', previous='atlas-demo0095-a02', donor='atlas-demo0091-a01', step=4,
@@ -1948,6 +2066,14 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r1_close_approach') is True)!=(profile.get('r1_close_approach') is True)
             or profile.get('r1_close_approach') and source.get('post_action_review_pending') is not False
             or (source.get('source_r0_clockwise_rear_held') is True)!=(profile.get('r0_clockwise_rear_held') is True)
+            or (source.get('source_r0_counterclockwise_rear_held') is True)
+                != (profile.get('r0_counterclockwise_rear_held') is True)
+            or (source.get('source_open_gripper_head_views') is True)!=(profile.get('open_gripper_head_views') is True)
+            or (source.get('source_open_dual_reverse') is True)!=(profile.get('open_dual_reverse') is True)
+            or (profile.get('open_gripper_head_views') or profile.get('open_dual_reverse')) and (
+                source.get('source_r0_rear_geometry') != profile['r0_rear_geometry']
+                or source.get('source_operator_visual_selection') != profile['operator_note_id']
+                or source.get('post_action_review_pending') is not False)
             or (source.get('source_r1_release_before_r0_clockwise_rear') is True)
                 !=(profile.get('r1_release_before_r0_clockwise_rear') is True)
             or source.get('source_r0_clockwise_rear_speed_multiplier')!=profile.get('r0_clockwise_rear_speed_multiplier')
@@ -1982,6 +2108,7 @@ def guided_start_source(run_id, lane, path, source):
             or (source.get('source_r0_keep_both_grips') is True)!=(profile.get('r0_keep_both_grips') is True)
             or (source.get('source_r0_lower_r1_forward') is True)!=(profile.get('r0_lower_r1_forward') is True)
             or (source.get('source_r0_lower_r1_raise') is True)!=(profile.get('r0_lower_r1_raise') is True)
+            or (source.get('source_r0_back_r1_raise') is True)!=(profile.get('r0_back_r1_raise') is True)
             or (source.get('source_r0_backward_lower_without_review_holds') is True)
                 != (profile.get('r0_backward_lower_without_review_holds') is True)
             or (source.get('source_r0_lower_only') is True)!=(profile.get('r0_lower_only') is True)

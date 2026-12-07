@@ -925,6 +925,8 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_r1_close_approach'] = selection['source_r1_close_approach'] = True
         if guided.get('r0_clockwise_rear_held'):
             child['source_r0_clockwise_rear_held'] = selection['source_r0_clockwise_rear_held'] = True
+        if guided.get('r0_counterclockwise_rear_held'):
+            child['source_r0_counterclockwise_rear_held'] = selection['source_r0_counterclockwise_rear_held'] = True
         if guided.get('r0_retract_held'):
             child['source_r0_retract_held'] = selection['source_r0_retract_held'] = True
         if guided.get('r0_back_lift_held'):
@@ -967,6 +969,12 @@ def stage_independent_lane(data, row, request, *, automatic=False):
             child['source_shared_forward_held'] = selection['source_shared_forward_held'] = True
         if guided.get('r0_back_r1_forward'):
             child['source_r0_back_r1_forward'] = selection['source_r0_back_r1_forward'] = True
+        if guided.get('r0_back_r1_raise'):
+            child['source_r0_back_r1_raise'] = selection['source_r0_back_r1_raise'] = True
+        if guided.get('open_gripper_head_views'):
+            child['source_open_gripper_head_views'] = selection['source_open_gripper_head_views'] = True
+        if guided.get('open_dual_reverse'):
+            child['source_open_dual_reverse'] = selection['source_open_dual_reverse'] = True
         if guided.get('r1_release_r0_back'):
             child['source_r1_release_r0_back'] = selection['source_r1_release_r0_back'] = True
         if guided.get('r0_backward_lower'):
@@ -2131,7 +2139,10 @@ def project_continuation(row):
                     if row.get('source_r1_close_approach'):
                         info['plan']='R1 집게 제자리 닫기 · R1 차체만 착용자 쪽으로 전진 · 영상 판독 없이 사용자 중지까지 진행'
                         info['stop_conditions']='사용자 중지 지시'
-                    if row.get('source_r0_clockwise_rear_held'):
+                    if row.get('source_r0_counterclockwise_rear_held'):
+                        info['plan']='두 파지와 R1 자세 유지 · R0가 착용자의 뒤통수를 바라보며 반시계 방향 원호 이동'
+                        info['stop_conditions']='후방 도달 · 파지 또는 이동 경로 확인 실패 · 운영자 중지'
+                    elif row.get('source_r0_clockwise_rear_held'):
                         info['plan']='두 파지와 R1 자세 유지 · R0 차체를 시계 방향 원호로 착용자 뒤쪽에 옮겨 옷감 안내'
                         info['stop_conditions']='사용자 중지 지시'
                     if row.get('source_r0_retract_held'):
@@ -2184,6 +2195,15 @@ def project_continuation(row):
                     if row.get('source_r0_back_r1_forward'):
                         info['plan']='두 파지 유지 · 각 베이스 방향 기준 R0 후진과 R1 전진 동시 진행'
                         info['stop_conditions']='사용자 중지 지시 · 파지 상태 변경'
+                    if row.get('source_r0_back_r1_raise'):
+                        info['plan']='두 파지 유지 · R0 차체 직선 후진과 R1 팔 상승 동시 진행'
+                        info['stop_conditions']='파지 상태 변경 · 리프트 또는 이동 한계 · 운영자 중지'
+                    if row.get('source_open_gripper_head_views'):
+                        info['plan']='두 집게를 연 뒤 R0는 뒤통수 정면, R1은 얼굴 정면으로 차례로 이동'
+                        info['stop_conditions']='두 카메라 위치 도달 · 파지 해제 또는 경로 확인 실패 · 운영자 중지'
+                    if row.get('source_open_dual_reverse'):
+                        info['plan']='열린 두 집게 유지 · R0와 R1이 각 차체 정면의 반대 방향으로 동시에 직선 후진'
+                        info['stop_conditions']='후진 또는 이동 경로 확인 실패 · 파지 상태 변경 · 운영자 중지'
                     if row.get('source_r1_release_r0_back'):
                         info['plan']='R1 그리퍼 열기 · 옷감을 놓은 뒤 R0 파지 유지하며 계속 후진'
                         info['stop_conditions']='사용자 중지 지시 · 옷감 해제 확인 실패 · R0 파지 상태 변경'
@@ -3712,6 +3732,7 @@ def main():
                     or report.get('source_r1_frontal_face') is True
                     or report.get('source_r1_close_approach') is True
                     or report.get('source_r0_clockwise_rear_held') is True
+                    or report.get('source_r0_counterclockwise_rear_held') is True
                     or report.get('source_r0_retract_held') is True
                     or report.get('source_r0_back_lift_held') is True
                     or report.get('source_r0_rear_head_lift_back') is True
@@ -3723,6 +3744,9 @@ def main():
                     or report.get('source_r1_counterclockwise_operator') is True
                     or report.get('source_shared_forward_held') is True
                     or report.get('source_r0_back_r1_forward') is True
+                    or report.get('source_r0_back_r1_raise') is True
+                    or report.get('source_open_gripper_head_views') is True
+                    or report.get('source_open_dual_reverse') is True
                     or report.get('source_r1_release_r0_back') is True
                     or report.get('source_r0_backward_lower') is True
                     or report.get('source_r0_lower_only') is True

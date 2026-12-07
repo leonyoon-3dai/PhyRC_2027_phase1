@@ -98,6 +98,12 @@ hf auth login
 
 `bootstrap.sh --install`은 HF CLI 2.2.0을 설치하고 곧바로 build/prepare/smoke까지 수행합니다. 이 안내에서는 **원본 자산 복원 후 환경을 검사하기 위해 `--check`와 명시적인 단계를 사용**합니다.
 
+### GitHub 자동 push
+
+`bootstrap.sh --install`은 공식 저장소를 복제한 작업본에 post-commit hook을 설치합니다. GPU 설정 없이 hook만 설치하려면 `participant/ops/git-auto-push.sh --install`을 실행합니다. 커밋 뒤에는 현재 브랜치를 공식 `origin`의 같은 이름으로 fast-forward push합니다. GitHub 쓰기 권한이 있는 인증은 작업 계정에 별도로 준비합니다. push가 실패하면 로컬 커밋을 유지하고 실패를 표시합니다.
+
+기존 hook이나 외부 `core.hooksPath`를 사용하는 작업본에서는 해당 설정을 유지합니다. 그 구성에 기능을 연결하려면 기존 post-commit hook에서 `participant/ops/git-auto-push.sh --push`를 호출합니다. 인증 설정 뒤 같은 명령으로 현재 커밋을 다시 보낼 수 있습니다.
+
 ### Node와 npm
 
 Codex 패키지 설치에 Node/npm이 필요합니다. 브라우저 viewer의 잠금 파일은 Node 20 이상, npm 10 이상을 요구합니다. 이미 맞는 버전이 있으면 유지합니다. 없다면 다음은 [공식 Node 22.23.4 배포본](https://nodejs.org/en/blog/release/v22.23.4)을 저장소의 무시된 `.runtime/`에 설치하는 예입니다. 이 버전을 과거 시연의 측정 환경이라고 주장하지 않습니다.

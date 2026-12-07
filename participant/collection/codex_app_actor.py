@@ -213,7 +213,7 @@ class AppActor(Actor):
     model turn. invoke is the only model-call path. Keep root coordination for
     both construction and actual probes; this class is not enabled by default.
     """
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, allow_text_only=False, **kwargs):
         self._process = self._rpc_log = self._stderr_log = None
         self._buffer = bytearray()
         self._request_id = 0
@@ -221,6 +221,7 @@ class AppActor(Actor):
         self._turn = None
         self._announced_thread = None
         self._usage_total = {}
+        self._allow_text_only = allow_text_only
         started = time.perf_counter()
         super().__init__(*args, **kwargs)
         self.provision_wall_s = time.perf_counter() - started
@@ -339,10 +340,22 @@ class AppActor(Actor):
             if self.session_id not in (None, identity) or self._announced_thread not in (None, identity):
                 raise ActorError('app-server started another thread')
             self._announced_thread = identity
-        elif method in ('thread/status/changed', 'thread/name/updated'):
+        elif method in ('thread/status/changed', 'thread/name/updated', 'thread/readState/changed'):
             expected = self.session_id or self._announced_thread
             if expected is None or params.get('threadId') != expected:
                 raise ActorError('app-server metadata belongs to another thread')
+            if method == 'thread/readState/changed':
+                # ThreadReadStateChangedNotification is UI metadata, emitted
+                # without a turnId even while a turn is still completing.
+                state = params.get('readState')
+                if (set(params) != {'threadId', 'readState'} or not isinstance(state, dict)
+                        or set(state) != {'firstUnread', 'revision'} or not isinstance(state['revision'], str)):
+                    raise ActorError('invalid app-server thread read state')
+                first = state['firstUnread']
+                if first is not None and first != {'type': 'threadStart'}:
+                    if not isinstance(first, dict) or set(first) != {'type', 'turnId'} or first['type'] != 'turn':
+                        raise ActorError('invalid app-server unread position')
+                    _identifier(first['turnId'])
         elif method in ('account/updated', 'account/rateLimits/updated'):
             pass
         elif self._turn is not None:
@@ -374,8 +387,8 @@ class AppActor(Actor):
                 raise ActorError('actor is closed or has a failed turn')
             if not isinstance(prompt, str) or not prompt or len(prompt.encode()) > 256 * 1024:
                 raise ValueError('prompt must be nonempty and at most 256 KiB')
-            if not 1 <= len(images) <= 16:
-                raise ValueError('one to sixteen designated public images required')
+            if len(images) > 16 or (not images and not self._allow_text_only):
+                raise ValueError('one to sixteen designated public images required unless text-only is enabled')
             validate_schema(None, schema, check_only=True)
             from PIL import Image
             directory = self.public / f'{self.calls:06d}'

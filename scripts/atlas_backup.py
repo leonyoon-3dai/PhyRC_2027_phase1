@@ -106,6 +106,8 @@ CONTINUITY_SOURCE = re.compile(r'output/atlas-branches/continuity/atlas-demo(?:0
                                r'0211-a01-for-0217-a01|0212-a01-for-0218-a01|'
                                r'0235-a02-for-0237-a01|0238-a02-for-0240-a01|'
                                r'0237-a01-for-0239-a01|0240-a01-for-0242-a01|0261-a01-for-026[35]-a01|0265-a01-for-0267-a01|0268-a01-for-0270-a01|0267-a01-for-0269-a01|0270-a01-for-0272-a01|0269-a01-for-0271-a01|0272-a01-for-0274-a01|0274-a01-for-0276-a01|0271-a01-for-0273-a01|0276-a01-for-0278-a01|0276-a01-for-0280-a0[12]|0273-a01-for-0275-a0[12]|0275-a02-for-027[79]-a01|0279-a01-for-0281-a01|0281-a01-for-0283-a01|0280-a02-for-0282-a01|0282-a01-for-0284-a0[123]|0284-a03-for-0286-a0[12]|0283-a01-for-0285-a01|0285-a01-for-0287-a01|0287-a01-for-0289-a0[12]|0286-a02-for-0288-a01|0288-a01-for-0290-a01|0290-a01-for-0292-a01|0292-a01-for-029[46]-a01|0296-a01-for-0298-a01|0296-a01-for-030[02]-a01|0302-a01-for-0304-a01|0289-a02-for-0291-a01|0291-a01-for-0293-a01|0293-a01-for-0295-a01|'
+                               r'0295-a01-for-0297-a01|0297-a01-for-0299-a01|0299-a01-for-0301-a01|'
+                               r'0304-a01-for-0306-a01|0306-a01-for-0308-a01|0308-a01-for-0310-a01|0310-a01-for-0312-a01|'
                                r'\d{4,}-a01-auto-for-\d{4,}-a01)\.json')
 PERIODIC_SOURCE = re.compile(rf'output/atlas-branches/review-slots/{RUN}-step-\d{{6,}}-for-\d{{4,}}-a\d{{2,}}\.json')
 FINAL_REQUESTS = ('output/atlas-continuations/atlas-demo0047-a03/operator-close.json',
@@ -1270,7 +1272,7 @@ def verified_captures(files, operations, tmp):
                        'mode': 0o600, 'transitions': receipt['validated_transitions']}
 
 
-def sync(branch=None):
+def sync(branch=None, *, include_unvalidated_native=False):
     info = private_info(branch)
     exists = API.file_exists(REPO, 'snapshot.json', repo_type='dataset', revision=info.sha)
     manifest_path = download('snapshot.json', info.sha) if exists else None
@@ -1285,7 +1287,7 @@ def sync(branch=None):
             raise ValueError('Remote snapshot advanced. Restore its revision before writing from this host.')
     with tempfile.TemporaryDirectory(dir=WORK) as directory, reuse_evidence_hashes():
         tmp = Path(directory)
-        files, ops = snapshot(prev, tmp)
+        files, ops = snapshot(prev, tmp, include_unvalidated_native=include_unvalidated_native)
         # Publish the ledger and reviewed media even when a closed capture fails archival checks.
         capture_error = None
         try:
@@ -1547,6 +1549,8 @@ if __name__ == '__main__':
     parser.add_argument('--branch', type=final_branch)
     parser.add_argument('--expected-main')
     parser.add_argument('--plan', action='store_true')
+    parser.add_argument('--include-unvalidated-native', action='store_true',
+                        help='Retain raw native captures with their original QC status during a one-time sync')
     args = parser.parse_args()
     if args.command == 'finalize' and (not args.branch or not args.expected_main):
         parser.error('finalize requires --branch and --expected-main')
@@ -1554,6 +1558,8 @@ if __name__ == '__main__':
         parser.error('--expected-main and --plan are only valid with finalize')
     if args.command == 'restore' and args.branch:
         parser.error('restore accepts a branch or immutable pin through --revision')
+    if args.include_unvalidated_native and args.command != 'sync':
+        parser.error('--include-unvalidated-native applies to sync')
     WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_name = f'{args.branch}.lock' if args.command == 'finalize' else 'lock'
     with (WORK / lock_name).open('a') as lock:
@@ -1561,7 +1567,7 @@ if __name__ == '__main__':
         if args.command == 'restore':
             restore(args.revision)
         elif args.command == 'sync':
-            sync(args.branch)
+            sync(args.branch, include_unvalidated_native=args.include_unvalidated_native)
         elif args.command == 'finalize':
             finalize(args.branch, args.expected_main, plan=args.plan)
         else:

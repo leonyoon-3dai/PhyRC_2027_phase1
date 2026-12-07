@@ -26,6 +26,8 @@ def descriptor(target):
     parent_path = out / report['parent_source']
     parent = sources.read_source(parent_path)
     parent_hash = sha256(parent_path)
+    if 'r0_rear_geometry' in profile and parent.get('source_r0_rear_geometry') != profile['r0_rear_geometry']:
+        raise ValueError('The selected motion requires the verified wearer heading for this lane')
     periodic = profile.get('periodic_source') is True
     total = report['acknowledged_steps']
     boundary = next(x for x in report['review_slots'] if x['step'] == step) if periodic else terminal
@@ -48,12 +50,16 @@ def descriptor(target):
                    and terminal.get('receipt_sha256') == receipt_hash and terminal.get('frame_sha256') == frame_hash
                    and report.get('acknowledged_simulation_time_s') == clock)
     donor_closure = profile.get('donor_closure_reason')
-    expected_status = 'uncertain' if donor_closure else 'operator_feedback' if periodic else 'completed'
+    expected_status = profile.get('donor_status',
+                                  'uncertain' if donor_closure else 'operator_feedback' if periodic else 'completed')
     if (terminal.get('schema') != 'phyrc-atlas-terminal-slot-v1'
             or not slot_ok or terminal.get('saved') is not True or terminal.get('run_id') != donor
             or report.get('run_id') != donor or report.get('branch_lane') != lane
             or report.get('activity') != 'closed' or report.get('status') != expected_status
             or donor_closure and report.get('closure_reason') != donor_closure
+            or 'donor_reason' in profile and report.get('reason') != profile['donor_reason']
+            or frame_hash != profile.get('frame_sha256', frame_hash)
+            or receipt_hash != profile.get('receipt_sha256', receipt_hash)
             or report.get('capture_qc') is not True or report.get('physical_started') is not True
             or report.get('error') is not None
             or receipt.get('world_time_s') != clock or receipt.get('simulation_time_s') != clock
@@ -73,7 +79,12 @@ def descriptor(target):
     r1_held = any(profile.get(flag) is True for flag in
                   ('r1_forward_without_review_holds', 'r1_raise_with_grips', 'r1_forward_with_grips'))
     both_grips = keep_both or r1_held or profile.get('r0_back_r1_forward') is True
-    if both_grips:
+    open_dual_reverse = profile.get('open_dual_reverse') is True
+    if open_dual_reverse:
+        from participant.ops.atlas_open_gripper_head_views import verify_open_detached_slot
+
+        verify_open_detached_slot(slot)
+    elif both_grips:
         from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
 
         grasp_step = report.get('r1_counterclockwise_operator_capture_step')
@@ -96,7 +107,8 @@ def descriptor(target):
         if len(episode['actions']) != total or float(obs['simulation_time_s'][step - 1, 0]) != clock:
             raise ValueError('The native capture and checkpoint clocks differ')
         pose = practice.recorded_pose({key: obs[key][step - 1] for key in practice.POSE_FIELDS})
-    if pose['gripper_close_command'] != [[True], [both_grips]]:
+    expected_grippers = [[False], [False]] if open_dual_reverse else [[True], [both_grips]]
+    if pose['gripper_close_command'] != expected_grippers:
         raise ValueError('The translation requires the original gripper commands at the selected boundary')
     retry = {}
     if profile.get('pre_physics_retry'):
@@ -128,11 +140,16 @@ def descriptor(target):
         **({'source_r1_raise_with_grips': True} if profile.get('r1_raise_with_grips') else {}),
         **({'source_r1_forward_with_grips': True} if profile.get('r1_forward_with_grips') else {}),
         **({'allow_restore_translation_drift': True} if profile.get('allow_restore_translation_drift') else {}),
+        **({'source_r0_clockwise_rear_held': True} if profile.get('r0_clockwise_rear_held') else {}),
+        **({'source_r0_counterclockwise_rear_held': True} if profile.get('r0_counterclockwise_rear_held') else {}),
+        **({'source_open_gripper_head_views': True} if profile.get('open_gripper_head_views') else {}),
+        **({'source_open_dual_reverse': True} if open_dual_reverse else {}),
         **({'source_r0_keep_both_grips': True} if keep_both else {}),
         **({'source_r0_backward_lower': True} if profile.get('r0_backward_lower') else {}),
         **({'source_r0_lower_r1_forward': True} if profile.get('r0_lower_r1_forward') else {}),
         **({'source_r0_lower_r1_raise': True} if profile.get('r0_lower_r1_raise') else {}),
         **({'source_r0_back_r1_forward': True} if profile.get('r0_back_r1_forward') else {}),
+        **({'source_r0_back_r1_raise': True} if profile.get('r0_back_r1_raise') else {}),
         **({'source_opposed_without_review_holds': True}
            if profile.get('opposed_without_review_holds') else {}),
         **({'source_r0_backward_lower_without_review_holds': True}

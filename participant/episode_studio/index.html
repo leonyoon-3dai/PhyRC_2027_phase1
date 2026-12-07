@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhyRC Episode Studio</title>
+<link rel="stylesheet" href="/studio.css">
+<script src="/studio.js" defer></script>
+</head>
+<body>
+<header class="top"><div class="identity"><div class="mark" aria-hidden="true">P</div><div><h1>PhyRC Episode Studio</h1><p>사람 주도 시연 수집</p></div></div><div class="top-right"><span class="profile">마찰 0.50</span><span id="connection" class="connection" role="status">연결 중</span></div></header>
+<main>
+  <section class="session" aria-label="에피소드 상태">
+    <div><span>에피소드</span><strong id="episode">대기 중</strong></div>
+    <div><span>실행 상태</span><strong id="phase">연결 중</strong></div>
+    <div><span>전이</span><strong id="step">—</strong></div>
+    <div><span>시뮬레이션 시간</span><strong id="simulationTime">—</strong></div>
+    <div><span>마지막 저장</span><strong id="saved">—</strong></div>
+  </section>
+  <div class="workspace">
+    <div class="observation">
+      <section class="panel camera-panel" aria-labelledby="camera-title">
+        <div class="panel-head"><div><h2 id="camera-title">시뮬레이션</h2><p>5개 공개 카메라</p></div><span id="frameStamp" class="muted">프레임 대기</span></div>
+        <div class="cameras" id="cameras">
+          <figure class="overview"><div class="image-box"><span>시뮬레이터 연결 후 표시</span><img id="overview" alt="전체 장면 카메라" hidden></div><figcaption>전체 장면</figcaption></figure>
+          <figure><div class="image-box"><span>카메라 대기</span><img id="robot_1_head" alt="R1 머리 카메라" hidden></div><figcaption>R1 머리</figcaption></figure>
+          <figure><div class="image-box"><span>카메라 대기</span><img id="robot_0_head" alt="R0 머리 카메라" hidden></div><figcaption>R0 머리</figcaption></figure>
+          <figure><div class="image-box"><span>카메라 대기</span><img id="robot_1_wrist" alt="R1 손목 카메라" hidden></div><figcaption>R1 손목</figcaption></figure>
+          <figure><div class="image-box"><span>카메라 대기</span><img id="robot_0_wrist" alt="R0 손목 카메라" hidden></div><figcaption>R0 손목</figcaption></figure>
+        </div>
+      </section>
+      <section class="robot-panel" aria-label="로봇 상세 상태">
+        <article class="panel robot" data-robot="0"><div class="panel-head"><div><h2>R0 로봇 상태</h2><p>Stretch 4</p></div><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="R0 구성도, 베이스, 리프트, 팔, 손목과 집게" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
+        <article class="panel robot" data-robot="1"><div class="panel-head"><div><h2>R1 로봇 상태</h2><p>Stretch 4</p></div><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="R1 구성도, 베이스, 리프트, 팔, 손목과 집게" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
+      </section>
+    </div>
+    <aside class="operations" aria-label="실행 조작과 기록">
+      <section class="panel chat" aria-labelledby="chat-title">
+        <div class="panel-head"><div><h2 id="chat-title">사용자 채팅</h2><p>지시하고, 결과를 확인한 뒤 다음 동작을 입력하세요.</p></div></div>
+        <div id="messages" role="log" aria-live="polite" class="messages"><p class="empty">‘에피소드 시작’을 입력하면 독립 시연을 엽니다.</p></div>
+        <form id="composer" autocomplete="off">
+          <label for="chatInput">시뮬레이터 지시</label>
+          <div class="compose-row"><textarea id="chatInput" name="command" rows="2" maxlength="1024" placeholder="예: R0 팔을 0.5초 동안 올려" required></textarea><button id="send" type="submit">전송</button></div>
+          <p id="composeStatus" role="status">Enter로 전송 · Shift+Enter로 줄바꿈</p>
+        </form>
+      </section>
+      <section class="panel io" aria-labelledby="io-title">
+        <div class="panel-head"><div><h2 id="io-title">실시간 진행 · 입출력</h2><p>입력 해석, 동작, 기록과 오류</p></div></div>
+        <div id="events" role="log" aria-live="polite" class="events"><p class="empty">수집이 시작되면 실행 기록이 표시됩니다.</p></div>
+      </section>
+    </aside>
+  </div>
+</main>
+</body>
+</html>

@@ -983,6 +983,25 @@ def capture_review_slot(folder, sim, step, obs, source_group):
     return record
 
 
+def check_native_attachments(folder, sim, obs, source_group, source_slot, counts):
+    """Compare a held live checkpoint to the saved dual-grip source, without a physics step."""
+    from participant.collection.replay_checkpoints import held_checkpoint_boundary
+    from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+    step = sim.observation_step
+    key = f'attachment-check-{step:06d}'
+    slot = folder / 'rollout/checkpoints' / key / f'slot_{key}.npz'
+    with held_checkpoint_boundary(sim, step, obs, key, 'verify original cloth attachments'):
+        saved = sim.dispatch('save_checkpoint', {'key': key})['checkpoint']
+        receipt = verify_checkpoint(slot, source_group=source_group)
+        if (receipt != saved or receipt['run_id'] != 'rollout' or receipt['key'] != key
+                or receipt['hold_id'] != key or receipt['observation_step'] != step
+                or receipt['episode_tick'] != step * 12 or receipt['slot_path'] != practice.out_path(slot)
+                or receipt['simulation_time_s'] != float(obs['simulation_time_s'])):
+            raise ValueError('The attachment checkpoint differs from the acknowledged settled boundary')
+        verify_r1_holding_attachments(slot, source_slot, counts)
+
+
 def record_terminal(folder,report):
     """Register only the physical terminal slot matching this controller's last acknowledged boundary."""
     step=report['acknowledged_steps']
@@ -1178,6 +1197,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     rear_head_lift_back=source.get('source_r0_rear_head_lift_back') is True
     r0_orbit_back_lower=source.get('source_r0_orbit_back_lower') is True
     clockwise_rear_held=source.get('source_r0_clockwise_rear_held') is True
+    counterclockwise_rear_held=source.get('source_r0_counterclockwise_rear_held') is True
     shared_forward=source.get('source_shared_forward_held') is True
     r0_back_r1_forward=source.get('source_r0_back_r1_forward') is True
     r1_release_r0_back=source.get('source_r1_release_r0_back') is True
@@ -1185,28 +1205,33 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     r0_lower_only=source.get('source_r0_lower_only') is True
     r0_slow_forward=source.get('source_r0_slow_forward') is True
     r0_local_backward=source.get('source_r0_local_backward') is True
+    r0_back_r1_raise=source.get('source_r0_back_r1_raise') is True
+    open_head_views=source.get('source_open_gripper_head_views') is True
+    open_dual_reverse=source.get('source_open_dual_reverse') is True
     rear_r1_yaw=source.get('source_r0_rear_r1_yaw_held') is True
     rear_r1_lower=source.get('source_r0_rear_r1_lower_held') is True
     rear_r1_forward=source.get('source_r0_rear_r1_forward_held') is True
     rear_r1_motion=rear_r1_yaw or rear_r1_lower or rear_r1_forward
     native_r0=(retract_held or back_lift_held or rear_head_lift_back or r0_backward_lower or r0_lower_only
                or r0_slow_forward or r0_local_backward)
-    native_only=(close_approach or native_r0 or r1_open_withdraw or r1_front_grasp_ccw or r1_lower_then_yaw
+    native_only=(open_head_views or open_dual_reverse or close_approach or native_r0
+                 or r1_open_withdraw or r1_front_grasp_ccw or r1_lower_then_yaw
                  or r1_forward_operator or r1_counterclockwise_operator
                  or clockwise_rear_held or shared_forward or r0_back_r1_forward or r1_release_r0_back or rear_r1_motion)
     anchor_review=release_retract_face or frontal_face
     view_right_continuation=bool(view_right and guided and guided.get('r1_gripper_view_right_continuation'))
     independent_closed_review = (view_right_continuation or wearer_right or face_wearer or held_extension
                                  or held_lift or gripper_axis_forward or anchor_review)
-    both_closed=any((holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,
+    both_closed=any((open_head_views,holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,
                      view_left,view_right,wearer_right,face_wearer,held_extension,held_lift,gripper_axis_forward,
                      release_retract_face and not release_resume_open,clockwise_rear_held,shared_forward,
                      r0_back_r1_forward,r1_release_r0_back,rear_r1_motion,
-                     (r0_backward_lower or r0_lower_only) and source.get('source_r0_keep_both_grips') is True,
+                     (r0_backward_lower or r0_lower_only or r0_back_r1_raise)
+                     and source.get('source_r0_keep_both_grips') is True,
                      r1_forward_operator and (source.get('source_r1_forward_without_review_holds') is True
                                              or source.get('source_r1_raise_with_grips') is True
                                              or source.get('source_r1_forward_with_grips') is True)))
-    native_restore=(native_close or both_closed or release_resume_open or frontal_face
+    native_restore=(open_dual_reverse or native_close or both_closed or release_resume_open or frontal_face
                     or close_approach or native_r0 or r1_open_withdraw or r1_front_grasp_ccw or r1_lower_then_yaw
                     or r1_forward_operator or r1_counterclockwise_operator)
     reconstructed=(backaway and folder.name in ('atlas-demo0173-a01','atlas-demo0173-a02')
@@ -1221,7 +1246,9 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                     or (backaway and folder.name=='atlas-demo0176-a01'))
         if (view_right or wearer_right or face_wearer or held_extension or held_lift or gripper_axis_forward
                 or anchor_review or native_only):
-            profile_flag = ('r0_rear_r1_yaw_held' if rear_r1_yaw else 'r0_rear_r1_lower_held' if rear_r1_lower else
+            profile_flag = ('open_dual_reverse' if open_dual_reverse else
+                            'open_gripper_head_views' if open_head_views else
+                            'r0_rear_r1_yaw_held' if rear_r1_yaw else 'r0_rear_r1_lower_held' if rear_r1_lower else
                             'r0_rear_r1_forward_held' if rear_r1_forward else
                             'shared_forward_held' if shared_forward else
                             'r0_back_r1_forward' if r0_back_r1_forward else
@@ -1270,7 +1297,8 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
             approved = ((('atlas-demo0167-a01','left','atlas-demo0165-a01',12,12) if operator_extend_before_close
                          else ('atlas-demo0170-a01','right','atlas-demo0168-a01',4,4)),)
         actual = (folder.name,lane,source.get('source_run'),source.get('source_step'),source.get('slot_observation_step'))
-        if (sum((operator_close,operator_extend_before_close,holding_yaw,front_orbit,backaway,
+        if (sum((open_head_views,open_dual_reverse,operator_close,operator_extend_before_close,
+                 holding_yaw,front_orbit,backaway,
                  forward_then_yaw,view_left_then_yaw,view_left,view_right,wearer_right,face_wearer,
                  held_extension,held_lift,gripper_axis_forward,release_retract_face,frontal_face,close_approach,
                  clockwise_rear_held,retract_held,back_lift_held,rear_head_lift_back,r1_open_withdraw,r1_front_grasp_ccw,
@@ -1299,9 +1327,10 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
         raise ValueError('A G5 arm-lowering source requires its explicit lift profile')
     if (source.get('r0_approach_and_lower') is True)!=r0_approach_and_lower:
         raise ValueError('A G5 approach-and-lowering source requires its explicit motion profile')
+    expected_source_grips = [False, False] if open_dual_reverse else [True, both_closed]
     if r0_crown_continue and (not r0_crown_lead or source.get('kind')!='recorded_terminal'
             or source.get('anchor_robot')!=0 or not source.get('target_run')
-            or np.asarray(source['reference_pose']['gripper_close_command']).ravel().tolist()!=[True,both_closed]):
+            or np.asarray(source['reference_pose']['gripper_close_command']).ravel().tolist()!=expected_source_grips):
         raise ValueError('G5 continuation requires its approved recorded terminal and jaw configuration')
     if r0_crown_continue and (action_model!=SOL_MODEL or practice.REVIEW_MODEL!=SOL_MODEL):
         raise ValueError('G5 continuation requires Sol Ultra for action and independent review')
@@ -1463,7 +1492,7 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
             landmarks=source.get('covered_white_stripes',{})
             drift=practice.pose_change(source['reference_pose'],obs)
             pose_ok=bool(practice.within_pose_limit(drift))
-            expected_grips=[True,both_closed or not r0_crown_continue]
+            expected_grips=[False, False] if open_dual_reverse else [True,both_closed or not r0_crown_continue]
             grips_match=np.asarray(obs.get('gripper_close_command')).ravel().tolist()==expected_grips
             report.update(reset_drift=drift,within_original_pose_limit=pose_ok,source_reference_frame=source['source_frame'])
             translation_override = source.get('allow_restore_translation_drift') is True
@@ -1479,7 +1508,11 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                 report['activity']='source_review'
                 gates.write_report(folder,report,publish)
             if native_restore:
-                instruction = ('사용자가 두 파지를 유지하며 R0 차체를 시계 방향 원호로 착용자 뒤쪽으로 옮기는 동안 R1 차체를 제자리에서 시계 방향으로 돌리라고 지시했습니다.'
+                instruction = ('사용자가 두 집게를 열린 채 두고 R0와 R1을 각각 차체 정면의 반대 방향으로 계속 직선 후진시키라고 지시했습니다.'
+                               if open_dual_reverse else
+                               '사용자가 두 그리퍼를 놓고 R0는 착용자의 뒤통수, R1은 얼굴 정면을 바라보도록 지시했습니다.'
+                               if open_head_views else
+                               '사용자가 두 파지를 유지하며 R0 차체를 시계 방향 원호로 착용자 뒤쪽으로 옮기는 동안 R1 차체를 제자리에서 시계 방향으로 돌리라고 지시했습니다.'
                                if rear_r1_yaw else
                                '사용자가 두 파지를 유지하며 R0 차체를 시계 방향 원호로 착용자 뒤쪽으로 옮기는 동안 R1 팔 높이를 낮추라고 지시했습니다.'
                                if rear_r1_lower else
@@ -1497,10 +1530,14 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                                if r0_lower_only else
                                '사용자가 직전 시작 자세에서 R0 파지를 유지하고 R0 베이스를 차체가 향하는 방향으로 천천히 전진시키라고 지시했습니다.'
                                if r0_slow_forward else
+                               '사용자가 두 파지를 유지하면서 R0 차체만 직선으로 후진하고 R1 팔 높이만 동시에 올리라고 지시했습니다.'
+                               if r0_back_r1_raise else
                                '사용자가 R0 파지와 팔 자세를 유지하고 R0 베이스를 차체 정면의 반대 방향으로 후진시키라고 지시했습니다.'
                                if r0_local_backward else
                                '사용자가 R1 집게를 먼저 열고 R0 차체만 같은 시계 방향 원호로 착용자 뒤쪽에 옮기라고 지시했습니다.'
                                if clockwise_rear_held and source.get('source_r1_release_before_r0_clockwise_rear') is True else
+                               '사용자가 두 파지와 R1 자세를 유지하며 R0 차체를 반시계 방향으로 돌리고, R0 머리 카메라를 착용자의 뒤통수 쪽으로 향하게 하라고 지시했습니다.'
+                               if counterclockwise_rear_held else
                                '사용자가 두 파지와 R1 자세를 유지하며 R0 차체를 시계 방향 원호로 착용자 뒤쪽에 옮겨 옷감을 안내하라고 지시했습니다.'
                                if clockwise_rear_held else
                                '사용자가 두 차체와 열린 R1 자세를 유지하고 옷감을 잡은 R0 팔의 길이만 줄이라고 지시했습니다.'
@@ -1565,7 +1602,9 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                                '사용자가 두 파지를 유지하며 R1 베이스를 시계 방향으로 돌리도록 지시했습니다.' if holding_yaw else
                                '사용자가 R1 팔을 20전이 동안 같은 방향으로 내민 뒤 닫도록 지시했습니다.'
                                if operator_extend_before_close else '사용자가 현재 자세에서 R1을 닫도록 지시했습니다.')
-                review_kind = ('r0_rear_r1_native_restore' if rear_r1_motion else
+                review_kind = ('open_dual_reverse_native_restore' if open_dual_reverse else
+                               'open_gripper_head_views_native_restore' if open_head_views else
+                               'r0_rear_r1_native_restore' if rear_r1_motion else
                                'shared_forward_held_native_restore' if shared_forward else
                                'r0_back_r1_forward_native_restore' if r0_back_r1_forward else
                                'r1_release_r0_back_native_restore' if r1_release_r0_back else
@@ -1641,6 +1680,10 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                         report['source_r1_wearer_right'] = True
                     else:
                         report.update(source_r1_gripper_view_right=True,source_r1_gripper_view_right_continuation=True)
+                elif open_dual_reverse:
+                    report.update(source_open_dual_reverse=True,source_review_skipped=review_kind)
+                elif open_head_views:
+                    report.update(source_open_gripper_head_views=True,source_review_skipped=review_kind)
                 elif rear_r1_motion:
                     flag = next(key for key in ('source_r0_rear_r1_yaw_held','source_r0_rear_r1_lower_held',
                                                 'source_r0_rear_r1_forward_held') if source.get(key) is True)
@@ -1664,8 +1707,12 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
                                       source_restart_run=source['source_prior_orbit_restart_stop']['run_id'])
                 elif r0_local_backward:
                     report.update(source_r0_local_backward=True,source_review_skipped=review_kind)
+                    if r0_back_r1_raise:
+                        report['source_r0_back_r1_raise'] = True
                 elif clockwise_rear_held:
                     report.update(source_r0_clockwise_rear_held=True,source_review_skipped=review_kind)
+                    if counterclockwise_rear_held:
+                        report['source_r0_counterclockwise_rear_held'] = True
                     if source.get('source_r1_release_before_r0_clockwise_rear') is True:
                         report['source_r1_release_before_r0_clockwise_rear'] = True
                 elif retract_held:

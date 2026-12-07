@@ -45,6 +45,7 @@ R1_STRAIGHT_CLOTH_GOAL = 'R0의 파지를 유지하며 R1 팔을 정면으로 �
 R1_GRASP_AT_POSE_GOAL = 'R0 파지를 유지하며 현재 열린 R1 집게 사이의 옷감을 확인하고 잡습니다.'
 R1_CONTINUOUS_ARM_GOAL = 'R0의 파지와 R1의 열린 집게를 유지하며 피드백이 올 때까지 R1 팔을 계속 뻗습니다.'
 R0_REAR_HELD = 'r0_clockwise_rear_held'
+R0_COUNTERCLOCKWISE_REAR_HELD = 'r0_counterclockwise_rear_held'
 R0_RETRACT_HELD = 'r0_retract_held'
 R0_BACK_LIFT_HELD = 'r0_back_lift_held'
 R0_REAR_HEAD_LIFT_BACK = 'r0_rear_head_lift_back'
@@ -369,6 +370,12 @@ def motion_summary(report):
         travel = (report.get(f'{phase}_tracking') or {}).get('total_forward_mm')
         if isinstance(travel, list) and len(travel)==2 and all(type(value) in (int,float) and math.isfinite(value) for value in travel):
             return f'R0 전진 {travel[0]:.0f}mm · R1 전진 {travel[1]:.0f}mm'
+    elif phase == R0_COUNTERCLOCKWISE_REAR_HELD:
+        tracking = report.get(f'{phase}_tracking') or {}
+        turn, remaining, travel = (tracking.get(key) for key in (
+            'counterclockwise_deg', 'remaining_rear_deg', 'counterclockwise_travel_mm'))
+        if all(type(value) in (int, float) and math.isfinite(value) for value in (turn, remaining, travel)):
+            return f'반시계 방향 {turn:.1f}° · 뒤쪽까지 {max(0., remaining):.1f}° · 원호 이동 {travel:.0f}mm'
     elif phase == R0_REAR_HELD:
         tracking = report.get(f'{phase}_tracking') or {}
         turn, remaining, travel = (tracking.get(key) for key in ('clockwise_deg','remaining_rear_deg','clockwise_travel_mm'))
@@ -553,6 +560,16 @@ def lane_context(out, lane, approval=None):
     orbit_view = (report.get('source_r1_orbit_view') or lane.get('source_r1_orbit_view')) is True
     phase = report.get('working_phase') or ('r1_orbit_view_translate' if orbit_view else guidance_phase)
     rear_held = phase == R0_REAR_HELD or lane.get(f'source_{R0_REAR_HELD}') is True
+    counterclockwise_rear = (phase == R0_COUNTERCLOCKWISE_REAR_HELD
+                             or report.get(f'source_{R0_COUNTERCLOCKWISE_REAR_HELD}') is True
+                             or lane.get(f'source_{R0_COUNTERCLOCKWISE_REAR_HELD}') is True)
+    opposing_lifts = report.get('source_r0_lower_r1_raise') is True or lane.get('source_r0_lower_r1_raise') is True
+    reverse_and_raise = (phase == 'r0_back_r1_raise' or report.get('source_r0_back_r1_raise') is True
+                         or lane.get('source_r0_back_r1_raise') is True)
+    open_head_views = (phase == 'open_gripper_head_views' or report.get('source_open_gripper_head_views') is True
+                       or lane.get('source_open_gripper_head_views') is True)
+    open_dual_reverse = (phase == 'open_dual_reverse' or report.get('source_open_dual_reverse') is True
+                         or lane.get('source_open_dual_reverse') is True)
     retract_held = phase == R0_RETRACT_HELD or lane.get(f'source_{R0_RETRACT_HELD}') is True
     back_lift_held = phase == R0_BACK_LIFT_HELD or lane.get(f'source_{R0_BACK_LIFT_HELD}') is True
     withdraw_only = report.get('source_r0_withdraw_only') is True or lane.get('source_r0_withdraw_only') is True
@@ -658,7 +675,11 @@ def lane_context(out, lane, approval=None):
     if r0_local_backward and origin and activity in ('starting','queued','loading_source'):
         reason = f'{origin}를 복원한 뒤 R0가 팔 자세를 유지하며 베이스 정면의 반대 방향으로 후진합니다.'
     if activity == 'source_review':
-        if any((r0_backward_lower,r0_lower_only,r0_slow_forward,r0_orbit_lower,r0_orbit_back_lower,r0_local_backward)):
+        if open_dual_reverse:
+            reason = '저장 자세에서 두 집게가 열려 있고 옷감이 분리됐는지 확인 중입니다.'
+        elif counterclockwise_rear or opposing_lifts or reverse_and_raise or open_head_views:
+            reason = '저장 자세에서 R0와 R1의 파지를 모두 확인 중입니다.'
+        elif any((r0_backward_lower,r0_lower_only,r0_slow_forward,r0_orbit_lower,r0_orbit_back_lower,r0_local_backward)):
             reason = '저장 자세에서 R0의 파지와 R1의 열린 그리퍼를 확인 중입니다.'
         elif r1_release_r0_back:
             reason = '출발 자세에서 R0와 R1의 파지를 확인 중입니다.'
@@ -774,7 +795,9 @@ def lane_context(out, lane, approval=None):
         target, reason = '종료 자세', None
         if (report.get('closure_reason') or '').startswith(('r1_clockwise_yaw_', 'r1_gripper_forward_',
                                                             'r1_vertical_yellow_grasp_', 'r1_straight_cloth_grasp_',
-                                                            'r1_continuous_arm_extension_')):
+                                                            'r1_continuous_arm_extension_', 'open_gripper_head_views_',
+                                                            'open_dual_reverse_',
+                                                            f'{R0_COUNTERCLOCKWISE_REAR_HELD}_')):
             reason = report.get('closure_evidence') or lane.get('closure_evidence')
     elif waiting_operator:
         if rear_orbit_only and report.get(f'{R0_REAR_HEAD_LIFT_BACK}_stage') == 'rear_hold':
@@ -794,12 +817,36 @@ def lane_context(out, lane, approval=None):
     elif activity == 'waiting_plan_review':
         status_label = '검토 상태 확인 중'
         current_state, reason = '현재 자세에서 다음 검토를 준비하고 있습니다.', None
-    if rear_held and activity == 'executing_action' and report.get(f'{R0_REAR_HELD}_stage') == 'release':
+    if open_dual_reverse and activity == 'executing_action':
+        status_label, current_state = 'R0·R1 동시 후진 중', '두 집게를 열린 상태로 두고 각 차체 방향을 기준으로 후진합니다.'
+    elif open_head_views and activity == 'executing_action':
+        view_stage = (report.get('open_gripper_head_views_tracking') or {}).get('stage')
+        if view_stage == 'release':
+            status_label, current_state = '두 집게 여는 중', '두 로봇이 옷감을 놓았는지 확인합니다.'
+        elif report.get('working_robot') == 0:
+            status_label, current_state = 'R0 뒤통수 시야로 이동 중', 'R0가 착용자 뒤에서 뒤통수를 똑바로 볼 위치로 이동합니다.'
+        else:
+            status_label, current_state = 'R1 얼굴 정면으로 이동 중', 'R1이 착용자 얼굴을 정면으로 볼 위치로 이동합니다.'
+    elif counterclockwise_rear and activity == 'executing_action':
+        status_label = 'R0 반시계 방향 원호 이동 중'
+        current_state = 'R0가 착용자의 뒤통수 방향을 향하며 이동합니다. R1은 같은 자세와 파지를 유지합니다.'
+    elif reverse_and_raise and activity == 'executing_action':
+        status_label = 'R0 직선 후진 · R1 팔 상승 중'
+        current_state = '두 파지를 유지하면서 R0 차체가 후진하고 R1 팔이 올라갑니다.'
+    elif opposing_lifts and activity == 'executing_action':
+        status_label = 'R0 팔 하강 · R1 팔 상승 중'
+        current_state = '두 베이스와 파지를 유지하면서 R0 팔을 낮추고 R1 팔을 높입니다.'
+    elif rear_held and activity == 'executing_action' and report.get(f'{R0_REAR_HELD}_stage') == 'release':
         status_label = 'R1 집게 여는 중'
         current_state = 'R0가 옷감을 잡은 상태에서 R1 집게를 제자리에서 엽니다.'
     lowering = report.get('r0_arm_lower') or report.get('working_phase') in ('r0_arm_lower','r0_arm_lower_check')
     releases_r1 = report.get('source_r1_release_before_r0_clockwise_rear') or lane.get('source_r1_release_before_r0_clockwise_rear')
-    goal = ('R0가 기존 파지와 팔 자세를 유지하며 베이스 정면의 반대 방향으로 후진합니다.' if r0_local_backward
+    goal = ('두 집게가 열린 상태에서 R0와 R1이 각 차체 정면의 반대 방향으로 동시에 후진합니다.' if open_dual_reverse
+            else '두 집게를 열고 R0는 뒤통수, R1은 얼굴이 정면으로 보이는 위치에 맞춥니다.' if open_head_views
+            else '두 파지를 유지하며 R0 차체는 직선 후진하고 R1 팔은 동시에 올라갑니다.' if reverse_and_raise
+            else '두 파지를 유지하고 R0가 착용자의 뒤통수를 바라보며 반시계 방향 원호를 따라 이동합니다.' if counterclockwise_rear
+            else '두 베이스와 파지를 유지하며 R0 팔을 낮추고 R1 팔을 높입니다.' if opposing_lifts
+            else 'R0가 기존 파지와 팔 자세를 유지하며 베이스 정면의 반대 방향으로 후진합니다.' if r0_local_backward
             else 'R0가 기존 파지를 유지하며 착용자 기준 시계 방향 원호로 후진하고 팔 높이를 조금씩 낮춥니다. R1은 열린 그리퍼와 현재 자세를 유지합니다.' if r0_orbit_back_lower
             else 'R0가 기존 파지를 유지하며 시계 방향 원호를 따라 이동하고 팔 높이를 조금씩 낮춥니다.' if r0_orbit_lower
             else '천의 장력을 줄이기 위해 R0가 기존 파지와 팔 자세를 유지하며 천천히 전진합니다.' if r0_slow_forward

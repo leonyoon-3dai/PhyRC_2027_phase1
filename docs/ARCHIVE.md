@@ -2,7 +2,7 @@
 
 [현재 실험 계획](../README.md) · [날짜별 실험](#chronology) · [시연·데이터](#data) · [코드·운영](#code) · [연구·이전 계획](#research) · [고정 백업](#고정-백업)
 
-12월 2일 Atlas 105·106번은 각각 신규 160전이에서 종료했습니다. 두 종료 슬롯과 다음 시연 검토 후보는 최신 마감 기록에 있습니다. [12월 2일 Atlas 마감과 다음 시연 검토](active/20261202-atlas-review.ko.md)
+연구 목표, E·Pilot·Atlas 그룹, 수집 시스템의 입출력, 관제실 운영과 비공개 원본 열람 경로는 착의 연구 기록에서 함께 볼 수 있습니다. [착의 연구 기록과 운영 이력](archive/atlas-collection-history.ko.md)
 
 이전 시연의 행동 결과, 영상 위치와 당시 메인 화면을 각각 찾을 수 있습니다. 문서에 남은 ‘현재’, ‘다음’, HOLD, 재개 명령은 각 기록의 작성 시점을 가리킵니다. [11월 22–23일 사용자 피드백·한 팔 먼저·양팔 먼저 비교](active/20261123-demonstrations.ko.md) · [과거 결과 요약](HISTORY_SUMMARY.ko.md) · [에피소드 색인](EPISODES.md) · [11월 19일 README](archive/README-2026-11-19.ko.md)
 
@@ -19,8 +19,18 @@ M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](
 | 11월 13–14일 · E28–E36 | 새 reset에서 측면 파지, 밑단 펼치기, 손목 접근을 시험했습니다. E36의 5/50은 재생 구간의 픽업이고 새 착의 득점은 0입니다. E32는 불완전 원본입니다. | [E28 이후 영상·실패](collection/reviews/20261114-session-review.ko.md) · [E34](gallery/20261114-e34-overview/README.ko.md) · [E35](gallery/20261114-e35-overview/README.ko.md) · [E36 분석 PDF·근거](reports/20261114-e36-integrated-review/README.ko.md) |
 | 11월 16일 · 사용자 교정 M/B | M1은 120전이, B는 앞 110전이를 다시 실행한 뒤 25전이를 추가했습니다. 두 실행의 새 조작 47개는 145전이입니다. | [사용자 지시·실제 운동·GIF](collection/reviews/20261116-user-guided-movement-ledger.ko.md) · [M1 구간](gallery/20261116-m1-guided-segments/README.ko.md) · [B 구간](gallery/20261116-right-hand-hold10/README.ko.md) |
 | 11월 16–19일 · 재개 후보와 선행연구 | B/HOLD1 저장 슬롯, 공식 데모 전체, 손목 진입·걸침 조건을 검토했습니다. 이 기간 기록에서 해당 슬롯의 재복원과 새 소매 득점은 미검증입니다. | [저장·복원 비교 실험](collection/reviews/20261116-checkpoint-validation.ko.md) · [공식 영상 분석](collection/research/2026-11-19-official-demo-full-review.ko.md) · [당시 계획](COLLECTION_PLAN.md) |
-| 11월 30일–12월 1일 · Dressing Atlas | 새 테이블 시연과 검증된 자세를 승계하는 좌우 분기를 기록했습니다. | [11월 30일 검토](active/20261130-atlas-review.ko.md) · [12월 1일 검토](active/20261201-atlas-review.ko.md) |
-| 12월 2일 KST · Dressing Atlas 59–106 | G3의 당김 과제를 이어 G4 71–78번의 한쪽씩 재파지와 G5 79–106번의 머리 위 유도, R1 시야 확보를 시험했습니다. 105·106번은 각각 160전이에서 종료했습니다. 다음 시연은 운영자 검토를 기다립니다. | [원장·종료점·다음 시연 후보](active/20261202-atlas-review.ko.md) |
+| 11월 22–23일 · Pilot 1–3 | 같은 공식 물리 설정에서 새로 시작해 한 팔 먼저, 양팔 먼저 착의를 비교했습니다. Pilot 2에서 로컬 원점수 20/50을 기록했습니다. | [시연과 채점](active/20261123-demonstrations.ko.md) · [복구 사례](active/20261123-recovery-review.ko.md) |
+| 11월 24일 · Pilot 4–13 | 오른손 쪽 접근과 자유 밑단 재파지를 비교했습니다. 7의 Max/Ultra는 별도 시도이며, 7–13의 8개 실행에서 재생·새 행동 4,660전이를 검증했습니다. | [1–13 분석과 후속 작업](active/20261124-demo7-13-closeout.ko.md) |
+| 11월 25일 · Pilot 14–23 | 지지 팔, 접근면, 재파지 방향을 바꿨습니다. 20의 약 7시간 실행에서 모델 대기와 시뮬레이터 시간을 따로 기록했고, 21–23은 20의 1,300전이에서 분기했습니다. | [14–18 마감](active/20261125-demo14-18-closeout.ko.md) · [1–20 분석](active/20261125-demo1-20-analysis.ko.md) · [19–23 마감](active/20261126-demo19-23-closeout.ko.md) |
+| 11월 26일 · Pilot 24–32 | 팔굽힘까지의 접근과 목 방향 유도를 검토하고 단독·동시 실행을 비교했습니다. 28의 종료점에서 29–32를 갈라 시험했습니다. | [24–25 마감](active/20261126-demo24-25-closeout.ko.md) · [25–27 분석](active/20261126-demo25-27-analysis.ko.md) · [26–32 검증과 인계](active/20261126-demo26-32-handoff.ko.md) |
+| 11월 27일 · Pilot 33–45 | 두 시연의 병행과 원격 관측을 시험했습니다. 33·34는 계획, 39는 163전이 중단 기록입니다. 44·45는 파지 유지와 손목 노출을 비교했습니다. | [33·34 계획과 연결](active/20261127-demo33-34-plan.ko.md) · [Pilot 원장과 영상](gallery/pilot45/README.ko.md) · [44·45 분기](gallery/20261127-demo44-45-branches/README.md) |
+| 11월 30일 · 초기 Atlas | 새 테이블 시연 23개와 4,170전이가 검증을 통과했습니다. 12회에서 픽업 5점, 독립 판독에서 첫 손목 통과는 0회였습니다. | [회차별 기록과 오프라인 영상](active/20261130-atlas-review.ko.md) |
+| 12월 1일 · Atlas 좌우 비교 | G2 26번의 행동 재생과 물리 슬롯을 G3 좌우에서 비교했습니다. 47·48번의 62·74전이 종료 자세를 보존했습니다. | [G2/G3 그룹, 원장과 종료 슬롯](active/20261201-atlas-review.ko.md) |
+| 12월 2일 · Atlas 59–108 | G4에서 한쪽씩 재파지하고 G5에서 R0의 머리 위 유도와 R1의 시야 확보를 시험했습니다. 107·108번은 신규 240·212전이에서 검증을 마쳤습니다. | [그룹별 원장과 마감](active/20261202-atlas-review.ko.md) |
+| 12월 3일 · Atlas 179·182 마감 | 좌·우 40전이 자세가 보존 대상으로 지정됐습니다. 실제 종료점은 좌 64, 우 40전이입니다. | [12월 3일 마감·핀 인계](active/20261203-atlas-review.ko.md) |
+| 12월 4일 · Atlas 263·266 마감 | 좌 48, 우 256전이 종료본을 검증했습니다. 265·268에서 이전 행동을 재현한 뒤 후속 차체 이동과 저장 구간을 쌓았습니다. | [12월 4일 실험과 후속 이동](active/20261204-atlas-review.ko.md) · [당시 고정 복원](active/atlas-recovery-20261204.md) |
+| 12월 5일 · Atlas 295·304 마감 | 좌 52, 우 102전이의 검증된 종료 슬롯과 고정 백업을 보존했습니다. | [12월 5일 종료 및 복원 인계](active/atlas-recovery-20261205.md) |
+| 12월 7일 · Atlas 복원 후 후속 시연 | 7개 시도를 종료했습니다. 5개 캡처가 검증을 통과했고, 2개는 이동 경로 판독에서 보류돼 0전이로 끝났습니다. | [좌우 출발점·실측·종료 사유·백업 범위](archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연) |
 
 <a id="data"></a>
 
@@ -29,10 +39,12 @@ M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](
 | 찾는 항목 | 열어볼 위치 |
 |---|---|
 | 특정 E번호의 run ID, 영상, 원본 출처, 직접 부모 | [E00–E36 전체 자료](EPISODES.md#e00e36-전체-자료) · [각 시도 요약·manifest](collection/attempts/) |
+| Pilot과 Atlas의 그룹·레인·시도별 기록 | [G1–G5와 출발 계보](archive/atlas-collection-history.ko.md#시연-그룹과-출발-계보) · [그룹별 관제실](active/atlas-mobile.ko.md#그룹별-시연-찾기) |
 | 같은 상태에서 갈라진 분기와 재사용한 전이 | [출발점·방법 색인](collection/catalog/README.ko.md) · [기계 판독용 catalog](collection/catalog/catalog.v1.json) · [조회 명령](collection/catalog/TOOL_GUIDE.ko.md) |
 | 당시 프레임과 파지·깊이·관측 해석 | [성공·실패 검수 일지](collection/reviews/) · [중간 시점 증거](collection/milestones/) · [선별 영상](gallery/) · [표시 기준](gallery/ROBOT_LAYOUT.ko.md) |
 | 사람이 무엇을 보고 어떤 피드백을 줬는지 | [HOLD별 공개 카메라와 관측 ID](collection/user-reviews/) · [사용자 피드백 원본](collection/feedback/) · [47개 조작의 명령과 실측 JSON](collection/reviews/20261116-user-guided-movement-ledger.json) |
 | 당시 HDF5·비공개 자산과 검증 결과 | [정상 마감·QC·원본 백업 상태](project/STATUS.md) · [고정 백업 영수증](#고정-백업) · [재생·복원 절차](OPERATIONS.md) |
+| Atlas 원본 HDF5·종료 슬롯·감독 증거 | [원본 규격과 운영 구성](archive/atlas-collection-history.ko.md#수집-시스템과-입출력) · [열람 권한과 운영 이력](archive/atlas-collection-history.ko.md#운영-이력과-열람-범위) |
 | 운영 중 취소·실패한 시도, 자원·시간·호출 비용 | [날짜별 세션](project/sessions/) · [수집 일지](collection/sessions/) · [수정·정정](collection/corrections/) · [성능 측정](project/performance/) |
 
 이 시기 카탈로그에는 실행 47건, 출발점 22개, 방법 29종, 시도 49건(계획 포함)이 있습니다. prefix 재생, 새 행동, 정착, 종료 전이는 각각 출처가 다릅니다. 카탈로그에서 source group과 직접 부모를 먼저 확인하면 같은 행동을 중복 집계하는 일을 피할 수 있습니다. 정상 QC, 공식 평가 득점, 시각 검수, 학습 승인도 각각의 기록에서 확인합니다.
@@ -68,6 +80,10 @@ M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](
 
 | 복원 대상 | 검증 receipt |
 |---|---|
+| `20261207` Atlas 종료 원장과 원본 | [최종 검증 및 로컬과 원격 범위](archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연) |
+| `20261205` Atlas 295·304 종료점 | [고정 복원 및 인계](active/atlas-recovery-20261205.md) |
+| `20261204` Atlas 263·266 마감과 두 재현 계획 | [고정 복원 및 인계](active/atlas-recovery-20261204.md) |
+| `20261203` Atlas 179·182의 보존 자세 | [고정 복원 및 인계](active/20261203-atlas-review.ko.md) |
 | `20261116` R0 분기135전이·출발slot | [JSON](collection/reviews/20261116-right-hand-hold10-backup-verification.json) |
 | `20261116` 사용자 교정 M1 120전이 | [JSON](collection/reviews/20261116-m1-checkpoint-backup-verification.json) |
 | `20261116` 출발 준비934전이·복원1전이 | [JSON](collection/reviews/20261116-checkpoint-backup-verification.json) |

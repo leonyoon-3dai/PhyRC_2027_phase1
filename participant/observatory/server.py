@@ -64,12 +64,14 @@ def control_context(state):
                 lanes=lanes, conversation=CONVERSATION.current())
 
 
+def restore_hold_active():
+    hold = read_context(OUT / 'atlas/defer-launch', {})
+    return hold.get('reason') == 'clean_restore_waiting_for_owner'
+
+
 async def sample(app):
     metrics = OUT / "atlas-performance"
-    metrics.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(metrics / "samples.sqlite3")
-    db.execute("CREATE TABLE IF NOT EXISTS samples (utc INTEGER PRIMARY KEY, gpu INTEGER, vram_mib INTEGER, lanes TEXT)")
-    db.execute("CREATE TABLE IF NOT EXISTS host_samples (utc INTEGER PRIMARY KEY, host TEXT NOT NULL)")
+    db = None
     last_save = 0
     previous_cpu = None
     while True:
@@ -108,7 +110,12 @@ async def sample(app):
             pass
         host, previous_cpu = await asyncio.to_thread(host_snapshot, ROOT, previous_cpu)
         DATA.update(sampled_at=now, gpu=gpu, host=host, lanes=lanes)
-        if now - last_save >= 30:
+        if now - last_save >= 30 and not restore_hold_active():
+            if db is None:
+                metrics.mkdir(parents=True, exist_ok=True)
+                db = sqlite3.connect(metrics / "samples.sqlite3")
+                db.execute("CREATE TABLE IF NOT EXISTS samples (utc INTEGER PRIMARY KEY, gpu INTEGER, vram_mib INTEGER, lanes TEXT)")
+                db.execute("CREATE TABLE IF NOT EXISTS host_samples (utc INTEGER PRIMARY KEY, host TEXT NOT NULL)")
             with db:
                 db.execute("INSERT OR REPLACE INTO samples VALUES (?,?,?,?)",
                            (int(now), gpu and gpu["utilization"], gpu and gpu["used_mib"], json.dumps(lanes)))
@@ -198,6 +205,8 @@ async def save_observation(request):
         raise web.HTTPNotFound()
     if request.headers.get("X-PhyRC-Request-Kind") != "visual-feedback":
         raise web.HTTPForbidden()
+    if restore_hold_active():
+        raise web.HTTPServiceUnavailable(headers={'Retry-After': '15'})
     if request.content_type != "application/json":
         raise web.HTTPUnsupportedMediaType()
     try:

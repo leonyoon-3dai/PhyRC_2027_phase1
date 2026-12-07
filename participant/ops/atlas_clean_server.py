@@ -26,6 +26,7 @@ META = OUT / 'atlas-clean-server'
 STATE = META / 'state.json'
 MANIFEST = META / 'snapshot.json'
 CAPTURE_HASHES = META / 'capture-hashes.json'
+DECEMBER_5_REVISION = '4cc11d71f9b7f620b69dab765408ac619ede08c5'
 HOLD = ATLAS / 'defer-launch'
 PYTHON = ROOT / '.venv/bin/python'
 HF = ROOT / '.venv/bin/hf'
@@ -216,6 +217,71 @@ def verified_repeat_hold(ledger, files):
         requests[side] = request
     return dict(reason=dressing_atlas.FEEDBACK_HOLD_REASON, independent_lanes=True,
                 approved_run_ids=approved, lane_requests=requests)
+
+
+def verify_december_5_resume(state):
+    evidence = state.get('evidence', {})
+    if (state.get('revision') != DECEMBER_5_REVISION or evidence.get('hf_revision') != DECEMBER_5_REVISION
+            or evidence.get('git_commit') != git_head() or evidence.get('window') != 'drained'
+            or (OUT / 'atlas-backup/revision').read_text().strip() != DECEMBER_5_REVISION
+            or checksum(MANIFEST) != state.get('manifest_sha256')
+            or checksum(CAPTURE_HASHES) != state.get('capture_index_sha256')):
+        raise ValueError('Complete the verified December 5 restoration before continuing its motion.')
+
+    files = read(MANIFEST)['files']
+    required = ['output/atlas/campaign.json', 'output/atlas/next-session.json', 'output/atlas/skills.json']
+    handoff = read(ATLAS / 'next-session.json')
+    for lane in handoff['handoffs']:
+        run, step = lane['finished_run'], lane['final_step']
+        folder = f'output/atlas-continuations/{run}'
+        slot = Path('output') / lane['terminal_slot']
+        required.extend((f'{folder}/report.json', f'{folder}/terminal-slot.json',
+                         f'{folder}/frames/{step:06d}.jpg', slot.as_posix(),
+                         (slot.parent / 'receipt.json').as_posix()))
+        if lane['lane'] == 'right':
+            required.extend(f'{folder}/rollout/{name}' for name in ('validation.json', 'audit.hdf5', 'policy.hdf5'))
+    for name in required:
+        path = ROOT / name
+        if path.resolve() != path or checksum(path) != files.get(name, {}).get('sha256'):
+            raise ValueError(f'December 5 continuation evidence differs from the verified snapshot: {name}')
+
+
+@reuse_evidence_hashes()
+def december_5_lift_hold():
+    from participant.ops import atlas_branch_campaign as branches, atlas_post_close_translation, dressing_atlas
+    from participant.ops.atlas_visual_feedback import record
+
+    ledger = read(ATLAS / 'campaign.json')
+    lanes = {row['lane']: row for row in ledger['lanes']}
+    if (not ledger.get('independent_lanes') or ledger['collection_window']['status'] != 'drained'
+            or set(lanes) != {'left', 'right'}
+            or (lanes['left']['run_id'], lanes['left']['status']) != ('atlas-demo0295-a01', 'waiting_peer')):
+        raise ValueError('The December 5 lanes must still be at their drained handoff.')
+    left = read(OUT / 'atlas-continuations/atlas-demo0295-a01/report.json')
+    if (left.get('activity'), left.get('closure_reason'), left.get('acknowledged_steps')) != (
+            'closed', 'r0_lower_only_lift_limit', 52):
+        raise ValueError('The recorded simulator lift limit for the left lane could not be confirmed.')
+
+    target = branches.DEC05_RIGHT_RESUME_RUN
+    profile = branches.POST_CLOSE_TRANSLATION_SOURCES[target]
+    lane = lanes['right']
+    if (lane['run_id'] != profile['donor'] or lane['status'] != 'waiting_peer'
+            or branches.used_run_id(ledger, OUT, target)):
+        raise ValueError('The right continuation must start once from its sealed terminal.')
+    guidance = branches.DEC05_RIGHT_RESUME_GUIDANCE
+    approval = record(OUT, profile['donor'], profile['step'], 'suffix', guidance,
+                      expected_frame_sha256=profile['frame_sha256'])
+    if approval['id'] != profile['operator_note_id']:
+        raise ValueError('The right-lane approval does not match its terminal frame and motion.')
+    source = atlas_post_close_translation.freeze(target)
+    request = dict(after_run=lane['run_id'], run_id=target, source=source.relative_to(OUT).as_posix(),
+                   method=lane['continuation_method'], r0_crown_lead=True, r0_crown_continue=True,
+                   r0_approach_and_lower=True, r0_autonomous_review=True, guidance=guidance)
+    check = dict(ledger, operator_branch_sources=list(ledger.get('operator_branch_sources', ())))
+    if dressing_atlas.stage_independent_lane(check, lane, request) is lane:
+        raise ValueError('The approved right-lane lift continuation could not be staged.')
+    return dict(reason=dressing_atlas.FEEDBACK_HOLD_REASON, independent_lanes=True,
+                approved_run_ids=[target], lane_requests={'right': request})
 
 
 def verify_continuation(row,files):
@@ -483,7 +549,7 @@ def release_launch(state):
     save(STATE, state)
 
 
-def resume(state):
+def resume(state, *, continue_december_5_motions=False):
     if state.get('phase') == 'running':
         print('The campaign was already handed to systemd. Inspect the supervisor status for this checkout.')
         return
@@ -494,7 +560,10 @@ def resume(state):
         raise SystemExit('Finish restore and verification first.')
     guard(state)
     if state['phase'] != 'starting':
-        verify(state)
+        if continue_december_5_motions:
+            verify_december_5_resume(state)
+        else:
+            verify(state)
         if have_service():
             raise SystemExit('A collector supervisor already runs on this host.')
         from scripts import atlas_backup as backup
@@ -506,8 +575,12 @@ def resume(state):
             run([MODEL_CLI,'login','--device-auth'])
         if not (Path.home()/'.codex/auth.json').is_file():
             raise SystemExit('The systemd collector needs Codex device login for the current Unix account.')
+        if continue_december_5_motions:
+            state['resume_launch_hold'] = december_5_lift_hold()
         state['phase']='starting'
         save(STATE,state)
+    elif continue_december_5_motions and not state.get('resume_launch_hold'):
+        raise SystemExit('The pending startup did not stage the December 5 continuation.')
     from participant.ops.atlas_groups import PAIRED_PROTOCOL
     campaign = read(ATLAS/'campaign.json')
     paired = campaign.get('group_protocol') == PAIRED_PROTOCOL
@@ -551,7 +624,8 @@ def resume(state):
     if not paired:
         run([ROOT/'participant/ops/start_atlas_restore_practice.sh'])
     guard(state)
-    state['resume_launch_hold'] = verified_repeat_hold(campaign, read(MANIFEST)['files'])
+    if 'resume_launch_hold' not in state:
+        state['resume_launch_hold'] = verified_repeat_hold(campaign, read(MANIFEST)['files'])
     state['phase']='releasing'
     save(STATE,state)
     release_launch(state)
@@ -564,12 +638,16 @@ def main():
     parser.add_argument('--revision',help='Immutable private dataset SHA (latest on first restore by default)')
     parser.add_argument('--backup-branch', help='Branch this restored host will publish to on resume')
     parser.add_argument('--data-only',action='store_true',help='Defer Docker/Isaac build and smoke test until resume')
+    parser.add_argument('--continue-december-5-motions', action='store_true',
+                        help='Apply the approved December 5 lift continuation after restoration')
     parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args()
     if args.revision and not re.fullmatch(r'[0-9a-f]{40}',args.revision):
         parser.error('--revision requires a full immutable 40-character Hub commit SHA')
     if args.backup_branch and (args.command not in ('restore', 'plan') or not BACKUP_BRANCH.fullmatch(args.backup_branch)):
         parser.error('--backup-branch applies to restore or plan and must be main or atlas-final-YYYYMMDD')
+    if args.continue_december_5_motions and args.command != 'resume':
+        parser.error('--continue-december-5-motions applies to resume only')
     if args.command=='login':
         with lock():
             if HF.is_file():
@@ -614,7 +692,7 @@ def main():
             guard(state)
             print(json.dumps(verify(state,full=True),ensure_ascii=False))
         elif args.command=='resume':
-            resume(state)
+            resume(state, continue_december_5_motions=args.continue_december_5_motions)
         else:
             run([ROOT/'participant/observatory/start.sh'])
             run([ROOT/'participant/ops/start_atlas_gallery.sh'])

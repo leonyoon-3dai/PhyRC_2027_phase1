@@ -12,6 +12,7 @@ from participant.ops.atlas_r1_front_orbit import _fixed_targets
 from participant.ops.atlas_r1_hem_regrasp import _rotate, _world_pad
 from participant.ops.atlas_r1_left_arm_view import STEP_SECONDS
 from participant.ops.atlas_r1_lower_then_yaw import FORWARD_SPEED, LIFT_UPPER_LIMIT_M, _r1_heading, _r1_joint_values
+from participant.ops.atlas_shared_forward_held import _clearance as _dual_clearance
 
 
 PHASE = 'r0_back_lift_held'
@@ -19,6 +20,7 @@ LOWER_PHASE = 'r0_backward_lower'
 LOWER_ONLY_PHASE = 'r0_lower_only'
 SLOW_FORWARD_PHASE = 'r0_slow_forward'
 LOCAL_BACKWARD_PHASE = 'r0_local_backward'
+BACK_R1_RAISE_PHASE = 'r0_back_r1_raise'
 STEPS = 2
 CADENCE = 40
 LIFT_PERIOD_TRANSITIONS = 2 * (STEPS + gates.SETTLE)
@@ -28,6 +30,7 @@ LIFT_LIMIT_M = 1.2  # Upper limit of the lift_joint in the Stretch4 simulator as
 LOCAL_BACK_SPEED = .09
 LOCAL_SLOW_FORWARD_SPEED = LOCAL_BACK_SPEED / 2.
 LOWER_PER_PULSE_M = .0005
+HELD_CONTACT_TOLERANCE_M = .001
 
 
 def start(obs, *, base_local=False):
@@ -119,6 +122,55 @@ def local_base_candidate(tracking, scales, *, backward):
         **{f'{direction}_world_xy': axis, f'nominal_{direction}_mm': round(nominal_mm, 3)})
 
 
+def _back_raise_clearance(geometry, obs, minimums, movement=(0., 0.), rise=0.):
+    clearance = None
+    for fraction in (0., .35, .7, 1.05, 1.4) if rise or any(movement) else (0.,):
+        bases = np.asarray(obs['base_pose_world'], dtype=float).reshape(2, 7).copy()
+        grasp = np.asarray(obs['grasp_pose_base'], dtype=float).reshape(2, 7).copy()
+        tips = np.asarray(obs['fingertip_position_base'], dtype=float).reshape(2, 2, 3).copy()
+        bases[0, :2] += fraction * np.asarray(movement)
+        grasp[1, 2] += fraction * rise
+        tips[1, :, 2] += fraction * rise
+        scene = dict(obs, base_pose_world=bases, grasp_pose_base=grasp, fingertip_position_base=tips)
+        margins, below = _dual_clearance(geometry, scene)
+        for robot, values in margins.items():
+            for key, distance in values.items():
+                if not np.isfinite(distance) or key in below[robot] and distance < minimums[robot].get(key, np.inf):
+                    raise ValueError('The joint movement would exceed a chassis or saved cloth-contact clearance')
+        if clearance is None:
+            clearance = margins
+        else:
+            for robot, values in margins.items():
+                clearance[robot] = {key: min(value, clearance[robot][key]) for key, value in values.items()}
+    return clearance
+
+
+def back_raise_candidate(geometry, obs, tracking, scales):
+    """Command just R0 reverse and R1 lift, with both changes in the same pulse."""
+    linear_rate, lift_rate = scales['BASE_LINEAR_RATE'], scales['LIFT_RATE']
+    target = float(_fixed_targets(obs)[1, 0])
+    orientation = np.asarray(obs['base_pose_world'], dtype=float).reshape(2, 7)[0, 3:]
+    if (not 0. < linear_rate <= 1. or not 0. < lift_rate <= 2. or not np.isfinite(target)
+            or not np.isclose(np.linalg.norm(orientation), 1., atol=.01)):
+        raise ValueError('Native R0 reverse or R1 lift inputs are invalid')
+    rise = min(LOWER_PER_PULSE_M, LIFT_UPPER_LIMIT_M - target)
+    if rise <= 1.e-6:
+        raise ValueError('R1 is at its lift limit')
+    dt = STEP_SECONDS * STEPS
+    reverse = -_rotate(orientation, np.array([1., 0., 0.]))[:2]
+    if reverse @ np.asarray(tracking['backward_world_xy']) < .95:
+        raise ValueError('The R0 chassis heading no longer matches the original straight reverse direction')
+    action = np.zeros((2, 9), dtype=np.float32)
+    action[0, 0] = -LOCAL_SLOW_FORWARD_SPEED
+    action[1, 3] = rise / (dt * lift_rate)
+    movement = dt * linear_rate * LOCAL_SLOW_FORWARD_SPEED * reverse
+    margins = _back_raise_clearance(geometry, obs, tracking['contact_minimums'], movement, rise)
+    plan = dict(purpose=BACK_R1_RAISE_PHASE, workers=[0, 1], steps=STEPS, expected_grips=[True, True],
+                backward_world_xy=tracking['backward_world_xy'], nominal_backward_mm=round(1000. * np.linalg.norm(movement), 3),
+                nominal_r1_raise_mm=1000. * rise, predicted_clearance=margins)
+    return validate_action(action, STEPS), plan
+
+
 def slow_forward_candidate(tracking, scales):
     return local_base_candidate(tracking, scales, backward=False)
 
@@ -169,6 +221,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     r1_raise = lower_only and source.get('source_r0_lower_r1_raise') is True
     slow_forward = source.get('source_r0_slow_forward') is True
     local_backward = source.get('source_r0_local_backward') is True
+    back_r1_raise = source.get('source_r0_back_r1_raise') is True
+    if back_r1_raise and not (local_backward and keep_both and not (slow_forward or backward_lower or lower_only or withdraw_only)):
+        raise ValueError('R0 reverse with R1 lift requires its distinct motion and both original grasps')
     repeat_steps = source.get('source_r0_lower_repeat_transitions')
     repeat_actions = source.get('source_r0_lower_repeat_actions')
     cadence = STEPS + gates.SETTLE
@@ -185,16 +240,27 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                 raise ValueError('Archived R0 lift repeat contains another motion')
     local_translation = slow_forward or local_backward
     lowering = backward_lower or lower_only
-    if local_translation:
+    if back_r1_raise:
+        phase = BACK_R1_RAISE_PHASE
+    elif local_translation:
         phase = LOCAL_BACKWARD_PHASE if local_backward else SLOW_FORWARD_PHASE
     elif lowering:
         phase = LOWER_ONLY_PHASE if lower_only else LOWER_PHASE
     else:
         phase = PHASE
     fixed_r0 = slice(None) if withdraw_only or local_translation else slice(1, None)
-    fixed_r1 = slice(1, None) if r1_raise else slice(None)
+    fixed_r1 = slice(1, None) if r1_raise or back_r1_raise else slice(None)
     tracking = start(obs, base_local=lowering or local_translation)
     targets = np.asarray(tracking['fixed_targets'])
+    geometry = source['source_r0_rear_geometry']
+    if back_r1_raise:
+        initial_clearance, below = _dual_clearance(geometry, obs)
+        # Only the existing held cloth can start inside the open-gripper floors.
+        tracking['contact_minimums'] = {
+            robot: {key: initial_clearance[robot][key] - HELD_CONTACT_TOLERANCE_M
+                    for key in keys if not key.startswith('base_')}
+            for robot, keys in below.items()
+        }
     if r1_forward:
         r1_axis = _r1_heading(obs)
         r1_start = np.asarray(tracking['initial_pose']['base_pose_world'])[1, :2]
@@ -202,7 +268,7 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     tracking_key, motion_key, counts_key = f'{phase}_tracking', f'last_{phase}_motion', f'{phase}_native_latch_counts'
     retained_key = f'{phase}_both_grips_retained' if keep_both else f'{phase}_r0_retained_r1_released'
     report.update(working_phase=phase, working_robot=0, next_review_step=CADENCE,
-                  r0_rear_geometry=source['source_r0_rear_geometry'],
+                  r0_rear_geometry=geometry,
                   autonomous_active_transitions=0, autonomous_neutral_transitions=0)
     report.update({f'source_{phase}': True, tracking_key: tracking, counts_key: counts, retained_key: retained})
     if r1_forward:
@@ -212,6 +278,9 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         initial_r1_lift = float(_r1_joint_values(obs)[0])
         report.update(working_phase='r0_lower_r1_raise', working_robots=[0, 1],
                       r0_lower_only_r1_raise_mm=0.)
+    if back_r1_raise:
+        initial_r1_lift = float(_r1_joint_values(obs)[0])
+        report.update(working_robots=[0, 1], r0_back_r1_raise_r1_raise_mm=0.)
     if repeat_steps is not None:
         report.update(repeat_of=source['source_r0_lower_repeat_of'], repeat_target_step=repeat_steps)
     if withdraw_only:
@@ -237,6 +306,15 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         publish()
         return status
 
+    def confirm_attachments():
+        atlas_branch.check_native_attachments(folder, sim, obs, source['source_group'], slot_path, counts)
+        report[f'{phase}_native_latch_observation_step'] = sim.observation_step
+
+    if back_r1_raise:
+        try:
+            confirm_attachments()
+        except (KeyError, OSError, RuntimeError, ValueError) as exc:
+            return finish('native_grip_unconfirmed', str(exc))
     while True:
         practice.check_window()
         step = sim.observation_step
@@ -260,11 +338,16 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                         'R0의 팔 길이·손목 또는 R1의 관절 목표가 바뀌었습니다.')
             return finish('native_fixed_target_changed', evidence)
 
-        if (lower_only or keep_both) and tracking['lift_at_limit']:
+        if (lower_only or keep_both) and tracking.get('lift_at_limit'):
             return finish('lift_limit', 'R0 리프트의 하한에 도달해 정착 자세에서 하강을 마쳤습니다.', status='completed')
-        if r1_raise and LIFT_UPPER_LIMIT_M - current[1, 0] <= 1.e-6:
+        if (r1_raise or back_r1_raise) and LIFT_UPPER_LIMIT_M - current[1, 0] <= 1.e-6:
             return finish('lift_limit', 'R1 리프트의 상한에 도달했습니다.', status='completed')
-        if local_translation or lowering:
+        if back_r1_raise:
+            try:
+                action, plan = back_raise_candidate(geometry, obs, tracking, scales)
+            except ValueError as error:
+                return finish('native_command_unavailable', str(error))
+        elif local_translation or lowering:
             try:
                 action, plan = (local_base_candidate(tracking, scales, backward=local_backward) if local_translation else
                                 lower_candidate(obs, tracking, scales, backward=backward_lower and not r1_forward,
@@ -283,7 +366,8 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         report.update(activity='executing_action', decision_count=len(actions))
         publish()
         before = obs
-        obs, active = dispatch(sim, action, STEPS, report, item, settling=False)
+        moved, active = dispatch(sim, action, STEPS, report, item, settling=False)
+        obs = moved
         if not active:
             evidence = ('시뮬레이터가 R0 전진 전이를 끝까지 승인하지 않았습니다.' if slow_forward else
                         '시뮬레이터가 R0 후진 전이를 끝까지 승인하지 않았습니다.' if local_backward else
@@ -319,11 +403,39 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             r1_position = np.asarray(obs['base_pose_world']).reshape(2, 7)[1, :2]
             motion['r1_forward_mm'] = round(1000. * float((r1_position - r1_start) @ r1_axis), 3)
             report[f'{phase}_r1_forward_mm'] = motion['r1_forward_mm']
-        if r1_raise:
+        if r1_raise or back_r1_raise:
             motion['r1_raise_mm'] = round(1000. * (float(_r1_joint_values(obs)[0]) - initial_r1_lift), 3)
             report[f'{phase}_r1_raise_mm'] = motion['r1_raise_mm']
         item['measured_motion'] = report[motion_key] = motion
         step = sim.observation_step
+        if back_r1_raise:
+            actual_rise_mm = 1000. * float(_fixed_targets(obs)[1, 0] - current[1, 0])
+            pulse_rise_mm = 1000. * float(_r1_joint_values(obs)[0] - _r1_joint_values(before)[0])
+            motion['r1_lift_target_change_mm'] = round(actual_rise_mm, 3)
+            motion['r1_pulse_raise_mm'] = round(pulse_rise_mm, 3)
+            if any(atlas_skills.closed_grips(scene) != expected_grips for scene in (moved, obs)):
+                return finish('native_grip_changed', '두 그리퍼의 기존 파지 명령 중 하나가 바뀌었습니다.')
+            if any(not np.allclose(_fixed_targets(scene)[robot, fixed], targets[robot, fixed], rtol=0., atol=1.e-5)
+                   for scene in (moved, obs) for robot, fixed in ((0, fixed_r0), (1, fixed_r1))):
+                return finish('native_fixed_target_changed', '고정하기로 한 팔 또는 집게 목표가 바뀌었습니다.')
+            if (abs(motion['r0_cross_track_mm']) > 10. or motion['r1_chassis_drift_mm'] > 10.
+                    or max(motion['chassis_rotation_deg']) > 2.):
+                return finish('native_chassis_drift', 'R0 직선 후진 경로 또는 R1 고정 자세에서 벗어났습니다.')
+            try:
+                _back_raise_clearance(geometry, moved, tracking['contact_minimums'])
+                motion['measured_clearance'] = _back_raise_clearance(geometry, obs, tracking['contact_minimums'])
+            except ValueError as exc:
+                return finish('native_clearance_changed', str(exc))
+            if motion['r0_pulse_backward_mm'] <= 0. or actual_rise_mm <= 0. or pulse_rise_mm <= 0.:
+                return finish('native_direction_unconfirmed', 'R0 후진과 R1 상승이 함께 진행됐는지 확인되지 않았습니다.')
+            if step == cadence:
+                try:
+                    confirm_attachments()
+                except (KeyError, OSError, RuntimeError, ValueError) as exc:
+                    return finish('native_grip_unconfirmed', str(exc))
+            if actual_rise_mm + .002 < plan['nominal_r1_raise_mm']:
+                return finish('lift_limit', 'R1 리프트가 승인한 상승량에 못 미쳐 두 동작을 정착 자세에서 종료했습니다.',
+                              status='completed')
         if step == report['next_review_step']:
             report['activity'] = 'saving_review_slot'
             publish()

@@ -37,10 +37,16 @@ class BranchRoundTest(unittest.TestCase):
                               source_r1_raise_with_grips=profile.get('r1_raise_with_grips'),
                               source_r1_forward_with_grips=profile.get('r1_forward_with_grips'),
                               allow_restore_translation_drift=profile.get('allow_restore_translation_drift'),
+                              source_r0_clockwise_rear_held=profile.get('r0_clockwise_rear_held'),
+                              source_r0_counterclockwise_rear_held=profile.get('r0_counterclockwise_rear_held'),
+                              source_open_gripper_head_views=profile.get('open_gripper_head_views'),
+                              source_open_dual_reverse=profile.get('open_dual_reverse'),
+                              source_r0_rear_geometry=profile.get('r0_rear_geometry'),
                               source_r0_keep_both_grips=profile.get('r0_keep_both_grips'),
                               source_r0_lower_r1_forward=profile.get('r0_lower_r1_forward'),
                               source_r0_lower_r1_raise=profile.get('r0_lower_r1_raise'),
                               source_r0_back_r1_forward=profile.get('r0_back_r1_forward'),
+                              source_r0_back_r1_raise=profile.get('r0_back_r1_raise'),
                               source_opposed_without_review_holds=profile.get('opposed_without_review_holds'),
                               source_r0_backward_lower_without_review_holds=profile.get('r0_backward_lower_without_review_holds'),
                               source_r0_backward_lower=profile.get("r0_backward_lower"),
@@ -53,6 +59,14 @@ class BranchRoundTest(unittest.TestCase):
                               post_action_review_pending=False, slot_sha256=profile['slot_sha256'],
                               source_operator_visual_selection=profile['operator_note_id'])
                 self.assertEqual(branch.guided_start_source(run, profile['lane'], profile['path'], source), profile)
+                if profile.get('r0_counterclockwise_rear_held'):
+                    with self.assertRaises(ValueError):
+                        branch.guided_start_source(run, profile['lane'], profile['path'],
+                                                   dict(source, source_r0_counterclockwise_rear_held=False))
+                if profile.get('open_gripper_head_views') or profile.get('open_dual_reverse'):
+                    with self.assertRaises(ValueError):
+                        branch.guided_start_source(run, profile['lane'], profile['path'],
+                                                   dict(source, source_r0_rear_geometry=None))
                 source['source_post_close_translation_steps'] ^= 40
                 with self.assertRaises(ValueError):
                     branch.guided_start_source(run, profile['lane'], profile['path'], source)

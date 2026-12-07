@@ -41,6 +41,10 @@
 
 ## Dressing Atlas collection
 
+Episode Studio collects independent human-operated episodes using the official Checkpoint 3 friction profile of 0.5. GPT‑6.2 Sol Ultra translates operator commands, and the operator reviews the camera views. [Episode Studio runbook (한국어)](docs/active/episode-studio.ko.md)
+
+The archive indexes daily trials, group and checkpoint lineage, observation and action formats, and control-room and raw-data access. It includes the December 7 restoration trials and the backup coverage verified at that time. [Collection history and operations (한국어)](docs/archive/atlas-collection-history.ko.md) · [Daily archive](docs/ARCHIVE.md#chronology)
+
 **December 3, 2026.** Collection closed with Atlas 179 and 182. The operator selected both transition-40 saved poses for reference. The left capture ended at transition 64 and the right capture ended at transition 40, with both passing capture QC. Manipulation and independent camera review used GPT‑6.2 Sol Ultra. The operator will supply the next demonstration plan after server restoration. [December 3 closeout and server handoff (한국어)](docs/active/20261203-atlas-review.ko.md)
 
 **December 2, 2026.** G4 covers Atlas 71–78 and G5 covers Atlas 79–108 in this review. Atlas 107 and 108 closed with 240 and 212 new transitions respectively, both with full capture QC. GPT‑6.2 Sol Ultra handled manipulation and independent camera review. R0 retained the yellow fold in both runs, and R1 stayed open. The next starting point and approach await operator approval. [December 2 closeout and December 3 handoff (한국어)](docs/active/20261202-atlas-review.ko.md)

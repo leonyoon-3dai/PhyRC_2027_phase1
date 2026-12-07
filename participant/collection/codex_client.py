@@ -1112,6 +1112,11 @@ def main():
         from participant.collection.codex_app_actor import AppActor as Actor
     else:
         from participant.collection.codex_actor import Actor
+    if args.atlas_goal or args.nearest_table or replay is not None:
+        from participant.collection.physics_profile import CHECKPOINT_2, friction_environment
+
+        for name, value in friction_environment(CHECKPOINT_2).items():
+            os.environ.setdefault(name, value)
     source = 'integration_test' if args.mode == 'wiring' else 'gpt'
     command = ['./run.sh', 'python', '-X', 'faulthandler', '/scripts/collect_operator.py', '--output',
                '/output/collections/' + args.run_id, '--source', source,

@@ -1,4 +1,4 @@
-"""Carry R0's held cloth clockwise around the wearer under operator control."""
+"""Carry R0's held cloth around the wearer under operator control."""
 
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from participant.ops.atlas_r1_release_retract_face import _angle, _bases, _targe
 
 
 PHASE = 'r0_clockwise_rear_held'
+COUNTERCLOCKWISE_PHASE = 'r0_counterclockwise_rear_held'
 STEPS = 2
 RELEASE_SETTLE = 10
 CADENCE = 40
@@ -20,6 +21,10 @@ SPEED = .12
 MIN_BACKWARD_FRACTION = .15
 REAR_TOLERANCE_DEG = 3.
 LATCH_NAMES = ('r0_grab_idx', 'r1_grab_idx')
+HEAD_AIM_TOLERANCE_DEG = 4.
+MAX_HEAD_BEARING_ERROR_DEG = 12.
+HELD_CONTACT_TOLERANCE_M = .001
+HELD_CONTACT_MARGINS = ('grasp_wearer_m', 'fingertip_wearer_m', 'fingertip_r1_m')
 
 
 def _clockwise(first, second):
@@ -37,6 +42,157 @@ def _radial(geometry, obs):
 def _heading(base):
     world_x = view._rotate(base[3:], np.array([1., 0., 0.]))
     return float(np.arctan2(world_x[1], world_x[0]))
+
+
+def _head_bearing_error(geometry, base, displacement=(0., 0.)):
+    """Horizontal bearing of the wearer from the R0 head camera's forward axis."""
+    if not np.isfinite(base).all() or not np.isclose(np.linalg.norm(base[3:]), 1., atol=.01):
+        raise ValueError('The public R0 head direction is unresolved')
+    heading = _heading(base)
+    target = np.asarray(geometry['center_world_xy']) - base[:2] - displacement
+    if not np.isfinite(target).all() or np.linalg.norm(target) < .1:
+        raise ValueError('The public wearer-centered head bearing is unresolved')
+    error = np.arctan2(target[1], target[0]) - heading
+    return float(np.arctan2(np.sin(error), np.cos(error)))
+
+
+def _counterclockwise_start(geometry, obs, *, frozen_floors=None):
+    tracking = start(geometry, obs)
+    radial, _ = _radial(geometry, obs)
+    remaining = float(np.degrees(-_clockwise(radial, np.asarray(tracking['rear_world_xy']))))
+    if remaining < -REAR_TOLERANCE_DEG:
+        raise ValueError('The approved counterclockwise arc would pass the wearer rear and circle back')
+    margins, below = _clearance(geometry, obs)
+    if any(key not in HELD_CONTACT_MARGINS for key in below):
+        raise ValueError('The restored R0 chassis is below a clearance floor')
+    # These tool margins can already be inside the open-gripper floors at a held
+    # cloth contact. Preserve the restored margin instead of allowing further approach.
+    floors = {**view.CLEARANCE_FLOORS, 'base_r1_m': view.CLEARANCE_FLOORS['base_r0_m']}
+    floors.pop('base_r0_m')
+    floors['fingertip_r1_m'] = floors.pop('fingertip_r0_m')
+    for key in HELD_CONTACT_MARGINS:
+        if key in below:
+            floors[key] = margins[key] - HELD_CONTACT_TOLERANCE_M
+    if frozen_floors is not None:
+        if (not isinstance(frozen_floors, dict) or frozen_floors.keys() != floors.keys()
+                or any(type(value) not in (float, int) or not np.isfinite(value) or value <= 0.
+                       for value in frozen_floors.values())):
+            raise ValueError('The saved counterclockwise clearance floors are invalid')
+        floors = {key: max(value, frozen_floors[key]) for key, value in floors.items()}
+    return dict(tracking, start_remaining_rear_deg=remaining, remaining_rear_deg=remaining,
+                counterclockwise_deg=0., counterclockwise_travel_mm=0., clearance_floors=floors)
+
+
+def _held_clearance(geometry, obs, tracking, movement=(0., 0.), yaw=0.):
+    margins, _ = _clearance(geometry, obs, movement, yaw)
+    if any(not np.isfinite(margins[key]) or margins[key] < floor
+           for key, floor in tracking['clearance_floors'].items()):
+        raise view.MotionClearanceError('The R0 orbit would reduce clearance below the restored held-contact limit')
+    return margins
+
+
+def _independent_orbit_sweep(geometry, obs, tracking, movement, yaw):
+    """Check yaw-leading and translation-leading motion within the pulse envelope."""
+    bounds = (0., .35, .7, 1.05, 1.4)
+    minima = None
+    for move_fraction in bounds:
+        for yaw_fraction in bounds:
+            margins = _held_clearance(geometry, obs, tracking, move_fraction * movement, yaw_fraction * yaw)
+            minima = margins if minima is None else {key: min(value, minima[key]) for key, value in margins.items()}
+    return minima
+
+
+def counterclockwise_candidate(geometry, obs, tracking, scales, *, speed_multiplier=1., independent_sweep=False):
+    linear_rate, angular_rate = scales['BASE_LINEAR_RATE'], scales['BASE_ANGULAR_RATE']
+    if not (0. < linear_rate <= 1. and 0. < angular_rate <= 5.):
+        raise ValueError('The native R0 base rates are unavailable')
+    radial, radius = _radial(geometry, obs)
+    tangent = np.array([-radial[1], radial[0]])
+    base = _bases(obs)[0]
+    error = _head_bearing_error(geometry, base)
+    if abs(np.degrees(error)) > MAX_HEAD_BEARING_ERROR_DEG:
+        raise ValueError('The R0 head camera is no longer aimed toward the wearer')
+    dt = view.STEP_SECONDS * STEPS
+    action = np.zeros((2, 9), dtype=np.float32)
+    movement = np.zeros(2)
+    if tracking['remaining_rear_deg'] > REAR_TOLERANCE_DEG:
+        correction = np.clip(5. * (radius - tracking['radius_m']), -.15, .15)
+        direction = tangent - correction * radial
+        axes = np.column_stack([view._rotate(base[3:], axis)[:2] for axis in np.eye(3)[:2]])
+        if not np.isfinite(axes).all() or abs(np.linalg.det(axes)) < .5:
+            raise ValueError('The public R0 orientation does not resolve the orbit')
+        local = np.linalg.solve(axes, direction)
+        action[0, :2] = SPEED * speed_multiplier * local / np.linalg.norm(local)
+        movement = dt * linear_rate * (axes @ action[0, :2])
+        if float(movement @ tangent) <= 0.:
+            raise ValueError('The R0 command does not advance counterclockwise')
+    future_error = _head_bearing_error(geometry, base, movement)
+    gain = 4. * speed_multiplier if independent_sweep else 4.
+    yaw_rate = float(np.clip((future_error - error) / dt + gain * error, -.12, .12))
+    action[0, 2] = yaw_rate / angular_rate
+    margins = (_independent_orbit_sweep(geometry, obs, tracking, movement, dt * yaw_rate) if independent_sweep else
+               _held_clearance(geometry, obs, tracking, 1.4 * movement, 1.4 * dt * yaw_rate))
+    plan = dict(purpose=COUNTERCLOCKWISE_PHASE, motion_stage='orbit' if movement.any() else 'aim',
+                expected_grips=[True, True], tangent_world_xy=tangent.tolist(),
+                motion_world_xy=movement.round(7).tolist(),
+                r0_nominal_yaw_deg=round(float(np.degrees(dt * yaw_rate)), 4),
+                r0_head_bearing_error_deg=round(float(np.degrees(error)), 4),
+                aim_reference='public_wearer_center_horizontal_projection', predicted_clearance=margins)
+    if independent_sweep:
+        plan.update(orbit_speed_multiplier=speed_multiplier, clearance_sweep='independent_translation_and_yaw')
+    return validate_action(action, STEPS), plan
+
+
+def reduced_counterclockwise_candidate(geometry, obs, tracking, scales, speed_limit):
+    for fraction in (1., .5, .25, .125):
+        try:
+            return counterclockwise_candidate(geometry, obs, tracking, scales,
+                                              speed_multiplier=fraction * speed_limit, independent_sweep=True)
+        except view.MotionClearanceError:
+            continue
+    raise view.MotionClearanceError('No reduced R0 pulse maintains the frozen orbit clearance')
+
+
+def _counterclockwise_measure(geometry, before, after, tracking):
+    previous, previous_radius = _radial(geometry, before)
+    current, radius = _radial(geometry, after)
+    turn = -_clockwise(previous, current)
+    degrees = float(np.degrees(turn))
+    tracking['counterclockwise_deg'] += degrees
+    tracking['counterclockwise_travel_mm'] += 500 * (previous_radius + radius) * turn
+    tracking['remaining_rear_deg'] = tracking['start_remaining_rear_deg'] - tracking['counterclockwise_deg']
+    poses = _bases(after)
+    initial_r1 = np.asarray(tracking['start_base_poses'])[1]
+    r1_drift = float(np.linalg.norm(poses[1, :3] - initial_r1[:3]))
+    r1_heading_drift = _angle(poses[1, 3:], initial_r1[3:])
+    r1_pad_drift = float(np.linalg.norm(view._world_pad(after, 1) - tracking['r1_world_pad']))
+    heading_error = float(np.degrees(_head_bearing_error(geometry, poses[0])))
+    clearance = _held_clearance(geometry, after, tracking)
+    return dict(verified_direction=degrees > 0., r0_counterclockwise_deg=round(tracking['counterclockwise_deg'], 4),
+                counterclockwise_travel_mm=round(tracking['counterclockwise_travel_mm'], 3),
+                remaining_rear_deg=round(tracking['remaining_rear_deg'], 4),
+                r0_head_bearing_error_deg=round(heading_error, 4),
+                r1_base_drift_mm=round(1000 * r1_drift, 3), r1_heading_drift_deg=round(r1_heading_drift, 4),
+                r1_pad_drift_mm=round(1000 * r1_pad_drift, 3), measured_clearance=clearance)
+
+
+def _check_orbit_attachments(folder, sim, obs, source, original, counts):
+    from participant.collection.checkpoint import verify_checkpoint
+    from participant.collection.replay_checkpoints import held_checkpoint_boundary
+    from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+    step = sim.observation_step
+    key = f'orbit-attachments-{step:06d}'
+    slot = folder / 'rollout/checkpoints' / key / f'slot_{key}.npz'
+    with held_checkpoint_boundary(sim, step, obs, key, 'verify stationary dual-grip orbit boundary'):
+        saved = sim.dispatch('save_checkpoint', {'key': key})['checkpoint']
+        receipt = verify_checkpoint(slot, source_group=source['source_group'])
+        if (receipt != saved or receipt['observation_step'] != step
+                or receipt['run_id'] != 'rollout' or receipt['key'] != key or receipt['hold_id'] != key
+                or receipt['episode_tick'] != step * 12 or receipt['slot_path'] != practice.out_path(slot)
+                or receipt['simulation_time_s'] != float(obs['simulation_time_s'])):
+            raise ValueError('The saved orbit attachment checkpoint differs from the current boundary')
+        verify_r1_holding_attachments(slot, original, counts)
 
 
 def start(geometry, obs):
@@ -174,18 +330,32 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
     with np.load(source_path, allow_pickle=False) as checkpoint:
         original = [checkpoint[name] if name in checkpoint.files else np.empty(0, dtype=np.int64) for name in LATCH_NAMES]
     if atlas_skills.closed_grips(obs) != [True, True] or not all(map(len, original)):
-        raise ValueError('The clockwise R0 source must restore both original cloth holds')
+        raise ValueError('The R0 orbit source must restore both original cloth holds')
+    counterclockwise = source.get(f'source_{COUNTERCLOCKWISE_PHASE}') is True
+    phase = COUNTERCLOCKWISE_PHASE if counterclockwise else PHASE
     release_first = source.get('source_r1_release_before_r0_clockwise_rear') is True
+    if counterclockwise and release_first:
+        raise ValueError('The counterclockwise R0 orbit must retain both original cloth holds')
     speed_key = 'source_r0_clockwise_rear_speed_multiplier'
     speed_multiplier = source.get(speed_key, 1.)
-    tracking = start(geometry, obs)
-    tracking_key, motion_key, counts_key = f'{PHASE}_tracking', f'last_{PHASE}_motion', f'{PHASE}_native_latch_counts'
-    stage_key = f'{PHASE}_stage'
-    report.update(working_phase=PHASE, working_robot=1 if release_first else 0, r0_rear_geometry=geometry, next_review_step=CADENCE,
+    speed_limit = source.get('source_r0_counterclockwise_rear_speed_multiplier')
+    frozen_floors = source.get('source_r0_counterclockwise_rear_clearance_floors')
+    if speed_limit is not None or frozen_floors is not None:
+        if (not counterclockwise or type(speed_limit) not in (float, int)
+                or not 0. < speed_limit < 1. or frozen_floors is None):
+            raise ValueError('A reduced R0 orbit requires the frozen clearance floors and a lower speed limit')
+    tracking = (_counterclockwise_start(geometry, obs, frozen_floors=frozen_floors) if counterclockwise else
+                start(geometry, obs))
+    tracking_key, motion_key, counts_key = f'{phase}_tracking', f'last_{phase}_motion', f'{phase}_native_latch_counts'
+    stage_key = f'{phase}_stage'
+    report.update(working_phase=phase, working_robot=1 if release_first else 0, r0_rear_geometry=geometry, next_review_step=CADENCE,
                   autonomous_active_transitions=0, autonomous_neutral_transitions=0)
-    report.update({f'source_{PHASE}': True, tracking_key: tracking, counts_key: list(map(len, original))})
+    report.update({f'source_{phase}': True, tracking_key: tracking, counts_key: list(map(len, original))})
     if speed_key in source:
         report[speed_key] = speed_multiplier
+    if speed_limit is not None:
+        report['source_r0_counterclockwise_rear_speed_multiplier'] = speed_limit
+        report['source_r0_counterclockwise_rear_clearance_floors'] = frozen_floors
     report[stage_key] = 'release' if release_first else 'orbit'
     if release_first:
         report['source_r1_release_before_r0_clockwise_rear'] = True
@@ -199,14 +369,22 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
 
     def finish(cause, evidence, status='uncertain'):
         r0, r1 = atlas_skills.closed_grips(obs)
-        report.update(closure_reason=f'{PHASE}_{cause}', closure_evidence=evidence,
+        report.update(closure_reason=f'{phase}_{cause}', closure_evidence=evidence,
                       terminal_r0_gripper_closed=r0, terminal_r1_gripper_closed=r1)
         publish()
         return status
 
+    def confirm_attachments():
+        step = sim.observation_step
+        key = f'{phase}_native_latch_observation_step'
+        if report.get(key) != step:
+            _check_orbit_attachments(folder, sim, obs, source, source_path, list(map(len, original)))
+            report[key] = step
+            report[f'{phase}_original_attachments_retained'] = [True, True]
+
     def hold_at_rear(step):
         report[stage_key] = 'rear_hold'
-        report[f'{PHASE}_rear_hold_step'] = step
+        report[f'{phase}_rear_hold_step'] = step
 
         def operator_reply():
             note = report['plan_hold']['operator_feedback'][-1]
@@ -217,6 +395,11 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
         report['operator_plan_feedback'] = reply['cue']
         return finish('operator_feedback', reply['evidence'], status='operator_feedback')
 
+    if counterclockwise:
+        try:
+            confirm_attachments()
+        except (KeyError, OSError, RuntimeError, ValueError) as exc:
+            return finish('native_grip_unconfirmed', str(exc))
     while True:
         practice.check_window()
         step = sim.observation_step
@@ -225,17 +408,30 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             report['operator_plan_feedback'] = notes[-1]
             return finish('operator_feedback', notes[-1]['observation'], status='operator_feedback')
         releasing = report[stage_key] == 'release'
-        if not releasing and tracking['remaining_rear_deg'] <= REAR_TOLERANCE_DEG:
+        if not counterclockwise and not releasing and tracking['remaining_rear_deg'] <= REAR_TOLERANCE_DEG:
             return hold_at_rear(step)
         try:
             if releasing:
                 action, plan = release_candidate(geometry, obs)
+            elif counterclockwise:
+                heading_error = _head_bearing_error(geometry, _bases(obs)[0])
+                if (tracking['remaining_rear_deg'] <= REAR_TOLERANCE_DEG
+                        and abs(np.degrees(heading_error)) <= HEAD_AIM_TOLERANCE_DEG):
+                    try:
+                        confirm_attachments()
+                    except (KeyError, OSError, RuntimeError, ValueError) as exc:
+                        return finish('native_grip_unconfirmed', str(exc))
+                    return hold_at_rear(step)
+                if speed_limit is None:
+                    action, plan = counterclockwise_candidate(geometry, obs, tracking, scales)
+                else:
+                    action, plan = reduced_counterclockwise_candidate(geometry, obs, tracking, scales, speed_limit)
             else:
                 action, plan = candidate(geometry, obs, tracking, scales, r1_released=release_first,
                                          speed_multiplier=speed_multiplier)
         except (ValueError, np.linalg.LinAlgError) as exc:
             return finish('native_command_unavailable', str(exc))
-        item = dict(index=len(actions), start_step=step, phase=PHASE, operator_authorized=True, model=None, effort=None,
+        item = dict(index=len(actions), start_step=step, phase=phase, operator_authorized=True, model=None, effort=None,
                     decision=dict(plan, worker=1 if releasing else 0, steps=STEPS))
         actions.append(item)
         report.update(activity='executing_action', decision_count=len(actions))
@@ -258,6 +454,28 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
             report[f'{PHASE}_release_motion'] = dict(motion, settled_step=step)
             tracking.update(start(geometry, obs))
             report.update(working_robot=0, **{stage_key: 'orbit'})
+        elif counterclockwise:
+            try:
+                motion = _counterclockwise_measure(geometry, before, obs, tracking)
+                _held_clearance(geometry, moved, tracking)
+            except ValueError as exc:
+                return finish('native_clearance_changed', str(exc))
+            item['measured_motion'] = report[motion_key] = motion
+            if any(atlas_skills.closed_grips(scene) != [True, True] for scene in (moved, obs)):
+                return finish('native_grip_changed', '두 그리퍼의 기존 파지 명령 중 하나가 바뀌었습니다.')
+            if any(not np.allclose(_fixed_targets(scene), tracking['initial_targets'], rtol=0., atol=1.e-5)
+                   for scene in (moved, obs)):
+                return finish('native_fixed_target_changed', '고정해야 할 팔 또는 그리퍼 목표가 바뀌었습니다.')
+            if (motion['r1_base_drift_mm'] > 10. or motion['r1_pad_drift_mm'] > 15.
+                    or motion['r1_heading_drift_deg'] > 2.):
+                return finish('native_r1_drift', '정지하기로 한 R1의 자세가 허용 범위를 벗어났습니다.')
+            if plan['motion_stage'] == 'orbit' and not motion['verified_direction']:
+                return finish('native_direction_unconfirmed', 'R0가 반시계 방향으로 움직였는지 확인되지 않았습니다.')
+            if step == STEPS + gates.SETTLE:
+                try:
+                    confirm_attachments()
+                except (KeyError, OSError, RuntimeError, ValueError) as exc:
+                    return finish('native_grip_unconfirmed', str(exc))
         else:
             motion = measure(geometry, before, moved, obs, tracking)
         item['measured_motion'] = report[motion_key] = motion
@@ -273,7 +491,16 @@ def run(folder, source, sim, obs, report, actions, on_update, dispatch):
                            for name in LATCH_NAMES]
             item['native_latch_counts'] = report[counts_key] = list(map(len, latches))
             retained = [bool(np.array_equal(saved, first)) for saved, first in zip(latches, original, strict=True)]
-            item['original_native_attachments_retained'] = report[f'{PHASE}_original_attachments_retained'] = retained
+            item['original_native_attachments_retained'] = report[f'{phase}_original_attachments_retained'] = retained
+            if counterclockwise:
+                from participant.ops.atlas_review_slot_source import verify_r1_holding_attachments
+
+                saved = folder / 'rollout/checkpoints' / key / f'slot_{key}.npz'
+                try:
+                    verify_r1_holding_attachments(saved, source_path, list(map(len, original)))
+                except (KeyError, OSError, ValueError) as exc:
+                    return finish('native_grip_changed', str(exc))
+                report[f'{phase}_native_latch_observation_step'] = step
             if release_first:
                 report[f'{PHASE}_native_latch_observation_step'] = step
                 report[f'{PHASE}_r1_native_detached'] = not len(latches[1])

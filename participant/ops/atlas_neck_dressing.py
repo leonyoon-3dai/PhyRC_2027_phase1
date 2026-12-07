@@ -3395,13 +3395,15 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
     r0_lower_only = source.get('source_r0_lower_only') is True
     r0_slow_forward = source.get('source_r0_slow_forward') is True
     r0_local_backward = source.get('source_r0_local_backward') is True
+    r0_back_r1_raise = source.get('source_r0_back_r1_raise') is True
     rear_r1_motion = any(source.get(key) is True for key in ('source_r0_rear_r1_yaw_held','source_r0_rear_r1_lower_held',
                                                             'source_r0_rear_r1_forward_held'))
     both_closed = any((holding_yaw,front_orbit,backaway,forward_then_yaw,view_left_then_yaw,
                        view_left,view_right,wearer_right,face_wearer,held_extension,held_lift,gripper_axis_forward,
                        release_retract_face and not release_resume_open,clockwise_rear_held,shared_forward,
                        r0_back_r1_forward,r1_release_r0_back,rear_r1_motion,
-                       (r0_backward_lower or r0_lower_only) and source.get('source_r0_keep_both_grips') is True,
+                       (r0_backward_lower or r0_lower_only or r0_back_r1_raise)
+                       and source.get('source_r0_keep_both_grips') is True,
                        r1_forward_operator and (source.get('source_r1_forward_without_review_holds') is True
                                                or source.get('source_r1_raise_with_grips') is True
                                                or source.get('source_r1_forward_with_grips') is True)))
@@ -3425,6 +3427,28 @@ def run_decisions(folder, source, actor, sim, obs, report, actions, *, on_update
         raise ValueError('The R1 view-first sequence requires the approved 96 profile')
     if verified_approach and not (crown_guidance and source.get('target_run') == 'atlas-demo0095-a01'):
         raise ValueError('The matching approach trial requires the approved 95 profile')
+    open_head_views = source.get('source_open_gripper_head_views') is True
+    open_dual_reverse = source.get('source_open_dual_reverse') is True
+    if open_head_views or open_dual_reverse:
+        phase = 'open_dual_reverse' if open_dual_reverse else 'open_gripper_head_views'
+        expected_grips = [False, False] if open_dual_reverse else [True, True]
+        if (not (crown_guidance and crown_continue and crown_lead and autonomous)
+                or open_head_views and open_dual_reverse
+                or (source.get('source_r0_keep_both_grips') is True) != open_head_views
+                or source_check.get('review_kind') != f'{phase}_native_restore'
+                or source_check.get('native_restore_checked') is not True
+                or source_check.get('verdict') != 'native_pose_and_jaws_match'
+                or source_check.get('anchor_robot') != 0
+                or atlas_skills.closed_grips(obs) != expected_grips):
+            raise ValueError('Open-gripper motion requires its approved native restore and jaw configuration')
+        from participant.ops import atlas_open_gripper_head_views
+
+        execute = atlas_open_gripper_head_views.run_dual_reverse if open_dual_reverse else atlas_open_gripper_head_views.run
+        reviewer = practice.make_actor(folder / ('dual-reverse-reviewer' if open_dual_reverse else 'head-views-reviewer'))
+        try:
+            return execute(folder, source, sim, obs, report, actions, on_update, _dispatch, reviewer=reviewer)
+        finally:
+            reviewer.close()
     open_orbit=report.get('open_gripper_orbit') is True
     initial_anchor_only=(open_orbit and source_check.get('anchor_retained') is True
                          and source_check.get('anchor_robot')==0 and not source_check.get('verified_support'))
