@@ -35,8 +35,16 @@
           <div><strong id="operatorFrame">마네킹 기본 정면 · 북쪽</strong><span class="muted">카메라를 보고 보정</span></div>
           <label for="northOffset">북쪽 보정 (°)</label><input id="northOffset" type="number" min="-180" max="180" step="1" value="0" inputmode="decimal" title="시계 방향은 양수">
         </div>
-        <article class="panel robot" data-robot="0"><div class="panel-head"><h2>R0 로봇 상태</h2><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="북쪽이 위인 공통 지도에서 R0의 위치와 베이스 및 손목 방향" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
-        <article class="panel robot" data-robot="1"><div class="panel-head"><h2>R1 로봇 상태</h2><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="북쪽이 위인 공통 지도에서 R1의 위치와 베이스 및 손목 방향" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
+        <article class="panel robot" data-robot="0">
+          <div class="panel-head"><h2>R0 로봇 상태</h2><span data-grip>집게 대기</span></div>
+          <div class="robot-body"><canvas aria-label="북쪽이 위인 공통 지도에서 R0의 위치와 베이스 및 손목 방향" width="220" height="182"></canvas><dl data-telemetry></dl></div>
+          <section class="wrist-panel" aria-label="R0 손목 관절 기준 각도"><h3>손목 관절 기준</h3><div class="wrist-views"></div></section>
+        </article>
+        <article class="panel robot" data-robot="1">
+          <div class="panel-head"><h2>R1 로봇 상태</h2><span data-grip>집게 대기</span></div>
+          <div class="robot-body"><canvas aria-label="북쪽이 위인 공통 지도에서 R1의 위치와 베이스 및 손목 방향" width="220" height="182"></canvas><dl data-telemetry></dl></div>
+          <section class="wrist-panel" aria-label="R1 손목 관절 기준 각도"><h3>손목 관절 기준</h3><div class="wrist-views"></div></section>
+        </article>
       </section>
     </div>
     <aside class="operations" aria-label="실행 조작과 기록">

@@ -8,6 +8,11 @@ const eventLabels = {
   command_queued:'입력 접수', command_started:'처리 시작', command_parsed:'직접 제어 입력',
   command_ack:'적용 결과', command_error:'실행 오류', episode_phase:'에피소드 상태'
 };
+const wristViews = [
+  ['yaw', '요', '위'],
+  ['pitch', '피치', '옆'],
+  ['roll', '롤', '앞']
+];
 const groups = [
   ['몸체 앞뒤', [['forward','전진'], ['reverse','후진']]],
   ['몸체 좌우', [['left','왼쪽'], ['right','오른쪽']]],
@@ -85,6 +90,39 @@ function buildMotionControls() {
 }
 
 const motionControls = buildMotionControls();
+
+function buildWristViews() {
+  return [...document.querySelectorAll('[data-robot]')].map(card =>
+    wristViews.map(([axis, label, view]) => {
+      const figure = document.createElement('figure');
+      figure.className = 'wrist-view';
+      figure.dataset.wrist = axis;
+      const caption = document.createElement('figcaption');
+      const name = document.createElement('span');
+      name.textContent = label + ' · ' + view;
+      const angle = document.createElement('span');
+      angle.className = 'wrist-angle';
+      angle.textContent = '—';
+      caption.append(name, angle);
+      const diagram = document.createElement('div');
+      diagram.className = 'wrist-diagram';
+      diagram.setAttribute('aria-hidden', 'true');
+      const minus = document.createElement('span');
+      const plus = document.createElement('span');
+      minus.className = plus.className = 'wrist-sign';
+      minus.textContent = '−';
+      plus.textContent = '+';
+      const canvas = document.createElement('canvas');
+      canvas.width = 86;
+      canvas.height = 42;
+      diagram.append(minus, canvas, plus);
+      figure.append(caption, diagram);
+      card.querySelector('.wrist-views').append(figure);
+      return {axis, angle, canvas, minus, plus};
+    }));
+}
+
+const wristFigures = buildWristViews();
 
 function displayValue(value, digits = 3) {
   return Number.isFinite(value) ? Number(value.toFixed(digits)).toFixed(digits) : '—';
@@ -287,6 +325,77 @@ function drawRobot(canvas, index, frames) {
   });
 }
 
+function drawWrist(canvas, axis, radians, color) {
+  const ctx = canvas.getContext('2d');
+  const {width, height} = canvas;
+  const x = width / 2;
+  const y = height / 2;
+  const zero = axis === 'yaw' ? -Math.PI / 2 : 0;
+  const line = (x0,y0,x1,y1) => {
+    ctx.beginPath();
+    ctx.moveTo(x0,y0);
+    ctx.lineTo(x1,y1);
+    ctx.stroke();
+  };
+  ctx.clearRect(0,0,width,height);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.strokeStyle = '#9aaaba';
+  ctx.fillStyle = '#aebecd';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2,2]);
+  if (axis === 'yaw') {
+    line(0,0,0,-20);
+    ctx.fillText('0°', 5, -10);
+  } else {
+    line(axis === 'roll' ? -21 : 0,0,21,0);
+    ctx.fillText('0°', 20, -4);
+  }
+  ctx.setLineDash([]);
+  if (Number.isFinite(radians)) {
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = .5;
+    ctx.beginPath();
+    ctx.arc(0,0,10,zero,zero-radians,radians>0);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.rotate(-radians);
+    ctx.lineWidth = 2;
+    if (axis === 'yaw') {
+      line(0,0,0,-13);
+      line(-5,-13,5,-13);
+      line(-5,-13,-5,-18);
+      line(5,-13,5,-18);
+    } else if (axis === 'pitch') {
+      line(0,0,18,0);
+      line(14,0,18,-4);
+    } else {
+      line(-17,0,17,0);
+      ctx.fillStyle = color;
+      ctx.fillRect(14,-3,5,6);
+    }
+  }
+  ctx.fillStyle = '#bccbd8';
+  ctx.beginPath();
+  ctx.arc(0,0,2,0,2*Math.PI);
+  ctx.fill();
+  ctx.restore();
+}
+
+function renderWrist(index, robot) {
+  const color = index === 0 ? '#80e0c7' : '#8bbafd';
+  for (const {axis, angle, canvas, minus, plus} of wristFigures[index]) {
+    const radians = robot['wrist_' + axis];
+    const degrees = Number.isFinite(radians) ? Number((radians * 180 / Math.PI).toFixed(1)) : null;
+    angle.textContent = degrees == null ? '—' :
+      (degrees > 0 ? '+' : degrees < 0 ? '−' : '') + Math.abs(degrees).toFixed(1) + '°';
+    minus.dataset.active = String(degrees < 0);
+    plus.dataset.active = String(degrees > 0);
+    drawWrist(canvas, axis, radians, color);
+  }
+}
+
 function renderRobots() {
   const robots = state.robots || state.episode?.robots || [];
   const offset = northOffset.validity.valid && northOffset.value !== '' ? northOffset.valueAsNumber : 0;
@@ -303,8 +412,7 @@ function renderRobots() {
     const values = [
       ['동·북 위치',base], ['베이스 방향',measured(frame.heading,'°',1)],
       ['리프트 높이',measured(robot.lift,' m')], ['팔 길이',measured(robot.extension,' m')],
-      ['손목 요',measured(robot.wrist_yaw,' rad')], ['손목 피치',measured(robot.wrist_pitch,' rad')],
-      ['손목 롤',measured(robot.wrist_roll,' rad')], ['그리퍼 높이',measured(frame.wristHeight,' m')],
+      ['그리퍼 높이',measured(frame.wristHeight,' m')],
       ['그리퍼 방위',measured(frame.wristHeading,'°',1)], ['그리퍼 고도각',measured(frame.wristElevation,'°',1)]
     ];
     const entries = values.flatMap(([label,value]) => {
@@ -315,7 +423,8 @@ function renderRobots() {
       return [dt,dd];
     });
     card.querySelector('[data-telemetry]').replaceChildren(...entries);
-    drawRobot(card.querySelector('canvas'), index, frames);
+    drawRobot(card.querySelector('.robot-body canvas'), index, frames);
+    renderWrist(index, robot);
   }
 }
 
