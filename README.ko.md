@@ -4,7 +4,7 @@
 
 [Collection notes](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#notes) · [Demo videos](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) · [Results and analysis](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#results)
 
-[12월 2일 마감과 12월 3일 인계](docs/active/20261202-atlas-review.ko.md) · [Dressing Atlas 수집 기록](README.md#dressing-atlas-collection)
+[Dressing Atlas 수집 기록과 관제실](README.md#dressing-atlas-collection) · [날짜별 실험과 시행착오](docs/ARCHIVE.md#chronology) · [12월 7일 최종 마감](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)
 
 ## 기존 시연 · PhyRC Dressing Pilot 45
 

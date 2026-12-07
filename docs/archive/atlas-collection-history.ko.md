@@ -1,6 +1,6 @@
 # PhyRC 착의 연구 기록과 운영 이력
 
-[날짜별 기록](../ARCHIVE.md#chronology) · [Pilot 영상과 분석](../gallery/README.md) · [Atlas 그룹별 관제실](../active/atlas-mobile.ko.md#그룹별-시연-찾기) · [공식 변경과 비교 기준](../active/upstream.md)
+[수집 기록 첫 화면](../../README.md#dressing-atlas-collection) · [날짜별 실험](../ARCHIVE.md#chronology) · [시행착오와 판단 변경](#atlas-lessons) · [Atlas 그룹별 관제실](../active/atlas-mobile.ko.md#그룹별-시연-찾기) · [HF 원본](#atlas-raw-data)
 
 ## 실험 목표와 성과 기준
 
@@ -22,6 +22,21 @@ Isaac Sim에서 Stretch 4 두 대가 앉은 마네킹에게 티셔츠를 입힌�
 `atlas-demo0299-a01`처럼 시연 번호와 시도 번호를 함께 쓰고, 왼쪽·오른쪽 레인은 서로 다른 시뮬레이터를 뜻한다. 각 레인 안에는 R0와 R1이 모두 있다. 동일 부모에서 갈라진 경우 부모 실행 ID, 출발 전이, 출발 유형과 새 전이 범위를 함께 찾는다. 행동 재생과 근사 물리 슬롯 복원은 서로 다른 출발 방식이다. 한 부모의 재생 구간이 여러 자식에게 들어갈 수 있으므로 분석·학습 분할은 계보를 기준으로 묶는다. [출발점·방법 색인](../collection/catalog/README.ko.md) · [Atlas 복원 규격](../active/atlas-server.ko.md)
 
 비교표는 당시 코드 리비전, 실제 셔츠–마네킹 마찰, 초기 테이블·시드와 출발 유형을 함께 읽는다. 예를 들어 11월 22–23일 Pilot 1–3은 마찰 0.35와 시드 43, 테이블 인덱스 2를 공유한다. 다른 물리 설정이나 초기 배치의 결과는 조건별로 집계한다. [Pilot 1–3 초기 조건](../active/20261123-demonstrations.ko.md) · [공식 변경과 적용값 확인](../active/upstream.md)
+
+<a id="atlas-lessons"></a>
+
+## 시행착오와 판단 변경
+
+| 막힌 지점 | 이후 비교에서 확인한 것 | 사례와 근거 |
+| --- | --- | --- |
+| 집게 닫힘 뒤 첫 운반에서 파지가 풀림 | 같은 천이 짧은 시험 동작을 따라오고 정착 뒤에도 남는지 확인했다. 첫 운반 뒤 양쪽 지지 유지도 별도로 확인했다. | [Pilot 44·45 영상](../gallery/20261127-demo44-45-branches/README.md) · [Atlas 초기 파지·운반 대조](../active/atlas-rapid-review.ko.md#atlas-evidence-20261130) |
+| 손목이 보이지만 실제 소매 출구나 손끝이 가려짐 | 동작 전·직후·정착의 여러 카메라를 대조했다. 정착 후 손목 덮임과 평가기의 소매 득점은 각 기록에서 확인했다. | [Pilot 25–27 기준 시연](../active/20261126-demo25-27-analysis.ko.md) · [11월 30일 손목 시험](../active/20261130-atlas-review.ko.md#재사용한-동작과-다음-시험) |
+| 정체 기준이 마지막 복구 동작보다 먼저 발동함 | Atlas 5·7의 종료 직전 결정을 대조해 9·10부터 물리 시험과 정착 관측의 시간을 확보했다. | [Atlas 3–8의 결과와 9·10의 회복 절차](../active/atlas-rapid-review.ko.md#atlas-910) |
+| 같은 부모 실행에서 출발하는 두 레인의 상태가 달랐음 | 행동 재생, 슬롯 복원, 정착과 신규 전이를 각각 기록하고 검증된 종료 지점을 다음 출발점에 연결했다. | [12월 1일 26번 재생·복원 비교](../active/20261201-atlas-review.ko.md) · [12월 4일 서버 간 재현 검증](../active/20261204-atlas-review.ko.md#서버-간-재현-검증) |
+| 한 팔을 움직일 때 반대편 지지나 시야 확보가 어려움 | G4는 한 로봇씩 재파지했고 G5에서는 R0 목둘레 유도와 R1 시야 확보를 시험했다. | [12월 2일 그룹별 전략과 실측](../active/20261202-atlas-review.ko.md#오늘-바뀐-전략과-결과) |
+| 복원 후 회전·후진에서 간격이나 고정 관절 목표를 지키기 어려움 | 실측 동작과 중단 사유를 남겼다. 천 가림으로 통로를 확인하지 못한 301·312번은 전이 0의 관측과 종료 슬롯을 보존했다. | [12월 7일 좌우 시연과 종료 이유](#2026년-12월-7일-복원-후-시연) |
+
+당시 비교 절차에는 반복되는 문제 찾기, 기존 영상으로 독립 판독 시험, 한 변수만 바꿔 비교, 효과와 비용 기록이 들어 있다. [비교 실험 절차](../active/atlas-rapid-review.ko.md#review-after-collection) · [관측이 다음 회차에 전달된 범위](../active/atlas-rapid-review.ko.md#atlas-learning-audit) · [정리 전 메인 페이지의 수집 기록 원문](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/dcd4fd0186d54fe04bea1ed0b92525969f2c31c7/README.md#dressing-atlas-collection)
 
 ## 수집 시스템과 입출력
 
@@ -78,3 +93,15 @@ flowchart LR
 이 시점의 로컬 Atlas 원장은 종료 실행 350건과 캡처 QC 통과 292건이다. 당시 읽어 검증한 비공개 백업 `6d9e705659bae88b38a05432c6fe3078d9256d02`의 원장은 종료 346건과 QC 통과 290건이며 새 회차 중 306·297·308번까지 포함한다. 백업 수를 로컬 결과와 따로 기록한다. [고정 백업과 매니페스트](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/6d9e705659bae88b38a05432c6fe3078d9256d02) · [소유자 종료 갤러리](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
 
 12월 7일 10시 43분 KST에 완료한 최종 백업에서는 로컬과 원격 종료 원장 350건이 일치했다. 캡처 QC 통과는 292건이며, 전체 매니페스트에는 41,891개 항목이 있다. 이전 리비전 대비 새로 반영하거나 변경한 파일 80개는 약 49.5MB다. 301·312번의 전이 0 종료 슬롯, 보고서와 두 종류 HDF5는 당시 QC 판정과 함께 보존했다. [Atlas 최종 비공개 고정 리비전](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d9264e8cc2f5890b8a9cd196eca303a4535a0b3d)
+
+<a id="atlas-raw-data"></a>
+
+## Hugging Face 원본 찾기
+
+먼저 날짜별 기록이나 종료 갤러리에서 실행 ID와 전이를 확인한다. 원본이 필요할 때는 접근 권한이 있는 Hugging Face 계정으로 해당 데이터셋의 파일을 연다. [날짜별 실험](../ARCHIVE.md#chronology) · [영상과 회차 ID 찾기](../active/atlas-mobile.ko.md#그룹별-시연-찾기)
+
+| 자료 | 찾는 방법 | Hugging Face |
+| --- | --- | --- |
+| Atlas 종료 원장과 원본 | `campaign.json`에서 실행 ID를 찾고 `snapshot.json`에서 해당 경로와 해시를 대조한다. 초기 캡처는 `runs/<run_id>/capture.tar.gz`, 이어하기 원본·행동·슬롯은 `output/atlas-continuations/<run_id>/`에서 찾는다. | [고정 원본](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/tree/d9264e8cc2f5890b8a9cd196eca303a4535a0b3d) · [종료 원장](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/blob/d9264e8cc2f5890b8a9cd196eca303a4535a0b3d/output/atlas/campaign.json) · [검증 목록](https://huggingface.co/datasets/leonayoon/phyrc-dressing-atlas/blob/d9264e8cc2f5890b8a9cd196eca303a4535a0b3d/snapshot.json) |
+| 초기 E계열과 Pilot 45 | `sessions/`에서 수집 날짜의 묶음을 찾는다. [E계열 색인](../EPISODES.md)과 [Pilot 회차 색인](../gallery/pilot45/README.ko.md)에는 영상과 부모 관계가 있다. | [검증한 비공개 리비전](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/tree/4e28a9cf9eac571db16829ad45e71a9d28b8f165/sessions) |
+| Episode Studio | 에피소드 ID의 `episodes/<episode-id>/episode.json`에서 기록을 확인하고 같은 경로의 `raw.tar`를 받는다. [저장과 다운로드 안내](../active/episode-studio.ko.md#데이터와-클린-서버) | [비공개 데이터셋](https://huggingface.co/datasets/leonayoon/phyrc-interactive-episodes-v1) |
