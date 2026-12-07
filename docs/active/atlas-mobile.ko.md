@@ -4,7 +4,7 @@
 
 ## Episode Studio
 
-현재 수집은 공식 체크포인트 3의 마찰 0.5에서 전이 0부터 시작합니다. 운영자는 다섯 카메라와 두 로봇의 상태를 보고 채팅으로 동작을 지시합니다. 저장한 에피소드의 원본은 별도 비공개 데이터셋에 보관합니다. [비공개 Episode Studio](https://phyrc-episode-studio.jovial-hero-3705.chatgpt.site) · [화면 운용과 원본 열람](episode-studio.ko.md)
+현재 수집은 공식 체크포인트 3의 마찰 0.5에서 전이 0부터 시작합니다. 운영자는 다섯 카메라와 두 로봇의 상태를 보고 방향 버튼과 숫자 입력으로 조작합니다. 저장한 에피소드의 원본은 별도 비공개 데이터셋에 보관합니다. [비공개 Episode Studio](https://phyrc-episode-studio.jovial-hero-3705.chatgpt.site) · [화면 운용과 원본 열람](episode-studio.ko.md)
 
 <a id="atlas-views"></a>
 

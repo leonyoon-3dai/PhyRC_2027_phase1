@@ -9,7 +9,7 @@ import re
 
 from aiohttp import web
 
-from participant.ops.manual_episodes import CommandError, DEFAULT_ROOT, ManualEpisodes
+from participant.ops.manual_episodes import CommandError, ControlConflict, DEFAULT_ROOT, ManualEpisodes
 
 
 async def state(request):
@@ -47,6 +47,12 @@ async def submit(request):
     return web.json_response(result, status=202)
 
 
+async def submit_control(request):
+    payload = await request.json()
+    result = await asyncio.to_thread(request.app['episode_store'].submit_control, payload)
+    return web.json_response(result, status=202)
+
+
 async def frame(request):
     route = request.match_info
     version = f"{route['episode']}:{route['revision']}" if 'episode' in route else request.query.get('v')
@@ -61,7 +67,11 @@ async def protected(request, handler):
         return web.json_response({'error': '접근을 확인할 수 없습니다.'}, status=404)
     try:
         response = await handler(request)
-    except (CommandError, ValueError, TypeError):
+    except ControlConflict as exc:
+        response = web.json_response({'error': str(exc)}, status=409)
+    except CommandError as exc:
+        response = web.json_response({'error': str(exc)}, status=400)
+    except (ValueError, TypeError):
         response = web.json_response({'error': '명령 또는 조회 형식을 확인하세요.'}, status=400)
     except FileNotFoundError:
         response = web.json_response({'error': '카메라 프레임을 준비하고 있습니다.'}, status=404)
@@ -77,7 +87,7 @@ def make_app(store, key):
     app['episode_origin_key'] = key
     app.add_routes([
         web.get('/api/state', state), web.get('/api/events', events), web.get(r'/api/events/{after:[0-9]{1,17}}', events),
-        web.post('/api/chat', submit), web.get('/api/frame/{camera}', frame),
+        web.post('/api/chat', submit), web.post('/api/control', submit_control), web.get('/api/frame/{camera}', frame),
         web.get(r'/api/frame/{episode:episode-[0-9a-f]{32}}/{revision:[1-9][0-9]{0,9}}/{camera}', frame),
     ])
     return app

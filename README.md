@@ -41,7 +41,7 @@
 
 ## Dressing Atlas collection
 
-The Atlas archive records **350 closed runs and 292 captures that passed QC** at the end of paired collection. Episode Studio now starts independent episodes at Checkpoint 3 friction **0.5**. The operator reviews the five camera views and judges the result. GPT‑6.2 Sol Ultra translates movement instructions. [Atlas final closeout](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)
+The Atlas archive records **350 closed runs and 292 captures that passed QC** at the end of paired collection. Episode Studio starts independent episodes at Checkpoint 3 friction **0.5**. The operator reviews the five camera views and uses direction buttons with numeric speed and duration inputs. [Atlas final closeout](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)
 
 <a id="atlas-control-room"></a>
 

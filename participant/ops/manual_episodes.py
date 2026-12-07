@@ -23,6 +23,7 @@ import numpy as np
 from participant.collection.boundary import CONTRACT, validate_action
 from participant.collection.codex_actor import SOL_MODEL
 from participant.collection.named_actions import CHANNELS, ROBOTS, pack
+from participant.episode_studio.coordinates import OPERATOR_FRAME, robot_coordinates
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +59,7 @@ MOVES = {
     'open': ('gripper', -1.), 'close': ('gripper', 1.),
 }
 SYSTEM_COMMANDS = ('start', 'finish', 'discard', 'observe', 'stop', 'revalidate', 'move', 'clarify')
+DIRECT_COMMANDS = ('start', 'finish', 'discard', 'stop', 'move')
 SCHEMA_PROPERTIES = {
     'kind': {'type': 'string', 'enum': list(SYSTEM_COMMANDS)},
     'moves': {'type': 'array', 'maxItems': 2, 'items': {
@@ -88,8 +90,16 @@ class CommandError(ValueError):
     pass
 
 
+class ControlConflict(CommandError):
+    """A direct control conflicts with the current episode or command queue."""
+
+
 class NativeEpisodeError(RuntimeError):
     """An operator-facing failure with an explicitly authored safe message."""
+
+    def __init__(self, message, *, transition_count=None):
+        super().__init__(message)
+        self.transition_count = transition_count
 
 
 class ManualEpisodes:
@@ -116,6 +126,9 @@ class ManualEpisodes:
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,
                     text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', submitted_at TEXT NOT NULL,
                     episode_id TEXT, error TEXT
+                );
+                CREATE TABLE IF NOT EXISTS direct_commands (
+                    command_seq INTEGER PRIMARY KEY REFERENCES commands(seq), payload TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS events (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,
@@ -162,6 +175,34 @@ class ManualEpisodes:
                      episode_id=episode_id, request_id=request_id)
             return dict(db.execute('SELECT * FROM commands WHERE seq=?', (newest,)).fetchone())
 
+    def submit_control(self, payload):
+        control, _ = validate_control(payload)
+        request_id, kind, episode_id = (control[key] for key in ('request_id', 'kind', 'episode_id'))
+        encoded = json_text(control)
+        with self.connection(write=True) as db:
+            old = db.execute('SELECT * FROM commands WHERE request_id=?', (request_id,)).fetchone()
+            if old is not None:
+                direct = db.execute('SELECT payload FROM direct_commands WHERE command_seq=?', (old['seq'],)).fetchone()
+                if direct is None or direct['payload'] != encoded:
+                    raise ControlConflict('동일한 요청 ID에 다른 명령을 보낼 수 없습니다.')
+                return dict(old, control=control)
+            active = db.execute('SELECT e.id,e.phase FROM worker_state w LEFT JOIN episodes e ON e.id=w.episode_id '
+                                'WHERE w.singleton=1').fetchone()
+            if kind == 'start':
+                if active['id'] is not None:
+                    raise ControlConflict('현재 실험을 저장하거나 폐기한 다음 새 실험을 시작하세요.')
+            elif active['id'] != episode_id or active['phase'] != 'active':
+                raise ControlConflict('선택한 실험이 활성 상태가 아닙니다. 현재 실험을 확인하세요.')
+            if kind in ('start', 'move') and db.execute(
+                    "SELECT 1 FROM commands WHERE status IN ('queued','working') LIMIT 1").fetchone():
+                raise ControlConflict('이전 명령을 처리하고 있습니다. 완료 후 다시 입력하세요.')
+            newest = db.execute('INSERT INTO commands(request_id,text,submitted_at,episode_id) VALUES(?,?,?,?)',
+                                (request_id, '', now(), episode_id)).lastrowid
+            db.execute('INSERT INTO direct_commands(command_seq,payload) VALUES(?,?)', (newest, encoded))
+            self.log(db, 'command_queued', {'control': control, 'command_seq': newest},
+                     episode_id=episode_id, request_id=request_id)
+            return dict(db.execute('SELECT * FROM commands WHERE seq=?', (newest,)).fetchone(), control=control)
+
     def status(self):
         with self.connection() as db:
             worker = db.execute('SELECT * FROM worker_state WHERE singleton=1').fetchone()
@@ -182,6 +223,7 @@ class ManualEpisodes:
             episode['simulation_time_s'] = simulation_time_s
         return dict(schema=IDENTITY, revision=revision, episode=episode, phase=phase, queued=queued,
                     robots=robots, simulation_time_s=simulation_time_s,
+                    operator_frame=OPERATOR_FRAME, direct_controls=True,
                     last_saved=dict(saved) if saved else None, parser_model=SOL_MODEL, parser_effort='ultra',
                     camera_keys=CAMERAS, cameras={key: dict(revision=episode['frame_revision'] if episode else None)
                                                    for key in CAMERAS},
@@ -213,6 +255,50 @@ class ManualEpisodes:
         return path
 
 
+def movement_action(moves, steps):
+    if not 1 <= len(moves) <= 2:
+        raise CommandError('동작은 R0 또는 R1을 지정해야 합니다.')
+    rows = {name: dict.fromkeys(CHANNELS, 0.) for name in ROBOTS}
+    seen = set()
+    for move in moves:
+        if (not isinstance(move, dict) or set(move) != {'robot', 'motion', 'speed'}
+                or move['robot'] not in ('R0', 'R1') or move['robot'] in seen
+                or not isinstance(move['motion'], str) or move['motion'] not in MOVES
+                or type(move['speed']) not in (int, float) or not .01 <= move['speed'] <= 1.):
+            raise CommandError('한 명령에서 각 로봇에 하나의 명확한 동작을 지정하세요.')
+        robot, motion, speed = (move[key] for key in ('robot', 'motion', 'speed'))
+        seen.add(robot)
+        channel, polarity = MOVES[motion]
+        rows[ROBOTS[int(robot[-1])]][channel] = polarity if channel == 'gripper' else polarity * speed
+    return validate_action(pack(rows), steps)
+
+
+def validate_control(payload):
+    if not isinstance(payload, dict) or set(payload) != {'request_id', 'kind', 'episode_id', 'moves', 'steps'}:
+        raise CommandError('직접 조작 명령 형식이 올바르지 않습니다.')
+    request_id, kind, episode_id, moves, steps = (payload[key] for key in (
+        'request_id', 'kind', 'episode_id', 'moves', 'steps'))
+    if not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id):
+        raise CommandError('잘못된 요청 ID입니다.')
+    if kind not in DIRECT_COMMANDS or not isinstance(moves, list) or type(steps) is not int or not 1 <= steps <= 20:
+        raise CommandError('직접 조작의 명령 또는 동작 범위를 확인하세요.')
+    if kind == 'start':
+        if episode_id is not None:
+            raise CommandError('새 실험에는 기존 실험 ID를 지정할 수 없습니다.')
+    elif not isinstance(episode_id, str) or not EPISODE_ID.fullmatch(episode_id):
+        raise CommandError('직접 조작에 올바른 실험 ID가 필요합니다.')
+    action = None
+    if kind == 'move':
+        action = movement_action(moves, steps)
+        moves = [dict(robot=move['robot'], motion=move['motion'], speed=float(move['speed']))
+                 for move in sorted(moves, key=lambda move: move['robot'])]
+    else:
+        if steps != 1 or moves:
+            raise CommandError('실험 관리 명령은 동작 없이 1단계로 지정하세요.')
+        moves = []
+    return dict(request_id=request_id, kind=kind, episode_id=episode_id, moves=moves, steps=steps), action
+
+
 def translate(parsed):
     """Validate the model's literal translation and pack only repo-native controls."""
     if not isinstance(parsed, dict) or set(parsed) != set(SCHEMA_PROPERTIES):
@@ -225,20 +311,9 @@ def translate(parsed):
         if moves:
             raise CommandError('실험 관리 명령에는 로봇 이동을 함께 넣을 수 없습니다.')
         return kind, None, 1
-    if not 1 <= len(moves) <= 2:
-        raise CommandError('동작은 R0 또는 R1을 지정해야 합니다.')
-    rows = {name: dict.fromkeys(CHANNELS, 0.) for name in ROBOTS}
-    seen = set()
-    for move in moves:
-        if (not isinstance(move, dict) or set(move) != {'robot', 'motion'}
-                or move['robot'] not in ('R0', 'R1') or move['robot'] in seen
-                or not isinstance(move['motion'], str) or move['motion'] not in MOVES):
-            raise CommandError('한 명령에서 각 로봇에 하나의 명확한 동작을 지정하세요.')
-        robot, motion = move['robot'], move['motion']
-        seen.add(robot)
-        channel, polarity = MOVES[motion]
-        rows[ROBOTS[int(robot[-1])]][channel] = polarity if channel == 'gripper' else polarity * speed
-    return kind, validate_action(pack(rows), steps), steps
+    if any(not isinstance(move, dict) or set(move) != {'robot', 'motion'} for move in moves):
+        raise CommandError('한 명령에서 각 로봇에 하나의 명확한 동작을 지정하세요.')
+    return kind, movement_action([dict(move, speed=speed) for move in moves], steps), steps
 
 
 class TextParser:
@@ -293,11 +368,14 @@ def measured_robots(observation, joint_names):
     from math import atan2, degrees
 
     bases = np.asarray(observation['base_pose_world'], dtype=float).reshape(2, 7)
+    grasp_poses = observation.get('grasp_pose_base')
+    grasp_poses = np.asarray(grasp_poses, dtype=float) if grasp_poses is not None else None
     joints = np.asarray(observation['joint_position'], dtype=float)
     closed = np.asarray(observation['gripper_close_command'], dtype=bool).reshape(2)
     simulation_time_s = float(observation['simulation_time_s'])
     robots = []
-    for robot, pose, position, names, grip in zip(ROBOTS_STATUS, bases, joints, joint_names, closed, strict=True):
+    for index, (robot, pose, position, names, grip) in enumerate(
+            zip(ROBOTS_STATUS, bases, joints, joint_names, closed, strict=True)):
         w, x, y, z = pose[3:] / np.linalg.norm(pose[3:])
         yaw = degrees(atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
         angles = dict(zip(names, position.tolist(), strict=True))
@@ -307,7 +385,30 @@ def measured_robots(observation, joint_names):
                            gripper_closed=bool(grip), gripper='closed' if grip else 'open',
                            gripper_joint_positions=[angles[joint] for joint in FINGER_JOINTS],
                            simulation_time_s=simulation_time_s))
+        if grasp_poses is not None and grasp_poses.shape == (2, 7):
+            try:
+                robots[-1]['operator_frame'] = robot_coordinates(pose, grasp_poses[index])
+            except ValueError:
+                robots[-1]['operator_frame'] = None
     return robots
+
+
+def observed_changes(before, after):
+    changes = {}
+    for origin, current in zip(before, after, strict=True):
+        changes[origin['id']] = {
+            'base_position_delta_m': [end - start for start, end in
+                                      zip(origin['base_position'], current['base_position'], strict=True)],
+            'base_yaw_delta_deg': (current['base_yaw'] - origin['base_yaw'] + 180.) % 360. - 180.,
+            'lift_delta_m': current['lift'] - origin['lift'],
+            'extension_delta_m': current['extension'] - origin['extension'],
+            'wrist_delta_rad': {key: current[key] - origin[key] for key in ('wrist_yaw', 'wrist_pitch', 'wrist_roll')},
+            'gripper_closed_before': origin['gripper_closed'],
+            'gripper_closed_after': current['gripper_closed'],
+            'gripper_joint_delta_rad': [end - start for start, end in
+                                        zip(origin['gripper_joint_positions'], current['gripper_joint_positions'], strict=True)],
+        }
+    return changes
 
 
 class NativeEpisode:
@@ -465,6 +566,7 @@ class EpisodeWorker:
         for old in parent.iterdir():
             if old.name.isdigit() and int(old.name) <= self.frame_revision - 3:
                 shutil.rmtree(old)
+        return robots
 
     def _start(self):
         if self.runtime is not None:
@@ -512,8 +614,13 @@ class EpisodeWorker:
         events = [dict(event, data=json.loads(event['data'])) for event in rows]
         events.append(dict(seq=None, created_at=saved_at, episode_id=self.episode_id,
                            request_id=request_id, kind='command_ack', data=receipt))
+        parsed = [event['data'] for event in events if event['kind'] == 'command_parsed']
+        control_modes = sorted({command['parser'] for command in parsed if command.get('parser')})
+        model_calls = sorted({(command['model'], command['effort']) for command in parsed if command.get('model')})
         manifest = dict(schema=IDENTITY, episode_id=self.episode_id, operator_source=self.operator_source,
-                        parser_model=SOL_MODEL, parser_effort='ultra', profile=runtime.profile, transitions=count,
+                        parser_model=SOL_MODEL, parser_effort='ultra', control_modes=control_modes,
+                        used_parser_models=[dict(model=model, effort=effort) for model, effort in model_calls],
+                        profile=runtime.profile, transitions=count,
                         created_at=created_at, saved_at=saved_at, files=files, events=events)
         runtime.close()
         self.runtime = None
@@ -545,26 +652,35 @@ class EpisodeWorker:
 
     def _interpret(self, row):
         after = time.monotonic()
-        text = row['text']
-        exact = EXACT_COMMANDS.get(text)
-        if exact is not None:
-            parsed = dict(kind=exact, moves=[], steps=1, speed=1., message='')
+        direct = row['control'] is not None
+        if direct:
+            control, action = validate_control(json.loads(row['control']))
+            if control['request_id'] != row['request_id'] or control['episode_id'] != row['episode_id']:
+                raise CommandError('직접 조작 명령의 실험 연결을 확인하지 못했습니다.')
+            kind, steps = control['kind'], control['steps']
+            parsed_event = dict(kind=kind, moves=control['moves'], steps=steps, model=None, effort=None, parser='direct')
         else:
-            try:
-                parsed = self.parser(text)
-            except Exception as exc:
-                if isinstance(exc, CommandError):
-                    raise
-                raise CommandError('명령 해석을 기다리다 시간이 초과됐습니다.' if isinstance(exc, TimeoutError)
-                                   else '명령 해석 모델에서 응답을 받지 못했습니다.') from None
-        kind, action, steps = translate(parsed)
-        if kind == 'move' and METRIC_QUANTITY.search(text):
-            raise CommandError(METRIC_CLARIFICATION)
+            text = row['text']
+            exact = EXACT_COMMANDS.get(text)
+            if exact is not None:
+                parsed = dict(kind=exact, moves=[], steps=1, speed=1., message='')
+            else:
+                try:
+                    parsed = self.parser(text)
+                except Exception as exc:
+                    if isinstance(exc, CommandError):
+                        raise
+                    raise CommandError('명령 해석을 기다리다 시간이 초과됐습니다.' if isinstance(exc, TimeoutError)
+                                       else '명령 해석 모델에서 응답을 받지 못했습니다.') from None
+            kind, action, steps = translate(parsed)
+            if kind == 'move' and METRIC_QUANTITY.search(text):
+                raise CommandError(METRIC_CLARIFICATION)
+            parsed_event = dict(kind=kind, moves=parsed['moves'], steps=steps, speed=parsed['speed'],
+                                model=None if exact else SOL_MODEL, effort=None if exact else 'ultra',
+                                parser='exact' if exact else 'model')
+        parsed_event['elapsed_ms'] = round((time.monotonic() - after) * 1000)
         with self.store.connection(write=True) as db:
-            self.store.log(db, 'command_parsed', {'kind': kind, 'moves': parsed['moves'], 'steps': steps,
-                           'speed': parsed['speed'], 'model': None if exact else SOL_MODEL,
-                           'effort': None if exact else 'ultra', 'parser': 'exact' if exact else 'model',
-                           'elapsed_ms': round((time.monotonic() - after) * 1000)},
+            self.store.log(db, 'command_parsed', parsed_event,
                            episode_id=self.episode_id, request_id=row['request_id'])
         if kind == 'clarify':
             raise CommandError(parsed['message'][:350] or '로봇과 동작을 명확히 지정하세요.')
@@ -590,19 +706,27 @@ class EpisodeWorker:
             return {'profile': profile, 'step': self.runtime.step}
         if kind == 'observe':
             self.runtime.dispatch('observe')
+            self._publish_frame()
+            return {'step': self.runtime.step, 'transition_count': 0}
+
+        before = self.runtime.step
+        initial = measured_robots(self.runtime.observation, self.runtime.joint_names) if direct else None
+        if kind == 'stop':
+            action = np.zeros((len(ROBOTS), len(CHANNELS)), dtype=np.float32)
+            answer = self.runtime.dispatch('stop')
+        elif not self.runtime.profile:
+            raise CommandError('마찰값을 다시 확인한 뒤 동작할 수 있습니다.')
         else:
-            before = self.runtime.step
-            if kind == 'stop':
-                answer = self.runtime.dispatch('stop')
-            elif not self.runtime.profile:
-                raise CommandError('마찰값을 다시 확인한 뒤 동작할 수 있습니다.')
-            else:
-                answer = self.runtime.dispatch('act', {'action': action.tolist(), 'steps': steps})
-            acknowledged = self.runtime.step - before
-            if not answer.get('active') or acknowledged != steps:
-                raise NativeEpisodeError(f'수집기가 요청한 {steps}단계 중 {acknowledged}단계를 확인한 뒤 종료됐습니다.')
-        self._publish_frame()
-        return {'step': self.runtime.step, 'transition_count': 0 if kind == 'observe' else steps}
+            answer = self.runtime.dispatch('act', {'action': action.tolist(), 'steps': steps})
+        acknowledged = self.runtime.step - before
+        if not answer.get('active') or acknowledged != steps:
+            raise NativeEpisodeError(f'수집기가 요청한 {steps}단계 중 {acknowledged}단계를 확인한 뒤 종료됐습니다.',
+                                     transition_count=acknowledged)
+        current = self._publish_frame()
+        receipt = {'step': self.runtime.step, 'transition_count': acknowledged}
+        if direct:
+            receipt.update(applied_action=action.tolist(), observed_changes=observed_changes(initial, current))
+        return receipt
 
     def next_command(self):
         with self.store.connection(write=True) as db:
@@ -610,7 +734,8 @@ class EpisodeWorker:
             if monotonic - self.last_heartbeat >= 3.:
                 db.execute('UPDATE worker_state SET heartbeat=? WHERE singleton=1', (now(),))
                 self.last_heartbeat = monotonic
-            row = db.execute("SELECT * FROM commands WHERE status='queued' ORDER BY seq LIMIT 1").fetchone()
+            row = db.execute("SELECT c.*,d.payload AS control FROM commands c LEFT JOIN direct_commands d ON d.command_seq=c.seq "
+                             "WHERE c.status='queued' ORDER BY c.seq LIMIT 1").fetchone()
             if row:
                 db.execute("UPDATE commands SET status='working' WHERE seq=?", (row['seq'],))
                 self.store.log(db, 'command_started', {}, episode_id=row['episode_id'], request_id=row['request_id'])
@@ -637,6 +762,8 @@ class EpisodeWorker:
             elif isinstance(exc, SimulatorRequestRejected):
                 message = '시뮬레이터가 해당 명령을 거부했습니다.'
             error = {'code': 'worker_error', 'type': type(exc).__name__, 'message': message}
+            if isinstance(exc, NativeEpisodeError) and exc.transition_count is not None:
+                error['transition_count'] = exc.transition_count
             sim = getattr(self.runtime, 'sim', None)
             if self.episode_id is not None and (self.runtime is None or getattr(sim, 'pending_request', None) is not None
                                                or isinstance(exc, (OSError, RuntimeError))):

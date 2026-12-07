@@ -1,6 +1,7 @@
 const CAMERA = /^\/api\/frame\/(?:episode-[0-9a-f]{32}\/[1-9][0-9]{0,9}\/)?(overview|robot_[01]_(head|wrist))$/;
 const EVENT_PAGE = /^\/api\/events\/[0-9]{1,17}$/;
 const READ_ROUTES = new Set(['/api/state', '/api/events']);
+const CONTROL_ROUTES = new Set(['/api/chat', '/api/control']);
 
 export default {
   async fetch(request, env) {
@@ -15,7 +16,7 @@ export default {
         'Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
       }});
     }
-    const write = url.pathname === '/api/chat';
+    const write = CONTROL_ROUTES.has(url.pathname);
     if (!write && !READ_ROUTES.has(url.pathname) && !EVENT_PAGE.test(url.pathname) && !CAMERA.test(url.pathname)) {
       return new Response(null, {status:404});
     }

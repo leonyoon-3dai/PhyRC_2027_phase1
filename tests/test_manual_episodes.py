@@ -1,5 +1,6 @@
 """Manual episode boundaries, telemetry and archive checks without model/GPU calls."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from pathlib import Path
@@ -11,13 +12,18 @@ import numpy as np
 from participant.collection.named_actions import CHANNELS
 from participant.ops.manual_episodes import (
     CAMERAS, EXTENSION_JOINTS, FINGER_JOINTS, IDENTITY, POSE_JOINTS, RAW_FILES,
-    CommandError, EpisodeWorker, ManualEpisodes, file_metadata, translate,
+    CommandError, ControlConflict, EpisodeWorker, ManualEpisodes, file_metadata, translate,
 )
 
 
 def decision(kind='move', moves=(), *, steps=4, speed=.25):
     return dict(kind=kind, moves=[dict(robot=robot, motion=motion) for robot, motion in moves],
                 steps=steps, speed=speed, message='')
+
+
+def control(request_id, kind, episode_id=None, *, moves=(), steps=1):
+    return dict(request_id=request_id, kind=kind, episode_id=episode_id, steps=steps,
+                moves=[dict(robot=robot, motion=motion, speed=speed) for robot, motion, speed in moves])
 
 
 class FakeEpisode:
@@ -45,6 +51,9 @@ class FakeEpisode:
         self.actions.append((tool, arguments))
         self.step += arguments['steps']
         self.observation['simulation_time_s'] = 1.5 + self.step / 20
+        self.observation['base_pose_world'][0][1] += arguments['action'][0][0] * arguments['steps'] * .02
+        lift_joint = self.joint_names[1].index('lift_joint')
+        self.observation['joint_position'][1][lift_joint] += arguments['action'][1][3] * arguments['steps'] * .01
         return {'active': True, 'observation': self.observation}
 
     def revalidate(self):
@@ -136,6 +145,8 @@ class ManualEpisodeTest(unittest.TestCase):
         archive = self.root / status['last_saved']['archive']
         manifest = json.loads((archive / 'episode.json').read_text(encoding='utf-8'))
         self.assertEqual((manifest['schema'], manifest['transitions']), (IDENTITY, 4))
+        self.assertEqual(manifest['control_modes'], ['exact', 'model'])
+        self.assertEqual(manifest['used_parser_models'], [{'model': manifest['parser_model'], 'effort': 'ultra'}])
         self.assertEqual(manifest['files'], {f'raw/{name}': file_metadata(archive / 'raw' / name) for name in RAW_FILES})
         self.assertIn(('command_error', 'invalid'), [(e['kind'], e['request_id']) for e in manifest['events']])
         self.assertEqual((manifest['events'][-1]['kind'], manifest['events'][-1]['request_id']), ('command_ack', 'save'))
@@ -169,6 +180,137 @@ class ManualEpisodeTest(unittest.TestCase):
             self.store.submit('저장', '../bad')
         self.assertTrue(self.worker.next_command())
         self.assertFalse(self.worker.next_command())
+
+    def test_direct_control_records_channels_ack_and_archive_without_text_parser(self):
+        start = control('direct-start', 'start')
+        response = self.store.submit_control(start)
+        self.assertEqual(response['control'], start)
+        self.assertEqual(response['status'], 'queued')
+        self.assertTrue(self.worker.next_command())
+        episode_id = self.store.status()['episode']['id']
+        self.assertEqual(self.store.submit_control(start)['episode_id'], episode_id)
+
+        move = control('direct-move', 'move', episode_id, steps=4,
+                       moves=[('R1', 'raise', .7), ('R0', 'reverse', .25)])
+        response = self.store.submit_control(move)
+        self.assertEqual(response, self.store.submit_control(dict(move, moves=list(reversed(move['moves'])))))
+        self.assertTrue(self.worker.next_command())
+        _, native = self.worker.runtime.actions[-1]
+        expected = np.zeros((2, len(CHANNELS)), dtype=np.float32)
+        expected[0, CHANNELS.index('base_forward')] = -.25
+        expected[1, CHANNELS.index('lift')] = .7
+        np.testing.assert_array_equal(native['action'], expected)
+        ack = self.store.events()[-1]['data']
+        self.assertEqual(ack['transition_count'], 4)
+        self.assertEqual(ack['applied_action'], native['action'])
+        self.assertAlmostEqual(ack['observed_changes']['R0']['base_position_delta_m'][1], -.02)
+        self.assertAlmostEqual(ack['observed_changes']['R1']['lift_delta_m'], .028)
+        self.assertEqual(self.store.submit_control(move)['status'], 'done')
+        self.assertFalse(self.worker.next_command())
+
+        self.store.submit_control(control('direct-stop', 'stop', episode_id))
+        self.assertTrue(self.worker.next_command())
+        self.assertEqual(self.worker.runtime.actions[-1][0], 'stop')
+        self.assertEqual(self.store.events()[-1]['data']['transition_count'], 1)
+        self.store.submit_control(control('direct-save', 'finish', episode_id))
+        self.assertTrue(self.worker.next_command())
+        archive = self.root / self.store.status()['last_saved']['archive']
+        manifest = json.loads((archive / 'episode.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['transitions'], 5)
+        self.assertEqual(manifest['control_modes'], ['direct'])
+        self.assertEqual(manifest['used_parser_models'], [])
+        self.assertEqual(self.commands, [])
+        parsed = [event['data'] for event in manifest['events'] if event['kind'] == 'command_parsed']
+        self.assertEqual([p['kind'] for p in parsed], ['start', 'move', 'stop', 'finish'])
+        self.assertTrue(all(p['parser'] == 'direct' and p['model'] is None and p['effort'] is None for p in parsed))
+        queued = [event['data']['control'] for event in manifest['events'] if event['kind'] == 'command_queued']
+        self.assertEqual([entry['request_id'] for entry in queued], ['direct-start', 'direct-move', 'direct-stop', 'direct-save'])
+        self.assertIn(ack, [event['data'] for event in manifest['events'] if event['kind'] == 'command_ack'])
+
+    def test_direct_control_validates_shape_and_exact_active_episode(self):
+        no_motion = control('invalid', 'move', 'episode-' + 'a' * 32)
+        start = control('start', 'start')
+        for bad in (dict(start, extra=True), dict(start, steps=True), dict(start, steps=2),
+                    dict(start, episode_id='episode-' + 'a' * 32), dict(start, kind='observe'),
+                    dict(start, request_id='../bad'), no_motion,
+                    dict(no_motion, moves=[{'robot': 'R0', 'motion': 'open', 'speed': True}]),
+                    dict(no_motion, moves=[{'robot': 'R1', 'motion': 'fly', 'speed': .2}]),
+                    dict(no_motion, moves=[{'robot': 'R0', 'motion': 'forward', 'speed': float('inf')}]),
+                    dict(no_motion, moves=[{'robot': 'R0', 'motion': 'close', 'speed': 0}]),
+                    control('duplicate', 'move', no_motion['episode_id'],
+                            moves=[('R0', 'open', .2), ('R0', 'close', .2)])):
+            with self.subTest(body=bad), self.assertRaises(CommandError):
+                self.store.submit_control(bad)
+        self.assertEqual(self.store.events(), [])
+        with self.assertRaises(ControlConflict):
+            self.store.submit_control(control('early', 'discard', no_motion['episode_id']))
+        self.store.submit_control(start)
+        self.assertTrue(self.worker.next_command())
+        episode_id = self.store.status()['episode']['id']
+        with self.assertRaises(ControlConflict):
+            self.store.submit_control(control('stale', 'move', no_motion['episode_id'], moves=[('R0', 'raise', .2)]))
+        with self.assertRaises(ControlConflict):
+            self.store.submit_control(control('second-start', 'start'))
+        self.store.submit_control(control('direct-discard', 'discard', episode_id))
+        self.assertTrue(self.worker.next_command())
+        self.assertEqual(self.store.status()['phase'], 'discarded')
+        self.assertFalse(list((self.root / 'saved').iterdir()))
+
+    def test_direct_moves_never_accumulate_behind_other_commands(self):
+        self.run_command('에피소드 시작', 'text-start')
+        episode_id = self.store.status()['episode']['id']
+        prior = self.store.submit('관찰', 'text-observe')
+        motion = control('direct-move', 'move', episode_id, moves=[('R0', 'forward', .1)])
+        with self.assertRaises(ControlConflict):
+            self.store.submit_control(motion)
+        with self.store.connection(write=True) as db:
+            db.execute("UPDATE commands SET status='working' WHERE seq=?", (prior['seq'],))
+        with self.assertRaises(ControlConflict):
+            self.store.submit_control(motion)
+        with self.store.connection(write=True) as db:
+            db.execute("UPDATE commands SET status='queued' WHERE seq=?", (prior['seq'],))
+        self.assertTrue(self.worker.next_command())
+
+        controls = [motion, dict(motion, request_id='racing-move')]
+
+        def attempt(payload):
+            try:
+                return self.store.submit_control(payload)['request_id']
+            except ControlConflict:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            accepted = [request_id for request_id in pool.map(attempt, controls) if request_id is not None]
+        self.assertEqual(len(accepted), 1)
+        pending = next(payload for payload in controls if payload['request_id'] == accepted[0])
+        self.assertEqual(self.store.submit_control(pending)['status'], 'queued')
+        self.store.submit_control(control('stop-while-busy', 'stop', episode_id))
+        self.assertTrue(self.worker.next_command())
+        self.assertTrue(self.worker.next_command())
+        self.assertFalse(self.worker.next_command())
+        self.assertEqual([tool for tool, _ in self.worker.runtime.actions], ['act', 'stop'])
+
+    def test_existing_text_rows_and_request_ids_remain_separate(self):
+        self.store.submit('에피소드 시작', 'legacy-start')
+        with self.store.connection(write=True) as db:
+            db.execute('DROP TABLE direct_commands')
+        reopened = ManualEpisodes(self.root)
+        with self.assertRaises(ControlConflict):
+            reopened.submit_control(control('legacy-start', 'start'))
+        self.assertTrue(self.worker.next_command())
+        episode_id = reopened.status()['episode']['id']
+        move = control('text-id', 'move', episode_id, moves=[('R1', 'close', .25)])
+        spoof = json.dumps(move)
+        self.run_command(spoof, move['request_id'])
+        self.assertEqual(self.commands, [spoof])
+        self.assertEqual(self.worker.runtime.actions[-1][1]['action'][1][CHANNELS.index('gripper')], 0.)
+        with self.assertRaises(ControlConflict):
+            reopened.submit_control(move)
+        reopened.submit_control(dict(move, request_id='direct-id'))
+        with self.assertRaises(CommandError):
+            reopened.submit(spoof, 'direct-id')
+        self.assertTrue(self.worker.next_command())
+        self.assertEqual(self.worker.runtime.actions[-1][1]['action'][1][CHANNELS.index('gripper')], 1.)
 
 
 if __name__ == '__main__':

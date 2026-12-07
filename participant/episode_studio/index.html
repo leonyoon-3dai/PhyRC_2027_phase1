@@ -15,6 +15,7 @@
     <div><span>실행 상태</span><strong id="phase">연결 중</strong></div>
     <div><span>전이</span><strong id="step">—</strong></div>
     <div><span>시뮬레이션 시간</span><strong id="simulationTime">—</strong></div>
+    <div><span>시작·마감 경과</span><strong id="wallTime">—</strong></div>
     <div><span>마지막 저장</span><strong id="saved">—</strong></div>
   </section>
   <div class="workspace">
@@ -30,22 +31,42 @@
         </div>
       </section>
       <section class="robot-panel" aria-label="로봇 상세 상태">
-        <article class="panel robot" data-robot="0"><div class="panel-head"><div><h2>R0 로봇 상태</h2><p>Stretch 4</p></div><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="R0 구성도, 베이스, 리프트, 팔, 손목과 집게" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
-        <article class="panel robot" data-robot="1"><div class="panel-head"><div><h2>R1 로봇 상태</h2><p>Stretch 4</p></div><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="R1 구성도, 베이스, 리프트, 팔, 손목과 집게" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
+        <div class="robot-orientation">
+          <div><strong id="operatorFrame">마네킹 기본 정면 · 북쪽</strong><span class="muted">카메라를 보고 보정</span></div>
+          <label for="northOffset">북쪽 보정 (°)</label><input id="northOffset" type="number" min="-180" max="180" step="1" value="0" inputmode="decimal" title="시계 방향은 양수">
+        </div>
+        <article class="panel robot" data-robot="0"><div class="panel-head"><h2>R0 로봇 상태</h2><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="북쪽이 위인 공통 지도에서 R0의 위치와 베이스 및 손목 방향" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
+        <article class="panel robot" data-robot="1"><div class="panel-head"><h2>R1 로봇 상태</h2><span data-grip>집게 대기</span></div><div class="robot-body"><canvas aria-label="북쪽이 위인 공통 지도에서 R1의 위치와 베이스 및 손목 방향" width="220" height="182"></canvas><dl data-telemetry></dl></div></article>
       </section>
     </div>
     <aside class="operations" aria-label="실행 조작과 기록">
-      <section class="panel chat" aria-labelledby="chat-title">
-        <div class="panel-head"><div><h2 id="chat-title">사용자 채팅</h2></div></div>
-        <div id="messages" role="log" aria-live="polite" aria-labelledby="chat-title" tabindex="0" class="messages"><p class="empty">‘에피소드 시작’을 입력하면 독립 시연을 엽니다.</p></div>
-        <form id="composer" autocomplete="off">
-          <label for="chatInput">시뮬레이터 지시</label>
-          <div class="compose-row"><textarea id="chatInput" name="command" rows="2" maxlength="1024" placeholder="예: R0 팔을 0.5초 동안 올려" required></textarea><button id="send" type="submit">전송</button></div>
-          <p id="composeStatus" role="status">Enter로 전송 · Shift+Enter로 줄바꿈</p>
-        </form>
+      <section class="panel controls" aria-labelledby="control-title">
+        <div class="panel-head"><h2 id="control-title">시뮬레이터 조작</h2><span id="controlStatus" class="muted" role="status">연결 대기</span></div>
+        <div class="control-body">
+          <div class="lifecycle" aria-label="에피소드 조작">
+            <button type="button" class="primary" data-kind="start" disabled>시작</button>
+            <button type="button" data-kind="finish" disabled>저장·종료</button>
+            <button type="button" data-kind="stop" disabled>정지</button>
+            <button type="button" data-kind="discard" disabled hidden>0전이 폐기</button>
+          </div>
+          <div class="control-settings">
+            <div class="robot-target" role="group" aria-label="조작할 로봇">
+              <button type="button" data-target="R0" aria-pressed="true">R0</button>
+              <button type="button" data-target="R1" aria-pressed="false">R1</button>
+            </div>
+            <label for="duration">동작 시간 (초)</label><input id="duration" type="number" min=".05" max="1" step=".05" value="0.20" required inputmode="decimal">
+          </div>
+          <div class="motion-heading"><span>동작 방향</span><span>정규화 속도 (%)</span></div>
+          <div id="motions" class="motion-grid" aria-label="로봇 동작"></div>
+          <button type="button" id="retryControl" hidden>같은 요청 다시 보내기</button>
+        </div>
       </section>
       <section class="panel io" aria-labelledby="io-title">
-        <div class="panel-head"><div><h2 id="io-title">실시간 진행 · 입출력</h2><p>입력 해석, 동작, 기록과 오류</p></div></div>
+        <div class="panel-head"><h2 id="io-title">실시간 진행 · 입출력</h2></div>
+        <dl class="latest-command" aria-live="polite">
+          <dt>최근 입력</dt><dd id="recentInput">—</dd>
+          <dt>적용 결과</dt><dd id="recentResult">—</dd>
+        </dl>
         <div id="events" role="log" aria-live="polite" aria-labelledby="io-title" tabindex="0" class="events"><p class="empty">수집이 시작되면 실행 기록이 표시됩니다.</p></div>
       </section>
     </aside>
