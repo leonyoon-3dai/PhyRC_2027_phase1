@@ -1,5 +1,11 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
+## 73초 테이블 파지 파일럿
+
+시드 42에서 두 로봇이 티셔츠를 찾아 함께 들어 올리는 과정을 비교했습니다. 선별한 시연 장면, CNN·π0.5·SmolVLA의 학습 곡선, 실제 평가 영상과 L40S 자원 사용량을 확인할 수 있습니다.
+
+[![파일럿 보고서 열기](docs/assets/table-pickup-report.svg)](docs/table-pickup-pilot/README.md)
+
 **[첫 제출 준비와 클린 GPU 실행](docs/first-submission/README.md)** · [조작 방식별 실험과 원본](docs/first-submission/data.ko.md) · [결과 확인](docs/first-submission/results.ko.md) · [후속 연구](docs/first-submission/research.ko.md)
 
 **[연구계획서 PDF · 테이블 파지에서 양팔 소매 통과까지](docs/first-submission/dressing-policy-research.ko.pdf)**

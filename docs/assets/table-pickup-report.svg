@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="211" height="38" viewBox="0 0 211 38" role="img" aria-labelledby="title">
+  <title id="title">Open the pilot report</title>
+  <rect x=".75" y=".75" width="209.5" height="36.5" rx="4" fill="#123c3c" stroke="#174943" stroke-width="1.5"/>
+  <circle cx="22" cy="19" r="9" fill="none" stroke="#b6e4d1" stroke-width="1.4"/>
+  <path d="m20 14.8 6.4 4.2-6.4 4.2z" fill="#b6e4d1"/>
+  <text x="43" y="24.5" font-family="Georgia, Liberation Serif, serif" font-size="17.3" fill="#fffaf1">Open the pilot report</text>
+</svg>

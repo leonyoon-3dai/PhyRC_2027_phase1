@@ -1,4 +1,5 @@
 """Collect 73 seconds of public actions and five camera views with the pinned CP3 scorer."""
+
 import argparse
 import hashlib
 import importlib.util
@@ -13,19 +14,20 @@ SEED = 42
 
 
 def sha256(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bundle', type=Path, required=True)
-    parser.add_argument('--checkpoint', type=Path)
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument("--bundle", type=Path, required=True)
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    sys.path[:0] = ['/project/src/PhyRC_Sim', '/scripts']
-    os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', XLA_PYTHON_CLIENT_PREALLOCATE='false')
+    sys.path[:0] = ["/project/src/PhyRC_Sim", "/scripts"]
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", XLA_PYTHON_CLIENT_PREALLOCATE="false")
     from policy_cli import install_failure_handler
+
     install_failure_handler()
     from Policy.environment import DressingEnv
     from Policy.evaluation_live import EvaluationSession
@@ -33,34 +35,48 @@ def main():
     import numpy as np
     from PIL import Image
 
-    if not spawn_randomization_enabled() or os.environ['PHYRC_SOURCE_DIRTY'] != '0':
-        raise ValueError('Expected clean, randomized official CP3')
-    if os.environ['PHYRC_SOURCE_COMMIT'] != '2d949c3addc9c224342bf4b9cafbf164d4dcc4cb':
-        raise ValueError('Unexpected official source commit')
+    if not spawn_randomization_enabled() or os.environ["PHYRC_SOURCE_DIRTY"] != "0":
+        raise ValueError("Expected clean, randomized official CP3")
+    if os.environ["PHYRC_SOURCE_COMMIT"] != "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb":
+        raise ValueError("Unexpected official source commit")
 
-    env = DressingEnv(profile='actor_rgbd', max_episode_steps=STEPS)
-    session = EvaluationSession.for_policy(env, args.output / 'episodes')
+    env = DressingEnv(profile="actor_rgbd", max_episode_steps=STEPS)
+    session = EvaluationSession.for_policy(env, args.output / "episodes")
     args.output.mkdir(exist_ok=False, parents=True)
-    images = args.output / 'frames'
+    images = args.output / "frames"
     images.mkdir()
-    adapter = args.bundle / 'policy.py'
-    spec = importlib.util.spec_from_file_location('phyrc_pilot_policy', adapter)
+    adapter = args.bundle / "policy.py"
+    spec = importlib.util.spec_from_file_location("phyrc_pilot_policy", adapter)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     load_started = perf_counter()
-    agent = module.load_policy(checkpoint=args.checkpoint, observation_space=env.observation_space,
-                               action_space=env.action_space)
+    agent = module.load_policy(
+        checkpoint=args.checkpoint, observation_space=env.observation_space, action_space=env.action_space
+    )
     load_time = perf_counter() - load_started
     obs, info = env.reset(seed=SEED)
-    if hasattr(agent, 'reset'):
+    if hasattr(agent, "reset"):
         agent.reset()
-    meta = dict(mode='policy', zero_policy=False, profile='actor_rgbd', seed=SEED,
-                policy_sha256=sha256(adapter), checkpoint_sha256=sha256(args.checkpoint) if args.checkpoint else None,
-                source_commit=info['source_commit'], source_sha256=info['source_sha256'],
-                human_spawn=info['human_spawn'], garment_spawn=info['garment_spawn'])
+    meta = dict(
+        mode="policy",
+        zero_policy=False,
+        profile="actor_rgbd",
+        seed=SEED,
+        policy_sha256=sha256(adapter),
+        checkpoint_sha256=sha256(args.checkpoint) if args.checkpoint else None,
+        source_commit=info["source_commit"],
+        source_sha256=info["source_sha256"],
+        human_spawn=info["human_spawn"],
+        garment_spawn=info["garment_spawn"],
+    )
     session.start(meta)
-    fields = ('base_pose_world', 'grasp_pose_base', 'fingertip_position_base',
-              'fingertip_origin_distance', 'gripper_close_command')
+    fields = (
+        "base_pose_world",
+        "grasp_pose_base",
+        "fingertip_position_base",
+        "fingertip_origin_distance",
+        "gripper_close_command",
+    )
     public = {key: [] for key in fields}
     actions, latencies = [], []
     started = perf_counter()
@@ -70,42 +86,58 @@ def main():
                 public[key].append(np.asarray(obs[key], dtype=np.float32).copy())
             if step % 4 == 0:
                 # Public camera order is the official contract order; label and tile on the host.
-                rgb = np.asarray(obs['rgb'])
+                rgb = np.asarray(obs["rgb"])
                 if rgb.shape != (5, 256, 256, 3) or rgb.dtype != np.uint8:
-                    raise ValueError(f'Unexpected camera data {rgb.shape} {rgb.dtype}')
-                Image.fromarray(np.concatenate(rgb, axis=1)).save(images / f'{step:04d}.jpg', quality=92)
+                    raise ValueError(f"Unexpected camera data {rgb.shape} {rgb.dtype}")
+                Image.fromarray(np.concatenate(rgb, axis=1)).save(images / f"{step:04d}.jpg", quality=92)
             if step == STEPS:
                 break
             tic = perf_counter()
             action = np.asarray(agent(obs))
             latencies.append(perf_counter() - tic)
-            if action.shape != (2, 9) or action.dtype != np.float32 or not np.isfinite(action).all() or (np.abs(action) > 1).any():
-                raise ValueError('Invalid 2x9 float32 policy action')
+            if (
+                action.shape != (2, 9)
+                or action.dtype != np.float32
+                or not np.isfinite(action).all()
+                or (np.abs(action) > 1).any()
+            ):
+                raise ValueError("Invalid 2x9 float32 policy action")
             actions.append(action.copy())
             obs, _, done, truncated, _ = env.step(action)
             if done or truncated != (step + 1 == STEPS) or not session.active:
-                raise RuntimeError(f'Unexpected environment or scorer termination at action {step + 1}')
+                raise RuntimeError(f"Unexpected environment or scorer termination at action {step + 1}")
             if (step + 1) % 200 == 0:
-                print(f'Completed {step + 1}/{STEPS} actions', flush=True)
-        result = session.finish(reason='fixed_1460_action_horizon')
-        if not result['valid']:
-            raise RuntimeError('Invalid official result')
-        np.savez_compressed(args.output / 'actions.npz', actions=np.stack(actions), inference_s=latencies, **public)
-        timing = dict(seed=SEED, actions=len(actions), policy_load_s=load_time,
-                      inference_s=sum(latencies), loop_wall_s=perf_counter()-started)
-        if 'jax' in sys.modules:
-            device = sys.modules['jax'].devices()[0]
+                print(f"Completed {step + 1}/{STEPS} actions", flush=True)
+        result = session.finish(reason="fixed_1460_action_horizon")
+        if not result["valid"]:
+            raise RuntimeError("Invalid official result")
+        np.savez_compressed(
+            args.output / "actions.npz", actions=np.stack(actions), inference_s=latencies, **public
+        )
+        timing = dict(
+            seed=SEED,
+            actions=len(actions),
+            policy_load_s=load_time,
+            inference_s=sum(latencies),
+            loop_wall_s=perf_counter() - started,
+        )
+        if "jax" in sys.modules:
+            device = sys.modules["jax"].devices()[0]
             stats = device.memory_stats() or {}
-            timing['jax_platform'] = device.platform
-            timing['jax_device_kind'] = device.device_kind
-            timing['jax_allocator_bytes'] = {k: int(stats[k]) for k in ('bytes_in_use', 'peak_bytes_in_use', 'bytes_reserved', 'peak_bytes_reserved') if k in stats}
-        (args.output / 'timing.json').write_text(json.dumps(timing, indent=2)+'\n')
-        print('PILOT-COMPLETE', timing, flush=True)
+            timing["jax_platform"] = device.platform
+            timing["jax_device_kind"] = device.device_kind
+            timing["jax_allocator_bytes"] = {
+                k: int(stats[k])
+                for k in ("bytes_in_use", "peak_bytes_in_use", "bytes_reserved", "peak_bytes_reserved")
+                if k in stats
+            }
+        (args.output / "timing.json").write_text(json.dumps(timing, indent=2) + "\n")
+        print("PILOT-COMPLETE", timing, flush=True)
     finally:
         if session.active:
-            session.finish(reason='runner_error', valid=False, take_final=False)
+            session.finish(reason="runner_error", valid=False, take_final=False)
         env.close()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

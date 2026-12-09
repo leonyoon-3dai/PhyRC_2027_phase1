@@ -1,0 +1,288 @@
+{
+  "scope": "Descriptive color proxy on public JPEG frames for the tested seed. A missing patch can reflect visibility or color. Color alone does not establish recognition, distance, attachment or success.",
+  "definition": "Five cameras sampled at 5 Hz, boundaries 0 and 73 s included. Per 256x256 image: B>=100, B-R>=45, B-G>=30, >=64 qualifying pixels, including a solid 4x4 square.",
+  "conditions": {
+    "B": {
+      "run_id": "table_b_7dc8c9ca0f",
+      "n_frames": 366,
+      "views": {
+        "overview": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r0_wrist": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r1_wrist": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r0_head": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r1_head": {
+          "frames_with_candidate": 8,
+          "first_s": 5.2,
+          "last_s": 10.4,
+          "ranges_s": [
+            [
+              5.2,
+              6.0
+            ],
+            [
+              10.0,
+              10.4
+            ]
+          ],
+          "peak_frame": 200,
+          "peak_s": 10.0,
+          "peak_pixels": 121,
+          "peak_pixel_bounds": [
+            230,
+            52,
+            255,
+            59
+          ]
+        }
+      },
+      "any_head": 8,
+      "any_wrist": 0
+    },
+    "C": {
+      "run_id": "table_c_c88fe40cb0",
+      "n_frames": 366,
+      "views": {
+        "overview": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r0_wrist": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r1_wrist": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r0_head": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r1_head": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        }
+      },
+      "any_head": 0,
+      "any_wrist": 0
+    },
+    "D": {
+      "run_id": "table_d_a861dffbf4",
+      "n_frames": 366,
+      "views": {
+        "overview": {
+          "frames_with_candidate": 0,
+          "first_s": null,
+          "last_s": null,
+          "ranges_s": [],
+          "peak_frame": null,
+          "peak_s": null,
+          "peak_pixels": 0,
+          "peak_pixel_bounds": null
+        },
+        "r0_wrist": {
+          "frames_with_candidate": 56,
+          "first_s": 6.8,
+          "last_s": 18.2,
+          "ranges_s": [
+            [
+              6.8,
+              17.4
+            ],
+            [
+              18.0,
+              18.2
+            ]
+          ],
+          "peak_frame": 316,
+          "peak_s": 15.8,
+          "peak_pixels": 423,
+          "peak_pixel_bounds": [
+            204,
+            47,
+            255,
+            62
+          ]
+        },
+        "r1_wrist": {
+          "frames_with_candidate": 31,
+          "first_s": 35.6,
+          "last_s": 41.6,
+          "ranges_s": [
+            [
+              35.6,
+              41.6
+            ]
+          ],
+          "peak_frame": 764,
+          "peak_s": 38.2,
+          "peak_pixels": 5659,
+          "peak_pixel_bounds": [
+            0,
+            118,
+            77,
+            255
+          ]
+        },
+        "r0_head": {
+          "frames_with_candidate": 131,
+          "first_s": 1.8,
+          "last_s": 29.6,
+          "ranges_s": [
+            [
+              1.8,
+              25.6
+            ],
+            [
+              26.0,
+              26.4
+            ],
+            [
+              27.0,
+              27.0
+            ],
+            [
+              27.6,
+              27.6
+            ],
+            [
+              28.6,
+              29.6
+            ]
+          ],
+          "peak_frame": 60,
+          "peak_s": 3.0,
+          "peak_pixels": 868,
+          "peak_pixel_bounds": [
+            186,
+            86,
+            254,
+            111
+          ]
+        },
+        "r1_head": {
+          "frames_with_candidate": 74,
+          "first_s": 11.8,
+          "last_s": 48.2,
+          "ranges_s": [
+            [
+              11.8,
+              13.0
+            ],
+            [
+              34.6,
+              40.0
+            ],
+            [
+              40.6,
+              48.2
+            ]
+          ],
+          "peak_frame": 744,
+          "peak_s": 37.2,
+          "peak_pixels": 4286,
+          "peak_pixel_bounds": [
+            172,
+            144,
+            255,
+            214
+          ]
+        }
+      },
+      "any_head": 198,
+      "any_wrist": 87
+    }
+  },
+  "D_shirt_views": [
+    {
+      "step": 60,
+      "sim_seconds": 3.0,
+      "camera": "r0_head",
+      "source_frame": "0060.jpg",
+      "source_strip_sha256": "389dafe2ec36601a0a88eddc407a9691a79803afb57be1f24ec82ad14c2757ea",
+      "blue_pixels": 868
+    },
+    {
+      "step": 224,
+      "sim_seconds": 11.2,
+      "camera": "r0_head",
+      "source_frame": "0224.jpg",
+      "source_strip_sha256": "9e60aa7248f1291036747f9492b05dfa69def8183fbe4e1ec842e2fbe66d910c",
+      "blue_pixels": 424
+    },
+    {
+      "step": 224,
+      "sim_seconds": 11.2,
+      "camera": "r0_wrist",
+      "source_frame": "0224.jpg",
+      "source_strip_sha256": "9e60aa7248f1291036747f9492b05dfa69def8183fbe4e1ec842e2fbe66d910c",
+      "blue_pixels": 304
+    }
+  ]
+}

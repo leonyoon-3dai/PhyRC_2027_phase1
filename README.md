@@ -8,6 +8,12 @@
   <a href="#atlas-control-room"><img src="docs/assets/mobile-observatory-menu.svg" alt="관제실" width="12%"></a>
 </p>
 
+## 73-second table pickup pilot
+
+Watch two Stretch robots try to find the T-shirt, grasp it, and lift it together. The seed-42 report compares the submitted baseline, a CNN trained on selected demonstrations, π0.5 and SmolVLA. It includes training examples, rollout footage and L40S performance measurements.
+
+[![Open the pilot report in Korean](docs/assets/table-pickup-report.svg)](docs/table-pickup-pilot/README.md)
+
 ## First submission
 
 **[연구계획서 PDF · 테이블 파지에서 양팔 소매 통과까지 (한국어 슬라이드)](docs/first-submission/dressing-policy-research.ko.pdf)**

@@ -1,0 +1,168 @@
+{
+  "definition": "Euclidean XY distance from robot base center or grasp center to the nearest point of the axis-aligned fixed table footprint at reset. Zero when projected inside. Uses 1,461 public poses after each rollout and the supervisor-side initial table record. It does not measure distance to moving cloth, table collision, or perceived visibility.",
+  "frequency_hz": 20,
+  "interval_sim_s": [
+    0,
+    73
+  ],
+  "conditions": {
+    "B": {
+      "run": "table_b_7dc8c9ca0f",
+      "source_result_sha256": "4f40f15adc85ff68c298600fbe96bf15a4344be71e25b739d788a3e3966148b4",
+      "source_public_states_sha256": "ae6521a1b55483a137cc10067352b844c136ef8f99509c2642bfbbd0a589e2bd",
+      "spawn_sha256": "e763f8ecba2187703c7cdcc9886f38767e4eaaad3d9aaca739faa72ba1c2b10a",
+      "table_index": 0,
+      "tabletop_z_m": 0.57,
+      "table_center_xy_m": [
+        -3.19968,
+        -1.47092
+      ],
+      "table_half_size_xy_m": [
+        0.4665600000000001,
+        0.34992
+      ],
+      "base_center": [
+        {
+          "start_m": 1.933245127657714,
+          "minimum_m": 1.933245127657714,
+          "first_minimum_s": 0.0,
+          "final_m": 9.112473497656646
+        },
+        {
+          "start_m": 3.9228571497674602,
+          "minimum_m": 3.7811390076569302,
+          "first_minimum_s": 0.9,
+          "final_m": 8.608462844054023
+        }
+      ],
+      "grasp_center": [
+        {
+          "start_m": 1.6607485116338934,
+          "minimum_m": 1.6607485116338934,
+          "first_minimum_s": 0.0,
+          "final_m": 8.461025992091654,
+          "z_m_at_minimum_xy": 0.176465824064295,
+          "height_above_tabletop_m_at_minimum_xy": -0.39353417593570494,
+          "intervals_inside_table_xy": []
+        },
+        {
+          "start_m": 3.7469769392181447,
+          "minimum_m": 3.6170229825010947,
+          "first_minimum_s": 0.85,
+          "final_m": 8.599635298223179,
+          "z_m_at_minimum_xy": 0.2908189628287401,
+          "height_above_tabletop_m_at_minimum_xy": -0.27918103717125986,
+          "intervals_inside_table_xy": []
+        }
+      ]
+    },
+    "C": {
+      "run": "table_c_c88fe40cb0",
+      "source_result_sha256": "1dc297aa3b6487677212972a98e5b61f45b1c8a6b890e8d37e0b542dd40d2b8b",
+      "source_public_states_sha256": "fae762a6b3c48e1ec19db869fb52b3d670ff5526c6b3f242642f12f32326968b",
+      "spawn_sha256": "e763f8ecba2187703c7cdcc9886f38767e4eaaad3d9aaca739faa72ba1c2b10a",
+      "table_index": 0,
+      "tabletop_z_m": 0.57,
+      "table_center_xy_m": [
+        -3.19968,
+        -1.47092
+      ],
+      "table_half_size_xy_m": [
+        0.4665600000000001,
+        0.34992
+      ],
+      "base_center": [
+        {
+          "start_m": 1.933245127657714,
+          "minimum_m": 1.2517642042165495,
+          "first_minimum_s": 29.65,
+          "final_m": 9.053090488855679
+        },
+        {
+          "start_m": 3.9228571497674602,
+          "minimum_m": 2.907087259843131,
+          "first_minimum_s": 53.75,
+          "final_m": 2.9523607920225743
+        }
+      ],
+      "grasp_center": [
+        {
+          "start_m": 1.6607485116338934,
+          "minimum_m": 0.008483361165061876,
+          "first_minimum_s": 30.25,
+          "final_m": 9.591626056506684,
+          "z_m_at_minimum_xy": 0.31526863225470303,
+          "height_above_tabletop_m_at_minimum_xy": -0.2547313677452969,
+          "intervals_inside_table_xy": []
+        },
+        {
+          "start_m": 3.7469769392181447,
+          "minimum_m": 2.675806966498577,
+          "first_minimum_s": 57.75,
+          "final_m": 2.733096365284672,
+          "z_m_at_minimum_xy": 1.2798311998979952,
+          "height_above_tabletop_m_at_minimum_xy": 0.7098311998979953,
+          "intervals_inside_table_xy": []
+        }
+      ]
+    },
+    "D": {
+      "run": "table_d_a861dffbf4",
+      "source_result_sha256": "1c0471127750bc7caf35eaf7fb2e28f1cdc4461e40de8518366f3f458da404d8",
+      "source_public_states_sha256": "6c25cfa26bcbfeddce4594bbffd6aa40eb7aacd26cdb1e8390a7f89ff06f6d01",
+      "spawn_sha256": "e763f8ecba2187703c7cdcc9886f38767e4eaaad3d9aaca739faa72ba1c2b10a",
+      "table_index": 0,
+      "tabletop_z_m": 0.57,
+      "table_center_xy_m": [
+        -3.19968,
+        -1.47092
+      ],
+      "table_half_size_xy_m": [
+        0.4665600000000001,
+        0.34992
+      ],
+      "base_center": [
+        {
+          "start_m": 1.933245127657714,
+          "minimum_m": 1.7270143304185734,
+          "first_minimum_s": 6.15,
+          "final_m": 9.378863299046099
+        },
+        {
+          "start_m": 3.9228571497674602,
+          "minimum_m": 0.5818225920956256,
+          "first_minimum_s": 35.85,
+          "final_m": 4.173819967269897
+        }
+      ],
+      "grasp_center": [
+        {
+          "start_m": 1.6607485116338934,
+          "minimum_m": 1.237492866258894,
+          "first_minimum_s": 5.7,
+          "final_m": 9.072655473129869,
+          "z_m_at_minimum_xy": 0.41274884006061396,
+          "height_above_tabletop_m_at_minimum_xy": -0.157251159939386,
+          "intervals_inside_table_xy": []
+        },
+        {
+          "start_m": 3.7469769392181447,
+          "minimum_m": 0.0,
+          "first_minimum_s": 37.0,
+          "final_m": 4.828263068300071,
+          "z_m_at_minimum_xy": 1.2760870524122676,
+          "height_above_tabletop_m_at_minimum_xy": 0.7060870524122677,
+          "intervals_inside_table_xy": [
+            {
+              "first_s": 37.0,
+              "last_s": 41.8,
+              "samples": 97,
+              "minimum_height_above_tabletop_m": 0.6972412474602468,
+              "maximum_height_above_tabletop_m": 0.7184849238350494
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
