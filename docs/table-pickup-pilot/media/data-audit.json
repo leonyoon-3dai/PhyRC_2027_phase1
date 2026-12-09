@@ -1,0 +1,239 @@
+{
+  "manifest_sha256": "13309eabcdf5f8ef5e6d7eaff867464809467bf8fcf53e0948218d6443896ff5",
+  "schema": "phyrc-table-pickup-v1",
+  "instruction": "Approach the shirt on the table, grasp its edge and lift it.",
+  "train_rows": 6002,
+  "val_rows": 2000,
+  "verification": "Per-file full capture QC and SHA-256 at restoration; all selected source actions byte-equivalent and zero-based step identities checked. At beginning/middle/end of each clip, B/C state and RGB compared against independent raw preprocessing.",
+  "excluded": [
+    {
+      "source": "studio-cd766e47",
+      "reason": "272 steps of chat-guided motion, no gripper-close commands; kept outside this pilot's positive approach-to-lift set."
+    },
+    {
+      "source": "studio-1ce27285",
+      "reason": "757 steps, no gripper-close commands; kept outside this pilot's positive approach-to-lift set."
+    },
+    {
+      "source": "atlas-demo0012-a01",
+      "reason": "87 fully checked fresh transitions at seed 435, jaw reaches rim; no verified grasp landmark, final local score 0. Negative evidence only."
+    }
+  ],
+  "episodes": [
+    {
+      "source": "studio-95a32864",
+      "split": "train",
+      "group": "episode-95a3286405c34811a04d066cf56da3b0",
+      "revision": "a03c3aaaee2305ddd13b1cfc7cbce8b603e086ca",
+      "friction": 0.5,
+      "interval": [
+        0,
+        1760
+      ],
+      "source_transitions_qc": 14454,
+      "source_policy_sha256": "fad219f3e47f847bc23ee79f2ebea72e1ecaf9ef25f0f4553e8134757198c354",
+      "compact_sha256": "79d9209c698c8a84bba03128279ea33d5828b03ac2a9f97dd534defabddc31f6",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        880,
+        1759
+      ],
+      "close_command_rows_r0_r1": [
+        18,
+        26
+      ],
+      "close_runs": 3,
+      "source_full_episode_raw_points": null,
+      "caption": "The table is in the head views. By boundary 640 the yellow hem is aligned with R1's wrist camera. Both wrist images show the garment at 960. R1 loses a clear view of the hem near 1120 and realigns before 1760."
+    },
+    {
+      "source": "studio-14494157",
+      "split": "train",
+      "group": "episode-14494157d99f49e281025df448553eeb",
+      "revision": "3af9ff945e865f0a5ca372e8faf95cf3ce1e9c82",
+      "friction": 0.5,
+      "interval": [
+        0,
+        1760
+      ],
+      "source_transitions_qc": 4992,
+      "source_policy_sha256": "1b749b234364c979ae64553c9619f2dbfbb0b7785e749c8f2a97d5522166f70a",
+      "compact_sha256": "76f12a45c614fabf704b4ecbbc5e992262873159e24e3f290980181b29f8ed35",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        880,
+        1759
+      ],
+      "close_command_rows_r0_r1": [
+        38,
+        36
+      ],
+      "close_runs": 7,
+      "source_full_episode_raw_points": null,
+      "caption": "During table approach the garment enters both head views. The yellow edge fills R1's wrist view near 640 and R0's near 800. It stays near the table through 1440; the blue panel rises and folds in the head views between 1440 and 1760."
+    },
+    {
+      "source": "studio-ab07653b",
+      "split": "train",
+      "group": "episode-ab07653b5b254bb3b16615423122fb7b",
+      "revision": "e852066bc8e5b00bc89c6917ce536decd8408602",
+      "friction": 0.5,
+      "interval": [
+        0,
+        1920
+      ],
+      "source_transitions_qc": 3664,
+      "source_policy_sha256": "cb37b68742b79443b5ad19c05762cffebe1eef3cc92b32802d9a3b23be4c57a4",
+      "compact_sha256": "56947052acdc3936513374f29b72114a82ae12d16e5f1efe3cad4664a776e15f",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        960,
+        1919
+      ],
+      "close_command_rows_r0_r1": [
+        12,
+        16
+      ],
+      "close_runs": 2,
+      "source_full_episode_raw_points": null,
+      "caption": "The initial head views show an empty table. A garment-bearing table is in R0's head view near 480. The yellow edge reaches R0's wrist view near 1280 and R1's near 1600. The garment is folded upward between the robots by 1920."
+    },
+    {
+      "source": "atlas-demo0014-a01",
+      "split": "train",
+      "group": "historical-fixed-table-seed-531",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "friction": 0.35,
+      "interval": [
+        0,
+        195
+      ],
+      "source_transitions_qc": 282,
+      "source_policy_sha256": "9d3ba475746eb418a32fb89a432b544c646394eae1f7383d407ec9057a78143f",
+      "compact_sha256": "daab3daaf4986306fa633e614d9fb76f9abc1efd135242e0fa795070de766b6c",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        97,
+        194
+      ],
+      "close_command_rows_r0_r1": [
+        84,
+        129
+      ],
+      "close_runs": 15,
+      "source_full_episode_raw_points": 5.0,
+      "caption": "Fresh table approach. The independent review locates first supported grasp at boundary 86, support at both jaws at 139, and the raised opening at 170. The full local episode received the pickup milestone."
+    },
+    {
+      "source": "atlas-demo0026-a01",
+      "split": "train",
+      "group": "historical-fixed-table-seed-30481",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "friction": 0.35,
+      "interval": [
+        0,
+        190
+      ],
+      "source_transitions_qc": 278,
+      "source_policy_sha256": "1d0f1b5fd6f1fbf76b973202dbe093153b99d666df1107da9f693f8cde1f602e",
+      "compact_sha256": "9ebb0ac4d513b70c4c87cf35f147cc742d06db28e66f9ea9b68c7ecf1184e97d",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        95,
+        189
+      ],
+      "close_command_rows_r0_r1": [
+        70,
+        65
+      ],
+      "close_runs": 7,
+      "source_full_episode_raw_points": 5.0,
+      "caption": "Fresh table approach. First support is recorded at boundary 72, two supports at 89, and an opening lifted from the table at 163. The clip stops before the carry-to-hands landmark at 203."
+    },
+    {
+      "source": "pilot-02",
+      "split": "train",
+      "group": "historical-fixed-table-seed-43",
+      "revision": "cf8513e35b58c5d3b88fbe8bcc5d7e6e70a88f23",
+      "friction": 0.35,
+      "interval": [
+        0,
+        177
+      ],
+      "source_transitions_qc": 2195,
+      "source_policy_sha256": "3b2afa183e45f0cf5d9cc0e6d2fd323a57e1b31285e8f3b14ce43c008267eb64",
+      "compact_sha256": "866aa11b082acb959d807c2957ebdef23dd42e235f40fa4deb777de5fed0b7da",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        88,
+        176
+      ],
+      "close_command_rows_r0_r1": [
+        19,
+        8
+      ],
+      "close_runs": 3,
+      "source_full_episode_raw_points": 20.0,
+      "caption": "Astra approached from a fresh reset. The local evaluator awarded pickup at boundary 161 in review hold-0007 (155–177). No later sleeve or head motions are included."
+    },
+    {
+      "source": "studio-c506fee1",
+      "split": "val",
+      "group": "episode-c506fee15d824ffd97936a5d3a7ff827",
+      "revision": "afcafda5238f0ea7a32b6e62b6d931df8696d69e",
+      "friction": 0.5,
+      "interval": [
+        0,
+        2000
+      ],
+      "source_transitions_qc": 3494,
+      "source_policy_sha256": "c0c5910d5b3f169837aac7382ab0b403a88eb512a862f23e511b723f528a730e",
+      "compact_sha256": "1f44b221979e743223a5ea3714dd5f248aa220ce4580fa9e2b67e755ceedefda",
+      "all_actions_identical": true,
+      "verified_image_and_state_rows": [
+        0,
+        1000,
+        1999
+      ],
+      "close_command_rows_r0_r1": [
+        20,
+        28
+      ],
+      "close_runs": 7,
+      "source_full_episode_raw_points": null,
+      "caption": "Prespecified first 100 seconds of the independent Studio validation run. The shirt is visible on the table at reset. One blue fold rises near 1280, and both wrist views show the blue/yellow garment near 1600. The full source has no stored evaluator label."
+    }
+  ],
+  "public_clip": {
+    "path": "data-pilot2.mp4",
+    "source": "docs/gallery/20261123-end-to-end/demonstration-2.gif",
+    "source_sha256": "2c684f65c3580cbdacf7e28146f407b0554e7ebff1fd4ec92625e389717e9868",
+    "sha256": "6aa1790aab9a2c3037aae494a2f28e418d6e12e55bf1d91fa227557aec55728a",
+    "boundaries": [
+      0,
+      12,
+      24,
+      36,
+      48,
+      60,
+      72,
+      84,
+      96,
+      108,
+      120,
+      132,
+      144,
+      156,
+      168
+    ],
+    "milestone": 161,
+    "frame_rate": 2,
+    "duration_seconds": 7.5
+  }
+}

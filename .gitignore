@@ -31,3 +31,4 @@ __pycache__/
 *.pth
 # Reviewed public continuous observation videos from completed attempts.
 !docs/collection/attempts/*/overview.mp4
+!docs/table-pickup-pilot/media/*.mp4
