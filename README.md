@@ -10,11 +10,15 @@
 
 ## First submission
 
+**[연구계획서 PDF · 테이블 파지에서 양팔 소매 통과까지 (한국어 슬라이드)](docs/first-submission/dressing-policy-research.ko.pdf)**
+
+The proposal compares the trained baseline, stage-verified demonstrations from multiple friction conditions, and bimanual policies trained with reviewed corrections.
+
 **[Review the baseline and run it on a clean GPU host](docs/first-submission/README.md)** · [Data by operator and control method](docs/first-submission/data.ko.md) · [Pinned split](docs/first-submission/studio.json) · [Training and release code](participant/first_submission/) · [Research after the first score](docs/first-submission/research.ko.md)
 
 Six independent Episode Studio demonstrations at checkpoint 3 friction **0.5** contain **27,633 transitions**. The first behavior cloning run uses five episodes for training and holds out one complete episode for model selection. The operator reported fabric near both shoulders. No demonstration confirms a 50-point dressing.
 
-The CPU integration test uses synthetic recordings. Training on the private captures, closed-loop evaluation in Isaac Sim and Codabench submission are pending. [Review checklist and results](docs/first-submission/results.ko.md)
+The L40S baseline completed 40 epochs. Epoch 3 had the lowest validation weighted MSE (0.10094, compared with 0.14533 for a neutral policy). A 900-second local evaluation on seed 42 completed with 0/50 points. [Local evaluation and submission status](docs/first-submission/results.ko.md)
 
 ## The challenge
 

@@ -2,7 +2,9 @@
 
 **[첫 제출 준비와 클린 GPU 실행](docs/first-submission/README.md)** · [조작 방식별 실험과 원본](docs/first-submission/data.ko.md) · [결과 확인](docs/first-submission/results.ko.md) · [후속 연구](docs/first-submission/research.ko.md)
 
-마찰 0.5의 독립 시연 6건, 27,633전이를 첫 BC 후보로 분리했습니다. 실데이터 학습과 제출은 리뷰 이후 단계입니다.
+**[연구계획서 PDF · 테이블 파지에서 양팔 소매 통과까지](docs/first-submission/dressing-policy-research.ko.pdf)**
+
+마찰 0.5의 시연 6건, 27,633전이로 첫 BC를 학습·검증했습니다. 연구계획서는 현재 베이스라인, 여러 마찰 조건에서의 동작 구간 선별, 양팔 정책과 교정 학습을 비교합니다.
 
 [![관제실](docs/assets/mobile-observatory-menu.svg)](docs/active/atlas-mobile.ko.md)
 

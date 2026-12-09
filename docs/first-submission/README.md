@@ -1,6 +1,6 @@
 # 첫 제출 · 6개 시연에서 검증한 ZIP까지
 
-[수집 방식별 데이터 지도](data.ko.md) · [실험·백업 색인](history.json) · [고정 분할](studio.json) · [결과 검토표](results.ko.md) · [첫 점수 이후 연구](research.ko.md) · [구현](../../participant/first_submission/)
+[수집 방식별 데이터 지도](data.ko.md) · [실험·백업 색인](history.json) · [고정 분할](studio.json) · [결과 검토표](results.ko.md) · [양팔 정책 연구계획서 (PDF)](dressing-policy-research.ko.pdf) · [첫 점수 이후 연구](research.ko.md) · [구현](../../participant/first_submission/)
 
 **지금 검토할 결정은 마찰 0.5의 독립 시연만으로 작은 정책을 먼저 제출하는 것이다.** 목표는 이 정책이 무작위 시작에서 어디까지 가는지 측정하는 것이다. 사용자가 확인한 양쪽 어깨 부근의 옷 위치는 중요한 단서다. 목 뒤로 넘긴 50점 시연은 없다. 이전 마찰 조건, 행동 재생, 중간 상태 복원, 불완전 원본은 [별도 색인](data.ko.md)에 남긴다.
 
@@ -9,7 +9,8 @@
 | 원본 | 마찰 0.5 독립 시연 6건, 80,472,074,240바이트. 아카이브 해시와 전체 27,633전이 검사 통과 | `output/bc-review/profile.md` |
 | 행동 복제(BC) | L40S에서 5개 시연으로 40 epoch 학습. 독립 검증 시연에서 epoch 3 선택. 가중 MSE 0.10094, 중립 0.14533 | `output/bc-001/metrics.json` |
 | ZIP | 정책과 가중치 2개 파일, 802,258바이트. 격리된 프로세스에서 로드·reset·호출 검사 통과 | `output/bc-001/candidate/receipt.json` |
-| 제출 | [검토표](results.ko.md)에 로컬 평가와 접수 상태 기록 | 첫 중간 제출 대상은 900초 공식 로컬 평가를 마친 ZIP |
+| 로컬 평가 | 공식 환경 900초·시드 42에서 0/50, 미성공. 동일 ZIP 해시 확인 | [실제 결과와 접수 상태](results.ko.md#seed-42) |
+| Codabench | 미제출 | 팀 검토 후 접수 여부 결정 |
 
 [주최 측 일정](https://emprise.cs.cornell.edu/phyrc/challenge-2027/#schedule)상 마지막 중간 마감은 **12월 13일 20:59 KST**, 최종 마감은 **12월 16일 20:59 KST**다. 각각 12월 12일·15일 23:59 AoE에 해당한다. 중간 평가는 숨은 배치 1개, 최종 평가는 3개다. 일정이 바뀔 수 있으므로 제출 전 공지를 확인한다. 각 마감에서 마지막으로 승인된 파일이 대상이다.
 
