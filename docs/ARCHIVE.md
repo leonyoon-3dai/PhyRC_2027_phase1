@@ -33,6 +33,7 @@ M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](
 | 12월 7일 · Atlas 복원 후 후속 시연 | 7개 시도를 종료했습니다. 5개 캡처가 검증을 통과했고, 2개는 이동 경로 판독에서 보류돼 0전이로 끝났습니다. | [좌우 출발점·실측·종료 사유·백업 범위](archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연) |
 | 12월 7일 · Episode Studio 수집 | 마찰 0.5에서 사용자 시연 3건, 4,693전이를 마감하고 HF 원본을 검증했습니다. 버튼 조작과 손목 도식을 배포했습니다. | [마감·HF 고정 리비전·클린 서버 재개](archive/episode-studio-20261207-closeout.ko.md) |
 | 12월 8일 · Episode Studio 수집 | 마찰 0.5에서 버튼으로 직접 조작한 시연 1건, 14,454전이를 저장하고 비공개 HF 백업을 검증했습니다. | [마감·HF 고정 리비전·재개](archive/episode-studio-20261208-closeout.ko.md) |
+| 12월 9일 · Episode Studio 수집 | 클린 서버에서 마찰 0.5로 독립 시연 2건, 8,486전이를 저장하고 비공개 HF 백업을 검증했습니다. | [마감·HF 고정 리비전·재개](archive/episode-studio-20261209-closeout.ko.md) |
 
 <a id="data"></a>
 

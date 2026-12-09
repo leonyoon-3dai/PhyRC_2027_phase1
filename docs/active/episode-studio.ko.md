@@ -87,6 +87,8 @@ systemctl is-active phyrc-episode-{worker,origin,tunnel,upload}.service
 
 파일럿은 별도 테스트 루트에서 에피소드 시작, 다섯 카메라, 직접 제어, 실제 제어 프레임과 종료 저장을 검사할 수 있습니다. 파일럿 검증 기록에는 사용한 물리 프로필과 제어·저장 결과를 남깁니다.
 
+[2026년 12월 9일 수집 마감과 클린 서버 인계](../archive/episode-studio-20261209-closeout.ko.md)
+
 [2026년 12월 8일 수집 마감과 클린 서버 인계](../archive/episode-studio-20261208-closeout.ko.md)
 
 [2026년 12월 7일 수집 마감과 클린 서버 인계](../archive/episode-studio-20261207-closeout.ko.md)
