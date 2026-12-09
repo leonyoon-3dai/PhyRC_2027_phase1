@@ -1,0 +1,19 @@
+{
+  "instruction": "Approach the shirt on the table, grasp its edge and lift it.",
+  "train": [
+    {"source": "studio-95a32864", "stop": 1760, "caption": "The table is in the head views. By boundary 640 the yellow hem is aligned with R1's wrist camera. Both wrist images show the garment at 960. R1 loses a clear view of the hem near 1120 and realigns before 1760.", "evidence": "allowed RGB, operator actions; local pickup score unavailable"},
+    {"source": "studio-14494157", "stop": 1760, "caption": "During table approach the garment enters both head views. The yellow edge fills R1's wrist view near 640 and R0's near 800. It stays near the table through 1440; the blue panel rises and folds in the head views between 1440 and 1760.", "evidence": "allowed RGB, operator actions; local pickup score unavailable"},
+    {"source": "studio-ab07653b", "stop": 1920, "caption": "The initial head views show an empty table. A garment-bearing table is in R0's head view near 480. The yellow edge reaches R0's wrist view near 1280 and R1's near 1600. The garment is folded upward between the robots by 1920.", "evidence": "allowed RGB, operator actions; local pickup score unavailable"},
+    {"source": "atlas-demo0014-a01", "stop": 195, "caption": "Fresh table approach. The independent review locates first supported grasp at boundary 86, support at both jaws at 139, and the raised opening at 170. The full local episode received the pickup milestone.", "evidence": "Atlas campaign verified_landmarks; full episode local raw=5, success=false", "landmarks": {"first_supported_grasp":86,"two_supported_grasps":139,"opening_lifted":170}, "seed":531},
+    {"source": "atlas-demo0026-a01", "stop": 190, "caption": "Fresh table approach. First support is recorded at boundary 72, two supports at 89, and an opening lifted from the table at 163. The clip stops before the carry-to-hands landmark at 203.", "evidence": "Atlas campaign verified_landmarks; full episode local raw=5, success=false", "landmarks": {"first_supported_grasp":72,"two_supported_grasps":89,"opening_lifted":163}, "seed":30481},
+    {"source": "pilot-02", "stop": 177, "caption": "Astra approached from a fresh reset. The local evaluator awarded pickup at boundary 161 in review hold-0007 (155–177). No later sleeve or head motions are included.", "evidence": "docs/active/20261123-demonstrations.ko.md; pinned review hold-0007", "landmarks":{"pickup_awarded":161}, "seed":43}
+  ],
+  "val": [
+    {"source": "studio-c506fee1", "stop": 2000, "caption": "Prespecified first 100 seconds of the independent Studio validation run. The shirt is visible on the table at reset. One blue fold rises near 1280, and both wrist views show the blue/yellow garment near 1600. The full source has no stored evaluator label.", "evidence": "held-out public-camera observations, no scoring label"}
+  ],
+  "excluded": [
+    {"source":"studio-cd766e47","reason":"272 steps of chat-guided motion, no gripper-close commands; kept outside this pilot's positive approach-to-lift set."},
+    {"source":"studio-1ce27285","reason":"757 steps, no gripper-close commands; kept outside this pilot's positive approach-to-lift set."},
+    {"source":"atlas-demo0012-a01","reason":"87 fully checked fresh transitions at seed 435, jaw reaches rim; no verified grasp landmark, final local score 0. Negative evidence only."}
+  ]
+}

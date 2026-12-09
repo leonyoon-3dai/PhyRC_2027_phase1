@@ -22,7 +22,7 @@ from .policy import BCModel, CAMERAS, EXECUTE_STEPS, HORIZON, IMAGE_SIZE, STATE_
 class Split:
     """Keep compact uint8 images resident on device across epochs, never raw RGB-D."""
 
-    def __init__(self, episodes, cache_dir, policy_sha256, device):
+    def __init__(self, episodes, cache_dir, policy_sha256, device, episode_reader=cached_episode):
         n = sum(ep.transitions for ep in episodes)
         self.rgb = torch.empty((n, len(CAMERAS), 3, IMAGE_SIZE, IMAGE_SIZE),
                                dtype=torch.uint8, device=device)
@@ -35,7 +35,7 @@ class Split:
             print(f'Loading episode {i + 1}/{len(episodes)} ({ep.transitions} transitions)', flush=True)
             stop = start + ep.transitions
             for target, source in zip((self.rgb, self.state, self.actions),
-                                      cached_episode(ep, cache_dir, policy_sha256)):
+                                      episode_reader(ep, cache_dir, policy_sha256)):
                 target[start:stop].copy_(torch.from_numpy(source))
             self.end[start:stop] = stop
             decisions.append(torch.arange(start, stop, EXECUTE_STEPS, device=device))
@@ -111,7 +111,7 @@ def evaluate(model, data, batch_size, weights):
     return action_metrics(decode_actions(output[valid]), target[valid], weights)
 
 
-def train(args):
+def train(args, *, index_reader=read_index, episode_reader=cached_episode):
     if any((args.out / name).exists() for name in ('metrics.json', 'model.pt', 'SHA256SUMS', 'candidate')):
         raise FileExistsError('Use a new --out directory to preserve previous training evidence')
     started = time.monotonic()
@@ -119,13 +119,13 @@ def train(args):
     torch.manual_seed(args.seed)
     if device.type == 'cuda':
         torch.set_float32_matmul_precision('high')
-    splits, index_sha256 = read_index(args.root)
+    splits, index_sha256 = index_reader(args.root)
     policy_sha256 = sha256(Path(policy.__file__))
     cache_dir = args.cache_dir or args.root / '.bc-cache'
     print('Loading training split', flush=True)
-    data = Split(splits['train'], cache_dir, policy_sha256, device)
+    data = Split(splits['train'], cache_dir, policy_sha256, device, episode_reader)
     print('Loading validation split', flush=True)
-    val = Split(splits['val'], cache_dir, policy_sha256, device)
+    val = Split(splits['val'], cache_dir, policy_sha256, device, episode_reader)
     model = BCModel().to(device)
     model.state_mean.copy_(data.state.mean(0))
     model.state_std.copy_(data.state.std(0, unbiased=False).clamp_min(0.01))
