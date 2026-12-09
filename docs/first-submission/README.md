@@ -10,7 +10,7 @@
 | 행동 복제(BC) | L40S에서 5개 시연으로 40 epoch 학습. 독립 검증 시연에서 epoch 3 선택. 가중 MSE 0.10094, 중립 0.14533 | `output/bc-001/metrics.json` |
 | ZIP | 정책과 가중치 2개 파일, 802,258바이트. 격리된 프로세스에서 로드·reset·호출 검사 통과 | `output/bc-001/candidate/receipt.json` |
 | 로컬 평가 | 공식 환경 900초·시드 42에서 0/50, 미성공. 동일 ZIP 해시 확인 | [실제 결과와 접수 상태](results.ko.md#seed-42) |
-| Codabench | 미제출 | 팀 검토 후 접수 여부 결정 |
+| Codabench | 2026년 12월 9일 22:45 KST 접수 · ID `1095281`. 형식 검사 통과, `Scoring` | [접수 기록](results.ko.md#codabench-1095281) |
 
 [주최 측 일정](https://emprise.cs.cornell.edu/phyrc/challenge-2027/#schedule)상 마지막 중간 마감은 **12월 13일 20:59 KST**, 최종 마감은 **12월 16일 20:59 KST**다. 각각 12월 12일·15일 23:59 AoE에 해당한다. 중간 평가는 숨은 배치 1개, 최종 평가는 3개다. 일정이 바뀔 수 있으므로 제출 전 공지를 확인한다. 각 마감에서 마지막으로 승인된 파일이 대상이다.
 
