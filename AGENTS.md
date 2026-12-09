@@ -1,20 +1,26 @@
 # Codex 실행 인계
 
+## 우선 작업 · 첫 제출과 결과 검토
+
+[첫 제출 절차](docs/first-submission/README.md)와 [검토표](docs/first-submission/results.ko.md)를 먼저 읽는다. 사용자가 GPU 서버에서 재개를 요청하면 마찰 0.5의 [Studio 고정 목록](docs/first-submission/studio.json)으로 원본 복원·전수 검사 → 행동 분포 → 경량 BC 학습 → ZIP 검증 → 깨끗한 공식 환경의 로컬 평가 순으로 진행한다. 이미 완료된 단계는 해시와 결과를 대조하고 재사용한다. 사용자 요청 전에는 수집기, Atlas 레인, 강화학습 또는 Codabench 업로드를 시작하지 않는다. 현재 제출 정책은 `participant/first_submission/policy.py`다. 예전 `participant/policy.py`와 별도 경로다.
+
+과거 기록은 [조작·판독 조건별 색인](docs/first-submission/data.ko.md)에서 필요한 항목만 연다. 어깨 근접은 사용자 관찰이며 50점이나 목 통과로 라벨링하지 않는다. 첫 제출 결과를 검토한 뒤 [교정 IL·RL·RSI 계획](docs/first-submission/research.ko.md)을 다시 정한다. 아래 수집 절차는 해당 수집을 요청받았을 때만 사용한다.
+
 ## GitHub에 작업 보존
 
 클라우드 호스트가 종료되어도 이어서 작업할 수 있도록 검증한 프로젝트 코드·문서·테스트를 작업 중에 커밋하고, 완료한 커밋마다 이 저장소의 `origin`에 푸시합니다. 답변 전에 원격 브랜치에 커밋이 남았는지 확인합니다. 셸에서 Git 인증을 사용할 수 없으면 연결된 GitHub 도구로 같은 변경을 게시하고 원격 커밋을 가져옵니다. 기존 원격 이력은 fast-forward로 갱신합니다.
 
 `participant/ops/bootstrap.sh --install`은 커밋 후 푸시 훅을 준비합니다. 공개 GitHub에는 배포 가능한 코드와 선별 문서만 올립니다. 에피소드 원본, 운영 DB, `.runtime/`, 인증 파일과 비밀 키는 준비 목록에 포함하지 않습니다. 종료 원본은 비공개 Hugging Face에 저장합니다.
 
-## 현재 수집 · Episode Studio
+## 사람 주도 수집 · Episode Studio
 
 새 사람 주도 수집은 [Episode Studio 운영 안내](docs/active/episode-studio.ko.md)를 따릅니다. 공식 체크포인트 3 마찰 0.5를 사용하며 사람이 카메라와 로봇 상태를 보고 방향 버튼과 숫자 입력으로 조작합니다. 버튼 입력은 공식 제어 채널로 직접 전달합니다. 에피소드마다 전이 0에서 시작하고, 저장 완료된 원본을 독립적인 비공개 HF 묶음으로 보냅니다.
 
 ## 과거 수집 · Atlas 0.35 재현
 
-최신 수집 기록은 PhyRC Dressing Atlas입니다. 12월 4일 좌측 263번은 48전이, 우측 266번은 256전이에서 종료했고 두 종료본 모두 캡처 QC를 통과했습니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45는 PhyRC Dressing Pilot 45에 해당합니다. [12월 4일 마감](docs/active/20261204-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-recovery-20261204.md) · [관제실](docs/active/atlas-observatory.ko.md)
+Atlas의 최종 수집 기록은 [350회 마감과 백업](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)입니다. 다음은 과거 12월 4일 복구 상황입니다. 12월 4일 좌측 263번은 48전이, 우측 266번은 256전이에서 종료했고 두 종료본 모두 캡처 QC를 통과했습니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45는 PhyRC Dressing Pilot 45에 해당합니다. [12월 4일 마감](docs/active/20261204-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-recovery-20261204.md) · [관제실](docs/active/atlas-observatory.ko.md)
 
-새 Brev 서버에서는 12월 4일 고정 SHA에서 복원하고 증거를 검증합니다. 다음 재현 계획은 좌측 265번과 우측 268번이며 시작 자세는 각각 261번의 392전이 종료 슬롯과 264번의 160전이 저장 슬롯입니다. 사용자 실행 승인 후 복원 도구의 `resume`으로 저장된 두 계획을 시작합니다. 이미 복원된 호스트에서는 서비스와 원장 상태를 확인하고 실행 중인 시연을 중복 시작하지 않습니다.
+12월 4일 상태를 재현할 때에만 당시 고정 SHA에서 복원하고 증거를 검증합니다. 다음 재현 계획은 좌측 265번과 우측 268번이며 시작 자세는 각각 261번의 392전이 종료 슬롯과 264번의 160전이 저장 슬롯입니다. 사용자 실행 승인 후 복원 도구의 `resume`으로 저장된 두 계획을 시작합니다. 이미 복원된 호스트에서는 서비스와 원장 상태를 확인하고 실행 중인 시연을 중복 시작하지 않습니다.
 
 클린 서버 복원·재개 시 조작과 독립 영상 판독은 두 레인 모두 GPT‑6.2 Sol Ultra(`gpt-6.2-sol`, `ultra`)를 적용하고, 현재 시연 원장에서 두 역할의 모델과 추론 강도를 각각 확인한다. 복원·로그인·재개 진입점은 Hugging Face CLI를 사용자 명령 경로에 자동으로 준비한다. 일반 터미널에서 `hf auth login --help`로 확인하고, 인증이 필요하면 `hf auth login`을 사용한다. [클린 서버 기본 설정](docs/active/atlas-server.ko.md#사용자가-재개를-요청했을-때)
 
@@ -26,7 +32,7 @@
 
 | 지금 할 일 | 읽을 파일 |
 |---|---|
-| 가장 최근 종료 전이와 사용자 지정 보존 자세 | [12월 4일 Atlas 마감과 복구](docs/active/20261204-atlas-review.ko.md) |
+| 12월 4일 당시 종료 전이와 사용자 지정 보존 자세 | [12월 4일 Atlas 마감과 복구](docs/active/20261204-atlas-review.ko.md) |
 | 시연 33·34 동시 실행, 브라우저 주소 전달, 성능 점검 | [동시 실행 기록](docs/active/20261127-demo33-34-plan.ko.md) |
 | 복원 확인과 수집 대기 조건 | [12월 4일 인계](docs/active/20261204-atlas-review.ko.md) · [새 서버 준비](docs/active/atlas-recovery-20261204.md) |
 | Pilot 37–45 종료 결과와 당시 다음 시연 | [시연 37–45 결과](docs/gallery/README.md#시연-분석) · [당시 다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |

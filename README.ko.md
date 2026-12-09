@@ -1,5 +1,9 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
+**[첫 제출 준비와 클린 GPU 실행](docs/first-submission/README.md)** · [조작 방식별 실험과 원본](docs/first-submission/data.ko.md) · [결과 확인](docs/first-submission/results.ko.md) · [후속 연구](docs/first-submission/research.ko.md)
+
+마찰 0.5의 독립 시연 6건, 27,633전이를 첫 BC 후보로 분리했습니다. 실데이터 학습과 제출은 리뷰 이후 단계입니다.
+
 [![관제실](docs/assets/mobile-observatory-menu.svg)](docs/active/atlas-mobile.ko.md)
 
 [Collection notes](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#notes) · [Demo videos](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#videos) · [Results and analysis](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/pilot45/#results)

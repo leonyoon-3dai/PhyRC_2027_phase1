@@ -1,0 +1,7 @@
+# Training host only, Python 3.12. Install Torch separately for the host GPU.
+numpy==1.26.4
+h5py==3.12.1
+huggingface_hub==2.5.0
+pytest==8.4.2
+pillow==11.0.0
+psutil==6.1.1

@@ -4,9 +4,17 @@
   <a href="#dressing-atlas-collection"><img src="docs/assets/demo44-45-branches-menu.svg" alt="Collection notes" width="18%"></a>
   <a href="docs/gallery/README.md#demo-videos"><img src="docs/assets/demonstration-videos-menu.svg" alt="Demo videos" width="16%"></a>
   <a href="docs/gallery/README.md#results-and-analysis"><img src="docs/assets/demonstration-analysis-menu.svg" alt="Results and analysis" width="21%"></a>
-  <a href="docs/active/20261126-dressing-policy-research.ko.md"><img src="docs/assets/dressing-policy-research-menu.svg" alt="50-point research plan" width="23%"></a>
+  <a href="docs/first-submission/research.ko.md"><img src="docs/assets/dressing-policy-research-menu.svg" alt="50-point research plan" width="23%"></a>
   <a href="#atlas-control-room"><img src="docs/assets/mobile-observatory-menu.svg" alt="관제실" width="12%"></a>
 </p>
+
+## First submission
+
+**[Review the baseline and run it on a clean GPU host](docs/first-submission/README.md)** · [Data by operator and control method](docs/first-submission/data.ko.md) · [Pinned split](docs/first-submission/studio.json) · [Training and release code](participant/first_submission/) · [Research after the first score](docs/first-submission/research.ko.md)
+
+Six independent Episode Studio demonstrations at checkpoint 3 friction **0.5** contain **27,633 transitions**. The first behavior cloning run uses five episodes for training and holds out one complete episode for model selection. The operator reported fabric near both shoulders. No demonstration confirms a 50-point dressing.
+
+The CPU integration test uses synthetic recordings. Training on the private captures, closed-loop evaluation in Isaac Sim and Codabench submission are pending. [Review checklist and results](docs/first-submission/results.ko.md)
 
 ## The challenge
 
@@ -25,9 +33,9 @@
 
 ![GPT-6.2 closes the control loop with camera views and robot state. The proposed learning loop uses verified recovery demonstrations and tests the policy on held-out starts.](docs/assets/dressing-research.en.svg)
 
-- **Agentic robotics.** GPT-6.2 controls both robots from camera views and robot state. It checks whether the fabric follows the gripper before choosing the next action.
-- **Learning from recoveries (planned).** Compare one correction at a time and use verified recovery segments to fine-tune π0.5 with behavior cloning.
-- **Residual RL (planned).** Use reference state initialization to train residual actions from verified dressing checkpoints with a frozen base policy. Evaluate raw score and full dressing success separately from fresh randomized starts.
+- **First policy.** A shared camera encoder combines five RGB views with measured robot state. It predicts eight paired actions and executes two before observing again. The submission runs offline.
+- **Recovery data.** Compare public camera views and robot motion to identify where a grasp slipped, a sleeve came off or the neckline stopped moving. Test short corrections at these states after the first submission.
+- **Residual RL and reference state initialization.** Train small corrections to the frozen baseline from verified intermediate states. Compare policies from fresh randomized resets and track raw points and full dressing success separately.
 
 ## Demonstrations and analysis
 
@@ -41,13 +49,14 @@
 
 ## Dressing Atlas collection
 
-The Atlas archive records **350 closed runs and 292 captures that passed QC** at the end of paired collection. Episode Studio starts independent episodes at Checkpoint 3 friction **0.5**. The operator reviews the five camera views and uses direction buttons with numeric speed and duration inputs. [Atlas final closeout](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)
+The Atlas archive records **350 closed runs and 292 captures that passed QC** at the end of paired collection. The subsequent Episode Studio collection includes one chat-directed episode and five button-operated episodes at checkpoint 3 friction **0.5**. The operator reviews the five camera views and uses direction buttons with numeric speed and duration inputs. [Atlas final closeout](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)
 
 <a id="atlas-control-room"></a>
 
 | Open | What you’ll find |
 | --- | --- |
 | [Control room and videos](docs/active/atlas-mobile.ko.md) | Episode Studio, the owner-only Atlas five-camera gallery, Pilot 45 and the offline video archive. |
+| [Data by collection method](docs/first-submission/data.ko.md) · [Evidence index](docs/first-submission/history.json) | Keyboard, Astra and Sol control, human corrections, independent reviews, replay prefixes, slots and button commands. |
 | [Experiments by date](docs/ARCHIVE.md#chronology) | Daily results from early human trials through the final Atlas closeout, with links to videos and evidence. |
 | [Groups, lanes and checkpoints](docs/archive/atlas-collection-history.ko.md#시연-그룹과-출발-계보) | E-series and G1–G5, run IDs, parent runs, replay ranges and restored start points. |
 | [What changed after failed trials](docs/archive/atlas-collection-history.ko.md#atlas-lessons) | Grasp retention, occluded wrists, recovery timing and why later motions were stopped or held. |

@@ -1,5 +1,7 @@
 # PhyRC 시연·개발 기록 보관함
 
+**[수집 방식·판독 조건별로 찾기](first-submission/data.ko.md)** · [원본·시도·백업 색인](first-submission/history.json) · [첫 제출의 6개 고정 원본](first-submission/studio.json) · [제출 절차](first-submission/README.md)
+
 [현재 실험 계획](../README.md) · [날짜별 실험](#chronology) · [시연·데이터](#data) · [코드·운영](#code) · [연구·이전 계획](#research) · [고정 백업](#고정-백업)
 
 연구 목표, E·Pilot·Atlas 그룹, 수집 시스템의 입출력, 관제실 운영과 비공개 원본 열람 경로는 착의 연구 기록에서 함께 볼 수 있습니다. [착의 연구 기록과 운영 이력](archive/atlas-collection-history.ko.md)

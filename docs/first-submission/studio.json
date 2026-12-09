@@ -1,0 +1,66 @@
+{
+  "schema": "phyrc-studio-split-v1",
+  "repo": "leonayoon/phyrc-interactive-episodes-v1",
+  "profile": {
+    "profile": "checkpoint-3",
+    "official_upstream_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+    "shirt_manikin_friction": 0.5,
+    "cloth_self_friction": 0.5
+  },
+  "episodes": [
+    {
+      "date_kst": "2026-12-07",
+      "id": "episode-cd766e478a6a49c7b004f745cb10ecfd",
+      "revision": "d08eae0d60c52aa88ec2071cace70550b069a5c8",
+      "transitions": 272,
+      "split": "train",
+      "control_mode": "chat",
+      "wrist_diagram": false
+    },
+    {
+      "date_kst": "2026-12-07",
+      "id": "episode-1ce27285791a4cc4a14388a46fa55eb1",
+      "revision": "4d3bc270477b267a0a68e8f4c46ae89bcdf58f7a",
+      "transitions": 757,
+      "split": "train",
+      "control_mode": "buttons",
+      "wrist_diagram": false
+    },
+    {
+      "date_kst": "2026-12-07",
+      "id": "episode-ab07653b5b254bb3b16615423122fb7b",
+      "revision": "e852066bc8e5b00bc89c6917ce536decd8408602",
+      "transitions": 3664,
+      "split": "train",
+      "control_mode": "buttons",
+      "wrist_diagram": true
+    },
+    {
+      "date_kst": "2026-12-08",
+      "id": "episode-95a3286405c34811a04d066cf56da3b0",
+      "revision": "a03c3aaaee2305ddd13b1cfc7cbce8b603e086ca",
+      "transitions": 14454,
+      "split": "train",
+      "control_mode": "buttons",
+      "wrist_diagram": true
+    },
+    {
+      "date_kst": "2026-12-09",
+      "id": "episode-c506fee15d824ffd97936a5d3a7ff827",
+      "revision": "afcafda5238f0ea7a32b6e62b6d931df8696d69e",
+      "transitions": 3494,
+      "split": "val",
+      "control_mode": "buttons",
+      "wrist_diagram": true
+    },
+    {
+      "date_kst": "2026-12-09",
+      "id": "episode-14494157d99f49e281025df448553eeb",
+      "revision": "3af9ff945e865f0a5ca372e8faf95cf3ce1e9c82",
+      "transitions": 4992,
+      "split": "train",
+      "control_mode": "buttons",
+      "wrist_diagram": true
+    }
+  ]
+}

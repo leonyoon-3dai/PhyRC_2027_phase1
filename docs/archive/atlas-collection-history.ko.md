@@ -78,6 +78,8 @@ flowchart LR
 
 12월 5일에 보존한 좌측 `atlas-demo0295-a01@52`, 우측 `atlas-demo0304-a01@102`를 새 호스트에서 복원했다. 다음 표는 12월 7일 09:47 KST까지의 로컬 종료 원장과 실행 보고서다. 모든 시도는 체크포인트에서 출발했다. 새 행동 300전이의 5개 캡처가 전수 QC를 통과했고, 301·312번은 복원 화면과 종료 슬롯을 남긴 0전이 관측이다. 아래 회차의 공식 평가값은 `null`이다. [12월 5일 복원 인계](../active/atlas-recovery-20261205.md)
 
+> **전이 수 대조 필요.** 당시 본문에는 300전이로 기록됐다. 아래 7개 행의 합은 288전이다. [원본 확인 방법과 집계 보류 사유](../first-submission/data.ko.md#atlas)를 참고한다.
+
 원장의 조작·검토 설정은 모두 GPT‑6.2 Sol Ultra다. 실제 동작과 모델 호출은 실행별 `output/atlas-continuations/<run_id>/report.json`과 `actions.json`에서 확인한다. [레인별 모델과 복원 상태 확인](../active/atlas-server.ko.md#사용자가-재개를-요청했을-때)
 
 | 레인 · 실행 | 출발 | 종료 KST · 신규 전이 | 확인한 결과 |
