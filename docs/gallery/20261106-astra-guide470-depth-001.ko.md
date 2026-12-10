@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261106-astra-guide470-depth-001.ko.md) · [학습 검토 구간](../collection/reviews/20261106-astra-guide470-depth-001-learning-segments.json)
 
-<a href="assets/20261107-e18-roll-recovery/event.mp4"><img src="assets/20261107-e18-roll-recovery/preview.gif" width="960" alt="E18 첫 추가 roll과 반대 회전 복구의 네 공개 카메라. 801~851경계"></a>
+<a href="videos/sleeve.md#v-20261107-e18-roll-recovery"><img src="assets/20261107-e18-roll-recovery/preview.gif" width="960" alt="E18 첫 추가 roll과 반대 회전 복구의 네 공개 카메라. 801~851경계"></a>
 
 **5/50 · 픽업5 · 착의0 · success=false · 전수 검사928/928 통과.** 기존 파지로 운반·접근 방향을 바꾸고 공개 depth를3회 조회했지만, 전진 설명에 없는 robot1 roll이 두 번 반복됐습니다. 감독자가 SIGINT로 중단했으며 모델의 자율 finish나 사용자 중지 요청은 아닙니다. 최고5점·목표10점 미달성입니다.
 
-**801~851경계 · 51프레임 · 10.2초 재생 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e18-roll-recovery/event.mp4) · [영상 출처](assets/20261107-e18-roll-recovery/provenance.json)
+**801~851경계 · 51프레임 · 10.2초 재생 · 5fps·4배 느리게.** [MP4 크게 열기](videos/sleeve.md#v-20261107-e18-roll-recovery) · [영상 출처](assets/20261107-e18-roll-recovery/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 카메라당 원본256×256이며 모델 응답 대기는 제외했습니다. 이 영상은50전이·2.5초의 물리 구간과 양 끝 관측51장을 포함합니다.
 
@@ -14,9 +14,9 @@
 
 | 구간·영상 | 길이 | 실제 행동·관측 |
 |---|---|---|
-| [470~787 운반·접근](assets/20261107-e18-transport/event.mp4) · [출처](assets/20261107-e18-transport/provenance.json) | 318프레임·63.6초 | lift를 늘리고 횡이동·대형 회전으로 양 wrist에 상체·팔이 들어오게 했습니다. 실제 접근·관측 구성 변경입니다. |
-| [787~928 손 접근·오류·복구·종료](assets/20261107-e18-entry-recovery/event.mp4) · [출처](assets/20261107-e18-entry-recovery/provenance.json) | 142프레임·28.4초 | 손과 rim 후보를 조회하고 전진·하강했습니다. 두 추가 roll과 각각의 복구, 마지막 감독 중립1전이를 포함합니다. |
-| [801~851 첫 오류·복구](assets/20261107-e18-roll-recovery/event.mp4) | 51프레임·10.2초 | D16에서 robot1 roll+1이 실제 적용되고 D17–19에서 반대 roll 두 번·중립 관측으로 시야 방향을 되돌렸습니다. |
+| [470~787 운반·접근](videos/sleeve.md#v-20261107-e18-transport) · [출처](assets/20261107-e18-transport/provenance.json) | 318프레임·63.6초 | lift를 늘리고 횡이동·대형 회전으로 양 wrist에 상체·팔이 들어오게 했습니다. 실제 접근·관측 구성 변경입니다. |
+| [787~928 손 접근·오류·복구·종료](videos/sleeve.md#v-20261107-e18-entry-recovery) · [출처](assets/20261107-e18-entry-recovery/provenance.json) | 142프레임·28.4초 | 손과 rim 후보를 조회하고 전진·하강했습니다. 두 추가 roll과 각각의 복구, 마지막 감독 중립1전이를 포함합니다. |
+| [801~851 첫 오류·복구](videos/sleeve.md#v-20261107-e18-roll-recovery) | 51프레임·10.2초 | D16에서 robot1 roll+1이 실제 적용되고 D17–19에서 반대 roll 두 번·중립 관측으로 시야 방향을 되돌렸습니다. |
 
 D21(865~879)에서도 전진 설명에 roll+1이 반복됐고 D22–24(879~915)가 복구 구간입니다. 화면 방향이 돌아온 것과 천 형상이 완전히 복구된 것은 다릅니다. 이 기록을 의도된 가이드 재파지의 실패로 합치지 않습니다. **E18에서는 새 가장자리로 open→재배치→reclose가 없었으므로 계획했던 소매 쪽 가이드 재파지는 미실행**입니다.
 

@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-overhead470-named-001.ko.md) · [실패·복구 학습 검토 구간](../collection/reviews/20261107-astra-overhead470-named-001-learning-segments.json)
 
-<a href="assets/20261107-e21-overhead-entry/event.mp4"><img src="assets/20261107-e21-overhead-entry/preview.gif" width="960" alt="E21 경계702~856: 들린 손 부근에서 두 차례 짧게 하강하고 가림을 해소하려 시점을 바꾼 뒤 옷을 다시 올리는 장면"></a>
+<a href="videos/sleeve.md#v-20261107-e21-overhead-entry"><img src="assets/20261107-e21-overhead-entry/preview.gif" width="960" alt="E21 경계702~856: 들린 손 부근에서 두 차례 짧게 하강하고 가림을 해소하려 시점을 바꾼 뒤 옷을 다시 올리는 장면"></a>
 
 **5/50 · 픽업5·착의0 · success=false · 전수 검사1111/1111 통과.** 기존 가장자리 지지로 마네킹의 들린 손·팔 부근까지 높게 운반하고 두 차례 짧게 내렸습니다. 입구 통과는 확인하지 못했습니다. 테이블로 복귀해 한쪽 파지를 바꾼 뒤 새 지지를 검사하기 전에 **40판단 예산으로 종료**했습니다. 최고5점·목표10점 미달성입니다.
 
-**하강·시야 복구702~856 · 155프레임 · 31초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e21-overhead-entry/event.mp4) · [경계·출처](assets/20261107-e21-overhead-entry/provenance.json)
+**하강·시야 복구702~856 · 155프레임 · 31초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/sleeve.md#v-20261107-e21-overhead-entry) · [경계·출처](assets/20261107-e21-overhead-entry/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 카메라당 원본256×256이며 모델 대기시간은 제외했습니다.154전이·7.7초 물리 구간의 양 끝 화면155장을 포함합니다. 구간 내 생략·시간 보간은 없습니다.
 
@@ -21,15 +21,15 @@
 
 ## 테이블에 놓고 한쪽 재파지
 
-<a href="assets/20261107-e21-table-regrasp/event.mp4"><img src="assets/20261107-e21-table-regrasp/preview.gif" width="960" alt="E21 경계1018~1111: 천을 테이블에 놓고 로봇1만 열어 다른 노출 경계 위치로 이동한 뒤 닫고 예산 종료"></a>
+<a href="videos/sleeve.md#v-20261107-e21-table-regrasp"><img src="assets/20261107-e21-table-regrasp/preview.gif" width="960" alt="E21 경계1018~1111: 천을 테이블에 놓고 로봇1만 열어 다른 노출 경계 위치로 이동한 뒤 닫고 예산 종료"></a>
 
-**1018~1111 · 94프레임 · 18.8초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e21-table-regrasp/event.mp4) · [경계·출처](assets/20261107-e21-table-regrasp/provenance.json)
+**1018~1111 · 94프레임 · 18.8초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/sleeve.md#v-20261107-e21-table-regrasp) · [경계·출처](assets/20261107-e21-table-regrasp/provenance.json)
 
 테이블 복귀 운반은856~1002, 천을 놓는 동작은1002~1066입니다. 위 영상은 배치 중간부터 시작합니다.1066에서 로봇1을 열고, 공개 depth 조회 뒤 열린 손가락을 다른 노출 경계 위치에 옮겨1102~1110에서 닫았습니다. 마지막1110~1111은 예산 종료 중립1전이입니다.
 
 [최종 손목 영상](../collection/attempts/20261107-astra-overhead470-named-001/images/final-robot_1_wrist.png)에서는 직전보다 손가락 간격이 줄었습니다. 천 몸통은 테이블 위에 남아 있으며 **새 파지의 lift/hold 검사·반대층 선택·양측 지지는 미확인**입니다. release→재배치→close 명령은 수행했지만 성공한 지지 구성으로 집계하지 않습니다. 모델 자율 finish나 감독 SIGINT 중단도 아닙니다.
 
-[전체 공개 기록](../collection/attempts/20261107-astra-overhead470-named-001/README.ko.md) · [전체 overview로 운반·복귀 보기](../collection/attempts/20261107-astra-overhead470-named-001/overview.mp4)
+[전체 공개 기록](../collection/attempts/20261107-astra-overhead470-named-001/README.ko.md) · [전체 overview로 운반·복귀 보기](../collection/attempts/20261107-astra-overhead470-named-001/README.ko.md#recording)
 
 [**이 영상에 피드백 남기기**](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/issues/new?title=%5BE21+%ED%94%BC%EB%93%9C%EB%B0%B1%5D+%ED%95%98%EA%B0%95%C2%B7%EB%B3%B5%EA%B5%AC%EC%99%80+%EC%9E%AC%ED%8C%8C%EC%A7%80+%EA%B4%80%EC%B8%A1&body=%EC%8B%9C%EB%8F%84%3A+E21+%2F+20261107-astra-overhead470-named-001%0A%EC%98%81%EC%83%81+%EA%B5%AC%EA%B0%84%3A+%ED%95%98%EA%B0%95%C2%B7%EB%B3%B5%EA%B5%AC702%E2%80%93856+%2F+%ED%85%8C%EC%9D%B4%EB%B8%94+%EC%9E%AC%ED%8C%8C%EC%A7%801018%E2%80%931111%0A%EC%98%81%EC%83%81+%EC%8B%9C%EA%B0%81+%EB%98%90%EB%8A%94+%EA%B2%BD%EA%B3%84%3A+%0A%EC%B9%B4%EB%A9%94%EB%9D%BC%3A+%EB%A1%9C%EB%B4%870+%EB%A8%B8%EB%A6%AC+%2F+%EB%A1%9C%EB%B4%871+%EB%A8%B8%EB%A6%AC+%2F+%EB%A1%9C%EB%B4%870+%EC%86%90%EB%AA%A9+%2F+%EB%A1%9C%EB%B4%871+%EC%86%90%EB%AA%A9%0A%0A%EA%B4%80%EC%B8%A1%ED%95%9C+%EC%9E%A5%EB%A9%B4%3A%0A%0A%EC%A0%9C+%ED%95%B4%EC%84%9D+%EB%98%90%EB%8A%94+%EC%A7%88%EB%AC%B8%3A%0A%0A%EB%8B%A4%EC%9D%8C%EC%97%90+%EB%B9%84%EA%B5%90%ED%95%98%EB%A9%B4+%EC%A2%8B%EC%9D%84+%EB%8F%99%EC%9E%91%3A%0A%0A%EA%B0%A4%EB%9F%AC%EB%A6%AC%3A+https%3A%2F%2Fgithub.com%2Fleonyoon-3dai%2FPhyRC_2027_phase1%2Fblob%2Fmain%2Fdocs%2Fgallery%2FREADME.ko.md%0A). 영상 시각 또는 경계와 카메라를 적어 주세요. GitHub 작성 화면만 열며 제출은 사용자가 합니다.
 

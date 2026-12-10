@@ -18,7 +18,7 @@
 
 ## 2026-10-26 · 양팔 파지·들기·사람 쪽 운반
 
-[33초 자막 시연 영상](../videos/20261026-human-pickup-transport.mp4) · [과정과 편집 설명](DEMO_20261026.ko.md)
+[33초 자막 시연 영상](../collection/README.ko.md#human) · [과정과 편집 설명](DEMO_20261026.ko.md)
 
 ![실제 파지·들기·운반 장면](assets/20261026-human-demo-stages.jpg)
 

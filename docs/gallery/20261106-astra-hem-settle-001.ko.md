@@ -8,7 +8,7 @@
 
 **새 구간 전체 700~721경계 · 네 카메라 · 22프레임 · 4.4초 반복 · 5fps · 4배 느리게 · GIF 용량은 출처 참조.** 새 물리 진행은 21전이·1.05초입니다. 위는 머리, 아래는 손목 카메라이며 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 원본 256×256 네 장을 512×588 화면에 배치했습니다. 선택 구간의 프레임 생략·시간 보간·자르기는 없습니다. 양 끝 관측을 포함해 22장을 재생하며, 모델 응답 대기는 영상에 포함하지 않습니다.
 
-[**새 구간 MP4**](assets/20261106-astra-hem-settle-001/event.mp4) · [영상 SHA·경계 매핑·변환 근거](assets/20261106-astra-hem-settle-001/provenance.json) · [재실행 포함 전체 144.2초 overview MP4](../collection/attempts/20261106-astra-hem-settle-001/overview.mp4)
+[**새 구간 MP4**](videos/grasp.md#v-20261106-astra-hem-settle-001) · [영상 SHA·경계 매핑·변환 근거](assets/20261106-astra-hem-settle-001/provenance.json) · [재실행 포함 전체 144.2초 overview MP4](../collection/attempts/20261106-astra-hem-settle-001/README.ko.md#recording)
 
 ## 실제 적용한 이동과 추가 대기
 

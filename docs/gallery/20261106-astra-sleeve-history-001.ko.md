@@ -8,7 +8,7 @@
 
 **새 구간 전체 700~777경계 · 네 카메라 · 78프레임 · 15.6초 반복 · 5fps · 4배 느리게 · GIF 용량은 출처 참조.** 새 물리 진행 3.85초는 모델 행동 76전이와 종료 중립 1전이를 포함합니다. 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 선택 구간의 모든 경계를 포함하며 모델 대기 시간·프레임 보간은 없습니다.
 
-[**새 구간 MP4**](assets/20261106-astra-sleeve-history-001/event.mp4) · [원본 SHA·경계 매핑·변환 근거](assets/20261106-astra-sleeve-history-001/provenance.json) · [재실행 포함 전체 155.4초 overview MP4](../collection/attempts/20261106-astra-sleeve-history-001/overview.mp4)
+[**새 구간 MP4**](videos/grasp.md#v-20261106-astra-sleeve-history-001) · [원본 SHA·경계 매핑·변환 근거](assets/20261106-astra-sleeve-history-001/provenance.json) · [재실행 포함 전체 155.4초 overview MP4](../collection/attempts/20261106-astra-sleeve-history-001/README.ko.md#recording)
 
 ## 무엇을 바꾸었고 무엇이 달라졌는가
 

@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-progress787-named-001.ko.md) · [학습 검토 구간](../collection/reviews/20261107-astra-progress787-named-001-learning-segments.json)
 
-<a href="assets/20261107-e23-arm-head-progress/event.mp4"><img src="assets/20261107-e23-arm-head-progress/preview.gif" width="960" alt="E23 경계1011~1180: 접힌 경계를 팔 가까이 이동하고 한쪽을 들어 손·전완 노출 후보를 만든 뒤 머리 위 접근과 하강을 수행"></a>
+<a href="videos/arm.md#v-20261107-e23-arm-head-progress"><img src="assets/20261107-e23-arm-head-progress/preview.gif" width="960" alt="E23 경계1011~1180: 접힌 경계를 팔 가까이 이동하고 한쪽을 들어 손·전완 노출 후보를 만든 뒤 머리 위 접근과 하강을 수행"></a>
 
 **5/50 · 픽업5·착의0 · success=false · 전수 검사1180/1180 통과.** 더 큰 전진과 상대 파지 배치 변경을 실제 수행했습니다. 옆 구멍 후보에서 손·전완이 더 드러난 뒤 머리 접근까지 진행했지만 **공식 소매·착의 득점은0**입니다.18행동 예산으로 종료했으며 최고5점·중간 목표10점 미달성입니다.
 
-**핵심1011~1180 · 170프레임 · 34초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e23-arm-head-progress/event.mp4) · [경계·출처](assets/20261107-e23-arm-head-progress/provenance.json)
+**핵심1011~1180 · 170프레임 · 34초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/arm.md#v-20261107-e23-arm-head-progress) · [경계·출처](assets/20261107-e23-arm-head-progress/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 169전이·8.45초 물리 구간의 양 끝 화면170장을 포함합니다. 카메라당 원본256×256이며 구간 내 생략·보간과 모델 응답 대기는 없습니다.
 
@@ -21,9 +21,9 @@
 
 ## 앞선 방향 변경
 
-<a href="assets/20261107-e23-direction-change/event.mp4"><img src="assets/20261107-e23-direction-change/preview.gif" width="960" alt="E23 경계937~1011: 두 로봇의 반대 base 이동으로 잡힌 경계 방향을 바꾸고 전후 배치를 다시 반전한 뒤 대각 접근"></a>
+<a href="videos/arm.md#v-20261107-e23-direction-change"><img src="assets/20261107-e23-direction-change/preview.gif" width="960" alt="E23 경계937~1011: 두 로봇의 반대 base 이동으로 잡힌 경계 방향을 바꾸고 전후 배치를 다시 반전한 뒤 대각 접근"></a>
 
-**937~1011 · 75프레임 · 15초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e23-direction-change/event.mp4) · [경계·출처](assets/20261107-e23-direction-change/provenance.json)
+**937~1011 · 75프레임 · 15초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/arm.md#v-20261107-e23-direction-change) · [경계·출처](assets/20261107-e23-direction-change/provenance.json)
 
 한쪽은 전진하고 다른 쪽은 후퇴해 잡힌 경계 방향을 바꿨습니다. 원하는 팔–몸통 방향과 반대라고 판단해 전후 배치를 다시 반전한 뒤 대각 접근을 이어갔습니다. 이는 실제 상대 배치 변경이며 설명 없는 축 오류가 아닙니다. **그립을 놓고 다른 경계를 다시 잡은 횟수는0회**입니다.
 
@@ -54,4 +54,4 @@ E22와 같은 E18/787 행동 prefix를 사용했지만 시작 천의 접힘은 �
 
 다음 E24는 **E23/1179·과거1077/1161경계·30판단/max2000 이어가기**로 채택했고04:11:53UTC에sourceb0513d43a87c813397c57d8a4fa6ec4e6ff6ba03 clean으로 실제 시작했습니다.1179전이 CPU loader와22개 실행파일 hash 불변 검사를 통과했습니다. 마지막 관측을 공식 소매·목 성공이나 독립 지지가 인증된 출발점으로 승격하지 않습니다.
 
-[전체 공개 기록](../collection/attempts/20261107-astra-progress787-named-001/README.ko.md) · [전체 overview로 초기 접근 보기](../collection/attempts/20261107-astra-progress787-named-001/overview.mp4) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)
+[전체 공개 기록](../collection/attempts/20261107-astra-progress787-named-001/README.ko.md) · [전체 overview로 초기 접근 보기](../collection/attempts/20261107-astra-progress787-named-001/README.ko.md#recording) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)

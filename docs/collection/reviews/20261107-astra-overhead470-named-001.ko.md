@@ -67,4 +67,4 @@ actor 입력 관측은 obs39(1102경계, 마지막 close 직전)까지다. [최�
 
 후속 계획은 E21의 마지막 미검증 파지에서 계속하는 것이 아니라 **검수된 E18/787경계에서 제한된 진입 진단 후보를 별도로 비교**하는 것이다.18판단 후보를 준비 중이며 실제 실행·효과는 아직 없다. E21의 결과를 목선 재파지 재우선화 근거로 쓰지 않는다.
 
-[갤러리 상세](../../gallery/20261107-astra-overhead470-named-001.ko.md)에 **702–856(155프레임·31초)** 하강·복구와 **1018–1111(94프레임·18.8초)** 테이블 배치·재파지를 연결했다. 모두5fps·4배 느리게이며 양 끝 관측을 포함하고 구간 내 생략·보간이 없다. 두 GIF/MP4의 실제 바이트·SHA가 provenance와 일치한다. [전체 공개 기록](../attempts/20261107-astra-overhead470-named-001/README.ko.md)과 [전체 overview](../attempts/20261107-astra-overhead470-named-001/overview.mp4)에서 운반·복귀를 함께 확인할 수 있다.
+[갤러리 상세](../../gallery/20261107-astra-overhead470-named-001.ko.md)에 **702–856(155프레임·31초)** 하강·복구와 **1018–1111(94프레임·18.8초)** 테이블 배치·재파지를 연결했다. 모두5fps·4배 느리게이며 양 끝 관측을 포함하고 구간 내 생략·보간이 없다. 두 GIF/MP4의 실제 바이트·SHA가 provenance와 일치한다. [전체 공개 기록](../attempts/20261107-astra-overhead470-named-001/README.ko.md)과 [전체 overview](../attempts/20261107-astra-overhead470-named-001/README.ko.md#recording)에서 운반·복귀를 함께 확인할 수 있다.

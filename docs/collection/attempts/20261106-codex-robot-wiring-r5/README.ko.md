@@ -71,7 +71,9 @@ Actor 호출 시간은 공개 입력 준비·Docker/CLI 시작·요청과 응답
 
 시작 관측 시각 1.525초 · 종료 관측 시각 1.675초 (공개 simulation clock).
 
-[▶ overview 관측 영상 보기](overview.mp4)
+<a id="recording"></a>
+
+https://github.com/user-attachments/assets/604775e5-cca3-4ada-b067-867abc49369d
 
 저장된 20 Hz `obs` 중 3프레임을 순서대로 사용했습니다. 재생은 **20배 느리게** (1.000 fps), 실제 대기 시간·모델 호출 지연은 영상에 들어가지 않습니다. 종료 `next_obs`는 위 PNG에서 확인합니다.
 

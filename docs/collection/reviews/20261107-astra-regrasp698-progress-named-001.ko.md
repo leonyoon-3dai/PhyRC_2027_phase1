@@ -60,7 +60,7 @@ D12 접근·D13 counter-roll 뒤에는 새 관계가 늘지 않았고 D14 지지
 
 점수는 실행 담당자가 별도로 제공한 마감 결과이며 공개 영상의 입구 정체·접촉 원인을 역으로 정답 라벨링하지 않는다. 학습 승인은 `unreviewed`이고 [학습 검토 구간](20261107-astra-regrasp698-progress-named-001-learning-segments.json)에 운반·928관계·목표전환·복구·예산 종료를 분리한다.
 
-[손 접근·928관계·다른손 전환868–968](../../gallery/assets/20261107-e27-arm-approach/event.mp4)은101프레임20.2초, [새 파지 상승·운반698–842](../../gallery/assets/20261107-e27-lift-transport/event.mp4)은145프레임29초다. 모두5fps·4배 느리게이며 모델 응답 대기·시간 보간·구간 내부 프레임 생략이 없다. 두 클립은 같은 실행의 구간이고 독립 시연이 아니다. [전체 공개 기록](../attempts/20261107-astra-regrasp698-progress-named-001/README.ko.md)·[overview](../attempts/20261107-astra-regrasp698-progress-named-001/overview.mp4)·[최종 R1 wrist](../attempts/20261107-astra-regrasp698-progress-named-001/images/final-robot_1_wrist.png)에서 후반 복구와 마지막 형상도 볼 수 있다.
+[손 접근·928관계·다른손 전환868–968](../../gallery/videos/arm.md#v-20261107-e27-arm-approach)은101프레임20.2초, [새 파지 상승·운반698–842](../../gallery/videos/arm.md#v-20261107-e27-lift-transport)은145프레임29초다. 모두5fps·4배 느리게이며 모델 응답 대기·시간 보간·구간 내부 프레임 생략이 없다. 두 클립은 같은 실행의 구간이고 독립 시연이 아니다. [전체 공개 기록](../attempts/20261107-astra-regrasp698-progress-named-001/README.ko.md)·[overview](../attempts/20261107-astra-regrasp698-progress-named-001/README.ko.md#recording)·[최종 R1 wrist](../attempts/20261107-astra-regrasp698-progress-named-001/images/final-robot_1_wrist.png)에서 후반 복구와 마지막 형상도 볼 수 있다.
 
 E27/928·이번 과거890/906에서 같은 팔의 연속 진전을 보는 변형을 준비했으나, 최신 사용자 지시로 수집을 마감해 E28은 시작하지 않았다. 오프라인 분석 후 재선택할 후보이며 자동 실행하지 않는다. 새로운 카메라 보조·settle 변경은 E27에 적용하지 않았다. 다음 실제 실행 여부는 [STATUS](../../project/STATUS.md)를 따른다. [원본 백업](../../project/sessions/20261107-e27-backup-verification.json)은 고정revision`6506b15378417c445bb8e84dbc43990a0c0fd291`에서 재다운로드·254member SHA검증을 완료했다.
 

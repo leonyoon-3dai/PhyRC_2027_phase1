@@ -8,7 +8,7 @@
 
 <img src="../gallery/assets/20261106-e15-hand-recovery/preview.gif" width="960" alt="E15 마지막 접근·가림·한쪽 열기·철수: 공개 머리·손목 네 카메라">
 
-E15 경계509–611 · 20.6초 반복 · 4배 느리게 · 대기 제외. **손 근처까지 갔지만 입구 통과는 확인되지 않았고, 한쪽을 열고 철수했습니다.** [MP4](../gallery/assets/20261106-e15-hand-recovery/event.mp4) · [마지막 장면과 수치 근거](../collection/reviews/20261106-astra-opening264-001.ko.md)
+E15 경계509–611 · 20.6초 반복 · 4배 느리게 · 대기 제외. **손 근처까지 갔지만 입구 통과는 확인되지 않았고, 한쪽을 열고 철수했습니다.** [MP4](../gallery/videos/grasp.md#v-20261106-e15-hand-recovery) · [마지막 장면과 수치 근거](../collection/reviews/20261106-astra-opening264-001.ko.md)
 
 | 확인한 사실 | 아직 결론낼 수 없는 것 |
 |---|---|

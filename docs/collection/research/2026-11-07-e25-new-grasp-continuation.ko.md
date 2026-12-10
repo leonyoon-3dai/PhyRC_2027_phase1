@@ -2,7 +2,7 @@
 
 **E25/698의 새 파지 운반·진입을 E27로 선택해2026-11-07T06:58:14Z·source1ff16b2 clean에서 실제 시작했다. E27은 새 파지의 양측 들기·운반·팔 접근을 실제 수행하고5/50·착의0·QC1159로 마감했다. E28/928같은팔진행후보는사용자마감지시로실행보류이며미시작이다.** 아래 분석은 E26 실행 중 미선택 대안으로 작성했다. E26이5/50·착의0으로 닫힌 뒤 기존task-progress·22판단/max1300/settle6·history657/667을 선택하고source loader검증을 마쳤다. 새 파지의 착의 효과는 아직 시험하지 않았으므로 실패로 확정하지 않는다. 새 코드나 카메라 방향 보조는 적용하지 않는다.
 
-[닫힌 E25 리뷰](../reviews/20261107-astra-opposing563-named-001.ko.md) · [국소 동행 영상](../../gallery/assets/20261107-e25-local-follow/event.mp4) · [선별 공개 수치·SHA](2026-11-07-e25-new-grasp-continuation.json)
+[닫힌 E25 리뷰](../reviews/20261107-astra-opposing563-named-001.ko.md) · [국소 동행 영상](../../gallery/videos/arm.md#v-20261107-e25-local-follow) · [선별 공개 수치·SHA](2026-11-07-e25-new-grasp-continuation.json)
 
 ## 관측이 지지하는 범위
 

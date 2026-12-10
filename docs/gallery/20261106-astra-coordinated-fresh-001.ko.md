@@ -10,7 +10,7 @@
 
 **자동 반복 · 선택한 345프레임·69.0초·5fps·4배 느리게.** 약 6.25MB입니다. 원본 256×256 MP4를 512×512 GIF로 확대하고 960px 너비로 표시합니다. 정사각형 비율은 유지했습니다. 전체 시도의 일부이며 선택 구간 안에서는 프레임을 생략하지 않았습니다. [변환 명령·시간·SHA](assets/20261106-astra-coordinated-fresh-001/provenance.json)
 
-**[▶ 전체 213.4초 MP4](../collection/attempts/20261106-astra-coordinated-fresh-001/overview.mp4)** · [첫 5점·마네킹 접근의 원본 PNG](../collection/milestones/20261106-astra-coordinated-fresh-001/README.ko.md) · [종료 당시 소매 진입 미확인 검토](../collection/reviews/20261106-astra-coordinated-fresh-001.ko.md)
+**[▶ 전체 213.4초 MP4](../collection/attempts/20261106-astra-coordinated-fresh-001/README.ko.md#recording)** · [첫 5점·마네킹 접근의 원본 PNG](../collection/milestones/20261106-astra-coordinated-fresh-001/README.ko.md) · [종료 당시 소매 진입 미확인 검토](../collection/reviews/20261106-astra-coordinated-fresh-001.ko.md)
 
 ## 손 근처 접근 · 같은 시각의 네 카메라
 
@@ -18,7 +18,7 @@
 
 위: 로봇 0·1 머리. 아래: 로봇 0·1 손목. **경계 620~700, 81프레임·16.2초·5fps·4배 느리게**, 약 4.58MB입니다. 같은 구간을 네 공개 카메라로 보며 카메라당 256×256 원본을 그대로 유지했습니다. 선택 구간 내 생략·보간·화면 자르기는 없습니다. 이 클립은 접근을 보여 주며 소매 진입 성공을 뜻하지 않습니다.
 
-[네 카메라 MP4](assets/20261106-astra-coordinated-fresh-001-multiview/event.mp4) · [SHA·경계 매핑·인코딩 기록](assets/20261106-astra-coordinated-fresh-001-multiview/provenance.json) · [재사용 가능한 내보내기 도구](EVENT_EXPORT.ko.md)
+[네 카메라 MP4](videos/grasp.md#v-20261106-astra-coordinated-fresh-001-multiview) · [SHA·경계 매핑·인코딩 기록](assets/20261106-astra-coordinated-fresh-001-multiview/provenance.json) · [재사용 가능한 내보내기 도구](EVENT_EXPORT.ko.md)
 
 ## 반복 구간의 정확한 범위
 

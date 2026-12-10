@@ -69,4 +69,4 @@ E22의 조기 종료보다 다양한 목표 방향 행동을 실행했다는 사
 
 다음 E24는 **E23/1179·과거1077/1161경계·30판단/max2000 이어가기**로 채택했고04:11:53UTC에sourceb0513d43a87c813397c57d8a4fa6ec4e6ff6ba03 clean으로 실제 시작했다.1179전이 CPU loader와22개 실행파일 hash 불변 검사를 통과했다. 마지막 상태는 팔 노출·양측 경계 유지가 보이는 관측으로 기록하되 공식 sleeve/neck 성공 또는 독립 지지가 인증된 상태로 승격하지 않는다. 실제 자유 경계·앞뒤 층 재파지나 다른 손/접근면을 선행하는 구조적 비교도 같은 grip의 추가 보정과 구분해 남긴다. [현재 상태](../../project/STATUS.md).
 
-[갤러리 상세](../../gallery/20261107-astra-progress787-named-001.ko.md)는 핵심1011–1180(170프레임·34초), 방향 변경937–1011(75프레임·15초)을 연결한다. 모두5fps·4배 느리게·양 끝 관측 포함·구간 내 생략/보간 없음이며 GIF/MP4 바이트·SHA가 provenance와 일치한다. [전체 공개 기록](../attempts/20261107-astra-progress787-named-001/README.ko.md) · [전체 overview](../attempts/20261107-astra-progress787-named-001/overview.mp4).
+[갤러리 상세](../../gallery/20261107-astra-progress787-named-001.ko.md)는 핵심1011–1180(170프레임·34초), 방향 변경937–1011(75프레임·15초)을 연결한다. 모두5fps·4배 느리게·양 끝 관측 포함·구간 내 생략/보간 없음이며 GIF/MP4 바이트·SHA가 provenance와 일치한다. [전체 공개 기록](../attempts/20261107-astra-progress787-named-001/README.ko.md) · [전체 overview](../attempts/20261107-astra-progress787-named-001/README.ko.md#recording).

@@ -10,7 +10,7 @@
 
 **이번에 새로 실행한 구간 전체 · 네 카메라 · 51개 경계 프레임 · 10.2초 반복 · 4배 느리게.** 실제 새 물리 진행은 2.50초입니다. 700~750 경계를 모두 포함하며 모델 대기 시간은 영상에서 제외합니다. 256px 원본을 크게 표시하며 확대가 원본 세부 정보를 늘리지는 않습니다.
 
-[새 구간 MP4](assets/20261106-astra-sleeve-branch700-003/event.mp4) · [영상 출처·SHA·프레임 매핑](assets/20261106-astra-sleeve-branch700-003/provenance.json) · [재실행 포함 전체 750프레임 영상](../collection/attempts/20261106-astra-sleeve-branch700-003/overview.mp4)
+[새 구간 MP4](videos/grasp.md#v-20261106-astra-sleeve-branch700-003) · [영상 출처·SHA·프레임 매핑](assets/20261106-astra-sleeve-branch700-003/provenance.json) · [재실행 포함 전체 750프레임 영상](../collection/attempts/20261106-astra-sleeve-branch700-003/README.ko.md#recording)
 
 | 실제 적용 순서 | 목적과 관측된 한계 |
 |---|---|

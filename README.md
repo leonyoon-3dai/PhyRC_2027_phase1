@@ -8,7 +8,7 @@ Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge**
 
 **π0.5 · SmolVLA · GPT‑6.2 Astra Ultra**가 옷 찾기부터 두 팔꿈치 착의까지 다섯 과제를 각각 60초간 수행합니다. 기존 시연과 실패 복구 시연을 추가한 조건을 같은 출발 자세에서 비교합니다.
 
-12월 10일 업데이트 · SmolVLA 학습 곡선과 Astra의 첫 양팔 조작 영상을 공개했습니다.
+12월 10일 업데이트 · SmolVLA 학습 곡선과 Astra·SmolVLA가 같은 테이블에 접근하는 영상을 공개했습니다.
 
 [![초기 실험의 계획·영상·결과 열기](docs/assets/initial-experiment.svg)](docs/initial-experiment/README.md)
 

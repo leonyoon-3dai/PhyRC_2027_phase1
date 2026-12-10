@@ -39,7 +39,7 @@
 - 로컬 공식 평가기 valid=true,0/50·픽업0·착의0·success=false. 추가 점수0이며 Codabench 성과가 아니다.
 - client 내부 wall1351.411초(22.52분), actor881.828초, 환경419.111초. 별도 launcher wall1352.862초를 섞지 않는다.
 - 테이블 위에서 양쪽 각각1회의 재파지를 수행했다. 마지막470은 robot1 닫기 뒤이며471은 예산 정리 중립이다. 손 접근·위에서 하강은 미실행이다.
-- [전체471프레임 영상](../../collection/attempts/20261114-astra-middle-grip264-001/overview.mp4), [manifest](../../collection/attempts/20261114-astra-middle-grip264-001/manifest.json), [시각 리뷰](../../collection/reviews/20261114-astra-middle-grip264-001.ko.md).
+- [전체471프레임 영상](../../collection/attempts/20261114-astra-middle-grip264-001/README.ko.md#recording), [manifest](../../collection/attempts/20261114-astra-middle-grip264-001/manifest.json), [시각 리뷰](../../collection/reviews/20261114-astra-middle-grip264-001.ko.md).
 - [고정 백업](20261114-e33-backup-verification.json): HF0a79834c426d1be7b325ff5010027752751d5cd5, archive1,076,873,795bytes, SHA eb1984407e645f2a2a8633185058a144bdefdd98a08385b97ff7305c7091c6f9. 강제 재다운로드·236개 manifest 파일·원본 불변 검증. 학습 승인은 unreviewed.
 
 추가 결정은 새로 닫은 파지의 동행을 아직 시험하지 못했다는 점에서 한 차례 더 검토할 근거가 있다. E34는470에서 이어가되 이미 소진한 초기 재파지 횟수를 새 run이라고 다시 부여하지 않는다. 파지 유지 조건으로 실제 들기·공간 확보를 확인하고, 또 준비 반복에 머무르면 같은 경계의 예산 증액보다 출발점 변경을 권한다.

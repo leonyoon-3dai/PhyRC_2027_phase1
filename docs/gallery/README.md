@@ -84,7 +84,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-45.gif" alt="시연 45의 0–294전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–294전이](assets/20261127-demo45-full/event.mp4) · [손목과 파지의 큰 스냅샷](20261127-demo44-45-branches/README.md#분기-2--시연-42에서-45로--같은-손목과-출구-추적)
+[전체 5분할 MP4 · 0–294전이](videos/pilots-41-45.md#v-20261127-demo45-full) · [손목과 파지의 큰 스냅샷](20261127-demo44-45-branches/README.md#분기-2--시연-42에서-45로--같은-손목과-출구-추적)
 
 ### 시연 44
 
@@ -94,7 +94,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-44.gif" alt="시연 44의 0–400전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–400전이](assets/20261127-demo44-full/event.mp4) · [재열림의 순서와 큰 스냅샷](20261127-demo44-45-branches/README.md#시연-44에서-집게가-다시-열린-이유)
+[전체 5분할 MP4 · 0–400전이](videos/pilots-41-45.md#v-20261127-demo44-full) · [재열림의 순서와 큰 스냅샷](20261127-demo44-45-branches/README.md#시연-44에서-집게가-다시-열린-이유)
 
 ### 시연 43
 
@@ -104,7 +104,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-43.gif" alt="시연 43의 0–164전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–164전이](assets/20261127-demo43-full/event.mp4)
+[전체 5분할 MP4 · 0–164전이](videos/pilots-41-45.md#v-20261127-demo43-full)
 
 ### 시연 42
 
@@ -114,7 +114,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-42.gif" alt="시연 42의 0–400전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–400전이](assets/20261127-demo42-full/event.mp4)
+[전체 5분할 MP4 · 0–400전이](videos/pilots-41-45.md#v-20261127-demo42-full)
 
 ### 시연 41
 
@@ -124,7 +124,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-41.gif" alt="시연 41의 0–111전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–111전이](assets/20261127-demo41-full/event.mp4)
+[전체 5분할 MP4 · 0–111전이](videos/pilots-41-45.md#v-20261127-demo41-full)
 
 ### 시연 40
 
@@ -134,7 +134,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-40.gif" alt="시연 40의 0–400전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–400전이](assets/20261127-demo40-full/event.mp4)
+[전체 5분할 MP4 · 0–400전이](videos/pilots-35-40.md#v-20261127-demo40-full)
 
 ### 시연 39
 
@@ -144,7 +144,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-39.gif" alt="시연 39의 0–163전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[중단 전 5분할 MP4 · 0–163전이](assets/20261127-demo39-full/event.mp4)
+[중단 전 5분할 MP4 · 0–163전이](videos/pilots-35-40.md#v-20261127-demo39-full)
 
 ### 시연 38
 
@@ -154,7 +154,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-38.gif" alt="시연 38의 0–399전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–399전이](assets/20261127-demo38-full/event.mp4)
+[전체 5분할 MP4 · 0–399전이](videos/pilots-35-40.md#v-20261127-demo38-full)
 
 ### 시연 37
 
@@ -164,7 +164,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-37.gif" alt="시연 37의 0–400전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–400전이](assets/20261127-demo37-full/event.mp4)
+[전체 5분할 MP4 · 0–400전이](videos/pilots-35-40.md#v-20261127-demo37-full)
 
 ### 시연 36
 
@@ -174,7 +174,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-36.gif" alt="시연 36의 0–269전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–269전이](assets/20261127-demo36-full/event.mp4)
+[전체 5분할 MP4 · 0–269전이](videos/pilots-35-40.md#v-20261127-demo36-full)
 
 ### 시연 35
 
@@ -184,7 +184,7 @@ Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서�
 
 <img src="20261127-demo37-45-videos/demonstration-35.gif" alt="시연 35의 0–263전이 공개 카메라 5분할 1배속 미리보기" width="640" height="345">
 
-[전체 5분할 MP4 · 0–263전이](assets/20261127-demo35-full/event.mp4)
+[전체 5분할 MP4 · 0–263전이](videos/pilots-35-40.md#v-20261127-demo35-full)
 
 ### 시연 34
 

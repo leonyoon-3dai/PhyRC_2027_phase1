@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-neckline470-named-001.ko.md) · [재파지·복구 학습 검토 구간](../collection/reviews/20261107-astra-neckline470-named-001-learning-segments.json)
 
-<a href="assets/20261107-e20-neckline-regrasp/event.mp4"><img src="assets/20261107-e20-neckline-regrasp/preview.gif" width="960" alt="E20 새 구간470~726 전체. 두 로봇이 밑단에서 먼 V형 목 후보로 차례로 재파지하고 국소 지지·입구를 확인한 뒤 낮추고 종료"></a>
+<a href="videos/sleeve.md#v-20261107-e20-neckline-regrasp"><img src="assets/20261107-e20-neckline-regrasp/preview.gif" width="960" alt="E20 새 구간470~726 전체. 두 로봇이 밑단에서 먼 V형 목 후보로 차례로 재파지하고 국소 지지·입구를 확인한 뒤 낮추고 종료"></a>
 
 **0/50 · success=false · 전수 검사726/726 통과.** 두 로봇이 기존 밑단을 놓고 먼 V형 목 후보 쪽으로 차례로 옮겨 다시 잡는 동작을 실제 수행했습니다. 국소 천 동행은 관측했지만 연결된 목 개구부를 확인하지 못해 천을 낮춘 뒤 모델이 자율 종료했습니다. 머리·소매 통과 시도는 없었습니다. 최고5점·목표10점 미달성입니다.
 
-**새 구간 전체470~726 · 257프레임 · 51.4초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e20-neckline-regrasp/event.mp4) · [원본 경계·영상 출처](assets/20261107-e20-neckline-regrasp/provenance.json)
+**새 구간 전체470~726 · 257프레임 · 51.4초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/sleeve.md#v-20261107-e20-neckline-regrasp) · [원본 경계·영상 출처](assets/20261107-e20-neckline-regrasp/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 카메라당 원본256×256이며 모델 응답 대기는 제외했습니다.256전이·12.8초 물리 구간의 양 끝 관측257장을 포함하고 구간 내 프레임 생략·시간 보간은 없습니다.
 

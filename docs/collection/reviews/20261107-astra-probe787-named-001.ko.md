@@ -46,4 +46,4 @@ D0의 robot0 wrist7점 질의는7/7 valid·물리0이었다. 손 후보 두 점�
 
 [학습 검토 JSON](20261107-astra-probe787-named-001-learning-segments.json)은 새26전이를 탐색·관측 보정·중립 대기3구간으로 보존하고 질의·finish를 물리0 사건으로 분리한다. 실패·조기 종료도 검토 자료로 보존하지만 자동 모방 승인은 아니며 `unreviewed`다. 같은 E07 계보·재실행 prefix·인접 관측은 독립 성공 표본이 아니다. 숨은 평가값을 정책 교사 라벨에 넣지 않는다. [비공개 원본 고정 revision788a36e·재다운로드 SHA·92개 구성 파일 검증](../../project/sessions/20261107-e22-backup-verification.json)을 완료했다.
 
-[갤러리 상세](../../gallery/20261107-astra-probe787-named-001.ko.md)는 전체 새 구간787–813경계·27프레임·5.4초(5fps·4배 느리게)다. 양 끝 관측을 포함하며 구간 내 생략·보간이 없다. GIF/MP4의 바이트·SHA가 provenance와 일치한다. 공개 export의 마지막5뷰 PNG는 obs3과 바이트 단위로 동일하다. [전체 공개 기록](../attempts/20261107-astra-probe787-named-001/README.ko.md) · [전체 overview](../attempts/20261107-astra-probe787-named-001/overview.mp4).
+[갤러리 상세](../../gallery/20261107-astra-probe787-named-001.ko.md)는 전체 새 구간787–813경계·27프레임·5.4초(5fps·4배 느리게)다. 양 끝 관측을 포함하며 구간 내 생략·보간이 없다. GIF/MP4의 바이트·SHA가 provenance와 일치한다. 공개 export의 마지막5뷰 PNG는 obs3과 바이트 단위로 동일하다. [전체 공개 기록](../attempts/20261107-astra-probe787-named-001/README.ko.md) · [전체 overview](../attempts/20261107-astra-probe787-named-001/README.ko.md#recording).

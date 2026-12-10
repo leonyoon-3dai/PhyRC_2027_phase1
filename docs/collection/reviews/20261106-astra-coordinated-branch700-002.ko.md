@@ -2,7 +2,7 @@
 
 **작업을 마무리하라는 사용자 요청으로 E09를 종료했습니다. 새 actor는 한 번도 호출되지 않았습니다.** E07의 700전이까지 원본 행동을 재실행하려던 도중 종료 요청이 들어왔고, 종료 응답의 대응 오류 때문에 전체 capture는 불완전 상태로 남았습니다. 성공적인 복원이나 새로운 모델의 실패 시연으로 표시하지 않습니다.
 
-[공개 관측·기록 패키지](../attempts/20261106-astra-coordinated-branch700-002/README.ko.md) · [정확한 계수·검수 JSON](20261106-astra-coordinated-branch700-002.json) · [28.2초 부분 기록 MP4](../attempts/20261106-astra-coordinated-branch700-002/overview.mp4) · [부모 E07의 완결된 원본](20261106-astra-coordinated-fresh-001.ko.md)
+[공개 관측·기록 패키지](../attempts/20261106-astra-coordinated-branch700-002/README.ko.md) · [정확한 계수·검수 JSON](20261106-astra-coordinated-branch700-002.json) · [28.2초 부분 기록 MP4](../attempts/20261106-astra-coordinated-branch700-002/README.ko.md#recording) · [부모 E07의 완결된 원본](20261106-astra-coordinated-fresh-001.ko.md)
 
 | 항목 | 확인한 결과 |
 |---|---|

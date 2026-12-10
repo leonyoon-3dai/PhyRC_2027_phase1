@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-probe787-named-001.ko.md) · [학습 검토 구간](../collection/reviews/20261107-astra-probe787-named-001-learning-segments.json)
 
-<a href="assets/20261107-e22-entry-probe/event.mp4"><img src="assets/20261107-e22-entry-probe/preview.gif" width="960" alt="E22 새 구간787~813 전체: 기존 두 파지를 유지한 짧은 공동 전진, 손목 시점 보정과 중립 관측 뒤 종료"></a>
+<a href="videos/sleeve.md#v-20261107-e22-entry-probe"><img src="assets/20261107-e22-entry-probe/preview.gif" width="960" alt="E22 새 구간787~813 전체: 기존 두 파지를 유지한 짧은 공동 전진, 손목 시점 보정과 중립 관측 뒤 종료"></a>
 
 **5/50 · 픽업5·착의0 · success=false · 전수 검사813/813 통과.** 기존 두 파지를 유지한4step 전진 한 번,4step 시점 보정,6step 중립 대기 뒤 모델이 자율 종료했습니다. 새 손–옷 경계 관계는 드러나지 않았습니다.18판단 예산 중4판단을 사용했으며 최고5점·중간 목표10점 미달성입니다.
 
-**새 구간 전체787~813 · 27프레임 · 5.4초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e22-entry-probe/event.mp4) · [경계·출처](assets/20261107-e22-entry-probe/provenance.json)
+**새 구간 전체787~813 · 27프레임 · 5.4초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/sleeve.md#v-20261107-e22-entry-probe) · [경계·출처](assets/20261107-e22-entry-probe/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 26전이·1.3초 물리 구간의 양 끝 화면27장을 포함합니다. 카메라당 원본256×256이며 구간 내 생략·보간과 모델 응답 대기는 없습니다.
 
@@ -45,4 +45,4 @@
 
 다음 E23은 **`coordinated-task-progress` 후보**를 준비 중입니다. 같은 E18/787·과거719/771·18판단에서 목표 진전용 유한 행동 선택을 비교하고, 정보 명료화를 필수 선행 조건으로 두는 것을 완화합니다. 공식20step 상한은 유지하며 구현·CPU 검사 중으로 실제 미실행입니다. 후보의 의도와 실제 새 조작 수행은 별개입니다. 한 번의 작은 전진 결과만으로 전체 접근이 소진됐다고 판단하지 않습니다.
 
-[전체 공개 기록](../collection/attempts/20261107-astra-probe787-named-001/README.ko.md) · [전체 overview](../collection/attempts/20261107-astra-probe787-named-001/overview.mp4) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)
+[전체 공개 기록](../collection/attempts/20261107-astra-probe787-named-001/README.ko.md) · [전체 overview](../collection/attempts/20261107-astra-probe787-named-001/README.ko.md#recording) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)

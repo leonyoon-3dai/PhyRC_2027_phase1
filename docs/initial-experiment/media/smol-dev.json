@@ -1,0 +1,21 @@
+{
+  "run": "initial_A_smolvla_t1_s42_700288c85bda",
+  "condition": "A",
+  "model": "smolvla",
+  "seed": 42,
+  "task": 1,
+  "source_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+  "prefix_sha256": null,
+  "simulated_seconds_shown": [
+    0,
+    10.0
+  ],
+  "stage_budget_sim_s": 60,
+  "playback_speed": 1,
+  "source_frame_hz": 5,
+  "source_frame_count": 51,
+  "ordered_source_frame_digests_sha256": "0a8441954b94cadf0032d0a531f080aecc6227dfb888e153dc1a4438603f53a6",
+  "video_sha256": "c96c4db880bfee06a9015a3288e380884deef5ab06480c748173c02f402f681c",
+  "poster_sha256": "28a98161a9a82c20adf87249aa5cd9c6a50f559d427ffb9ea6f0e00163ae044c",
+  "note": "Recorded public views; capture interval describes footage, not achievement of the task."
+}

@@ -136,7 +136,7 @@ E17 시작 당시 source_snapshot commit은98bb41f, working_tree_modified=false�
 - **452/452기록 전수검사 통과**:352재실행+52모델행동+48제어기중립, 시뮬레이션22.6초.12호출/12판단=행동11+finish1.
 - 실제824.157841227초(13분44초), 모델 호출 경로378.758640188초·환경400.041776980초. 내부 추론시간은 미제공이다.
 - D0–3은 현재 지지·시야/형태 조정, D4 robot0개방, D5–6 다른 lower-rim 후보로 하강·손목방향·팔 배치 보정, D7닫기8기록, D8중립6, D9양측들기, D10지지미확인으로낮춤, D11자율종료다. 다른 후보 경계를 겨냥한 재파지 자체는 실제 수행했으나 **반대 입구 층이나 양측 독립 지지 확인을 뜻하지 않는다**.
-- [공개 분석](../../collection/reviews/20261106-astra-layer352-001.ko.md) · [선별 공개 패키지](../../collection/attempts/20261106-astra-layer352-001/README.ko.md) · [영상](../../gallery/assets/20261106-e17-regrasp/event.mp4). 영상은392–452의61프레임/12.2초,4배 느리게이며 모델 대기 시간은 제외한다.
+- [공개 분석](../../collection/reviews/20261106-astra-layer352-001.ko.md) · [선별 공개 패키지](../../collection/attempts/20261106-astra-layer352-001/README.ko.md) · [영상](../../gallery/videos/grasp.md#v-20261106-e17-regrasp). 영상은392–452의61프레임/12.2초,4배 느리게이며 모델 대기 시간은 제외한다.
 - 종료 원본 보존과 원격 백업 검증을 완료했다. 결과값5만으로 새파지성공을 판단하거나 한 번의 제한 시도로 A전체가 소진됐다고 결론내리지 않는다.
 
 다음 E18 계획은 STATUS의 B 명령이다. E16의470경계·같은 새 replay의430/464경계 사진을 사용해 몸통 지지+소매 방향 가이드 파지를 비교하고, 선택형 공개 픽셀 depth 조회를 제공한다. 동시에 다른 역할과 입력 기능이 달라져 단일 변수 비교가 아님을 기록한다. 목 우선 착의는 별도 격리 후보 코드에서 준비 중이며 아직 실행하지 않았다. [공개 근거·기존 방법과의 구분](../../collection/research/2026-11-06-post-support-methods.ko.md)
@@ -183,7 +183,7 @@ E19 재실행 중 E18 학습 구간을 독립 재검수했다. 새458기록의 �
 
 12개 행동의 named 값·공식 배열·최종 설명은 축이 일치했다. D6의 robot0 roll+.25는 의도된 회전이며 E18 오류와 구분한다. 첫 접근 뒤 가림으로 후퇴, 한쪽 높이를 바꾼 두 번째 접근과 후퇴, roll·상방·측면 시점을 실제 바꾼 세 번째 접근 뒤에도 손 통과는 미확인이었다. 현재 테이블 지지가 없어 공중 재파지를 강행하지 않고 종료했다. 새 release/regrasp는0회다. 세 접근과 회복은 같은 E07 출처 안의 연속 자료이며 독립 시연3개가 아니다.
 
-[공개 검토](../../collection/reviews/20261107-astra-entry801-named-001.ko.md),[학습 구간](../../collection/reviews/20261107-astra-entry801-named-001-learning-segments.json),[전체 새구간 영상](../../gallery/assets/20261107-e19-named-entry/event.mp4)을 보존한다. 영상801–932의132프레임은26.4초·4배 느리게이며 원본에 없는 중간 프레임을 만들지 않았다. 학습 승인은unreviewed다.
+[공개 검토](../../collection/reviews/20261107-astra-entry801-named-001.ko.md),[학습 구간](../../collection/reviews/20261107-astra-entry801-named-001-learning-segments.json),[전체 새구간 영상](../../gallery/videos/sleeve.md#v-20261107-e19-named-entry)을 보존한다. 영상801–932의132프레임은26.4초·4배 느리게이며 원본에 없는 중간 프레임을 만들지 않았다. 학습 승인은unreviewed다.
 
 다음 실제 계획은STATUS의E20 명령이다. E18/470 직접부모·hist430464·coordinated-neckline-first로 목표 입구와 착의 순서를 바꾸고 named+query를 유지한다. 소매 접근의 미세조정과 새 방법을 구분한다. E19 이후 실행 코드는 바꾸지 않았으며 전체270CPU 검증을 반복 실행했다고 쓰지 않는다. E18 수집 시간의 별도 검토에서도 채택할 신규 최적화는 발견하지 못했다.
 
@@ -213,7 +213,7 @@ E19의[공개 운동 수치](../../collection/reviews/20261107-astra-entry801-na
 
 기존 밑단 파지 두 곳을 순차적으로 목선 후보로 바꿨다. robot0 국소 동행을 먼저 확인한 뒤 robot1을 옮겼으며 두 번째 확인은 양측 들기여서 독립 지지 시험과 구분한다. D14robot1roll+.47은 열린 그리퍼 접근 방향을 바꾸려는 의도적 회전이다. 이후 높이·간격·시점 보정에도 연속 목 개구부는 불명확해 운반 전에 마감했다. 실제 새 재파지와 그 뒤 미세조정 포화를 구분하며 머리 우선 착의 자체가 실행·실패했다고 확대하지 않는다.
 
-[공개 리뷰](../../collection/reviews/20261107-astra-neckline470-named-001.ko.md),[학습 구간](../../collection/reviews/20261107-astra-neckline470-named-001-learning-segments.json),[영상](../../gallery/assets/20261107-e20-neckline-regrasp/event.mp4)을 보존한다. 470–726inclusive의257프레임/51.4초/5fps·4배느리게이며 원본에 없는 중간프레임은 생성하지 않았다. 같은E07 source group·unreviewed다.
+[공개 리뷰](../../collection/reviews/20261107-astra-neckline470-named-001.ko.md),[학습 구간](../../collection/reviews/20261107-astra-neckline470-named-001-learning-segments.json),[영상](../../gallery/videos/sleeve.md#v-20261107-e20-neckline-regrasp)을 보존한다. 470–726inclusive의257프레임/51.4초/5fps·4배느리게이며 원본에 없는 중간프레임은 생성하지 않았다. 같은E07 source group·unreviewed다.
 
 E20 종료 뒤 별도 후보f148d6을 main에 병합했다. `coordinated-overhead-drape`는 몸통 입구의 상방 배치와 하강을 비교하고 목/첫소매의 선행완료를 강제하지 않는다. 실제통합 전체 **277CPU검사12.745초 통과**, 로그`output/sessions/20261106-evening/cpu-overhead-integrated.log` SHA256`ae4af21a8deafc14b4f69ffc0b17703e143761b799b155f57ebb59c79a36153f`다. 다른9전략의prompt/입력/schema/dispatch 불변과 신규선택지의query동결계약을 검증했고 실제천효과는 미검증이다. 독립프롬프트검토에서도 중대한 순서충돌·관측경계 문제는 찾지 못했다.
 

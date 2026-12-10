@@ -75,7 +75,7 @@ D13의 큰 pitch 변화와 작은 그리퍼 기준점 endpoint 차이, D14의 �
 
 [학습 검토 JSON](20261107-astra-hand-swap787-named-001-learning-segments.json)은 새352전이를21개 연속 구간으로 보존한다.953의 유용한 공개 관계, 이후 상실, D13 자세 보상/D14 중립, D17/D18 관측 보상, 세 질의와 마지막 물리0 finish를 각각 기록한다.21개 act의 named→공식 배열→적용 float32는 일치했고 비영 roll은 D20의 명시적 회전뿐이다. 실제 release/regrasp는0이다. 같은 출처·재실행 prefix·인접 관측·중첩 영상은 독립 성공 표본이 아니다. 학습 승인은 `unreviewed`다.
 
-[후반 접근·보상 관측·복구1033–1139](../../gallery/assets/20261107-e26-view-orbit/event.mp4)·107프레임/21.4초, [방향 변경·낮춘 접근885–981](../../gallery/assets/20261107-e26-lower-approach/event.mp4)·97프레임/19.4초, [자세 보상1009–1033](../../gallery/assets/20261107-e26-compensated-posture/event.mp4)·25프레임/5초를 공개했다. 모두5fps·4배 느리게이며 구간 내 생략·보간·모델 응답 대기는 없다. [전체 공개 기록](../attempts/20261107-astra-hand-swap787-named-001/README.ko.md)과 [overview](../attempts/20261107-astra-hand-swap787-named-001/overview.mp4)에서 앞선 준비·접근도 확인할 수 있다.
+[후반 접근·보상 관측·복구1033–1139](../../gallery/videos/arm.md#v-20261107-e26-view-orbit)·107프레임/21.4초, [방향 변경·낮춘 접근885–981](../../gallery/videos/arm.md#v-20261107-e26-lower-approach)·97프레임/19.4초, [자세 보상1009–1033](../../gallery/videos/arm.md#v-20261107-e26-compensated-posture)·25프레임/5초를 공개했다. 모두5fps·4배 느리게이며 구간 내 생략·보간·모델 응답 대기는 없다. [전체 공개 기록](../attempts/20261107-astra-hand-swap787-named-001/README.ko.md)과 [overview](../attempts/20261107-astra-hand-swap787-named-001/README.ko.md#recording)에서 앞선 준비·접근도 확인할 수 있다.
 
 최종1139경계 지정5뷰를 직접 확인했다. [R1 head](../attempts/20261107-astra-hand-swap787-named-001/images/final-robot_1_head.png)의 손/짧은손목은 천 옆에 남고, R0 head에는 사람 얼굴과 팔 일부가 보이지만 두 wrist는 주로 천을 보여준다. overview에서도 옷은 사람 앞에 매달려 있다. 이 모습은 손노출 유지와 양립하나 연결전완·H_B 정체·소매 통과를 확정하지 않는다. 마감 finish는 추가 전이를 만들지 않았다.
 

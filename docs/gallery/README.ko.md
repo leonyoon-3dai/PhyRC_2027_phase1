@@ -8,3 +8,5 @@
 | [첫 사람 원격 시연](20261026-human-pickup-transport.ko.md) | [Studio 학습 장면](../table-pickup-pilot/README.md) | [파지 유지·이탈 분석](20261127-demo44-45-branches/README.md) |
 
 [새 실험의 모델별 영상](../initial-experiment/README.md) · [Pilot 1–45 영상과 계보](pilot45/README.ko.md) · [초기 E 계열](../EPISODES.md) · [기존 갤러리 색인](README.md)
+
+[전체 MP4 영상 목록 · 공식 카메라, 동작별 구간, 전체 시연](videos/README.md)

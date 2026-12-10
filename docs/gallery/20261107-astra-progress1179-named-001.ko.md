@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-progress1179-named-001.ko.md) · [학습 검토 구간](../collection/reviews/20261107-astra-progress1179-named-001-learning-segments.json)
 
-<a href="assets/20261107-e24-entry-recovery/event.mp4"><img src="assets/20261107-e24-entry-recovery/preview.gif" width="960" alt="E24 경계1483~1610: 손과 경계를 접근시킨 뒤 몸통 방향 진입을 시도하고 큰 면 가림을 복구, 마지막에 어두운 틈 부분 재노출"></a>
+<a href="videos/arm.md#v-20261107-e24-entry-recovery"><img src="assets/20261107-e24-entry-recovery/preview.gif" width="960" alt="E24 경계1483~1610: 손과 경계를 접근시킨 뒤 몸통 방향 진입을 시도하고 큰 면 가림을 복구, 마지막에 어두운 틈 부분 재노출"></a>
 
 **5/50 · 픽업5·착의0 · success=false · 전수 검사1610/1610 통과.** 손과 노란 경계의 겹침 뒤 몸통 방향으로 이동하자 큰 면이 접혀 손과 틈을 가렸습니다. 여러 복구 뒤 감독이 마감을 요청했으며, 마지막 행동의 **부분 틈 재노출**도 보존했습니다. 최고5점·중간 목표10점 미달성입니다.
 
-**핵심1483~1610 · 128프레임 · 25.6초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e24-entry-recovery/event.mp4) · [경계·출처](assets/20261107-e24-entry-recovery/provenance.json)
+**핵심1483~1610 · 128프레임 · 25.6초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/arm.md#v-20261107-e24-entry-recovery) · [경계·출처](assets/20261107-e24-entry-recovery/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 127전이·6.35초 물리 구간의 양 끝 화면128장을 포함합니다. 카메라당 원본256×256이며 구간 내 생략·보간과 모델 응답 대기는 없습니다.
 
@@ -22,9 +22,9 @@
 
 ## 앞선 명령과 실제 운동
 
-<a href="assets/20261107-e24-target-motion/event.mp4"><img src="assets/20261107-e24-target-motion/preview.gif" width="960" alt="E24 경계1263~1317: 수축 목표와 반대로 늘어난 로봇1 arm, 중립 대기와 목표 재설정 복구"></a>
+<a href="videos/arm.md#v-20261107-e24-target-motion"><img src="assets/20261107-e24-target-motion/preview.gif" width="960" alt="E24 경계1263~1317: 수축 목표와 반대로 늘어난 로봇1 arm, 중립 대기와 목표 재설정 복구"></a>
 
-**1263~1317 · 55프레임 · 11초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e24-target-motion/event.mp4) · [경계·출처](assets/20261107-e24-target-motion/provenance.json) · [공개 상태 수치 분석](../collection/reviews/20261107-astra-progress1179-named-001-motion.ko.md)
+**1263~1317 · 55프레임 · 11초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/arm.md#v-20261107-e24-target-motion) · [경계·출처](assets/20261107-e24-target-motion/provenance.json) · [공개 상태 수치 분석](../collection/reviews/20261107-astra-progress1179-named-001-motion.ko.md)
 
 D4에서 로봇1 arm 목표는38.720mm 줄었지만 실측은67.077mm 늘었습니다. 중립10전이 뒤에도 target−actual 오차−98.083mm가 남았습니다. D6의 큰 extension 목표 변경으로 오차가 줄었으나 이는 주로 **목표를 실측 쪽으로 옮긴 효과**이며 기존 수축 목표 추종·접촉 해소를 증명하지 않습니다. base/lift가 동시 실행돼 arm 단독 시험도 아닙니다.
 
@@ -55,6 +55,6 @@ D4에서 로봇1 arm 목표는38.720mm 줄었지만 실측은67.077mm 늘었습�
 
 같은 E23 행동 prefix를 이어도 시작 천의 접힘은 달랐으며 정확한 checkpoint가 아닙니다. 다음 E25는 **M1 실제 파지 변경, E18/563·과거510/542·30판단/max1400**으로 채택했습니다. 코드 main 통합·전체310개 CPU 검사를 마쳤으며 실제 실행은 아직 시작하지 않았습니다. 기존 grip의 자세 보정과 다른 경계/층을 실제로 다시 잡는 방법을 비교하려는 계획입니다.
 
-[전체 공개 기록](../collection/attempts/20261107-astra-progress1179-named-001/README.ko.md) · [전체 overview로 앞선 접근 보기](../collection/attempts/20261107-astra-progress1179-named-001/overview.mp4) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)
+[전체 공개 기록](../collection/attempts/20261107-astra-progress1179-named-001/README.ko.md) · [전체 overview로 앞선 접근 보기](../collection/attempts/20261107-astra-progress1179-named-001/README.ko.md#recording) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)
 
 후속 실행 갱신: E25 `20261107-astra-opposing563-named-001`은2026-11-07 05:18:00UTC·source`68658c9d9bb7e47591fb330f08f4f996ec4fcbfb` clean으로실제시작했습니다. 위미실행표기는E24마감검토당시상태이며현재재실행중·새성과미확인입니다.

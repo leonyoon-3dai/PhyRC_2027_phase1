@@ -37,7 +37,7 @@
 | 미시험 조건 | 새10개 act의 base yaw는 모두0. 베이스 방향 변경의 효과는 충분히 시험하지 않음 |
 | 고정 백업 | HF `dcf059881e4e6c103dc8206438a70eb1b8ccb26f`, SHA·크기·155 manifest 파일·원본153파일 불변 검증 |
 
-[E36 리뷰](../collection/reviews/20261114-astra-wrist-body835-001.ko.md) · [GIF](../gallery/20261114-e36-overview/README.ko.md) · [전체 영상](../collection/attempts/20261114-astra-wrist-body835-001/overview.mp4) · [manifest](../collection/attempts/20261114-astra-wrist-body835-001/manifest.json) · [실행 상세](sessions/20261114-e36-wrist-body.ko.md) · [백업 receipt](sessions/20261114-e36-backup-verification.json)
+[E36 리뷰](../collection/reviews/20261114-astra-wrist-body835-001.ko.md) · [GIF](../gallery/20261114-e36-overview/README.ko.md) · [전체 영상](../collection/attempts/20261114-astra-wrist-body835-001/README.ko.md#recording) · [manifest](../collection/attempts/20261114-astra-wrist-body835-001/manifest.json) · [실행 상세](sessions/20261114-e36-wrist-body.ko.md) · [백업 receipt](sessions/20261114-e36-backup-verification.json)
 
 ## 결과 해석과 보존
 

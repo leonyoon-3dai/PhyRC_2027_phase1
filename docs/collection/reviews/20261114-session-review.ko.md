@@ -10,15 +10,15 @@
 
 | 시연·볼 구간 | 실제 영상 | 무엇을 비교할지 |
 |---|---|---|
-| **E28 / 264–380** | [MP4](../../gallery/20261113-e28-opening-264-380/event.mp4) · [GIF](../../gallery/20261113-e28-opening-264-380/preview.gif) | 닫힘 후 시간이 흐른 뒤 양측 국소 천 동행이 생기는지, 높이·방향 차이가 오목한 경계를 만드는지 |
-| **E28 / 588–738** | [MP4](../../gallery/20261113-e28-hand-588-738/event.mp4) · [GIF](../../gallery/20261113-e28-hand-588-738/preview.gif) | 운반에서 손 접근으로 전환하며 손이 자유 구간보다 잡은 경계 쪽으로 가까워지는지 |
-| **E29 / 738–834** | [MP4](../../gallery/20261113-e29-extra-decisions-738-834/event.mp4) · [GIF](../../gallery/20261113-e29-extra-decisions-738-834/preview.gif) | 같은 후반 상태의 추가 보정, 좁아지는 경계, 올림·팔 거두기·다른 손 전환이 섞인 구간 |
-| **E30 / 738–915** | [MP4](../../gallery/20261113-e30-diagonal-738-915/event.mp4) · [GIF](../../gallery/20261113-e30-diagonal-738-915/preview.gif) | 같은 손에 낮춤→대각 방향→조건부 올림을 나눴어도 실제 손–입구 정렬이 바뀌는지 |
-| **E31 / 682–830** | [MP4](../../gallery/20261113-e31-diagonal-682-830/event.mp4) · [GIF](../../gallery/20261113-e31-diagonal-682-830/preview.gif) | 더 이른 시작의 여유가 유지되는지, 다시 모서리·jaw 근처 가림으로 가는지 |
-| **E32 / 380–758 · 불완전 진단 전체** | [MP4](../../gallery/20261114-e32-diagnostic-full-380-758/event.mp4) · [첫 화면](../../gallery/20261114-e32-diagnostic-full-380-758/first.png) | 넓어진 후보 형상을 운반하는 구간과 후반 접촉·복구를 구분 |
-| **E32 / 694–758 · 불완전 진단 후반** | [MP4](../../gallery/20261114-e32-diagnostic-close-694-758/event.mp4) · [GIF](../../gallery/20261114-e32-diagnostic-close-694-758/preview.gif) | 넓은 후보694/706 → 접힘732 → 부분 후퇴744 → 마지막 roll756과 cleanup758 |
+| **E28 / 264–380** | [MP4](../../gallery/videos/late.md#v-20261113-e28-opening-264-380) · [GIF](../../gallery/20261113-e28-opening-264-380/preview.gif) | 닫힘 후 시간이 흐른 뒤 양측 국소 천 동행이 생기는지, 높이·방향 차이가 오목한 경계를 만드는지 |
+| **E28 / 588–738** | [MP4](../../gallery/videos/late.md#v-20261113-e28-hand-588-738) · [GIF](../../gallery/20261113-e28-hand-588-738/preview.gif) | 운반에서 손 접근으로 전환하며 손이 자유 구간보다 잡은 경계 쪽으로 가까워지는지 |
+| **E29 / 738–834** | [MP4](../../gallery/videos/late.md#v-20261113-e29-extra-decisions-738-834) · [GIF](../../gallery/20261113-e29-extra-decisions-738-834/preview.gif) | 같은 후반 상태의 추가 보정, 좁아지는 경계, 올림·팔 거두기·다른 손 전환이 섞인 구간 |
+| **E30 / 738–915** | [MP4](../../gallery/videos/late.md#v-20261113-e30-diagonal-738-915) · [GIF](../../gallery/20261113-e30-diagonal-738-915/preview.gif) | 같은 손에 낮춤→대각 방향→조건부 올림을 나눴어도 실제 손–입구 정렬이 바뀌는지 |
+| **E31 / 682–830** | [MP4](../../gallery/videos/late.md#v-20261113-e31-diagonal-682-830) · [GIF](../../gallery/20261113-e31-diagonal-682-830/preview.gif) | 더 이른 시작의 여유가 유지되는지, 다시 모서리·jaw 근처 가림으로 가는지 |
+| **E32 / 380–758 · 불완전 진단 전체** | [MP4](../../gallery/videos/late.md#v-20261114-e32-diagnostic-full-380-758) · [첫 화면](../../gallery/20261114-e32-diagnostic-full-380-758/first.png) | 넓어진 후보 형상을 운반하는 구간과 후반 접촉·복구를 구분 |
+| **E32 / 694–758 · 불완전 진단 후반** | [MP4](../../gallery/videos/late.md#v-20261114-e32-diagnostic-close-694-758) · [GIF](../../gallery/20261114-e32-diagnostic-close-694-758/preview.gif) | 넓은 후보694/706 → 접힘732 → 부분 후퇴744 → 마지막 roll756과 cleanup758 |
 
-[![E32 후반 진단 영상: 불완전 capture·전체 QC 실패, 클릭하면 MP4](../../gallery/20261114-e32-diagnostic-close-694-758/preview.gif)](../../gallery/20261114-e32-diagnostic-close-694-758/event.mp4)
+[![E32 후반 진단 영상: 불완전 capture·전체 QC 실패, 클릭하면 MP4](../../gallery/20261114-e32-diagnostic-close-694-758/preview.gif)](../../gallery/videos/late.md#v-20261114-e32-diagnostic-close-694-758)
 
 E32 영상은 **INCOMPLETE CAPTURE / QC FAILED**를 표시한 진단 자료다. 정상 시연·재실행·학습 출처가 아니며 완료 플래그를 고치지 않았다. 마지막 actor 입력은 경계744이고, 756/758은 simulator 정지 후 닫힌 파일의 공개 RGB로 확인했다. [E32 공개 검토와 원본 PNG](20261113-astra-central380-001.ko.md) · [전체 진단 영상 출처](../../gallery/20261114-e32-diagnostic-full-380-758/provenance.json) · [후반 구간 출처](../../gallery/20261114-e32-diagnostic-close-694-758/provenance.json)
 

@@ -8,8 +8,8 @@ Evaluation: pickup 5/50 points, dressing points 0/45, success=false. It is not a
 
 Display order is **overview → robot_1 wrist → robot_0 wrist → robot_1 head → robot_0 head**. Within each robot pair, robot_1 is left and robot_0 is right. Camera pixels are not mirrored. This presentation order does not change the original HDF5/API camera order or action rows.
 
-[5-camera RGB MP4](../../videos/sample_all_cameras_rgb.mp4) · [Depth MP4](../../videos/sample_all_cameras_depth.mp4) ·
-[Teleop viewport MP4](../../videos/sample_teleop_viewport.mp4)
+[5-camera RGB MP4](../../gallery/videos/camera.md#v-sample-all-cameras-rgb) · [Depth MP4](../../gallery/videos/camera.md#v-sample-all-cameras-depth) ·
+[Teleop viewport MP4](../../gallery/videos/camera.md#v-sample-teleop-viewport)
 
 Real training data is stored as **HDF5** (`policy.hdf5`), not CSV — the CSVs here are just a browsing copy,
 not something every recording generates automatically.

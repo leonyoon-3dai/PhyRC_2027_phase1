@@ -2,11 +2,11 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-entry801-named-001.ko.md) · [실패·복구 학습 검토 구간](../collection/reviews/20261107-astra-entry801-named-001-learning-segments.json)
 
-<a href="assets/20261107-e19-named-entry/event.mp4"><img src="assets/20261107-e19-named-entry/preview.gif" width="960" alt="E19 새 구간 전체801~932경계. 세 차례 손 접근, 가림 복구, 관측 방향 변경과 자율 종료"></a>
+<a href="videos/sleeve.md#v-20261107-e19-named-entry"><img src="assets/20261107-e19-named-entry/preview.gif" width="960" alt="E19 새 구간 전체801~932경계. 세 차례 손 접근, 가림 복구, 관측 방향 변경과 자율 종료"></a>
 
 **5/50 · 픽업5 · 착의0 · success=false · 전수 검사932/932 통과.** 세 차례 접근과 각도·높이·시점 변경을 실제 수행했지만 연속 입구 통과를 확인하지 못해 모델이 되돌리고 자율 종료했습니다.12개 실제 행동에서 명명 축과9채널 배열은 일치했고 E18처럼 설명에 없는 roll은 재발하지 않았습니다. 최고5점·목표10점 미달성입니다.
 
-**새 구간 전체801~932 · 132프레임 · 26.4초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e19-named-entry/event.mp4) · [원본 경계·영상 출처](assets/20261107-e19-named-entry/provenance.json)
+**새 구간 전체801~932 · 132프레임 · 26.4초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/sleeve.md#v-20261107-e19-named-entry) · [원본 경계·영상 출처](assets/20261107-e19-named-entry/provenance.json)
 
 위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 원본은 카메라당256×256이며 모델 응답 대기는 제외했습니다.131전이·6.55초의 물리 구간에 양 끝 관측132장을 포함하며 구간 내 프레임 생략·시간 보간은 없습니다.
 

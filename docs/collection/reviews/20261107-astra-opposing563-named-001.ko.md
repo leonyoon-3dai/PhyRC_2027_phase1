@@ -67,7 +67,7 @@ D9의 새 국소 동행 근거는 유지한다. D10 차등시험→D11 시점 �
 
 다음 E26는 **M2 별도 방법, E18/787·과거719/771·22판단/max1400/settle6**으로 채택했고 후보 코드를 main에 통합했다. 실제 미실행이며 E25의 국소 동행을 반대 입구의 확정이나 인증된 착의 출발점으로 승격하지 않는다. 구체적 현재 상태는 [STATUS](../../project/STATUS.md)를 따른다.
 
-[재파지 영상591–698](../../gallery/assets/20261107-e25-rim-regrasp/event.mp4)·108프레임/21.6초, [국소 동행657–698](../../gallery/assets/20261107-e25-local-follow/event.mp4)·42프레임/8.4초를 공개했다. 두 번째는 첫 영상에 포함되는 같은 구간이며 독립 시연이 아니다. 모두5fps·4배 느리게이고 모델 응답 대기·구간 내 생략·보간이 없다. [갤러리 상세](../../gallery/20261107-astra-opposing563-named-001.ko.md) · [전체 공개 기록](../attempts/20261107-astra-opposing563-named-001/README.ko.md).
+[재파지 영상591–698](../../gallery/videos/arm.md#v-20261107-e25-rim-regrasp)·108프레임/21.6초, [국소 동행657–698](../../gallery/videos/arm.md#v-20261107-e25-local-follow)·42프레임/8.4초를 공개했다. 두 번째는 첫 영상에 포함되는 같은 구간이며 독립 시연이 아니다. 모두5fps·4배 느리게이고 모델 응답 대기·구간 내 생략·보간이 없다. [갤러리 상세](../../gallery/20261107-astra-opposing563-named-001.ko.md) · [전체 공개 기록](../attempts/20261107-astra-opposing563-named-001/README.ko.md).
 
 최종698경계의 지정5뷰를 직접 확인했다. [R1 wrist](../attempts/20261107-astra-opposing563-named-001/images/final-robot_1_wrist.png)의 모인 손가락 중앙에는 노란 경계 끝이 남고 [양 head 중 R1](../attempts/20261107-astra-opposing563-named-001/images/final-robot_1_head.png)은 테이블 위 큰 삼각형 몸판과 이어진 한 경계를 보여준다. R0 wrist에도 jaw 부근 천이 남는다. 이 최종 모습은 국소 유지와 양립하지만 반대 자유 입구·독립 지지의 인증은 아니다. overview에서는 로봇과 옷이 여전히 테이블 쪽에 있어 운반·사람에게 진입한 장면은 없다.
 

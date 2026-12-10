@@ -81,7 +81,7 @@ D6에서는 R1 target이229.900→355.740mm(**+125.840mm**), actual이327.983→
 
 다음 E25는 **M1 실제 파지 변경, E18/563·과거510/542·30판단/max1400**으로 채택했다. 후보 코드는 main에 통합했고 전체310개 CPU 검사를 통과했으며 실제 실행은 아직 시작하지 않았다. 마지막 복구를 더 오래 반복하는 것과 자유 경계/층을 실제로 바꾸는 작업을 구분하려는 계획이다. 구체적 현재 상태는 [STATUS](../../project/STATUS.md)를 따른다.
 
-[핵심 영상1483–1610](../../gallery/assets/20261107-e24-entry-recovery/event.mp4)·128프레임/25.6초와 [잔류 목표 조정1263–1317](../../gallery/assets/20261107-e24-target-motion/event.mp4)·55프레임/11초를 공개했다. 모두5fps·4배 느리게, 구간 내 프레임 생략·보간·모델 응답 대기 없음이다. [갤러리 상세](../../gallery/20261107-astra-progress1179-named-001.ko.md)와 [전체 공개 기록](../attempts/20261107-astra-progress1179-named-001/README.ko.md)에서 앞선 접근도 확인할 수 있다.
+[핵심 영상1483–1610](../../gallery/videos/arm.md#v-20261107-e24-entry-recovery)·128프레임/25.6초와 [잔류 목표 조정1263–1317](../../gallery/videos/arm.md#v-20261107-e24-target-motion)·55프레임/11초를 공개했다. 모두5fps·4배 느리게, 구간 내 프레임 생략·보간·모델 응답 대기 없음이다. [갤러리 상세](../../gallery/20261107-astra-progress1179-named-001.ko.md)와 [전체 공개 기록](../attempts/20261107-astra-progress1179-named-001/README.ko.md)에서 앞선 접근도 확인할 수 있다.
 
 최종1610경계의 지정5뷰를 직접 확인했다. [R1 head](../attempts/20261107-astra-progress1179-named-001/images/final-robot_1_head.png)의 두 노란 띠 사이 어두운 틈은 유지되지만 [R1 wrist](../attempts/20261107-astra-progress1179-named-001/images/final-robot_1_wrist.png)에는 큰 파란 면 가림이 남는다. R0 wrist는 얼굴·팔을 더 드러내고 overview는 몸 앞에 들어 올린 천을 보여준다. 관측 가능한 부분 복구이며 손의 연속 통과·자유 입구 정체·새 파지는 확인하지 못했다. 마감1중립 전이 뒤에도 이 해석은 바뀌지 않는다.
 

@@ -1,6 +1,6 @@
 # E33 검토: 가운데 파지 변경은 시도했지만 손 접근 전 준비에서 마감
 
-[시연 자료](../attempts/20261114-astra-middle-grip264-001/README.ko.md) · [manifest](../attempts/20261114-astra-middle-grip264-001/manifest.json) · [전체 overview](../attempts/20261114-astra-middle-grip264-001/overview.mp4) · [최신 수집 계획](../../COLLECTION_PLAN.md)
+[시연 자료](../attempts/20261114-astra-middle-grip264-001/README.ko.md) · [manifest](../attempts/20261114-astra-middle-grip264-001/manifest.json) · [전체 overview](../attempts/20261114-astra-middle-grip264-001/README.ko.md#recording) · [최신 수집 계획](../../COLLECTION_PLAN.md)
 
 **로컬 공식 평가 0/50, pickup 0, 착의 0, `success=false`.** E28의 닫기 직전264에서 시작해20개 새 행동 결정으로 양쪽 파지 위치 변경과 국소 형상 시험을 수행했으나, 옷 운반·마네킹 손 위 정렬·짧은 하강까지 진행하지 못했다. 따라서 사용자 제안 전체를 시험했거나 내려 걸치기가 실패했다고 해석하지 않는다. 종료는20결정 예산 소진이며 모델의 착의 완료 선언·10점 검토 기준 도달이 아니다.
 

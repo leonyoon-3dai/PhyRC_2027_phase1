@@ -8,21 +8,21 @@
 
 ## 팔 접근과 목표 전환
 
-<a href="assets/20261107-e27-arm-approach/event.mp4"><img src="assets/20261107-e27-arm-approach/preview.gif" width="960" alt="E27 공개 네 카메라. 새 파지로 옮긴 옷을 손에 접근시켜 전완과 노란 경계 사이 공간이 드러난 뒤 다른 손 쪽으로 목표를 바꾸는 과정"></a>
+<a href="videos/arm.md#v-20261107-e27-arm-approach"><img src="assets/20261107-e27-arm-approach/preview.gif" width="960" alt="E27 공개 네 카메라. 새 파지로 옮긴 옷을 손에 접근시켜 전완과 노란 경계 사이 공간이 드러난 뒤 다른 손 쪽으로 목표를 바꾸는 과정"></a>
 
-[MP4](assets/20261107-e27-arm-approach/event.mp4) · [출처](assets/20261107-e27-arm-approach/provenance.json) · **868–968·101프레임·20.2초·4배 느리게**.
+[MP4](videos/arm.md#v-20261107-e27-arm-approach) · [출처](assets/20261107-e27-arm-approach/provenance.json) · **868–968·101프레임·20.2초·4배 느리게**.
 
 D7의 접근·상승 뒤 손과 전완이 노란 경계 가까이에 보입니다. D8 자세 변경과 D9 접근 뒤 **928경계에서 전완이 노란 띠 사이 큰 공간을 가로질러 보이는 새 관계**가 나타났습니다. 이후 일부 가림이 생겼고 D11은 다른 노출 손으로 접근 대상을 바꿨습니다. 첫 팔의 소매 출구는 그 전에 확인되지 않았으므로 `second_sleeve` 단계명을 성공으로 세지 않습니다. 928의 진전도 후속 가림 때문에 없었던 것으로 기록하지 않습니다.
 
 ## 새 파지를 유지한 상승·운반
 
-[MP4](assets/20261107-e27-lift-transport/event.mp4) · [GIF](assets/20261107-e27-lift-transport/preview.gif) · [출처](assets/20261107-e27-lift-transport/provenance.json) · **698–842·145프레임·29초·4배 느리게**.
+[MP4](videos/arm.md#v-20261107-e27-lift-transport) · [GIF](assets/20261107-e27-lift-transport/preview.gif) · [출처](assets/20261107-e27-lift-transport/provenance.json) · **698–842·145프레임·29초·4배 느리게**.
 
 E25의 실제 재파지에서 이어진 이번 실행은 양측 상승·차등 상승 뒤 테이블 밖으로 운반했습니다. 양 jaw 주변 천이 남아 E25의 테이블 근처 국소 동행을 넘어선 **운반 중 유지 근거**가 추가됐습니다. 두 독립 하중 지지·반대 자유 입구 경계·attachment 센서 확정을 의미하지 않습니다. E27에서 추가 release/regrasp는 없었습니다.
 
 ## 후반 복구와 최종 상태
 
-[전체 overview MP4](../collection/attempts/20261107-astra-regrasp698-progress-named-001/overview.mp4) · **1159프레임·20fps·57.95초** · [최종 R0 head](../collection/attempts/20261107-astra-regrasp698-progress-named-001/images/final-robot_0_head.png) · [최종 R1 wrist](../collection/attempts/20261107-astra-regrasp698-progress-named-001/images/final-robot_1_wrist.png)
+[전체 overview MP4](../collection/attempts/20261107-astra-regrasp698-progress-named-001/README.ko.md#recording) · **1159프레임·20fps·57.95초** · [최종 R0 head](../collection/attempts/20261107-astra-regrasp698-progress-named-001/images/final-robot_0_head.png) · [최종 R1 wrist](../collection/attempts/20261107-astra-regrasp698-progress-named-001/images/final-robot_1_wrist.png)
 
 후반에는 지지 간격·방향·높이를 바꾸며 접근했습니다. D17 복구에서 R0 arm의 실제 길이가422.776→305.699mm로 기존312.180mm 목표 쪽에 돌아왔습니다. 목표 자체를 옮겨 오차만 줄인 경우와 구분하며, 동시 base/lift 동작이라 접촉 원인은 확정하지 않습니다. D20/D21 뒤에는 팔과 경계 사이 공간이 일부 다시 드러났지만 손·입구 정체와 연속 소매 통과는 미확인입니다. 최종5뷰와 공식 평가를 별도로 검토했고 추가 착의 득점은 없었습니다.
 

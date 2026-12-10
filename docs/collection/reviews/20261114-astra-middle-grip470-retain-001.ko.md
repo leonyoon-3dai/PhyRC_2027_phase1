@@ -1,6 +1,6 @@
 # E34 검토: 새 파지로 운반하고 짧게 낮췄지만 착의 진행은 미확인
 
-[시연 자료](../attempts/20261114-astra-middle-grip470-retain-001/README.ko.md) · [manifest](../attempts/20261114-astra-middle-grip470-retain-001/manifest.json) · [전체 overview](../attempts/20261114-astra-middle-grip470-retain-001/overview.mp4) · [E33 검토](20261114-astra-middle-grip264-001.ko.md) · [현재 수집 계획](../../COLLECTION_PLAN.md)
+[시연 자료](../attempts/20261114-astra-middle-grip470-retain-001/README.ko.md) · [manifest](../attempts/20261114-astra-middle-grip470-retain-001/manifest.json) · [전체 overview](../attempts/20261114-astra-middle-grip470-retain-001/README.ko.md#recording) · [E33 검토](20261114-astra-middle-grip264-001.ko.md) · [현재 수집 계획](../../COLLECTION_PLAN.md)
 
 **로컬 공식 평가5/50, pickup5, 착의0, `success=false`.** E33에서 바꾼 파지로 옷을 들어 테이블 밖으로 운반했고, 같은 손을 향한 정렬 뒤 한 차례 실제 하강 시험까지 진행했다. 기존 정상 시도의 최고5/50을 넘긴 결과는 아니다. E33의 준비 단계보다 진행한 관측 자료지만, 첫 손목에 안정적으로 걸린 관계·연속 전완 진행·소매 통과는 확인하지 못했다. 사용자의 최신 지시에 따라 **이번 E34로 수집을 종료하고 E35는 시작하지 않는다.** 아래 진단 조건은 향후 재설계 검토용이며 추가 실행 지시가 아니다.
 

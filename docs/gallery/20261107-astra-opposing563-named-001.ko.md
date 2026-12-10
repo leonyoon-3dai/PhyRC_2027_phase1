@@ -2,13 +2,13 @@
 
 [비교 갤러리](README.ko.md) · [공개 분석](../collection/reviews/20261107-astra-opposing563-named-001.ko.md) · [학습 검토 구간](../collection/reviews/20261107-astra-opposing563-named-001-learning-segments.json)
 
-<a href="assets/20261107-e25-rim-regrasp/event.mp4"><img src="assets/20261107-e25-rim-regrasp/preview.gif" width="960" alt="E25 경계591~698: 로봇1이 기존 파지를 열고 낮은 노란 경계로 이동해 한 번 보정 후 다시 닫고 국소 동행을 시험"></a>
+<a href="videos/arm.md#v-20261107-e25-rim-regrasp"><img src="assets/20261107-e25-rim-regrasp/preview.gif" width="960" alt="E25 경계591~698: 로봇1이 기존 파지를 열고 낮은 노란 경계로 이동해 한 번 보정 후 다시 닫고 국소 동행을 시험"></a>
 
 **5/50 · 픽업5·착의0 · success=false · 전수 검사698/698 통과.** 로봇1이 실제로 놓고 다른 낮은 경계를 다시 잡았습니다. 작은 단독 lift에서 **새 국소 천 동행의 잠정 근거**가 있었지만, 서로 반대인 두 입구 경계인지는 확인되지 않았습니다. 모델은16판단을 남기고 자율 종료했으며 운반·착의 진입은 수행하지 않았습니다. 최고5점·중간 목표10점 미달성입니다.
 
-**핵심591~698 · 108프레임 · 21.6초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e25-rim-regrasp/event.mp4) · [경계·출처](assets/20261107-e25-rim-regrasp/provenance.json)
+**핵심591~698 · 108프레임 · 21.6초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/arm.md#v-20261107-e25-rim-regrasp) · [경계·출처](assets/20261107-e25-rim-regrasp/provenance.json)
 
-위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 107전이·5.35초 물리 구간의 양 끝 화면108장을 포함합니다. 카메라당 원본256×256이며 구간 내 생략·보간과 모델 응답 대기는 없습니다. 앞선563~591의 공동하강 준비는 [전체 overview](../collection/attempts/20261107-astra-opposing563-named-001/overview.mp4)에 포함됩니다.
+위는 머리, 아래는 손목 카메라입니다. 두 행 모두 **왼쪽 robot_1 · 오른쪽 robot_0**입니다. 107전이·5.35초 물리 구간의 양 끝 화면108장을 포함합니다. 카메라당 원본256×256이며 구간 내 생략·보간과 모델 응답 대기는 없습니다. 앞선563~591의 공동하강 준비는 [전체 overview](../collection/attempts/20261107-astra-opposing563-named-001/README.ko.md#recording)에 포함됩니다.
 
 | 경계 | 실제 행동과 관측 |
 |---|---|
@@ -22,9 +22,9 @@
 
 ## 국소 동행과 차등 시험 다시 보기
 
-<a href="assets/20261107-e25-local-follow/event.mp4"><img src="assets/20261107-e25-local-follow/preview.gif" width="960" alt="E25 경계657~698: 재파지 후 단독 lift의 국소 천 동행, retract/roll과 시점 변경 및 정착"></a>
+<a href="videos/arm.md#v-20261107-e25-local-follow"><img src="assets/20261107-e25-local-follow/preview.gif" width="960" alt="E25 경계657~698: 재파지 후 단독 lift의 국소 천 동행, retract/roll과 시점 변경 및 정착"></a>
 
-**657~698 · 42프레임 · 8.4초 · 5fps·4배 느리게.** [MP4 크게 열기](assets/20261107-e25-local-follow/event.mp4) · [경계·출처](assets/20261107-e25-local-follow/provenance.json)
+**657~698 · 42프레임 · 8.4초 · 5fps·4배 느리게.** [MP4 크게 열기](videos/arm.md#v-20261107-e25-local-follow) · [경계·출처](assets/20261107-e25-local-follow/provenance.json)
 
 위 핵심 영상에 포함된 같은41전이·2.05초 물리 구간입니다. 별도의 독립 시연이나 성공 표본으로 세지 않습니다. D10의 roll은 최종 설명에 명시된 차등시험이며 E18의 의도와 다른 roll 명령과 구분합니다. D11의 보상 자세는 높이를 거의 유지했지만 옆 방향 기준점 이동이 있어 고정 파지점 인증도 아닙니다. 추가 중립의 효과는 [공개 상태 정착 분석](../collection/reviews/20261107-astra-opposing563-named-001-settle.ko.md)에 별도 기록했습니다.
 
@@ -54,6 +54,6 @@
 
 다음 E26는 **M2 별도 방법, E18/787·과거719/771·22판단/max1400/settle6**으로 채택했고 후보 코드를 main에 통합했습니다. 실제 실행은 아직 시작하지 않았습니다. E25의 국소 동행을 인증된 반대 입구나 착의 출발점으로 승격하지 않습니다.
 
-[전체 공개 기록](../collection/attempts/20261107-astra-opposing563-named-001/README.ko.md) · [전체 overview](../collection/attempts/20261107-astra-opposing563-named-001/overview.mp4) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)
+[전체 공개 기록](../collection/attempts/20261107-astra-opposing563-named-001/README.ko.md) · [전체 overview](../collection/attempts/20261107-astra-opposing563-named-001/README.ko.md#recording) · [현재 상태](../project/STATUS.md) · [세션 기록](../project/sessions/20261106-evening-resume.ko.md)
 
 후속실행갱신: E26 `20261107-astra-hand-swap787-named-001`은2026-11-07T05:51:36Z·source`53a58bb4e9fa4ff5366b66485c8690b0784ad71f` clean으로실제시작했습니다. 위미실행표기는E25마감당시이며현재재실행중·새성과미확인입니다.
