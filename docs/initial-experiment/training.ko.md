@@ -40,10 +40,11 @@ A의 개발용 실패 진단을 파일로 보존한 뒤 교정 시연을 녹화�
 | `source`, `family`, `split` | 실행 ID, 초기화·재생 부모의 학습 계보, `train` |
 | `capture_dir`, `policy_sha256`, `audit_sha256` | 선택 파일 기준 실제 DatasetWriter 캡처 경로와 두 HDF5의 해시 |
 | `model`, `effort`, `review` | `gpt-6.2-astra`, `ultra`, 재검토해 채택한 구간은 `accepted` |
-| `tasks`, `friction` | 관련 과제 번호 목록과 시뮬레이터 마찰값 |
+| `seed`, `stage`, `tasks`, `friction` | 훈련 리셋 시드, 실제 지시한 과제, 관련 과제 번호 목록과 마찰값 |
+| `capture_manifest_sha256` | 영상 검토 시점의 `capture.json` 해시 |
 | `interval`, `first_new_action` | 캡처 행 번호 기준 반열림 구간 `[start, stop)`과 재생 접두부 다음의 첫 신규 행동 번호 |
 
-B 생성기는 같은 A 캐시를 읽고, 검증용 계보·중복·겹치는 행동·재생 접두부를 검사한다. 새 캡처의 전체 QC와 원본 해시가 맞아야 교정 행동을 추가한다. 평가용 시작점·영상은 생성 프롬프트에서 제외한다.
+B 생성기는 같은 A 캐시를 읽고, 검증용 계보·중복·겹치는 행동·재생 접두부를 검사한다. 새 캡처의 전체 QC와 원본 해시를 확인한다. 선택표에 적은 모델, 시드, 과제, 계보, 신규 행동 시작점과 진단 문서 해시를 캡처 원장 및 원본 HDF5 메타데이터와 대조한다. 평가용 시작점·영상은 생성 프롬프트에서 제외한다.
 
 ```bash
 python -m participant.initial_experiment.prepare_data --out "$R/cache-B" augmented \
@@ -82,3 +83,18 @@ python -m participant.table_pickup_pilot.vla_bundle --run "$R/$ROUND-pi05" \
 ```
 
 각 라운드의 `metrics.json`은 수행한 업데이트, 데이터 해시, 검증 이력, 실제 경과 시간과 채택한 체크포인트를 기록한다. `best-heldout.npz`로 같은 검증 행에서 예측 행동과 목표를 짝지어 비교할 수 있다. 생성한 번들은 ZIP과 SHA-256으로 식별한다.
+
+### 실패 분석 후 실제 증강용 시연 녹화
+
+A 개발 실행의 실패 장면과 필요한 교정 동작을 진단 파일에 먼저 기록한다. 아래는 수집 시 사용하는 형식 예시다. 이 명령의 61001은 신규 학습용 배치이며, 평가에 예약한 80131·92821 및 과거 시연·개발 배치는 수집기가 제외한다. `--condition B`는 이 시연의 사용 목적을 지정한다. 시연을 모델 학습에 실제로 넣으려면 구간 검수와 B 캐시 생성까지 완료해야 한다.
+
+```bash
+python -m participant.initial_experiment.trial \
+  --official "$CP3" --stage 1 --seed 61001 --condition B --model astra \
+  --examples "$R/reviewed-training-examples.json" --collect-family astra-training-seed-61001 \
+  --diagnosis "$R/dev-diagnosis.json"
+```
+
+경로는 공식 체크아웃 안의 `output/initial-collection/<run>/capture/`다. 실제 20 Hz 행동마다 공개 관측·적용 행동·다음 관측을 공식 `DatasetWriter`로 기록한다. 평가기 근거와 계보는 `audit.hdf5`에, 학습 가능한 관측과 행동은 `policy.hdf5`에 남는다. 정상 종료 후 모든 행동이 실제 Astra 응답과 일치하는지 확인하고 `capture.json`에 원본 해시를, `qc.json`에 전수 검사 결과를 쓴다. 성공·실패 판정은 후속 구간 검토에서 기록한다. 중단되거나 QC에 실패한 실행은 학습 구간으로 사용할 수 없다. [수집 및 계보 검사 코드](../../participant/initial_experiment/training_capture.py)
+
+T2·T3·T5·T6에서 같은 학습 배치의 확인된 자세로 시작할 때는 `--prefix prefix.npy --training-prefix-review review.json`을 추가한다. 시연의 재생분은 저장 HDF5에서 제외하므로 `first_new_action`은 0이고 실제 재생 길이는 `replayed_before_capture`다. `review.json`에는 `review`(`accepted`), `stage`, 시작 자세를 확인한 `visual_evidence`, `prefix_sha256`, `capture_dir`, `capture_manifest_sha256`, `parent_action_stop`(부모의 신규 행동 중 재생할 행 수)을 넣는다. 경로는 검토 파일 기준이다. 수집기가 부모의 전수 QC, 배치·계보, 조상 재생분과 실제 행동 배열을 대조한다. 같은 시작 배치에서의 모든 분기에 같은 학습 계보를 적용한다.

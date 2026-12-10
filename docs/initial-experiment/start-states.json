@@ -130,5 +130,158 @@
     "robot_0_head",
     "robot_1_wrist",
     "robot_0_wrist"
-  ]
+  ],
+  "studio_eligible_starts_by_task": {
+    "2": 0,
+    "3": 0,
+    "5": 0,
+    "6": 0
+  },
+  "atlas_cp3_probes": [
+    {
+      "task": 2,
+      "source": "atlas-demo0020-a01",
+      "seed": 18207,
+      "source_split": "held out from A data and A model selection; diagnostic use only",
+      "source_revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "source_raw_hash": "46c19cbfc3aef730e797e1115afb53c8b17fe7f5a6298023e41fe0e1e32d83df",
+      "prefix_file": "atlas-demo0020-a01-t2-b54.npy",
+      "prefix_sha256": "5155d6238669d8348cd1aadedd445e4bb1f1c9002d330be2788ed81caa59ef3d",
+      "interval": [
+        0,
+        54
+      ],
+      "source_friction": 0.35,
+      "replay_friction": 0.5,
+      "cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+      "metric_log_sha256": "4b1610b70c3a02988deb1417c54f17126c9ef5006567f65068a9fefb56040e17",
+      "native_rgb_boundary_sha256": "256844915b42bb12834b0b2412f50b59c0b8f6a8e6003d122e567a7ae3ce7b9a",
+      "jaw_xy_gap_m": [
+        0.10318691575531513,
+        0.0
+      ],
+      "jaw_z_relative_to_tabletop_m": [
+        0.09673233269229342,
+        0.05223145659177553
+      ],
+      "healthy_attachments_R0_R1": [
+        false,
+        false
+      ],
+      "distinct_anchor_sets": false,
+      "continuous_bilateral_hold_s_at_boundary": 0.0,
+      "eligible_development_start": true
+    },
+    {
+      "task": 3,
+      "source": "atlas-demo0020-a01",
+      "seed": 18207,
+      "source_split": "held out from A data and A model selection; diagnostic use only",
+      "source_revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "source_raw_hash": "46c19cbfc3aef730e797e1115afb53c8b17fe7f5a6298023e41fe0e1e32d83df",
+      "prefix_file": "atlas-demo0020-a01-t3-b118.npy",
+      "prefix_sha256": "fed5bf47a3703097e0fc047b832e8c481e7d6312b72454b22d3f94b2bfef7929",
+      "interval": [
+        0,
+        118
+      ],
+      "source_friction": 0.35,
+      "replay_friction": 0.5,
+      "cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+      "metric_log_sha256": "4b1610b70c3a02988deb1417c54f17126c9ef5006567f65068a9fefb56040e17",
+      "native_rgb_boundary_sha256": "fb821864487729ca5d177a06dc14ed5747b1e73fa3856ac7eae308520267581d",
+      "jaw_xy_gap_m": [
+        0.0,
+        0.0
+      ],
+      "jaw_z_relative_to_tabletop_m": [
+        0.065195138281254,
+        0.22719624322591908
+      ],
+      "healthy_attachments_R0_R1": [
+        false,
+        true
+      ],
+      "distinct_anchor_sets": false,
+      "continuous_bilateral_hold_s_at_boundary": 0.0,
+      "eligible_development_start": false
+    },
+    {
+      "task": 2,
+      "source": "atlas-demo0024-a01",
+      "seed": 26385,
+      "source_split": "held out from A data and A model selection; diagnostic use only",
+      "source_revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "source_raw_hash": "14785ed3eab8a965cc2550df7048b10dc8d2d1ee052a455fdba6377f41c8f927",
+      "prefix_file": "atlas-demo0024-a01-t2-b54.npy",
+      "prefix_sha256": "d2cbec6a4dad99b2cbdea4fc7eb39e507b188701aa48cec680054c62ea169e50",
+      "interval": [
+        0,
+        54
+      ],
+      "source_friction": 0.35,
+      "replay_friction": 0.5,
+      "cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+      "metric_log_sha256": "dbe90105f2028e9f26a1f39d2a9e63bdb78315776fa499840d0fbbf9dafe3e94",
+      "native_rgb_boundary_sha256": "1f31b159bdb2bd8c3774e0509123d7c4f533b25b2509b003b19575ff14e9f6fc",
+      "jaw_xy_gap_m": [
+        0.25497702263961686,
+        0.0
+      ],
+      "jaw_z_relative_to_tabletop_m": [
+        0.050551193311161646,
+        0.02998499597907378
+      ],
+      "healthy_attachments_R0_R1": [
+        false,
+        false
+      ],
+      "distinct_anchor_sets": false,
+      "continuous_bilateral_hold_s_at_boundary": 0.0,
+      "eligible_development_start": true
+    },
+    {
+      "task": 3,
+      "source": "atlas-demo0024-a01",
+      "seed": 26385,
+      "source_split": "held out from A data and A model selection; diagnostic use only",
+      "source_revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "source_raw_hash": "14785ed3eab8a965cc2550df7048b10dc8d2d1ee052a455fdba6377f41c8f927",
+      "prefix_file": "atlas-demo0024-a01-t3-b106.npy",
+      "prefix_sha256": "29715752c49b343a37150f9516b35b8acba916ec7cb144f597f9a7413b4cd0d7",
+      "interval": [
+        0,
+        106
+      ],
+      "source_friction": 0.35,
+      "replay_friction": 0.5,
+      "cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+      "metric_log_sha256": "dbe90105f2028e9f26a1f39d2a9e63bdb78315776fa499840d0fbbf9dafe3e94",
+      "native_rgb_boundary_sha256": "583bd1af6f2edd46e2c141f11acf6ef2e2fa23a20c7b71e460feec226be875f2",
+      "jaw_xy_gap_m": [
+        0.0,
+        0.0
+      ],
+      "jaw_z_relative_to_tabletop_m": [
+        0.06398738568666018,
+        0.14573802367558786
+      ],
+      "healthy_attachments_R0_R1": [
+        false,
+        true
+      ],
+      "distinct_anchor_sets": false,
+      "continuous_bilateral_hold_s_at_boundary": 0.0,
+      "eligible_development_start": false
+    }
+  ],
+  "atlas_judgment_notes": "CP3 GPU replay, one fresh reset per seed, original public actions only. Supervisory physics measurements are never policy inputs. T2 requires a visible shirt and at least one jaw horizontally within 0.20 m and vertically within ±0.20 m of the table, before grasp. T3 requires two healthy attachments on disjoint cloth vertices held together at least 1 s at the boundary. A one-run feasibility check does not establish cross-reset determinism. Recheck the prerequisites after every reset before scoring a controller.",
+  "eligible_development_starts_by_task": {
+    "2": 2,
+    "3": 0,
+    "5": 0,
+    "6": 0
+  },
+  "eligible_starts_by_task_definition": "Unseen confirmatory starts. Historical development setups are reported separately.",
+  "atlas_comparison_image": "media/atlas-replay-starts.jpg"
 }

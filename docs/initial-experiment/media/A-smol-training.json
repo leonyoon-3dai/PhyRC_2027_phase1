@@ -1,0 +1,81 @@
+{
+  "round": "A",
+  "model": "SmolVLA",
+  "metric_scope": "Supervised predictions on held-out Studio actions. No new task rollout or official score.",
+  "gpu": "NVIDIA L40",
+  "training_started_utc": "2026-12-10T03:05:37.190866+00:00",
+  "training_finished_utc": "2026-12-10T03:18:47.370056+00:00",
+  "wall_s": 790.18,
+  "train_rows": 6658,
+  "val_rows": 2000,
+  "unique_train_rows_seen": 6658,
+  "row_exposures": 25600,
+  "completed_updates": 3200,
+  "best_step": 1600,
+  "batch_size": 8,
+  "trainable_params": 99880992,
+  "total_params": 450046176,
+  "manifest_sha256": "db8d67d35268c4b4be91d7255db76ab4f86d0b64751131f87625cc4edaac069c",
+  "trainer_sha256": "0f757892273436729689ec55d3a5188d6cc015c61abe9a036775e93fbb9a0740",
+  "prompt": "Find and approach the shirt on the table. Grasp opposite edges with the two robots. Hold one side and turn the shirt upside down with the V-neck pointing down. Guide the two sleeves over both wrists and continue to both elbows.",
+  "validation": [
+    {
+      "step": 0,
+      "transitions": 2000,
+      "weighted_mse": 0.08641181886196136,
+      "zero_weighted_mse": 0.034642186015844345,
+      "mae": 0.11639931797981262,
+      "active_motion_mae": 0.262326180934906,
+      "gripper_events": 104,
+      "gripper_event_recall": 0.0,
+      "false_gripper_commands": 0
+    },
+    {
+      "step": 800,
+      "transitions": 2000,
+      "weighted_mse": 0.05517987906932831,
+      "zero_weighted_mse": 0.034642186015844345,
+      "mae": 0.08426506817340851,
+      "active_motion_mae": 0.16800366342067719,
+      "gripper_events": 104,
+      "gripper_event_recall": 0.08653846383094788,
+      "false_gripper_commands": 46
+    },
+    {
+      "step": 1600,
+      "transitions": 2000,
+      "weighted_mse": 0.046759724617004395,
+      "zero_weighted_mse": 0.034642186015844345,
+      "mae": 0.07116849720478058,
+      "active_motion_mae": 0.16092339158058167,
+      "gripper_events": 104,
+      "gripper_event_recall": 0.17307692766189575,
+      "false_gripper_commands": 66
+    },
+    {
+      "step": 2400,
+      "transitions": 2000,
+      "weighted_mse": 0.0477772019803524,
+      "zero_weighted_mse": 0.034642186015844345,
+      "mae": 0.0675135925412178,
+      "active_motion_mae": 0.15350200235843658,
+      "gripper_events": 104,
+      "gripper_event_recall": 0.25961539149284363,
+      "false_gripper_commands": 150
+    },
+    {
+      "step": 3200,
+      "transitions": 2000,
+      "weighted_mse": 0.04932258278131485,
+      "zero_weighted_mse": 0.034642186015844345,
+      "mae": 0.06962884217500687,
+      "active_motion_mae": 0.15652719140052795,
+      "gripper_events": 104,
+      "gripper_event_recall": 0.23076923191547394,
+      "false_gripper_commands": 164
+    }
+  ],
+  "training_metrics_sha256": "5cbd70132a26fd0fde12707ff314797eca437c19d005d5f2fb18d8916babcb18",
+  "bundle_sha256": "fa0a97e3c34fcdbe1e3b69d4f021858e03c364a7252d11d510f69b40082de92a",
+  "bundle_bytes": 1202684641
+}

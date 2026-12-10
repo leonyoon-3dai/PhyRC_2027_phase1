@@ -14,7 +14,42 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def export(run, cache, bundle, out):
+def plot_validation(report, destination):
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
+    vals = report["validation"]
+    xs = [v["step"] * report["batch_size"] for v in vals]
+    best = next(v for v in vals if v["step"] == report["best_step"])
+    fig, (loss, grip) = plt.subplots(1, 2, figsize=(10, 3.9), constrained_layout=True)
+    fig.suptitle(f'{report["model"]} · Round {report["round"]} · held-out action prediction',
+                 fontsize=15, fontweight="bold")
+    line = "#22649c"
+    loss.plot(xs, [v["weighted_mse"] for v in vals], color=line, marker="o", label="Policy")
+    loss.scatter([best["step"] * report["batch_size"]], [best["weighted_mse"]], s=80,
+                 facecolor="white", edgecolor=line, linewidth=2.2, zorder=3, label="Selected")
+    loss.axhline(best["zero_weighted_mse"], color="#656a72", linestyle="--", label="Neutral action")
+    loss.set(ylabel="Weighted MSE", ylim=(0, None), xlabel="Training starts processed")
+    loss.set_xticks(xs, ["0", "6,400", "12,800", "19,200", "25,600"], fontsize=8)
+    loss.legend(loc="best", fontsize=8)
+    count = best["gripper_events"]
+    hits = round(best["gripper_event_recall"] * count) if count else 0
+    labels = ["Correct active", "Missed / wrong sign", "False on idle"]
+    counts = [hits, count - hits, best["false_gripper_commands"]]
+    bars = grip.barh(labels, counts, color=["#318c79", "#dd9d43", "#ba6255"])
+    grip.bar_label(bars, padding=3)
+    grip.margins(x=0.17)
+    grip.invert_yaxis()
+    grip.set(xlabel="Robot–transition count",
+             title=f"Selected checkpoint · {count} active gripper labels")
+    for ax in (loss, grip):
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(destination, dpi=145, facecolor="white")
+    plt.close(fig)
+
+
+def export(run, cache, bundle, out, figure=None):
     metrics_path = run / "metrics.json"
     metrics = json.loads(metrics_path.read_bytes())
     manifest = json.loads((cache / "manifest.json").read_bytes())
@@ -55,6 +90,8 @@ def export(run, cache, bundle, out):
     }
     out.parent.mkdir(exist_ok=True, parents=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+    if figure:
+        plot_validation(report, figure)
     print(json.dumps({k: report[k] for k in ("model", "round", "best_step", "wall_s", "bundle_sha256")}))
 
 
@@ -62,4 +99,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("run", "cache", "bundle", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--figure", type=Path, help="Optional Matplotlib PNG of supervised validation")
     export(**vars(parser.parse_args()))

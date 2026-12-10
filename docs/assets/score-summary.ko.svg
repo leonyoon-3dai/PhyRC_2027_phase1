@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 276" width="960" height="276" role="img" aria-labelledby="title">
+  <title id="title">50점 배점. 옷 들어 올리기 5점, 소매와 양팔 25점, 목 통과와 앞면 방향 20점.</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0F907D" />
+    </marker>
+  </defs>
+  <g font-family="Noto Sans CJK KR, Malgun Gothic, sans-serif">
+    <rect x="1" y="1" width="310" height="274" rx="14" fill="#F4F8FA" stroke="#CCD8D9" />
+    <text x="18" y="38" font-size="23" font-weight="700" fill="#173E40">옷 들어 올리기</text>
+    <text x="288" y="38" font-size="22" font-weight="700" text-anchor="end" fill="#17645E">5점</text>
+    <g transform="translate(85 53) scale(1.12)">
+      <rect x="2" y="111" width="120" height="7" rx="3" fill="#D7E0E9" stroke="none" />
+      <g transform="translate(62 25) scale(0.64)">
+        <path d="M -30 0 L -52 16 L -40 34 L -27 26 L -27 78 L 27 78 L 27 26 L 40 34 L 52 16 L 30 0 L 12 0 Q 0 19 -12 0 Z" fill="#7462E8" stroke="#5146B2" stroke-width="2" stroke-linejoin="round" />
+      </g>
+      <line x1="10" y1="12" x2="34" y2="23" stroke="#3159A7" stroke-width="5" stroke-linecap="round" />
+      <line x1="114" y1="12" x2="91" y2="23" stroke="#3159A7" stroke-width="5" stroke-linecap="round" />
+      <line x1="62" y1="104" x2="62" y2="87" stroke="#0F907D" stroke-width="5" stroke-linecap="round" marker-end="url(#arrow)" />
+      <text x="27" y="139" font-size="15" fill="#0F907D" font-weight="700">5 cm · 3초</text>
+    </g>
+    <text x="18" y="225" font-size="17.5" fill="#294A4B">같은 집게로 5cm 이상</text>
+    <text x="18" y="251" font-size="17.5" fill="#294A4B">3초 유지</text>
+    <rect x="325" y="1" width="310" height="274" rx="14" fill="#F4F8FA" stroke="#CCD8D9" />
+    <text x="342" y="38" font-size="23" font-weight="700" fill="#173E40">소매와 양팔</text>
+    <text x="612" y="38" font-size="22" font-weight="700" text-anchor="end" fill="#17645E">25점</text>
+    <g transform="translate(409 53) scale(1.12)">
+      <circle cx="62" cy="20" r="15" fill="#D3DCE7" stroke="none" stroke-width="1" />
+      <rect x="39" y="39" width="46" height="60" rx="12" fill="#CBD5E1" stroke="none" />
+      <line x1="40" y1="47" x2="12" y2="68" stroke="#CBD5E1" stroke-width="14" stroke-linecap="round" />
+      <line x1="84" y1="47" x2="112" y2="68" stroke="#CBD5E1" stroke-width="14" stroke-linecap="round" />
+      <circle cx="9" cy="70" r="8" fill="#A8B8C9" stroke="none" stroke-width="1" />
+      <circle cx="115" cy="70" r="8" fill="#A8B8C9" stroke="none" stroke-width="1" />
+      <line x1="49" y1="103" x2="39" y2="137" stroke="#B1C1D2" stroke-width="10" stroke-linecap="round" />
+      <line x1="75" y1="103" x2="85" y2="137" stroke="#B1C1D2" stroke-width="10" stroke-linecap="round" />
+      <rect x="26" y="103" width="74" height="7" rx="3" fill="#94A3B8" stroke="none" />
+      <g transform="translate(62 40) scale(0.85)">
+        <path d="M -30 0 L -52 16 L -40 34 L -27 26 L -27 78 L 27 78 L 27 26 L 40 34 L 52 16 L 30 0 L 12 0 Q 0 19 -12 0 Z" fill="#7462E8" stroke="#5146B2" stroke-width="2" stroke-linejoin="round" />
+      </g>
+      <circle cx="9" cy="70" r="10" fill="none" stroke="#A7CEC6" stroke-width="3" />
+      <circle cx="115" cy="70" r="11" fill="none" stroke="#0F907D" stroke-width="4" />
+      <line x1="126" y1="48" x2="126" y2="78" stroke="#0F907D" stroke-width="3" stroke-linecap="round" marker-end="url(#arrow)" />
+    </g>
+    <text x="342" y="225" font-size="17.5" fill="#294A4B">양손 소매 통과 10 · 반대 어깨 5</text>
+    <text x="342" y="251" font-size="17.5" fill="#294A4B">왼쪽·오른쪽 위팔 덮기 각 5</text>
+    <rect x="649" y="1" width="310" height="274" rx="14" fill="#F4F8FA" stroke="#CCD8D9" />
+    <text x="666" y="38" font-size="23" font-weight="700" fill="#173E40">목과 앞면</text>
+    <text x="936" y="38" font-size="22" font-weight="700" text-anchor="end" fill="#17645E">20점</text>
+    <g transform="translate(733 53) scale(1.12)">
+      <circle cx="62" cy="20" r="15" fill="#D3DCE7" stroke="none" stroke-width="1" />
+      <rect x="39" y="39" width="46" height="60" rx="12" fill="#CBD5E1" stroke="none" />
+      <line x1="40" y1="47" x2="12" y2="68" stroke="#CBD5E1" stroke-width="14" stroke-linecap="round" />
+      <line x1="84" y1="47" x2="112" y2="68" stroke="#CBD5E1" stroke-width="14" stroke-linecap="round" />
+      <circle cx="9" cy="70" r="8" fill="#A8B8C9" stroke="none" stroke-width="1" />
+      <circle cx="115" cy="70" r="8" fill="#A8B8C9" stroke="none" stroke-width="1" />
+      <line x1="49" y1="103" x2="39" y2="137" stroke="#B1C1D2" stroke-width="10" stroke-linecap="round" />
+      <line x1="75" y1="103" x2="85" y2="137" stroke="#B1C1D2" stroke-width="10" stroke-linecap="round" />
+      <rect x="26" y="103" width="74" height="7" rx="3" fill="#94A3B8" stroke="none" />
+      <g transform="translate(62 40) scale(0.85)">
+        <path d="M -30 0 L -52 16 L -40 34 L -27 26 L -27 78 L 27 78 L 27 26 L 40 34 L 52 16 L 30 0 L 12 0 Q 0 19 -12 0 Z" fill="#7462E8" stroke="#5146B2" stroke-width="2" stroke-linejoin="round" />
+      </g>
+      <path d="M 51 41 L 62 55 L 73 41" fill="none" stroke="#0F907D" stroke-width="5" stroke-linejoin="round" />
+      <circle cx="62" cy="46" r="23" fill="none" stroke="#0F907D" stroke-width="3" />
+      <circle cx="9" cy="70" r="10" fill="none" stroke="#0F907D" stroke-width="3" />
+      <circle cx="115" cy="70" r="10" fill="none" stroke="#0F907D" stroke-width="3" />
+      <text x="39" y="143" font-size="16" fill="#0F907D" font-weight="700">0.5초</text>
+    </g>
+    <text x="666" y="225" font-size="17.5" fill="#294A4B">목 통과 10</text>
+    <text x="666" y="251" font-size="17.5" fill="#294A4B">V넥 앞면 방향 10</text>
+  </g>
+</svg>

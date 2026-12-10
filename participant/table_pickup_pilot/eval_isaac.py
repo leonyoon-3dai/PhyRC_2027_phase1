@@ -27,7 +27,13 @@ def main():
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--prefix", type=Path, help="Research stages only: replay held-out public actions before scoring")
     parser.add_argument("--instruction", help="Shared stage instruction for a local research trial")
+    parser.add_argument("--training-origin", type=Path, help="Private Astra training-origin metadata; enables DatasetWriter")
     args = parser.parse_args()
+    origin = json.loads(args.training_origin.read_bytes()) if args.training_origin else None
+    if args.training_origin and (not isinstance(origin, dict) or origin.get("purpose") != "training_collection" or origin.get("split") != "train"
+                   or origin.get("model_id") != "gpt-6.2-astra" or origin.get("root_seed") != args.seed
+                   or args.output.parent.parent.name != "initial-collection"):
+        parser.error("Training capture requires its separate collection lane and matching Astra provenance")
     if args.instruction:
         os.environ["PHYRC_STAGE_INSTRUCTION"] = args.instruction
     if not 1 <= args.steps <= 18000 or args.seed < 0:
@@ -99,7 +105,12 @@ def main():
     public = {key: [] for key in fields}
     actions, latencies = [], []
     started = perf_counter()
+    writer = None
     try:
+        if origin:
+            from Policy.training_dataset import DatasetWriter
+            writer = DatasetWriter(args.output.parent / "capture", env.contract, {**meta, **origin})
+            writer.start_episode({**origin, "episode_id": info["episode_id"], "replayed_before_capture": len(prefix)})
         for step in range(args.steps + 1):
             for key in fields:
                 public[key].append(np.asarray(obs[key], dtype=np.float32).copy())
@@ -122,7 +133,11 @@ def main():
             ):
                 raise ValueError("Invalid 2x9 float32 policy action")
             actions.append(action.copy())
+            before = obs
             obs, _, done, truncated, _ = env.step(action)
+            if writer:
+                writer.append(before, action, obs, start_tick=step * 12, end_tick=(step + 1) * 12,
+                              audit={"operator_source_code": np.uint8(1)})
             if done or truncated != (step + 1 == args.steps) or not session.active:
                 raise RuntimeError(f"Unexpected environment or scorer termination at action {step + 1}")
             if (step + 1) % 200 == 0:
@@ -154,8 +169,13 @@ def main():
                 if k in stats
             }
         (args.output / "timing.json").write_text(json.dumps(timing, indent=2) + "\n")
+        if writer:
+            writer.finish_episode("training_stage_horizon", result=result, valid=True)
+            writer.close(complete=True)
         print("PILOT-COMPLETE", timing, flush=True)
     finally:
+        if writer and not writer.closed:
+            writer.close(complete=False)
         if session.active:
             session.finish(reason="runner_error", valid=False, take_final=False)
         env.close()

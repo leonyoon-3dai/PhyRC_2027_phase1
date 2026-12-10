@@ -12,6 +12,7 @@ import tempfile
 from participant.collection.validate_capture import validate_capture
 from participant.initial_experiment.select_existing import SELECTION, check_selection
 from participant.initial_experiment.training_plan import PROMPT, SCHEMA
+from participant.initial_experiment.training_capture import RESERVED_SEEDS
 from participant.table_pickup_pilot.data import CAMERAS, read, sha256, source_metadata, write_clip
 
 PILOT_MANIFEST_SHA256 = "13309eabcdf5f8ef5e6d7eaff867464809467bf8fcf53e0948218d6443896ff5"
@@ -62,6 +63,27 @@ def existing(args, dest):
     return rows, {"round": "A", "selection_sha256": sha256(args.selection)}
 
 
+def verify_recorded_origin(capture, window, diagnosis_sha):
+    import h5py
+
+    receipt = read(capture / "capture.json")
+    if sha256(capture / "capture.json") != window["capture_manifest_sha256"]:
+        raise ValueError("Changed capture receipt since visual review")
+    with h5py.File(capture / "audit.hdf5") as audit:
+        recorded = json.loads(audit["demo_0"].attrs["metadata_json"])
+    seed = window["seed"]
+    if (type(seed) is not int or seed < 0 or seed in RESERVED_SEEDS
+            or window["family"] != f"astra-training-seed-{seed}" or window["stage"] not in window["tasks"]):
+        raise ValueError("Selected correction must belong to its training reset and requested stage")
+    expected = dict(purpose="training_collection", split="train", operator_source="gpt",
+                    root_seed=seed, source_group=window["family"], source=window["source"],
+                    model_id=window["model"], effort=window["effort"], stage=window["stage"],
+                    first_new_action=window["first_new_action"], friction=window["friction"],
+                    diagnosis_sha256=diagnosis_sha)
+    if any(receipt.get(k) != value or recorded.get(k) != value for k, value in expected.items()):
+        raise ValueError(f"Reviewed labels differ from recorded collection origin: {window['source']}")
+
+
 def augmented(args, dest):
     parent_path = args.base_cache / "manifest.json"
     parent = read(parent_path)
@@ -85,6 +107,7 @@ def augmented(args, dest):
         if capture not in summaries:
             summaries[capture] = validate_capture(capture)
         qc = summaries[capture]
+        verify_recorded_origin(capture, w, plan["diagnosis_sha256"])
         digest = qc["sha256"].get("policy.hdf5")
         if (not qc["quality_passed"] or len(qc["episodes"]) != 1 or digest in existing_hashes
                 or digest != w["policy_sha256"] or qc["sha256"]["audit.hdf5"] != w["audit_sha256"]):
@@ -102,7 +125,8 @@ def augmented(args, dest):
             raise ValueError(f"Duplicate clip ID: {row['clip_id']}")
         info = dict(source_id=digest, source_group=family, source_policy_sha256=digest, qc_passed=True,
                     source_transitions=qc["validated_transitions"], friction=w["friction"],
-                    source_audit_sha256=w["audit_sha256"], first_new_action=w["first_new_action"])
+                    source_audit_sha256=w["audit_sha256"], first_new_action=w["first_new_action"],
+                    root_seed=w["seed"], stage=w["stage"], capture_manifest_sha256=w["capture_manifest_sha256"])
         rows.append(write_clip(row, capture / "policy.hdf5", info, dest, PROMPT))
     return rows, {"round": "B", "base_manifest_sha256": sha256(parent_path), "augmentation_sha256": sha256(args.augmentation),
                   "diagnosis_sha256": plan["diagnosis_sha256"]}
