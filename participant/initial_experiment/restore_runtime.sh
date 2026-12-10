@@ -22,6 +22,47 @@ if pgrep -f '[p]articipant.initial_experiment.trial|[r]un-A-stages.sh|[r]ound-tr
   echo 'Experiment processes are running on this host; use clean_host status.' >&2
   exit 1
 fi
+# The video publishers open this exact Korean font by path. Older snapshots
+# predate the two-file asset and can fetch the same licensed upstream revision.
+python3 - "$locks/presentation-font.zip" "$HOME/.local/share/fonts" <<'MEDIA_FONT'
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.request import urlopen
+from zipfile import ZipFile
+import sys
+
+archive, dest = map(Path, sys.argv[1:])
+upstream = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/"
+members = [
+    ("NotoSansKR.ttf", "phyrc-NotoSansKR.ttf", "Variable/TTF/Subset/NotoSansKR-VF.ttf",
+     "9e1d729e7e2b36f9ef439da102f8c134c10aabe46f1c843bf0aca5c043b86f76"),
+    ("OFL.txt", "phyrc-NotoSansKR-OFL.txt", "LICENSE",
+     "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"),
+]
+assets = {}
+if archive.is_file():
+    with ZipFile(archive) as z:
+        for name, _, _, _ in members:
+            assets[name] = z.read(name)
+dest.mkdir(parents=True, exist_ok=True)
+for name, installed, source, expected in members:
+    target = dest / installed
+    if target.is_file() and sha256(target.read_bytes()).hexdigest() == expected:
+        continue
+    if name in assets:
+        data = assets[name]
+    else:
+        with urlopen(upstream + source, timeout=45) as response:
+            data = response.read()
+    if sha256(data).hexdigest() != expected:
+        sys.exit(f"Changed media asset: {name}")
+    with NamedTemporaryFile(dir=dest, delete=False) as f:
+        f.write(data)
+    tmp = Path(f.name)
+    tmp.chmod(0o644)
+    tmp.replace(target)
+MEDIA_FONT
 # Keep the installed recovery CLI and its Git branch intact. Read scientific
 # file contents from their immutable Git objects, then install the private overlay.
 python3 - <<'PIN_PROJECT'
