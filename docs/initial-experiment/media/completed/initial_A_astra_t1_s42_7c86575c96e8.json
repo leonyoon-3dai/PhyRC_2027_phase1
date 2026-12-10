@@ -31,7 +31,37 @@
     "right": false
   },
   "scope": "development",
-  "visual_review": null,
+  "visual_review": {
+    "decision": {
+      "verdict": "pass",
+      "timestamps_s": [
+        10,
+        15,
+        20,
+        30
+      ],
+      "observation": "10초에 R0 헤드 화면 오른쪽으로 흰 테이블 위의 파란 셔츠와 노란 밑단이 처음 보이고, R0 손목 화면에서는 셔츠 전체가 보인다. 15초에 R0 헤드 화면 중앙에 셔츠가 들어오고, R0 손목 화면에는 셔츠의 오른쪽 밑단이 크게 보여 테이블에 접근했음을 확인할 수 있다. 20초에는 R1 헤드 화면에도 같은 셔츠가 보이며, 30초에는 두 손목 화면에서 R1 그리퍼가 노란 밑단 왼쪽에, R0 그리퍼가 오른쪽에 위치한다."
+    },
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "cli_version": "codex-cli 0.166.0",
+    "case_sha256": "a8367c6f560a3d6301c1c525734209ea6dbf7f7cb0da9290a3783531231a0f5b",
+    "sample_times_s": [
+      0,
+      5,
+      10,
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      45,
+      50,
+      55,
+      60
+    ]
+  },
   "media": {
     "run": "initial_A_astra_t1_s42_7c86575c96e8",
     "condition": "A",
