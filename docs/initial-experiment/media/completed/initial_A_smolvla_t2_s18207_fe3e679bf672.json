@@ -31,7 +31,37 @@
     "right": false
   },
   "scope": "development",
-  "visual_review": null,
+  "visual_review": {
+    "decision": {
+      "verdict": "partial",
+      "timestamps_s": [
+        5,
+        10,
+        15,
+        60
+      ],
+      "observation": "R1 손목 화면에서 5초에 집게가 파란 천의 가장자리를 잡고, 10초에 천을 탁자에서 들어 올린 뒤 60초에도 붙들고 있다. 15초 전체 화면에서는 천이 착석자 왼쪽에 매달려 있다. R0 손목 화면에서는 5초와 10초에 천이 집게 왼쪽에 있고 집게 끝과 떨어져 있다. 60초에도 R0 집게는 비어 있어, 유지된 파지는 R1 한쪽에서만 확인된다."
+    },
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "cli_version": "codex-cli 0.166.0",
+    "case_sha256": "4f029a8db22bdb25e14719d7c7f20a780f626e931d0657f8ffc7edb83d3ba474",
+    "sample_times_s": [
+      0,
+      5,
+      10,
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      45,
+      50,
+      55,
+      60
+    ]
+  },
   "media": {
     "run": "initial_A_smolvla_t2_s18207_fe3e679bf672",
     "condition": "A",
