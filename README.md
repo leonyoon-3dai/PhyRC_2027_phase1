@@ -14,7 +14,7 @@ Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge**
 
 **π0.5 · SmolVLA · GPT‑6.2 Astra Ultra**가 옷 찾기부터 두 팔꿈치 착의까지 다섯 과제를 각각 60초간 수행합니다. 기존 시연과 실패 복구 시연을 추가한 조건을 같은 출발 자세에서 비교합니다.
 
-12월 10일 목표는 기존·증강 데이터의 A/B 비교입니다. 아래에서 진행 상황과 조작 영상, L40 한 장·두 장의 예상 시간, 11–16일 강화학습·RSI·하네스 개선 일정을 볼 수 있습니다.
+12월 10일 인계 시점에는 Astra와 SmolVLA의 개발 평가 6건을 마쳤습니다. 아래에서 두 로봇의 조작 영상과 물리 측정값을 볼 수 있습니다. [클린 서버에서 이어갈 실험](docs/initial-experiment/clean-server.ko.md#handoff-1210)
 
 [![초기 실험의 계획·영상·결과 열기](docs/assets/initial-experiment.svg)](docs/initial-experiment/README.md)
 
