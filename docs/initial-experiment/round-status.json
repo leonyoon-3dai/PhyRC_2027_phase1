@@ -18,7 +18,7 @@
     "B_completed": 0,
     "paired_completed": 0,
     "paired_target": 30,
-    "A_development_blind_reviews": 3,
+    "A_development_blind_reviews": 4,
     "A_development_expected": 9,
     "phase": "awaiting_round_A",
     "available_formal_starts": [
@@ -117,5 +117,5 @@
     "matched_target_met": false
   },
   "closed_kst_days": {},
-  "last_change_kst": "2026-12-10T14:58:41.715139+09:00"
+  "last_change_kst": "2026-12-10T15:06:41.847140+09:00"
 }
