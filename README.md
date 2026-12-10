@@ -25,7 +25,12 @@ Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge**
 
 주최 측의 조작 시연 · 오버헤드 시점, 8배속. 아래 그림을 누르면 여덟 채점 항목을 자세히 볼 수 있습니다.
 
-[![옷 들어 올리기 5점, 소매·양팔 25점, 목과 앞면 20점](docs/assets/score-summary.ko.png)](docs/project/assets/score-roadmap-20261104/score-roadmap.ko.svg)
+<a href="docs/project/assets/score-roadmap-20261104/score-roadmap.ko.svg">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/score-summary-mobile.ko.png">
+    <img src="docs/assets/score-summary.ko.png" alt="옷 들어 올리기 5점, 소매·양팔 25점, 목과 앞면 20점">
+  </picture>
+</a>
 
 점수는 달성한 항목마다 누적됩니다. **최종 착의 성공**은 서로 다른 소매로 나온 두 손, 목선을 통과한 머리, 올바른 앞면 방향을 동시에 0.5초 유지했을 때 확인합니다. [공식 판정 기준](docs/competition/EVALUATION.md#score-items)
 

@@ -4,10 +4,10 @@
   "seed": 42,
   "task": 1,
   "budget_sim_s": 60,
-  "captured_until_sim_s": 4.0,
-  "applied_ticks_in_evidenced_decisions": 81,
+  "captured_until_sim_s": 20.6,
+  "applied_ticks_in_evidenced_decisions": 413,
   "source_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
-  "n_frames": 21,
+  "n_frames": 104,
   "stage_status": "partial developmental clip; no final score inferred",
   "formal_ab_eligible": false,
   "dev_input": "This preliminary run provided all 18 previous action channels, giving 48 public state scalars. The common 32-state protocol uses only two previous gripper commands. Exclude this dev run from formal matched comparisons.",
@@ -25,7 +25,7 @@
     "R1 wrist",
     "R0 wrist"
   ],
-  "capture_time_utc": "2026-12-10T03:13:39.345076+00:00",
+  "capture_time_utc": "2026-12-10T03:32:21.926491+00:00",
   "verified_calls": [
     {
       "start_tick": 0,
@@ -201,14 +201,639 @@
       "request_wall_s": 7.540396786000201,
       "prompt_sha256": "cc17b00a7133e775534107e232e5ea9cd5b153c5748faa0b6515bbbf0a4374b4",
       "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 81,
+      "end_tick": 101,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          -0.15,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          -0.15,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both near edges have moved under the grippers, and the far edges are now visible. Both tabletops appear bare. Move R0 left toward the third table and R1 right to scan the area beyond the rightmost visible table.",
+      "request_wall_s": 143.50839156699976,
+      "prompt_sha256": "8941820c5874ad7ed74af405a419a2456a456a226e8d19bd6300531357b21bb1",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 101,
+      "end_tick": 121,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "The overview shows the bases moved closer together. R1 is on the left and R0 is on the right. Reverse their lateral travel to send R1 toward the leftmost table and R0 toward the area on the right. Neither wrist view shows fabric yet.",
+      "request_wall_s": 11.34601994600007,
+      "prompt_sha256": "1ee1ad5a07e34fec1ae9b59517ed4bd4274368e21c9c1fa198ae47bcdde09817",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 121,
+      "end_tick": 141,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0.12,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0.12,
+          0,
+          0
+        ]
+      ],
+      "observation": "The bases show little net displacement after the reversal. Only tabletop corners remain at the bottom of the wrist views, with no shirt visible. Continue R0 right and R1 left while tilting both wrists down to inspect the approaching surfaces.",
+      "request_wall_s": 16.42053479699962,
+      "prompt_sha256": "fdf707495c45ce372b6bbed37316987a287722f8c58b4e970f68333cb53e6789",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 141,
+      "end_tick": 161,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "The bases have moved apart. Both wrists still show bare tabletops. Continue the lateral scan with R1 moving toward the leftmost table and R0 moving beyond the right-hand table.",
+      "request_wall_s": 15.571458683999936,
+      "prompt_sha256": "b75f1de79d12553a39a7504d3271c47a51aff836d9cf41d8e02ce175ab269bea",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 161,
+      "end_tick": 181,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both wrists show floor between tables. A new tabletop is entering R0’s view from the right and R1’s from the left. Continue laterally at the current wrist angle to inspect both surfaces for the shirt.",
+      "request_wall_s": 9.505464972000027,
+      "prompt_sha256": "4645fed4118cd6cba8d3ca207fb019de17e6dcb73b7c9900142e2beb1d44691d",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 181,
+      "end_tick": 201,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          -0.8,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0 sees the blue shirt with a yellow hem on the right side of its wrist view. Move R0 right to center the shirt between its open fingertips. R1 sees bare tabletop, so reverse its travel toward R0’s table.",
+      "request_wall_s": 10.760141884999939,
+      "prompt_sha256": "e4ab2a316c78c7630ff4e7a8b8010be7fbfd68d731a33ff84bd4885766dacfe5",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 201,
+      "end_tick": 221,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          -0.55,
+          0,
+          -0.2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0 now sees both sleeves, the yellow V-neck, and the hem between its open fingers. Move R0 slightly right and lower it toward the right end of the hem. R1 still sees bare tables and continues right toward the shirt.",
+      "request_wall_s": 13.525056345999928,
+      "prompt_sha256": "1263c2ee41ef5b0c4e73d7db8912aeb977f2b92d1404166a0726a9ad2e27ae07",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 221,
+      "end_tick": 237,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          -0.14,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0’s lift has lowered to 0.95, and the right end of the yellow hem is between its open fingertips in the wrist view. Stop R0’s lateral travel and lower it slowly to check clearance. R1 has passed one table and continues right toward the shirt.",
+      "request_wall_s": 13.832707795999795,
+      "prompt_sha256": "412d2d2770c79c6bc37b6cb5b7248fc74596415d4498ac6885663271e15fb477",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 237,
+      "end_tick": 257,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0’s lift is at 0.76, with the right hem corner near the center of its open gripper. Hold R0 there. R1 still sees a bare tabletop, so continue right toward the shirt’s left side.",
+      "request_wall_s": 8.141350397999759,
+      "prompt_sha256": "ef1219ce3d6321feca4227c5a9d3cff15f36799c5e4dc4ee0a5197f4fcca00e3",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 257,
+      "end_tick": 277,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0 still sees the right yellow hem corner between its open fingertips. R1’s bare tabletop has shifted left in its view, confirming rightward travel. Hold R0 in place and continue R1 right toward the shirt.",
+      "request_wall_s": 116.65817347799975,
+      "prompt_sha256": "a8fefd7f4eb54a968d1b86b5ae64cc31b3f9700955323bf3b4bc642efb770e9f",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 277,
+      "end_tick": 297,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0 remains aligned with the right yellow hem corner. R1 sees floor between two tables, with the next tabletop entering from the right. Keep R0 stationary and continue R1 right until the shirt enters its view.",
+      "request_wall_s": 6.859924650000266,
+      "prompt_sha256": "399ed26783183d82b36a62137c5d446f6442ed2044df55ae485f3ea2d3ad0bbb",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 297,
+      "end_tick": 317,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R0’s open fingertips still bracket the right yellow hem corner. The tabletop has moved farther into R1’s view, but the visible portion is bare. Keep R0 in place and continue R1 right toward the shirt.",
+      "request_wall_s": 9.38149303099999,
+      "prompt_sha256": "09748cde3c1c7c1410d382310a431db37c3422264f1ee25f319049faf41fe0e3",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 317,
+      "end_tick": 337,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R1 has reached the center of another bare tabletop. Continue R1 right toward the shirt table. R0 remains stationary with the right yellow hem corner visible between its open fingertips.",
+      "request_wall_s": 7.8429006319997825,
+      "prompt_sha256": "f152a44c357ca02bb58efa9bfa72d4541684fb0d01cf0a0e7a520f12172d04c4",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 337,
+      "end_tick": 357,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "The bare table has shifted to the left of R1’s view, and a new table edge is entering from the right. Continue R1 right to bring the shirt into view. Hold R0 over the visible right hem corner.",
+      "request_wall_s": 8.907547238000006,
+      "prompt_sha256": "256eaf178fce11483923493e41efa6a769209a022c5e13dae9608abaa8e830c5",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 357,
+      "end_tick": 377,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          -0.85,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R1 now sees the blue left sleeve and a sliver of yellow hem at the right edge of its view. Move R1 right to center the left hem corner before lowering. R0 remains aligned with the opposite corner.",
+      "request_wall_s": 8.245133592000002,
+      "prompt_sha256": "c3e92e74b216a810f98bc9858ba2dde2212ed4472944b4c2425a541dd58f49a1",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 377,
+      "end_tick": 397,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          -0.28,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R1 now sees the blue left edge near the center of its open gripper, with the yellow hem just below. Stop lateral travel and lower R1 toward that corner. R0 remains aligned with the right hem corner.",
+      "request_wall_s": 10.503473147000022,
+      "prompt_sha256": "7b5ebc7e1a1ac5a4867ce36df66803904076deb83a92492476ae276957aca83c",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 397,
+      "end_tick": 413,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0.35,
+          0,
+          -0.05,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "R1’s lift reached 0.85. Its left fingertip is beside the left yellow hem corner, leaving the gripper center slightly too far right. Shift R1 left and lower it slightly. Hold R0 at the opposite corner with both grippers open.",
+      "request_wall_s": 12.448478655000144,
+      "prompt_sha256": "085c9588d31fb92ec2a264489b5b8bf5fa5d5c427c8649edbc782e1dd1589546",
+      "next_previous_action_matches": true
     }
   ],
-  "sha256_mp4": "8355fc6e676ba87348e77ed6d4f3d22f3159b1d40bb9918ad58274ce7c4ff1e7",
+  "sha256_mp4": "21a4afd4675d613dd79d2a195bd1c6ae47c5a6724bcce70a0d6dd1237820feea",
   "harness_sha256": "d1d31cf73999d70680506be14866f3588d88c615c3089995adcdff0a6ce1d2c6",
   "examples_sha256": "b9ddf44c502c1b6938c2b9768aa3cb87e3e58fe81782abf2ed060b5c4a76153b",
-  "physics_samples_in_clip": 81,
+  "physics_samples_in_clip": 413,
   "grippers_ever_holding_in_clip": [
     false,
     false
-  ]
+  ],
+  "visibility": {
+    "method": "pilot eval_visibility.blue_patch on each original 256px camera (supervisor only)",
+    "camera": {
+      "R0 wrist": {
+        "count": 61,
+        "first_s": 8.6,
+        "last_s": 20.6
+      },
+      "R1 wrist": {
+        "count": 16,
+        "first_s": 17.6,
+        "last_s": 20.6
+      },
+      "R0 head": {
+        "count": 63,
+        "first_s": 8.2,
+        "last_s": 20.6
+      },
+      "R1 head": {
+        "count": 18,
+        "first_s": 17.2,
+        "last_s": 20.6
+      }
+    },
+    "both_wrists": {
+      "count": 16,
+      "first_s": 17.6,
+      "last_s": 20.6
+    }
+  }
 }
