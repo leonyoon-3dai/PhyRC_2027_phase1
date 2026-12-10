@@ -1,5 +1,7 @@
 # Codex 실행 인계
 
+12월 10일 이후 Initial Experiment는 [클린 서버 재개 절차](docs/initial-experiment/clean-server.ko.md)를 따른다. 인스턴스 반납 전에는 비공개 원격 스냅샷의 ID와 검증된 리비전을 확인한다. 새 호스트에서는 같은 체크포인트·시드·시작 자세를 복원하고, 독립 판독까지 끝난 평가는 보존한다. 실행 중이던 시뮬레이션은 같은 조건의 새 시행으로 이어간다.
+
 ## 우선 작업 · 첫 제출과 결과 검토
 
 [첫 제출 절차](docs/first-submission/README.md)와 [검토표](docs/first-submission/results.ko.md)를 먼저 읽는다. 사용자가 GPU 서버에서 재개를 요청하면 마찰 0.5의 [Studio 고정 목록](docs/first-submission/studio.json)으로 원본 복원·전수 검사 → 행동 분포 → 경량 BC 학습 → ZIP 검증 → 깨끗한 공식 환경의 로컬 평가 순으로 진행한다. 이미 완료된 단계는 해시와 결과를 대조하고 재사용한다. 사용자 요청 전에는 수집기, Atlas 레인, 강화학습 또는 Codabench 업로드를 시작하지 않는다. 현재 제출 정책은 `participant/first_submission/policy.py`다. 예전 `participant/policy.py`와 별도 경로다.

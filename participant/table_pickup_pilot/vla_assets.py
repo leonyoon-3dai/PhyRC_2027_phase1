@@ -10,10 +10,9 @@ import shutil
 import urllib.parse
 import urllib.request
 
-import google_crc32c
 
 
-def download(root):
+def official_inventory():
     bucket = "openpi-assets"
     listing = "https://storage.googleapis.com/storage/v1/b/openpi-assets/o?"
     prefix = "checkpoints/pi05_base/"
@@ -39,7 +38,21 @@ def download(root):
         )
     )
 
+    return rows
+
+
+def download(root, inventory=None):
+    rows = json.loads(inventory.read_bytes()) if inventory else official_inventory()
+
     def fetch(row):
+        path = Path(row["path"])
+        if path.is_absolute() or ".." in path.parts or not path.parts:
+            raise ValueError(f"Invalid model object path: {path}")
+        if (row["bucket"], row["name"]) != ("openpi-assets", "checkpoints/pi05_base/" + str(path)) and (
+            row["bucket"], row["name"], str(path)
+        ) != ("big_vision", "paligemma_tokenizer.model", "tokenizer.model"):
+            raise ValueError(f"Unexpected model object: {path}")
+
         target = root / row["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         url = "https://storage.googleapis.com/" + row["bucket"] + "/" + urllib.parse.quote(row["name"])
@@ -51,6 +64,7 @@ def download(root):
                 if "md5Hash" in row:
                     checksum = hashlib.file_digest(stream, "md5").digest()
                     return base64.b64encode(checksum).decode() == row["md5Hash"]
+                import google_crc32c
                 crc = google_crc32c.Checksum()
                 for block in iter(lambda: stream.read(4 << 20), b""):
                     crc.update(block)
@@ -81,4 +95,6 @@ def download(root):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
-    download(p.parse_args().root)
+    p.add_argument("--inventory", type=Path, help="Reuse a saved source-objects.json with the original object generations")
+    args = p.parse_args()
+    download(args.root, args.inventory)
