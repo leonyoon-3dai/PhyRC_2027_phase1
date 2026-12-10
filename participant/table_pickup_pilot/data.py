@@ -63,34 +63,42 @@ def source_metadata(row, studio, historic):
 def prepare(job):
     row, studio, historic, output, instruction = job
     raw, info = source_metadata(row, studio, historic)
+    return write_clip(row, raw, info, output, instruction)
+
+
+def write_clip(row, raw, info, output, instruction):
     source = row["source"]
-    n = row["stop"]
-    path = output / f"{source}.h5"
+    start, stop = row.get("start", 0), row["stop"]
+    n = stop - start
+    if not 0 <= start < stop <= info["source_transitions"]:
+        raise ValueError(f"Invalid source window on {source}")
+    clip_id = row.get("clip_id", source)
+    path = output / f"{clip_id}.h5"
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         staged = Path(tmp) / path.name
         with h5py.File(raw) as original, h5py.File(staged, "w") as target:
             demo = original["data/demo_0"]
             obs = demo["obs"]
-            actions = demo["actions"][:n]
+            actions = demo["actions"][start:stop]
             if actions.shape != (n,18) or not np.isfinite(actions).all() or np.abs(actions).max()>1:
                 raise ValueError(f"Invalid action format in {source}")
-            state76 = np.concatenate([obs[k][:n].reshape(n,-1) for k in STATE_KEYS],axis=1)
-            state32 = np.concatenate([*(obs[k][:n].reshape(n,-1) for k in STATE_FIELDS),
-                                     obs["previous_action"][:n].reshape(n,2,9)[:,:,8]],axis=1)
+            state76 = np.concatenate([obs[k][start:stop].reshape(n,-1) for k in STATE_KEYS],axis=1)
+            state32 = np.concatenate([*(obs[k][start:stop].reshape(n,-1) for k in STATE_FIELDS),
+                                     obs["previous_action"][start:stop].reshape(n,2,9)[:,:,8]],axis=1)
             if state76.shape != (n,76) or state32.shape != (n,32):
                 raise ValueError("Unexpected state dimensions")
             for name, values in (("state76",state76),("state32",state32),("actions",actions)):
                 target[name] = values.astype(np.float32, copy=False)
-            target["step"] = np.arange(n,dtype=np.int32)
+            target["step"] = np.arange(start,stop,dtype=np.int32)
             large = target.create_dataset("rgb",(n,5,224,224,3),dtype=np.uint8,
                                           chunks=(1,1,224,224,3),compression="lzf")
             small = target.create_dataset("rgb32",(n,5,3,32,32),dtype=np.uint8,
-                                          chunks=(8,5,3,32,32),compression="lzf")
+                                          chunks=(min(n,8),5,3,32,32),compression="lzf")
             for camera_idx, camera in enumerate(CAMERAS):
                 native = obs[camera+"_rgb"]
-                for start in range(0,n,32):
-                    span = slice(start,min(n,start+32))
-                    pixels = native[span]
+                for offset in range(0,n,32):
+                    span = slice(offset,min(n,offset+32))
+                    pixels = native[start+span.start:start+span.stop]
                     large[span,camera_idx] = np.stack([
                         np.asarray(Image.fromarray(image).resize((224,224),Image.Resampling.BILINEAR))
                         for image in pixels])
@@ -101,8 +109,8 @@ def prepare(job):
             target.attrs["source_policy_sha256"] = info["source_policy_sha256"]
             target.attrs["camera_order"] = json.dumps(CAMERAS)
         os.replace(staged,path)
-    result = dict(row,id=source,path=path.name,sha256=sha256(path),instruction=instruction,
-                  source_start=0,source_stop=n,transitions=n,**info)
+    result = dict(row,id=clip_id,path=path.name,sha256=sha256(path),instruction=instruction,
+                  source_start=start,source_stop=stop,transitions=n,**info)
     print(f'{row["split"]} {source} {n} rows {result["sha256"][:16]}',flush=True)
     return result
 

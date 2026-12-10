@@ -3,15 +3,15 @@ from openpi.models.pi0_config import Pi0Config
 from openpi import transforms
 
 
-def model_config():
-    return Pi0Config(pi05=True,action_horizon=10,paligemma_variant='gemma_2b_lora',
+def model_config(max_token_len=200):
+    return Pi0Config(pi05=True,max_token_len=max_token_len,action_horizon=10,paligemma_variant='gemma_2b_lora',
                      action_expert_variant='gemma_300m_lora')
 
 
-def model_transforms():
+def model_transforms(max_token_len=200):
     from openpi.models.tokenizer import PaligemmaTokenizer
     return transforms.Group(inputs=[transforms.ResizeImages(224,224),
-                    transforms.TokenizePrompt(PaligemmaTokenizer(200),discrete_state_input=True),
+                    transforms.TokenizePrompt(PaligemmaTokenizer(max_token_len),discrete_state_input=True),
                     transforms.PadStatesAndActions(32)])
 
 

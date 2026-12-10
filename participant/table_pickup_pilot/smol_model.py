@@ -52,7 +52,7 @@ def load_network(config_path, processor, weights, device):
 
 
 class TaskInputs:
-    def __init__(self, policy, norm, device):
+    def __init__(self, policy, norm, device, prompt=PROMPT):
         self.device = torch.device(device)
         self.center = torch.as_tensor(
             norm["state_center"], dtype=torch.float32, device=device
@@ -65,11 +65,12 @@ class TaskInputs:
         )
         tokenizer = policy.model.vlm_with_expert.processor.tokenizer
         tokenizer.padding_side = "right"
+        length = len(tokenizer(prompt + "\n", truncation=False)["input_ids"])
         tokens = tokenizer(
-            PROMPT + "\n",
-            max_length=policy.config.tokenizer_max_length,
+            prompt + "\n",
+            max_length=max(length, policy.config.tokenizer_max_length),
             padding="max_length",
-            truncation=True,
+            truncation=False,
             return_tensors="pt",
         )
         self.tokens = tokens["input_ids"].to(device)

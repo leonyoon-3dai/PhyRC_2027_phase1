@@ -1,0 +1,134 @@
+{
+  "schema": "phyrc-initial-start-state-audit-v1",
+  "as_of_kst": "2026-12-10",
+  "purpose": "Development review of candidate starts for isolated tasks. The parent is the validation family.",
+  "source": {
+    "repo": "leonayoon/phyrc-interactive-episodes-v1",
+    "revision": "afcafda5238f0ea7a32b6e62b6d931df8696d69e",
+    "episode": "episode-c506fee15d824ffd97936a5d3a7ff827",
+    "archive": "episodes/episode-c506fee15d824ffd97936a5d3a7ff827/raw.tar",
+    "policy_sha256": "c0c5910d5b3f169837aac7382ab0b403a88eb512a862f23e511b723f528a730e",
+    "source_transitions": 3494,
+    "split": "validation",
+    "upstream": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+    "shirt_manikin_friction": 0.5,
+    "reset_seed": null,
+    "initial_slot": null,
+    "reset_notes": "Checked the pinned episode manifest, raw/run_metadata.json and archive inventory. No reproducible reset seed or saved initial physics slot was recorded. Studio starts the collector without a fixed reset seed."
+  },
+  "units": "Zero-based public pre-action observation boundary at 20 Hz. Each prefix digest is SHA-256 of the original [0, boundary) command rows, contiguous little-endian float32, R0 then R1. Observer-only frames, action hashes and seed diagnostics are never supplied as policy inputs.",
+  "eligible_starts_by_task": {
+    "2": 0,
+    "3": 0,
+    "5": 0,
+    "6": 0
+  },
+  "candidates": [
+    {
+      "stage": 2,
+      "observation_boundary": 760,
+      "prefix_action_rows": [
+        0,
+        760
+      ],
+      "sim_seconds": 38.0,
+      "action_rows_shape": [
+        760,
+        18
+      ],
+      "actions_sha256": "688a7d1a9210eb541afe4a83f9d494663ba1a0ee08f1cf4975516cf5d0a6fbde",
+      "inspection_boundaries": [
+        600,
+        760,
+        800
+      ],
+      "visual_assessment": "visual_candidate",
+      "evidence_ko": "셔츠가 R1 정면과 R0 측면에 보인다. R1 집게가 노란 가장자리에 접근한다. 이 시점까지 두 로봇 모두 집게 여닫기 명령이 없다.",
+      "reset_replay_verified": false,
+      "eligible_for_independent_evaluation": false
+    },
+    {
+      "stage": 3,
+      "observation_boundary": 1720,
+      "prefix_action_rows": [
+        0,
+        1720
+      ],
+      "sim_seconds": 86.0,
+      "action_rows_shape": [
+        1720,
+        18
+      ],
+      "actions_sha256": "ffb07b8c6316b63efded5ef5b78b3f55cfd475724ff6321347cf23d42e20f725",
+      "inspection_boundaries": [
+        1620,
+        1660,
+        1700,
+        1720,
+        1760
+      ],
+      "visual_assessment": "visual_candidate",
+      "evidence_ko": "R0 집게가 천을 문 뒤 천이 R0 이동을 따라 굽어지고 R1 손목에는 다른 쪽 천이 남는다. 양측 지지 후보로 검토한다.",
+      "reset_replay_verified": false,
+      "eligible_for_independent_evaluation": false
+    },
+    {
+      "stage": 5,
+      "observation_boundary": 2500,
+      "prefix_action_rows": [
+        0,
+        2500
+      ],
+      "sim_seconds": 125.0,
+      "action_rows_shape": [
+        2500,
+        18
+      ],
+      "actions_sha256": "b02ba404e665961ea6616d896e8bb0ff9dcc60d55a0772597390ca358bf14647",
+      "inspection_boundaries": [
+        2100,
+        2300,
+        2500,
+        2700
+      ],
+      "visual_assessment": "prerequisite_unverified",
+      "evidence_ko": "셔츠가 마네킹 손 앞에 있고 노란 가장자리가 한쪽 손 가까이에 보인다. 한쪽 파지로 뒤집은 뒤 V넥이 아래로 향한 상태인지 확인하기 어렵다.",
+      "reset_replay_verified": false,
+      "eligible_for_independent_evaluation": false
+    },
+    {
+      "stage": 6,
+      "observation_boundary": 3300,
+      "prefix_action_rows": [
+        0,
+        3300
+      ],
+      "sim_seconds": 165.0,
+      "action_rows_shape": [
+        3300,
+        18
+      ],
+      "actions_sha256": "fc5078910757d13542dc7a8f5694914be5538b40c41319f317d88dca13edb151",
+      "inspection_boundaries": [
+        2900,
+        3100,
+        3200,
+        3300,
+        3400,
+        3493
+      ],
+      "visual_assessment": "prerequisite_unverified",
+      "evidence_ko": "셔츠 몸판이 전완과 겹치고 손목과 소매 출구가 가려진다. 양 손목이 각기 다른 소매에 정착했다는 증거가 부족하다.",
+      "reset_replay_verified": false,
+      "eligible_for_independent_evaluation": false
+    }
+  ],
+  "image": "media/stage-starts.jpg",
+  "views": [
+    "overview",
+    "robot_1_head",
+    "robot_0_head",
+    "robot_1_wrist",
+    "robot_0_wrist"
+  ]
+}

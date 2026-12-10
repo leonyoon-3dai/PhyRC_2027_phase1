@@ -1,0 +1,126 @@
+{
+  "scope": "Retrospective of the original seed-42 pickup trials; time interval [0, 60] simulation seconds. No new rollout or independent task reset.",
+  "camera_hz": 5,
+  "sampled_boundaries_including_initial": 301,
+  "color_proxy": "B>=100, B-R>=45, B-G>=30, >=64 qualifying pixels, including a solid 4x4 square.",
+  "interpretation": "Color is a visibility proxy; occlusion, lighting and other blue surfaces can affect it. Camera counts are not task success rates.",
+  "still_panels": [
+    {
+      "sim_s": 3.0,
+      "camera": "R0 head"
+    },
+    {
+      "sim_s": 11.2,
+      "camera": "R0 wrist"
+    },
+    {
+      "sim_s": 38.2,
+      "camera": "R1 wrist"
+    }
+  ],
+  "models": {
+    "π0.5": {
+      "run_id": "table_c_c88fe40cb0",
+      "any_head": {
+        "frames": 0,
+        "first_sim_s": null,
+        "last_sim_s": null
+      },
+      "any_wrist": {
+        "frames": 0,
+        "first_sim_s": null,
+        "last_sim_s": null
+      },
+      "head_and_wrist_same_boundary": 0,
+      "by_camera": {
+        "overview": {
+          "frames": 0,
+          "first_sim_s": null,
+          "last_sim_s": null
+        },
+        "r0_wrist": {
+          "frames": 0,
+          "first_sim_s": null,
+          "last_sim_s": null
+        },
+        "r1_wrist": {
+          "frames": 0,
+          "first_sim_s": null,
+          "last_sim_s": null
+        },
+        "r0_head": {
+          "frames": 0,
+          "first_sim_s": null,
+          "last_sim_s": null
+        },
+        "r1_head": {
+          "frames": 0,
+          "first_sim_s": null,
+          "last_sim_s": null
+        }
+      },
+      "grippers_ever_attached_by_60s": 0,
+      "selected_gripper_closest_to_table_xy": {
+        "robot": 0,
+        "first_sim_s": 30.25,
+        "xy_distance_to_table_footprint_m": 0.008483361165061876,
+        "signed_height_above_table_m": -0.2547313677452969
+      }
+    },
+    "SmolVLA": {
+      "run_id": "table_d_a861dffbf4",
+      "any_head": {
+        "frames": 198,
+        "first_sim_s": 1.8,
+        "last_sim_s": 48.2
+      },
+      "any_wrist": {
+        "frames": 87,
+        "first_sim_s": 6.8,
+        "last_sim_s": 41.6
+      },
+      "head_and_wrist_same_boundary": 85,
+      "by_camera": {
+        "overview": {
+          "frames": 0,
+          "first_sim_s": null,
+          "last_sim_s": null
+        },
+        "r0_wrist": {
+          "frames": 56,
+          "first_sim_s": 6.8,
+          "last_sim_s": 18.2
+        },
+        "r1_wrist": {
+          "frames": 31,
+          "first_sim_s": 35.6,
+          "last_sim_s": 41.6
+        },
+        "r0_head": {
+          "frames": 131,
+          "first_sim_s": 1.8,
+          "last_sim_s": 29.6
+        },
+        "r1_head": {
+          "frames": 74,
+          "first_sim_s": 11.8,
+          "last_sim_s": 48.2
+        }
+      },
+      "grippers_ever_attached_by_60s": 0,
+      "selected_gripper_closest_to_table_xy": {
+        "robot": 1,
+        "first_sim_s": 37.0,
+        "xy_distance_to_table_footprint_m": 0.0,
+        "signed_height_above_table_m": 0.7060870524122677
+      }
+    }
+  },
+  "input_sha256": {
+    "docs/table-pickup-pilot/media/approach-readout.json": "160ab53565b5fa637e59b1586f4ede4758cf19bcd68dd14d9b9c02f98e7543e8",
+    "docs/table-pickup-pilot/media/table-proximity.json": "728c07dff56abdea6409c3f184858969f006bb6fbc317f6afea73174b4895acc",
+    "docs/table-pickup-pilot/evidence.json": "982b65f5ccc4e364aee68902b6e292ffb95f9c40d5740398850070433cc25796",
+    "docs/table-pickup-pilot/media/C-five-cameras.mp4": "cfaacb386165e8c434129e9bf814e6f398b4939154dfda72e8d09a4097556a01",
+    "docs/table-pickup-pilot/media/D-five-cameras.mp4": "203a5f44b84092e02cfab9dbeab465afe8d1c87f346e9a1d9a363ef5645269d2"
+  }
+}

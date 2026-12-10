@@ -1,0 +1,428 @@
+{
+  "schema": "phyrc-initial-selection-v1",
+  "as_of_kst": "2026-12-10",
+  "public_evidence_at": "ed1bd10e51bd8007af57b5c9a7645bf8ba290128",
+  "interval_convention": "[start, stop) source action rows, zero based, at 20 Hz. Observation boundary stop is the outcome after the last included action.",
+  "task_tags": "Segment-level content tags. They identify approach and grasp practice for conditioning and review. Each row in the segment need not complete the task. Bilateral support in the archive must be rescored from the footage for the new acceptance thresholds.",
+  "family_rule": "Keep each Studio episode whole. Group historical fresh runs with the same fixed layout by seed. Keep all descendants of replay prefixes, recovered slots and duplicated capture hashes in their original family. Never draw a frozen evaluation reset from a known historical training layout. Studio reset seeds are undisclosed in the public audit; compare reset fingerprints before calling layouts unseen.",
+  "windows": [
+    {
+      "source": "studio-95a32864",
+      "split": "train",
+      "interval": [
+        0,
+        1760
+      ],
+      "family": "episode-95a3286405c34811a04d066cf56da3b0",
+      "tasks": [
+        1
+      ],
+      "friction": 0.5,
+      "revision": "a03c3aaaee2305ddd13b1cfc7cbce8b603e086ca",
+      "policy_sha256": "fad219f3e47f847bc23ee79f2ebea72e1ecaf9ef25f0f4553e8134757198c354",
+      "source_transitions": 14454,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "The table is in the head views. By boundary 640 the yellow hem is aligned with R1's wrist camera. Both wrist images show the garment at 960. R1 loses a clear view of the hem near 1120 and realigns before 1760.",
+      "repo": "leonayoon/phyrc-interactive-episodes-v1",
+      "archive_path": "episodes/episode-95a3286405c34811a04d066cf56da3b0/raw.tar"
+    },
+    {
+      "source": "studio-14494157",
+      "split": "train",
+      "interval": [
+        0,
+        1760
+      ],
+      "family": "episode-14494157d99f49e281025df448553eeb",
+      "tasks": [
+        1
+      ],
+      "friction": 0.5,
+      "revision": "3af9ff945e865f0a5ca372e8faf95cf3ce1e9c82",
+      "policy_sha256": "1b749b234364c979ae64553c9619f2dbfbb0b7785e749c8f2a97d5522166f70a",
+      "source_transitions": 4992,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "During table approach the garment enters both head views. The yellow edge fills R1's wrist view near 640 and R0's near 800. It stays near the table through 1440; the blue panel rises and folds in the head views between 1440 and 1760.",
+      "repo": "leonayoon/phyrc-interactive-episodes-v1",
+      "archive_path": "episodes/episode-14494157d99f49e281025df448553eeb/raw.tar"
+    },
+    {
+      "source": "studio-ab07653b",
+      "split": "train",
+      "interval": [
+        0,
+        1920
+      ],
+      "family": "episode-ab07653b5b254bb3b16615423122fb7b",
+      "tasks": [
+        1
+      ],
+      "friction": 0.5,
+      "revision": "e852066bc8e5b00bc89c6917ce536decd8408602",
+      "policy_sha256": "cb37b68742b79443b5ad19c05762cffebe1eef3cc92b32802d9a3b23be4c57a4",
+      "source_transitions": 3664,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "The initial head views show an empty table. A garment-bearing table is in R0's head view near 480. The yellow edge reaches R0's wrist view near 1280 and R1's near 1600. The garment is folded upward between the robots by 1920.",
+      "repo": "leonayoon/phyrc-interactive-episodes-v1",
+      "archive_path": "episodes/episode-ab07653b5b254bb3b16615423122fb7b/raw.tar"
+    },
+    {
+      "source": "atlas-demo0014-a01",
+      "split": "train",
+      "interval": [
+        0,
+        195
+      ],
+      "family": "historical-fixed-table-seed-531",
+      "tasks": [
+        1,
+        2
+      ],
+      "friction": 0.35,
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "policy_sha256": "9d3ba475746eb418a32fb89a432b544c646394eae1f7383d407ec9057a78143f",
+      "source_transitions": 282,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "Fresh table approach. The independent review locates first supported grasp at boundary 86, support at both jaws at 139, and the raised opening at 170. The full local episode received the pickup milestone.",
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "archive_path": "runs/atlas-demo0014-a01/capture.tar.gz",
+      "seed": 531,
+      "archive_sha256": "e513ec90485af8121f4bba029ebd86adb968d4d412db1d2334a5f46c84035049"
+    },
+    {
+      "source": "atlas-demo0026-a01",
+      "split": "train",
+      "interval": [
+        0,
+        190
+      ],
+      "family": "historical-fixed-table-seed-30481",
+      "tasks": [
+        1,
+        2
+      ],
+      "friction": 0.35,
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "policy_sha256": "1d0f1b5fd6f1fbf76b973202dbe093153b99d666df1107da9f693f8cde1f602e",
+      "source_transitions": 278,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "Fresh table approach. First support is recorded at boundary 72, two supports at 89, and an opening lifted from the table at 163. The clip stops before the carry-to-hands landmark at 203.",
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "archive_path": "runs/atlas-demo0026-a01/capture.tar.gz",
+      "seed": 30481,
+      "archive_sha256": "9a00e1e5e3f68242f08d7d40f37e662134d7b923b54b79a205c319058e755192"
+    },
+    {
+      "source": "pilot-02",
+      "split": "train",
+      "interval": [
+        0,
+        177
+      ],
+      "family": "historical-fixed-table-seed-43",
+      "tasks": [
+        1
+      ],
+      "friction": 0.35,
+      "revision": "cf8513e35b58c5d3b88fbe8bcc5d7e6e70a88f23",
+      "policy_sha256": "3b2afa183e45f0cf5d9cc0e6d2fd323a57e1b31285e8f3b14ce43c008267eb64",
+      "source_transitions": 2195,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "Astra approached from a fresh reset. The local evaluator awarded pickup at boundary 161 in review hold-0007 (155–177). No later sleeve or head motions are included.",
+      "repo": "leonayoon/phyrc-2027-phase1-private-backup",
+      "archive_path": "sessions/20261123-dressing-series/20261123T032900Z-astra62-autonomous/20261123T032900Z-astra62-autonomous-final.tar.gz",
+      "seed": 43
+    },
+    {
+      "source": "studio-c506fee1",
+      "split": "val",
+      "interval": [
+        0,
+        2000
+      ],
+      "family": "episode-c506fee15d824ffd97936a5d3a7ff827",
+      "tasks": [
+        1
+      ],
+      "friction": 0.5,
+      "revision": "afcafda5238f0ea7a32b6e62b6d931df8696d69e",
+      "policy_sha256": "c0c5910d5b3f169837aac7382ab0b403a88eb512a862f23e511b723f528a730e",
+      "source_transitions": 3494,
+      "evidence": "docs/table-pickup-pilot/media/data-audit.json",
+      "notes": "Prespecified first 100 seconds of the independent Studio validation run. The shirt is visible on the table at reset. One blue fold rises near 1280, and both wrist views show the blue/yellow garment near 1600. The full source has no stored evaluator label.",
+      "repo": "leonayoon/phyrc-interactive-episodes-v1",
+      "archive_path": "episodes/episode-c506fee15d824ffd97936a5d3a7ff827/raw.tar"
+    },
+    {
+      "source": "atlas-demo0007-a01",
+      "split": "train",
+      "interval": [
+        0,
+        105
+      ],
+      "family": "historical-fixed-table-seed-240",
+      "tasks": [
+        1,
+        2
+      ],
+      "friction": 0.35,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive_path": "runs/atlas-demo0007-a01/capture.tar.gz",
+      "source_transitions": 140,
+      "seed": 240,
+      "evidence": "docs/active/20261130-atlas-review.ko.md",
+      "notes": "Independent review locates first support at 83 and support at both jaws at 105. Full run scored 0/50.",
+      "policy_sha256": "e96e53d0936841f26856c1861f32e288c5e99aa5ec578898311e2979ff751f9d",
+      "archive_sha256": "963e976385575b19129f1973ae4fe8925586399d8b99ce505c030093ee8c4066"
+    },
+    {
+      "source": "atlas-demo0011-a01",
+      "split": "train",
+      "interval": [
+        0,
+        109
+      ],
+      "family": "historical-fixed-table-seed-435",
+      "tasks": [
+        1,
+        2
+      ],
+      "friction": 0.35,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive_path": "runs/atlas-demo0011-a01/capture.tar.gz",
+      "source_transitions": 217,
+      "seed": 435,
+      "evidence": "docs/active/20261130-atlas-review.ko.md",
+      "notes": "The second layout reached independently verified bilateral support at 109.",
+      "policy_sha256": "26ebcda67259d9bbef488f81ab131a78231277d80255411425f84922fe94a213",
+      "archive_sha256": "2a59b338559e7390bcd67ab148018bcc002e6863fb094d75597930e45a40ea17"
+    },
+    {
+      "source": "atlas-demo0015-a01",
+      "split": "train",
+      "interval": [
+        0,
+        177
+      ],
+      "family": "historical-fixed-table-seed-240",
+      "tasks": [
+        1,
+        2
+      ],
+      "friction": 0.35,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive_path": "runs/atlas-demo0015-a01/capture.tar.gz",
+      "source_transitions": 245,
+      "seed": 240,
+      "evidence": "docs/active/20261130-atlas-review.ko.md",
+      "notes": "Both supports persisted through initial transport. Arrival at the hands was verified at 177.",
+      "policy_sha256": "2729846eeed145bc60518564b6a1c65e0e30e9a633f7dc94c18a169f5c868d59",
+      "archive_sha256": "279410dc26ebc1d4461c3b0712d8dbfd174b95be87bb58c1d19a2449e84d3aac"
+    },
+    {
+      "source": "atlas-demo0018-a01",
+      "split": "train",
+      "interval": [
+        0,
+        265
+      ],
+      "family": "historical-fixed-table-seed-435",
+      "tasks": [
+        1,
+        2
+      ],
+      "friction": 0.35,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive_path": "runs/atlas-demo0018-a01/capture.tar.gz",
+      "source_transitions": 320,
+      "seed": 435,
+      "evidence": "docs/active/20261130-atlas-review.ko.md",
+      "notes": "Both supports persisted through initial transport. Arrival at the hands was verified at 265. The later wrist failure is outside this interval.",
+      "policy_sha256": "92ed3f1863e7697cff9bffbc8d16a28e9d0c6ccf72e9efacd68f46837b8068d4",
+      "archive_sha256": "549d3f51cb4241fedc227ccb05c3685c135084eb32fc489ec4917434f8448a94"
+    }
+  ],
+  "review_queue": [
+    {
+      "source": "pilot-02",
+      "interval": [
+        632,
+        664
+      ],
+      "tasks": [
+        5
+      ],
+      "family": "historical-fixed-table-seed-43",
+      "role": "unilateral only",
+      "notes": "Left sleeve and opposite shoulder scored at 661. Historical blinded image review marked retained left-hand passage uncertain at 664. Both wrists unverified.",
+      "evidence": [
+        "docs/active/20261123-demonstrations.ko.md",
+        "docs/active/atlas-pilot-review-20261130.json"
+      ]
+    },
+    {
+      "source": "pilot-02",
+      "interval": [
+        676,
+        710
+      ],
+      "tasks": [
+        6
+      ],
+      "family": "historical-fixed-table-seed-43",
+      "role": "unilateral only",
+      "notes": "Left upper arm scored at 698; retention was subsequently lost. Right upper arm did not score.",
+      "evidence": [
+        "docs/active/20261123-demonstrations.ko.md"
+      ]
+    },
+    {
+      "source": "pilot-03",
+      "interval": [
+        281,
+        313
+      ],
+      "tasks": [
+        5
+      ],
+      "family": "historical-fixed-table-seed-43",
+      "role": "occluded then lost",
+      "notes": "Left/right for this wrist cannot be assigned confidently. At the start one wrist was occluded; the exposed wrist appeared above the cloth after the approach.",
+      "evidence": [
+        "docs/active/20261123-demonstrations.ko.md"
+      ]
+    },
+    {
+      "source": "atlas-demo0018-a01",
+      "interval": [
+        296,
+        303
+      ],
+      "tasks": [
+        5
+      ],
+      "family": "historical-fixed-table-seed-435",
+      "role": "failure analysis only",
+      "notes": "Fingertip and wrist remained outside the yellow edge after settling. Same layout and source as a training prefix.",
+      "evidence": [
+        "docs/active/20261130-atlas-review.ko.md"
+      ]
+    },
+    {
+      "source": "pilot-25",
+      "interval": [
+        1988,
+        2048
+      ],
+      "tasks": [
+        6
+      ],
+      "family": "pilot-20-replay-family",
+      "role": "unconfirmed elbow coverage",
+      "notes": "After replay through 1300, the left edge progressed along the forearm; fingertips and sleeve exits were occluded. Exclude the replay prefix and all descendants from separate splits.",
+      "evidence": [
+        "docs/active/20261126-demo25-27-analysis.ko.md"
+      ]
+    },
+    {
+      "source": "pilot-26",
+      "interval": [
+        2414,
+        2431
+      ],
+      "tasks": [
+        2,
+        6
+      ],
+      "family": "pilot-20-replay-family",
+      "role": "branch regrasp reference",
+      "notes": "After replay through 2346 from Pilot 25, both hem sections followed the jaws. No elbow/sleeve success verified.",
+      "evidence": [
+        "docs/active/20261126-demo25-27-analysis.ko.md",
+        "docs/active/atlas-pilot-review-20261130.json"
+      ]
+    }
+  ],
+  "unselected": [
+    {
+      "source": "studio-cd766e47",
+      "reason": "272 steps of chat-guided motion, no gripper-close commands; kept outside this pilot's positive approach-to-lift set."
+    },
+    {
+      "source": "studio-1ce27285",
+      "reason": "757 steps, no gripper-close commands; kept outside this pilot's positive approach-to-lift set."
+    },
+    {
+      "source": "atlas-demo0012-a01",
+      "reason": "87 fully checked fresh transitions at seed 435, jaw reaches rim; no verified grasp landmark, final local score 0. Negative evidence only."
+    },
+    {
+      "source": "Atlas 19–22 (18207/22288)",
+      "reason": "Held apart from training by the original Atlas paired comparison. Retain that separation."
+    },
+    {
+      "source": "docs/examples/teleop",
+      "reason": "Format/browsing example from one 57.1 second human run. Released 5 Hz composited preview and 20 Hz action CSV have different visual fidelity from the raw policy recording."
+    },
+    {
+      "source": "Organizer demonstration",
+      "reason": "Reference video only. No aligned action labels for the competition robot in this release."
+    }
+  ],
+  "coverage": [
+    {
+      "task": 1,
+      "selected_source_count": 10,
+      "evidence": "Ten training segments include table approach context. The archive did not score the new 60-second rubric."
+    },
+    {
+      "task": 2,
+      "selected_source_count": 6,
+      "evidence": "Atlas 7, 11, 14, 15, 18 and 26 have documented evidence of bilateral cloth support. The single-gripper pickup score alone is insufficient."
+    },
+    {
+      "task": 3,
+      "selected_source_count": 0,
+      "evidence": "No documented single-gripper inversion with identifiable V-neck pointing down in the selected windows."
+    },
+    {
+      "task": 5,
+      "selected_source_count": 0,
+      "evidence": "No verified bilateral wrist result in the selection. Pilot 2 and Atlas 18 provide unilateral and failed examples for diagnosis."
+    },
+    {
+      "task": 6,
+      "selected_source_count": 0,
+      "evidence": "No verified bilateral elbow result in the selection. Pilot 25 describes forearm progression with occlusion."
+    }
+  ],
+  "summary": {
+    "train_sources": 10,
+    "train_families": 8,
+    "train_transitions": 6658,
+    "val_sources": 1,
+    "val_families": 1,
+    "val_transitions": 2000
+  },
+  "atlas_inventory": {
+    "repo": "leonayoon/phyrc-dressing-atlas",
+    "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+    "path": "output/atlas/campaign.json",
+    "sha256": "cfb4ffecd46206a0a7ab57fa297a1a6ab59e5d381778eaf37c3447e54be0144e",
+    "closed": 350,
+    "fresh": 28,
+    "checkpoint": 322,
+    "technical_qc_passed": 292,
+    "verified_landmarks_by_run": {
+      "first_supported_grasp": 16,
+      "two_supported_grasps": 15,
+      "opening_lifted": 11,
+      "carried_to_hands": 5
+    },
+    "note": "Verified-landmark field counts. Missing entries provide no evidence of success. A stage string is insufficient to certify a task. Checkpoint trials share ancestry and do not form 322 independent resets."
+  }
+}

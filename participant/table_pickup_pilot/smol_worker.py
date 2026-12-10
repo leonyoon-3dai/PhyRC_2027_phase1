@@ -23,7 +23,11 @@ def serve(device):
     model = load_network(
         root / "config.json", root / "processor", root / "model.safetensors", device
     ).eval()
-    inputs = TaskInputs(model, json.loads((root / "norm.json").read_bytes()), device)
+    prompt = json.loads((root / "bundle.json").read_bytes())["prompt"]
+    stage_instruction = os.environ.get("PHYRC_STAGE_INSTRUCTION", "").strip()
+    if stage_instruction:
+        prompt += " " + stage_instruction
+    inputs = TaskInputs(model, json.loads((root / "norm.json").read_bytes()), device, prompt)
     rng = torch.Generator().manual_seed(0)
     output.write(b"L")
     stream = sys.stdin.buffer

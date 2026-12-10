@@ -23,7 +23,15 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--steps", type=int, default=STEPS)
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--prefix", type=Path, help="Research stages only: replay held-out public actions before scoring")
+    parser.add_argument("--instruction", help="Shared stage instruction for a local research trial")
     args = parser.parse_args()
+    if args.instruction:
+        os.environ["PHYRC_STAGE_INSTRUCTION"] = args.instruction
+    if not 1 <= args.steps <= 18000 or args.seed < 0:
+        parser.error("invalid seed or horizon")
     sys.path[:0] = ["/project/src/PhyRC_Sim", "/scripts"]
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", XLA_PYTHON_CLIENT_PREALLOCATE="false")
     from policy_cli import install_failure_handler
@@ -40,7 +48,11 @@ def main():
     if os.environ["PHYRC_SOURCE_COMMIT"] != "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb":
         raise ValueError("Unexpected official source commit")
 
-    env = DressingEnv(profile="actor_rgbd", max_episode_steps=STEPS)
+    prefix = np.load(args.prefix, allow_pickle=False) if args.prefix else np.empty((0, 2, 9), np.float32)
+    if (prefix.ndim != 3 or prefix.shape[1:] != (2, 9) or prefix.dtype != np.float32
+            or not np.isfinite(prefix).all() or (np.abs(prefix) > 1).any()):
+        raise ValueError("Expected a bounded public float32 (n,2,9) action prefix")
+    env = DressingEnv(profile="actor_rgbd", max_episode_steps=len(prefix) + args.steps)
     session = EvaluationSession.for_policy(env, args.output / "episodes")
     args.output.mkdir(exist_ok=False, parents=True)
     images = args.output / "frames"
@@ -54,14 +66,21 @@ def main():
         checkpoint=args.checkpoint, observation_space=env.observation_space, action_space=env.action_space
     )
     load_time = perf_counter() - load_started
-    obs, info = env.reset(seed=SEED)
+    obs, info = env.reset(seed=args.seed)
+    for action in prefix:
+        obs, _, done, truncated, _ = env.step(action)
+        if done or truncated:
+            raise RuntimeError("Precondition replay failed before the stage")
     if hasattr(agent, "reset"):
         agent.reset()
     meta = dict(
         mode="policy",
         zero_policy=False,
         profile="actor_rgbd",
-        seed=SEED,
+        seed=args.seed,
+        stage_instruction=args.instruction,
+        prefix_steps=len(prefix),
+        prefix_sha256=sha256(args.prefix) if args.prefix else None,
         policy_sha256=sha256(adapter),
         checkpoint_sha256=sha256(args.checkpoint) if args.checkpoint else None,
         source_commit=info["source_commit"],
@@ -81,7 +100,7 @@ def main():
     actions, latencies = [], []
     started = perf_counter()
     try:
-        for step in range(STEPS + 1):
+        for step in range(args.steps + 1):
             for key in fields:
                 public[key].append(np.asarray(obs[key], dtype=np.float32).copy())
             if step % 4 == 0:
@@ -90,7 +109,7 @@ def main():
                 if rgb.shape != (5, 256, 256, 3) or rgb.dtype != np.uint8:
                     raise ValueError(f"Unexpected camera data {rgb.shape} {rgb.dtype}")
                 Image.fromarray(np.concatenate(rgb, axis=1)).save(images / f"{step:04d}.jpg", quality=92)
-            if step == STEPS:
+            if step == args.steps:
                 break
             tic = perf_counter()
             action = np.asarray(agent(obs))
@@ -104,18 +123,21 @@ def main():
                 raise ValueError("Invalid 2x9 float32 policy action")
             actions.append(action.copy())
             obs, _, done, truncated, _ = env.step(action)
-            if done or truncated != (step + 1 == STEPS) or not session.active:
+            if done or truncated != (step + 1 == args.steps) or not session.active:
                 raise RuntimeError(f"Unexpected environment or scorer termination at action {step + 1}")
             if (step + 1) % 200 == 0:
-                print(f"Completed {step + 1}/{STEPS} actions", flush=True)
-        result = session.finish(reason="fixed_1460_action_horizon")
+                print(f"Completed {step + 1}/{args.steps} actions", flush=True)
+        result = session.finish(reason=f"fixed_{args.steps}_action_horizon")
         if not result["valid"]:
             raise RuntimeError("Invalid official result")
         np.savez_compressed(
             args.output / "actions.npz", actions=np.stack(actions), inference_s=latencies, **public
         )
         timing = dict(
-            seed=SEED,
+            seed=args.seed,
+        stage_instruction=args.instruction,
+        prefix_steps=len(prefix),
+        prefix_sha256=sha256(args.prefix) if args.prefix else None,
             actions=len(actions),
             policy_load_s=load_time,
             inference_s=sum(latencies),

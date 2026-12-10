@@ -32,7 +32,8 @@ PROMPT = "Approach the shirt on the table, grasp its edge and lift it."
 
 
 class Clips:
-    def __init__(self, manifest, split):
+    def __init__(self, manifest, split, prompt=PROMPT):
+        self.prompt = prompt
         self.files = []
         self.indices = []
         self.evaluation_rows = []
@@ -46,7 +47,7 @@ class Clips:
             with path.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != record["sha256"]:
                     raise ValueError(f"Selected clip hash changed {path}")
-            if record["instruction"] != PROMPT:
+            if record["instruction"] != self.prompt:
                 raise ValueError("The runtime task prompt differs from the training objective")
             source = h5py.File(path, "r")
             states = source["state32"][:]
@@ -82,7 +83,7 @@ class Clips:
             state=self.states[clip][row],
             image=dict(zip(SLOTS, rgb)),
             image_mask={key: np.True_ for key in SLOTS},
-            prompt=PROMPT,
+            prompt=self.prompt,
         )
         stop = len(self.actions[clip])
         offsets = np.minimum(row + np.arange(HORIZON), stop - 1)
@@ -197,17 +198,29 @@ def train(args):
     install(args.base / "tokenizer.model")
     from participant.table_pickup_pilot.cnn import read_clips
 
-    read_clips(args.manifest.parent)
+    from participant.initial_experiment.training_plan import initial_schedule, SCHEMA, PROMPT as DRESSING_PROMPT
+
+    _, manifest_digest = read_clips(args.manifest.parent)
+    if args.manifest.name != "manifest.json":
+        raise ValueError("Expected manifest.json in the cache directory")
+    manifest = json.loads(args.manifest.read_bytes())
+    initial = manifest["schema"] == SCHEMA
+    prompt = DRESSING_PROMPT if initial else PROMPT
     args.out.mkdir(parents=True, exist_ok=False)
-    train_data, val_data = (Clips(args.manifest, split) for split in ("train", "val"))
-    if len(train_data.indices) % args.batch:
+    train_data, val_data = (Clips(args.manifest, split, prompt) for split in ("train", "val"))
+    if not initial and len(train_data.indices) % args.batch:
         raise ValueError("Use a batch size that divides the training set for one complete pass")
-    steps = len(train_data.indices) // args.batch
+    if initial:
+        order, validations = initial_schedule(manifest, len(train_data.indices), args.batch)
+    else:
+        order = np.random.default_rng(42).permutation(len(train_data.indices))
+    steps = len(order) // args.batch
+    if not initial:
+        validations = {0, min(160, steps), steps // 2, steps}
     stats = normalizers(train_data)
     transform = transforms.compose(
         [transforms.Normalize(stats, use_quantiles=True), *pi05.model_transforms().inputs]
     )
-    manifest_digest = hashlib.sha256(args.manifest.read_bytes()).hexdigest()
     spec = importlib.util.spec_from_file_location("openpi_trainer", args.openpi / "scripts/train.py")
     upstream = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(upstream)
@@ -249,18 +262,21 @@ def train(args):
     )
     asset_config = SimpleNamespace(asset_id="phyrc", norm_stats=stats)
     loader = SimpleNamespace(data_config=lambda: asset_config)
-    all_actions = physical_commands(np.concatenate(train_data.actions))
+    selection_actions = train_data.actions
+    if initial:
+        base_ids = {r["id"] for r in manifest["episodes"] if r["origin"] == "selected-existing"}
+        selection_actions = [a for name, a in zip(train_data.names, train_data.actions) if name in base_ids]
+    all_actions = physical_commands(np.concatenate(selection_actions))
     rate = np.maximum((all_actions != 0).mean(0), 1 / len(all_actions))
     odds = (1 - rate) / rate
     weights = np.clip(np.sqrt(odds), 1, 8)
     weights[8::9] = np.clip(odds[8::9], 1, 64)
-    order = np.random.default_rng(42).permutation(len(train_data.indices))
+    exposed = np.zeros(len(train_data.indices), dtype=bool)
     seen = np.zeros(len(train_data.files), dtype=int)
-    validations = {0, min(160, steps), steps // 2, steps}
     final_step = steps
     result = dict(
         seed=42,
-        prompt=PROMPT,
+        prompt=prompt,
         steps=steps,
         batch_size=args.batch,
         horizon=HORIZON,
@@ -286,7 +302,8 @@ def train(args):
         python=platform.python_version(),
         lr_schedule=dict(warmup_steps=64, peak_lr=2e-4, decay_steps=steps, decay_lr=2e-5),
         validation_noise_seed=0,
-        training_sampling="one seeded permutation of training rows, without replacement",
+        requested_row_exposures=len(order),
+        training_sampling=("4 seeded blocks of 6400 distinct starts" if initial else "one seeded permutation without replacement"),
     )
 
     def write():
@@ -310,7 +327,7 @@ def train(args):
                 raise ValueError("nonfinite train loss")
             entry["seconds"] = time.monotonic() - t0
             result["history"].append(entry)
-            if step == min(160, steps):
+            if not initial and step == min(160, steps):
                 timings = [e["seconds"] for e in result["history"][10:]]
                 if timings and (typical := float(np.mean(timings))) * steps > 3 * 3600:
                     final_step = min(steps, max(step, int(2 * 3600 / typical)))
@@ -321,7 +338,9 @@ def train(args):
                         limited_to=final_step,
                         schedule="retained original cosine schedule",
                     )
-            result["unique_train_rows_seen"] = int(seen.sum())
+            exposed[choices] = True
+            result["unique_train_rows_seen"] = int(exposed.sum())
+            result["row_exposures"] = int(seen.sum())
             result["seen_rows_per_source"] = dict(zip(train_data.names, seen.tolist()))
             if step % 10 == 0:
                 print(entry, flush=True)

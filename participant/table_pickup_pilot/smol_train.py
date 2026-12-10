@@ -47,7 +47,7 @@ def write_json(path, data):
 
 
 class Split:
-    def __init__(self, manifest, split):
+    def __init__(self, manifest, split, prompt=PROMPT):
         records = [
             r
             for r in json.loads(manifest.read_bytes())["episodes"]
@@ -64,7 +64,7 @@ class Split:
         start = 0
         for row in records:
             path = manifest.parent / row["path"]
-            if row["instruction"] != PROMPT or digest(path) != row["sha256"]:
+            if row["instruction"] != prompt or digest(path) != row["sha256"]:
                 raise ValueError(f"Prompt or hash mismatch for {path}")
             end = start + row["transitions"]
             with h5py.File(path) as f:
@@ -151,16 +151,24 @@ def evaluate(model, val, transform, eps, weights, batch_size):
 def train(args):
     if args.device == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA unavailable")
-    if read_clips(args.manifest.parent)[1] != DATA_SHA256:
+    from participant.initial_experiment.training_plan import initial_schedule, SCHEMA, PROMPT as DRESSING_PROMPT
+
+    _, manifest_digest = read_clips(args.manifest.parent)
+    if args.manifest.name != "manifest.json":
+        raise ValueError("Expected manifest.json in the cache directory")
+    manifest = json.loads(args.manifest.read_bytes())
+    initial = manifest["schema"] == SCHEMA
+    prompt = DRESSING_PROMPT if initial else PROMPT
+    if not initial and manifest_digest != DATA_SHA256:
         raise ValueError("Unknown source manifest")
     if digest(args.base / "model.safetensors") != BASE_SHA256:
         raise ValueError("Released SmolVLA LFS object checksum mismatch")
     args.out.mkdir(parents=True, exist_ok=False)
     launched = utc()
     torch.manual_seed(42)
-    train_data = Split(args.manifest, "train")
-    val = Split(args.manifest, "val")
-    if len(train_data.actions) != 6002 or len(val.actions) != 2000:
+    train_data = Split(args.manifest, "train", prompt)
+    val = Split(args.manifest, "val", prompt)
+    if not initial and (len(train_data.actions) != 6002 or len(val.actions) != 2000):
         raise ValueError("Changed input split")
     norm = normalizer(train_data)
     write_json(args.out / "norm.json", norm)
@@ -170,8 +178,12 @@ def train(args):
         args.base / "model.safetensors",
         args.device,
     )
-    transform = TaskInputs(model, norm, args.device)
-    weights = activity_weights(torch.from_numpy(physical(train_data.actions)))
+    transform = TaskInputs(model, norm, args.device, prompt)
+    selection_actions = train_data.actions
+    if initial:
+        base_ids = [r["id"] for r in manifest["episodes"] if r["origin"] == "selected-existing"]
+        selection_actions = selection_actions[np.isin(train_data.clip_ids, base_ids)]
+    weights = activity_weights(torch.from_numpy(physical(selection_actions)))
     eps = torch.cat(
         [
             noise(
@@ -181,7 +193,13 @@ def train(args):
         ]
     )
     n = len(train_data.actions)
-    steps = (n + args.batch - 1) // args.batch
+    if initial:
+        order, validations = initial_schedule(manifest, n, args.batch)
+    else:
+        order = np.random.default_rng(42).permutation(n)
+    steps = (len(order) + args.batch - 1) // args.batch
+    if not initial:
+        validations = {0, max(1, steps // 4), max(1, steps // 2), steps}
     peak_lr, floor_lr = 1e-4, 1e-5
     warm = min(32, steps)
     step_lr = lambda s: (
@@ -196,18 +214,17 @@ def train(args):
     optimizer = torch.optim.AdamW(
         params, lr=peak_lr, betas=(0.9, 0.95), eps=1e-8, weight_decay=1e-10
     )
-    order = np.random.default_rng(42).permutation(n)
-    validations = {0, max(1, steps // 4), max(1, steps // 2), steps}
+    exposed = np.zeros(n, dtype=bool)
     result = {
         "seed": 42,
-        "prompt": PROMPT,
+        "prompt": prompt,
         "horizon": HORIZON,
         "execute_steps": EXECUTE,
         "train_rows": n,
         "val_rows": len(val.actions),
         "train_clips": train_data.names,
         "val_clips": val.names,
-        "manifest_sha256": DATA_SHA256,
+        "manifest_sha256": manifest_digest,
         "base_revision": MODEL_REVISION,
         "processor_revision": PROCESSOR_REVISION,
         "upstream_lerobot_revision": LEROBOT_REVISION,
@@ -234,7 +251,9 @@ def train(args):
         "steps": steps,
         "history": [],
         "validations": [],
-        "training_sampling": "one seeded permutation without replacement, final short batch retained; mask beyond clip end",
+        "requested_row_exposures": len(order),
+        "row_exposures": 0,
+        "training_sampling": ("4 seeded blocks of 6400 distinct starts" if initial else "one seeded permutation without replacement, final short batch retained"),
         "selection": "minimum full-heldout decoded weighted MSE among updated checkpoints",
         "completed_updates": 0,
         "unique_train_rows_seen": 0,
@@ -274,7 +293,9 @@ def train(args):
                 raise ValueError("Nonfinite training loss")
             result["history"].append(entry)
             result["completed_updates"] = step
-            result["unique_train_rows_seen"] += len(rows)
+            exposed[rows] = True
+            result["unique_train_rows_seen"] = int(exposed.sum())
+            result["row_exposures"] += len(rows)
             if step % 10 == 0:
                 write_json(args.out / "metrics.json", result)
                 print(entry, flush=True)

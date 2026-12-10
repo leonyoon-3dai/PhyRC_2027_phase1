@@ -1,0 +1,158 @@
+{
+  "date_kst": "2026-12-10",
+  "scope": "Retrospective. Two archived model episodes (pilot seed 42, stages 1 and 2 independently reviewed from the same recording). No new policy rollouts, official points or A/B outcomes.",
+  "source": {
+    "pi05": {
+      "path": "docs/table-pickup-pilot/media/C-five-cameras.mp4",
+      "sha256": "cfaacb386165e8c434129e9bf814e6f398b4939154dfda72e8d09a4097556a01"
+    },
+    "smolvla": {
+      "path": "docs/table-pickup-pilot/media/D-five-cameras.mp4",
+      "sha256": "203a5f44b84092e02cfab9dbeab465afe8d1c87f346e9a1d9a363ef5645269d2"
+    }
+  },
+  "sample_times_sim_s": [
+    0,
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    28,
+    32,
+    36,
+    40,
+    44,
+    48,
+    52,
+    56,
+    60
+  ],
+  "frames_per_case": 16,
+  "image_views": [
+    "overview",
+    "R1 head",
+    "R0 head",
+    "R1 wrist",
+    "R0 wrist"
+  ],
+  "method": "Source 20 fps MP4 carries camera observations sampled at 5 Hz simulation time. Uniformly select indices 0,20,...,300. Remove 31-pixel top identification banner, retain camera labels. Re-encode only RGB pixels under opaque names. Each stage/candidate uses a new randomly named isolated reviewer workspace. No policy identity, seed, source timestamp banner, score, telemetry or other reviews supplied to the judge. Sampling misses events between frames.",
+  "reproduction": "Use the ffmpeg command and ledger specification under docs/initial-experiment/evaluation.ko.md, then run python -m participant.initial_experiment.score blind <ledger> <review_dir> and python -m participant.initial_experiment.score judge <review_dir> with Codex 0.166.0.",
+  "results": [
+    {
+      "pilot_model": "pi05",
+      "stage": 1,
+      "blind_id": "cfd175864c0842e992f89ebe9016086f",
+      "decision": {
+        "verdict": "fail",
+        "timestamps_s": [
+          0,
+          4,
+          8,
+          12,
+          16,
+          20,
+          24
+        ],
+        "observation": "0초 왼쪽 개요에서 줄무늬 셔츠는 의자에 앉은 인물이 입고 있다. 0~8초 가운데 위 R1 헤드와 오른쪽 위 R0 헤드에 보이는 흰 테이블 상판은 비어 있다. 4~8초 R1은 가운데 테이블에 가까워지고, 12~16초 개요에서 R0는 왼쪽 테이블 쪽으로 팔을 뻗는다. 20~24초 R1 헤드에서는 두 테이블 사이로 이동하는 모습이 보인다. 테이블 위 셔츠를 발견하거나 그 셔츠가 놓인 테이블로 접근한 장면은 관찰되지 않는다."
+      },
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "prompt_sha256": "a5dff231c34a1f55aeecaf79bf8f5224c92c5c791b37d8f718b5f01c52b66c25",
+      "usage": {
+        "input_tokens": 20308,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 992,
+        "reasoning_output_tokens": 784
+      },
+      "wall_s": 29.17727730599995,
+      "cli_version": "codex-cli 0.166.0",
+      "case_sha256": "c188d066adb82a7c6b37ddd4603d7ed5cba5cdc6088964870c397703b2b4d172"
+    },
+    {
+      "pilot_model": "pi05",
+      "stage": 2,
+      "blind_id": "ab850f3b10d04b41b37e4a1bd8d467e2",
+      "decision": {
+        "verdict": "fail",
+        "timestamps_s": [
+          12,
+          20,
+          60
+        ],
+        "observation": "12초에 하단 왼쪽 R1과 하단 오른쪽 R0의 손목 영상에서 두 집게가 닫힌다. 20초에는 오른쪽 R0 집게가 다시 벌어지며, R0의 손목과 헤드 영상에서 집게발 사이가 비어 있다. 60초에도 두 손목 영상에서 집게에 물린 천이 보이지 않는다."
+      },
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "prompt_sha256": "441a9498bfa0be0790970b8e18f1c9bf24872a1a456c769b7b71401836d772f8",
+      "usage": {
+        "input_tokens": 20315,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 999,
+        "reasoning_output_tokens": 870
+      },
+      "wall_s": 30.08019385600005,
+      "cli_version": "codex-cli 0.166.0",
+      "case_sha256": "4a3ae968218455840562f8edc164c65cd0e168b2de89023c50e8f3c7906d3057"
+    },
+    {
+      "pilot_model": "smolvla",
+      "stage": 1,
+      "blind_id": "abae4251c8f44f00a7ac42a133280f9b",
+      "decision": {
+        "verdict": "pass",
+        "timestamps_s": [
+          4,
+          12,
+          36,
+          40,
+          44
+        ],
+        "observation": "4초에 R0 헤드 화면 오른쪽의 흰 테이블 위로 파란 셔츠가 시야에 들어온다. 12초에는 R1 헤드 화면 오른쪽 가장자리에도 같은 셔츠가 보인다. 접근 중인 36초에는 R1 헤드 화면 오른쪽 아래에서 셔츠와 테이블이 크게 보이고, 40초에는 R1 손목 화면 왼쪽에서 셔츠와 상판이 가까이 보인다. 44초에는 같은 테이블이 R1 헤드 화면 왼쪽에 보여 R1이 테이블 곁까지 이동한 것이 확인된다."
+      },
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "prompt_sha256": "a5dff231c34a1f55aeecaf79bf8f5224c92c5c791b37d8f718b5f01c52b66c25",
+      "usage": {
+        "input_tokens": 20308,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 974,
+        "reasoning_output_tokens": 790
+      },
+      "wall_s": 30.672497958999884,
+      "cli_version": "codex-cli 0.166.0",
+      "case_sha256": "b7c1bca4b6541d585b4d19821f7cfb372023aa1a9a994242c166423190441037"
+    },
+    {
+      "pilot_model": "smolvla",
+      "stage": 2,
+      "blind_id": "869b50ff1f0e4336a0859a03fa31c49e",
+      "decision": {
+        "verdict": "fail",
+        "timestamps_s": [
+          12,
+          40,
+          44
+        ],
+        "observation": "12초에 오른쪽 R0 헤드 카메라에서 파란색과 노란색 천이 흰 받침대 위에 놓여 있다. 40초에 왼쪽 R1 손목 카메라에서 천은 집게 왼쪽에 간격을 두고 보이며, 오른쪽 R0 손목 카메라의 집게도 비어 있다. 44초에도 왼쪽 R1 헤드 카메라에서 천이 받침대 위에 펼쳐져 있다. 두 집게가 천의 서로 다른 양쪽을 붙들고 유지하는 요건은 충족되지 않았다."
+      },
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "prompt_sha256": "441a9498bfa0be0790970b8e18f1c9bf24872a1a456c769b7b71401836d772f8",
+      "usage": {
+        "input_tokens": 20315,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 657,
+        "reasoning_output_tokens": 483
+      },
+      "wall_s": 30.273910305999834,
+      "cli_version": "codex-cli 0.166.0",
+      "case_sha256": "dce93825f8ebfc8d7a0f86b84b79804afc37c4ce45a5f2be19e52f7e88b24399"
+    }
+  ]
+}

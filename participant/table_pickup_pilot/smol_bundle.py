@@ -47,7 +47,7 @@ def package(args):
     tmp.replace(metrics_path)
     checkpoint = run / "best.safetensors"
     if (
-        metrics["unique_train_rows_seen"] != 6002
+        metrics.get("row_exposures", metrics["unique_train_rows_seen"]) != metrics.get("requested_row_exposures", 6002)
         or not metrics["best_step"]
         or not metrics["training_finished_utc"]
         or digest(checkpoint) != metrics["checkpoint_sha256"]
