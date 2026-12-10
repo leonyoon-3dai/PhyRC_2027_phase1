@@ -24,7 +24,9 @@
     "available_formal_starts": [
       "1/80131",
       "1/92821",
-      "2/80131"
+      "2/80131",
+      "2/92821",
+      "3/92821"
     ],
     "unavailable_after_physical_attempts": {
       "3/80131": {
@@ -41,37 +43,37 @@
           "astra/1/80131",
           "astra/1/92821",
           "astra/2/80131",
+          "astra/2/92821",
+          "astra/3/92821",
           "pi05/1/80131",
           "pi05/1/92821",
           "pi05/2/80131",
-          "smolvla/1/80131",
-          "smolvla/1/92821",
-          "smolvla/2/80131"
-        ],
-        "fixture": [
-          "astra/2/92821",
-          "astra/3/92821",
-          "astra/5/80131",
-          "astra/5/92821",
-          "astra/6/80131",
-          "astra/6/92821",
           "pi05/2/92821",
           "pi05/3/92821",
-          "pi05/5/80131",
-          "pi05/5/92821",
-          "pi05/6/80131",
-          "pi05/6/92821",
+          "smolvla/1/80131",
+          "smolvla/1/92821",
+          "smolvla/2/80131",
           "smolvla/2/92821",
-          "smolvla/3/92821",
-          "smolvla/5/80131",
-          "smolvla/5/92821",
-          "smolvla/6/80131",
-          "smolvla/6/92821"
+          "smolvla/3/92821"
         ],
         "fixture_unavailable": [
           "astra/3/80131",
           "pi05/3/80131",
           "smolvla/3/80131"
+        ],
+        "fixture": [
+          "astra/5/80131",
+          "astra/5/92821",
+          "astra/6/80131",
+          "astra/6/92821",
+          "pi05/5/80131",
+          "pi05/5/92821",
+          "pi05/6/80131",
+          "pi05/6/92821",
+          "smolvla/5/80131",
+          "smolvla/5/92821",
+          "smolvla/6/80131",
+          "smolvla/6/92821"
         ]
       },
       "B": {
@@ -114,5 +116,5 @@
     "matched_target_met": false
   },
   "closed_kst_days": {},
-  "last_change_kst": "2026-12-10T13:38:00.496372+09:00"
+  "last_change_kst": "2026-12-10T13:47:20.580377+09:00"
 }
