@@ -1,0 +1,57 @@
+{
+  "run": "initial_A_smolvla_t3_s18207_a5b3b8b1cf41",
+  "condition": "A",
+  "model": "smolvla",
+  "stage": 3,
+  "seed": 18207,
+  "prefix_sha256": "a12b671d5de2f2fea84a22b1cb19ef4ab17c856dff8e5ad2906b9bee885bb329",
+  "result_sha256": "7271952da37256491df7f3355fac4f210ab863b9e95f5e2ae559d317c0280854",
+  "spawn_sha256": "5878f446f0b5d4c62405feadcedc024022efd7235ddf3b6a92c5373c08e89157",
+  "sim_s": 60.0,
+  "inference_total_s": 172.05948934599655,
+  "inference_p95_s": 0.3177344367505611,
+  "official_raw_points": 5.0,
+  "official_success": false,
+  "first_in_reach_s": null,
+  "any_wrist_blue_boundaries": 301,
+  "video_boundaries": 301,
+  "attached_grippers": 2,
+  "simultaneous_hold": {
+    "first_s": 0.0,
+    "longest_s": 44.1
+  },
+  "simultaneous_lift": {
+    "first_s": 0.4,
+    "longest_s": 13.4
+  },
+  "wrists_ever_simultaneously": 0,
+  "wrists_at_end": 0,
+  "upper_arm_coverage_end": {
+    "left": false,
+    "right": false
+  },
+  "scope": "development",
+  "visual_review": null,
+  "media": {
+    "run": "initial_A_smolvla_t3_s18207_a5b3b8b1cf41",
+    "condition": "A",
+    "model": "smolvla",
+    "seed": 18207,
+    "task": 3,
+    "source_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+    "prefix_sha256": "a12b671d5de2f2fea84a22b1cb19ef4ab17c856dff8e5ad2906b9bee885bb329",
+    "simulated_seconds_shown": [
+      0,
+      60.0
+    ],
+    "stage_budget_sim_s": 60,
+    "playback_speed": 1,
+    "source_frame_hz": 5,
+    "source_frame_count": 301,
+    "ordered_source_frame_digests_sha256": "1375f11137ebcdde94f69ead2eda52b2ab8000b81b6b471e001bd7796f8f08e4",
+    "video_sha256": "3492788ccb68b672d58df6e267b789a4b61b0dacbab0cda983f36d182f9f5c22",
+    "poster_sha256": "e4dc46ec6495c76c75fd741b299634f3c82c8b40fe99943cd4ed200dd7367953",
+    "note": "Recorded public views; capture interval describes footage, not achievement of the task.",
+    "attachment": "https://github.com/user-attachments/assets/56bdbf9e-8087-4efa-b502-8ad3bedc3be1"
+  }
+}

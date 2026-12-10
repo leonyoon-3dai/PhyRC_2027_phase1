@@ -26,6 +26,7 @@
 |---|---|---:|---:|---:|---:|---|
 | 개발 | 1 · 42 | 미도달 | 0/2 | 0.00초 | 0/50 | 부분 달성 |
 | 개발 | 2 · 18207 | 0.00초 | 1/2 | 0.00초 | 5/50 | 부분 달성 |
+| 개발 | 3 · 18207 | 미도달 | 2/2 | 44.10초 | 5/50 | 판독 대기 |
 
 **과제 1 · 시드 42 · 개발**
 
@@ -42,6 +43,12 @@ https://github.com/user-attachments/assets/8750db38-8e9a-4d26-984d-3741527b6b54
 손목 영상 301시점 중 301시점에서 파란색 후보를 검출했다. [마지막 장면](media/completed/initial_A_smolvla_t2_s18207_fe3e679bf672.jpg) · [물리 측정·영상 해시](media/completed/initial_A_smolvla_t2_s18207_fe3e679bf672.json)
 
 독립 판독 **부분 달성** (5초, 10초, 15초, 60초). R1 손목 화면에서 5초에 집게가 파란 천의 가장자리를 잡고, 10초에 천을 탁자에서 들어 올린 뒤 60초에도 붙들고 있다. 15초 전체 화면에서는 천이 착석자 왼쪽에 매달려 있다. R0 손목 화면에서는 5초와 10초에 천이 집게 왼쪽에 있고 집게 끝과 떨어져 있다. 60초에도 R0 집게는 비어 있어, 유지된 파지는 R1 한쪽에서만 확인된다.
+
+**과제 3 · 시드 18207 · 개발**
+
+https://github.com/user-attachments/assets/56bdbf9e-8087-4efa-b502-8ad3bedc3be1
+
+손목 영상 301시점 중 301시점에서 파란색 후보를 검출했다. [마지막 장면](media/completed/initial_A_smolvla_t3_s18207_a5b3b8b1cf41.jpg) · [물리 측정·영상 해시](media/completed/initial_A_smolvla_t3_s18207_a5b3b8b1cf41.json)
 
 ### GPT-6.2 Astra Ultra
 
