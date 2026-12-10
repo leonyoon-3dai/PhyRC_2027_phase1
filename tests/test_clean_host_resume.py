@@ -50,3 +50,37 @@ def test_migration_requeues_only_unfinished_trials_and_training(tmp_path):
     assert (root / "B-pi05/metrics.json").exists()
     clean_host.reconcile(tmp_path, dest)
     assert (dest / "phyrc-initial/actor/A-heldout-t1/dev-t2-18207.json").exists()
+
+
+def test_turn_fixture_schedule_is_restored_once_only_for_an_unfinished_registration(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+
+    root = tmp_path / "phyrc-initial"
+    turn = root / "formal-fixtures/t5-80131-from-verified-t3"
+    monkeypatch.setattr(clean_host, "ROOT", root)
+    table = ["42 * * * * keep-existing-job"]
+
+    def fake_run(argv, **kwargs):
+        if argv == ["crontab", "-l"]:
+            return CompletedProcess(argv, 0, "\n".join(table) + "\n", "")
+        if argv == ["crontab", "-"]:
+            table[:] = kwargs["input"].splitlines()
+        return CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(clean_host.subprocess, "run", fake_run)
+    clean_host.install_schedules()
+    assert not any("phyrc-80131-t5-registered" in line for line in table)
+    store(turn / "job.json", {})
+    clean_host.install_schedules()
+    assert not any("phyrc-80131-t5-registered" in line for line in table)
+    (turn / "job.py").write_text("pass")
+    clean_host.install_schedules()
+    clean_host.install_schedules()
+    line, = [line for line in table if "phyrc-80131-t5-registered" in line]
+    assert line.startswith(f"*/2 * * * * test -f {turn}/terminal.json || ")
+    assert f"{turn}/job.py worker" in line
+    table.remove(line)
+    store(turn / "terminal.json", {"phase": "verified"})
+    clean_host.install_schedules()
+    assert not any("phyrc-80131-t5-registered" in line for line in table)
+    assert "42 * * * * keep-existing-job" in table

@@ -470,6 +470,15 @@ def install_schedules():
         f"{deadline.minute} {deadline.hour} {deadline.day} 12 * {check}",
         f"*/10 * {deadline.day},{retry_end.day} 12 * {check}",
     ]
+    # Older snapshots predate the bounded 80131 turn continuation. Only re-arm
+    # a registered, unfinished job; its own lock also covers manual starts.
+    turn = ROOT / "formal-fixtures/t5-80131-from-verified-t3"
+    if (turn / "job.json").is_file() and (turn / "job.py").is_file() and not (turn / "terminal.json").exists():
+        command = shlex.join([str(REPO / ".venv/bin/python"), "-u", str(turn / "job.py"), "worker"])
+        lines.append(
+            f"*/2 * * * * test -f {shlex.quote(str(turn / 'terminal.json'))} || "
+            f"{command} >> {shlex.quote(str(turn / 'worker.log'))} 2>&1 # phyrc-80131-t5-registered"
+        )
     missing = [line for line in lines if line not in existing]
     if missing:
         subprocess.run(
