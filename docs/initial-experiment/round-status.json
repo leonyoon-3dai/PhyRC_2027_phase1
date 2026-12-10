@@ -30,6 +30,13 @@
       "3/92821"
     ],
     "unavailable_after_physical_attempts": {
+      "5/80131": {
+        "physical_attempts": 1,
+        "receipt_sha256": "89b65bb5e9a9de29be326154aa005d2ca8b18292dbc9fca4d0c209ce92ca8dc4",
+        "evidence_sha256": [
+          "60b42a8cba752795865b200d9fd82d21c8a370cf4fbed8e9c25d0c9df6e077db"
+        ]
+      },
       "5/92821": {
         "physical_attempts": 1,
         "receipt_sha256": "66af095edaece97f23503df70e6d7f823b6c109f0b04ddddff6bde276c2ecc1f",
@@ -60,21 +67,21 @@
           "smolvla/3/80131",
           "smolvla/3/92821"
         ],
-        "fixture": [
+        "fixture_unavailable": [
           "astra/5/80131",
+          "astra/5/92821",
+          "pi05/5/80131",
+          "pi05/5/92821",
+          "smolvla/5/80131",
+          "smolvla/5/92821"
+        ],
+        "fixture": [
           "astra/6/80131",
           "astra/6/92821",
-          "pi05/5/80131",
           "pi05/6/80131",
           "pi05/6/92821",
-          "smolvla/5/80131",
           "smolvla/6/80131",
           "smolvla/6/92821"
-        ],
-        "fixture_unavailable": [
-          "astra/5/92821",
-          "pi05/5/92821",
-          "smolvla/5/92821"
         ]
       },
       "B": {
@@ -85,7 +92,6 @@
           "astra/2/92821",
           "astra/3/80131",
           "astra/3/92821",
-          "astra/5/80131",
           "astra/6/80131",
           "astra/6/92821",
           "pi05/1/80131",
@@ -94,7 +100,6 @@
           "pi05/2/92821",
           "pi05/3/80131",
           "pi05/3/92821",
-          "pi05/5/80131",
           "pi05/6/80131",
           "pi05/6/92821",
           "smolvla/1/80131",
@@ -103,13 +108,15 @@
           "smolvla/2/92821",
           "smolvla/3/80131",
           "smolvla/3/92821",
-          "smolvla/5/80131",
           "smolvla/6/80131",
           "smolvla/6/92821"
         ],
         "fixture_unavailable": [
+          "astra/5/80131",
           "astra/5/92821",
+          "pi05/5/80131",
           "pi05/5/92821",
+          "smolvla/5/80131",
           "smolvla/5/92821"
         ]
       }
@@ -117,5 +124,5 @@
     "matched_target_met": false
   },
   "closed_kst_days": {},
-  "last_change_kst": "2026-12-10T15:06:41.847140+09:00"
+  "last_change_kst": "2026-12-10T15:21:02.083368+09:00"
 }
