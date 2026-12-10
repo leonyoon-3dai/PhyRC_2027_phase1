@@ -8,15 +8,27 @@
 
 | 구분 | 인계 시점 | 다음 클린 서버 |
 | --- | --- | --- |
+| A 데이터 | 기존 시연 10개의 학습 전이 6,658개, 별도 검증 전이 2,000개. 선별 목록과 변환한 HDF5 보존 | `cache-A/manifest.json`과 캐시를 복원해 같은 분할 사용. [데이터 구성](training.ko.md) |
 | A 학습 | π0.5·SmolVLA 완료. 검증 오차로 선택한 9,600·1,600번째 가중치 보존 | 두 평가용 ZIP을 복원해 재사용 |
 | 개발 평가 | Astra·SmolVLA의 접근(T1), 양쪽 파지(T2), 뒤집기(T3) 각 1회. 총 **6/9** | π0.5 T1(시드 42) → T2·T3(시드 18207) |
 | 정식 A | **0/30**. T1·T2·T3은 두 보류 시드의 시작 자세가 검증돼 **18건** 실행 가능 | Astra 대기열은 T1 시드 80131, 92821 순서로 시작. VLA는 개발 평가 후 진행 |
 | 손목·팔꿈치 착의 | 손목 착의(T5) 직전 자세는 두 시드 모두 한쪽 지지를 얻었으나 V넥 하향 1초 유지에 실패. T5·T6의 **12건** 대기 | 개발 시드에서 뒤집기 준비 동작을 개선하고 고정 보류 시드에서 독립 검증. T6은 두 손목이 소매에 들어간 상태에서 시작 |
 | 증강 B | 생성·재학습 대기, 정식 **0/30** | A 정식 평가와 독립 판독 완료 → 개발 실패 분석 → 훈련 전용 교정 시연 수집·검수 → B 재학습·같은 30건 평가 |
 
-최종 두 T3는 같은 시작 자세와 시드 18207에서 각각 60초를 완주했고 공식 점수는 모두 5/50이었다. Astra는 한 집게로 옷을 돌렸지만 목선이 접혀 V넥 방향을 판독할 수 없었다. SmolVLA는 마지막에도 두 집게가 옷을 잡고 있어 한쪽 파지·뒤집기 기준에서 실패했다. [Astra 영상](https://github.com/user-attachments/assets/943dc763-f449-4240-b619-a6c3366f9865) · [SmolVLA 영상](https://github.com/user-attachments/assets/56bdbf9e-8087-4efa-b502-8ad3bedc3be1) · [물리 측정과 독립 판독](README.md)
+최종 두 T3는 같은 시작 자세와 시드 18207에서 각각 60초를 완주했고 공식 점수는 모두 5/50이었다. Astra는 한 집게로 옷을 돌렸지만 목선이 접혀 V넥 방향을 판독할 수 없었다. SmolVLA는 마지막에도 두 집게가 옷을 잡고 있어 한쪽 파지·뒤집기 기준에서 실패했다. 실험 페이지에서 개발 영상 6개를 바로 재생할 수 있다. 각 플레이어가 내려주는 MP4의 SHA-256을 원본과 대조했다. [조작 영상·물리 측정·독립 판독](README.md#새-실험-결과)
 
 기존 호스트의 실험 예약은 해제했다. 서버 반납은 사용자 리뷰 뒤 직접 진행하며, 새 호스트에서 복구 자료를 확인한 뒤 `clean_host launch`를 실행해야 실험이 시작된다. [정식 A/B 원장](round-status.json)
+
+| 고정 복원 지점 | 값 |
+| --- | --- |
+| 스냅샷 | [20261210-A-dev-T3-handoff · 비공개 매니페스트](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/2108f91f24125861514c438a8991436c801d6773/continuity/v1/snapshots/20261210-A-dev-T3-handoff.json) |
+| 원격 리비전 | `2108f91f24125861514c438a8991436c801d6773` |
+| 매니페스트 SHA-256 | `d3fcde7818ab74418aa058904269e933fd1e7122c5dc919d483282f6ccabd176` |
+| 크기 | 48,635,152,304바이트(48.64 GB). 보관 파일 147개에 평가·운영 원장을 담은 아카이브가 포함된다. |
+
+다음 클린 서버에서 에이전트에게 전달할 문장
+
+> 이 저장소의 12월 10일 T3 인계 스냅샷을 고정 리비전으로 복원하고, 개발 평가 6/9와 정식 A·B 각 0/30을 확인한 뒤 L40 한 장에서 남은 A 실험을 재개해 주세요. A 완료·실패 분석 후에 B 증강으로 넘어갑니다.
 
 ### 이전 복원 점검
 
@@ -38,7 +50,7 @@
 .venv/bin/python -m participant.initial_experiment.continuity_snapshot verify
 ```
 
-같은 날 검증된 백업이 여럿이면 원하는 시점의 `--snapshot ID --revision SHA`를 지정한다. 시작 시각 이후 완료된 작업까지 가져가려면 마지막 백업을 한 번 더 실행한다. 한국시간 12월 16일까지 매시 21분에 백업한다. 5분마다 모델 완료 표시도 확인해, 새 정책 ZIP이 확정되면 다음 정시 백업 전에 추가 스냅샷을 만든다. 최신 원격본은 저장과 검증을 끝낸 시점을 기준으로 확인한다. 서버를 반납하는 기준은 지정한 스냅샷의 **원격 무결성 검증 완료**다. [백업 타이머](../../participant/initial_experiment/backup_timer.sh) · [스냅샷·검증 코드](../../participant/initial_experiment/continuity_snapshot.py)
+같은 날 검증된 백업이 여럿이면 원하는 시점의 `--snapshot ID --revision SHA`를 지정한다. 시작 시각 이후 완료된 작업까지 가져가려면 마지막 백업을 한 번 더 실행한다. 다음 서버에서 대기열을 재개하면 한국시간 12월 16일까지 매시 21분 백업과 5분 간격의 새 정책 ZIP 점검이 다시 예약된다. 서버 반납 전에는 지정한 스냅샷의 **원격 무결성 검증 완료**를 확인한다. [백업 타이머](../../participant/initial_experiment/backup_timer.sh) · [스냅샷·검증 코드](../../participant/initial_experiment/continuity_snapshot.py)
 
 | 상태 | 새 서버에서 이어지는 지점 |
 | --- | --- |
@@ -59,6 +71,7 @@ uv venv --python 3.12.16 .venv
 uv pip install --python .venv/bin/python 'huggingface-hub==2.5.0'
 .venv/bin/hf auth login
 .venv/bin/python -m participant.initial_experiment.continuity_snapshot restore \
+  --snapshot 20261210-A-dev-T3-handoff --revision 2108f91f24125861514c438a8991436c801d6773 \
   --dest /var/tmp/phyrc-rehearsal --work /var/tmp/phyrc-restore-work
 .venv/bin/python -m participant.initial_experiment.clean_host status --data-root /var/tmp/phyrc-rehearsal
 ```
@@ -69,14 +82,16 @@ uv pip install --python .venv/bin/python 'huggingface-hub==2.5.0'
 
 이전 서버를 정리하거나 작업을 중지해 **한 서버가 실험을 수행하도록** 한다. 기존 검증 영수증에는 절대 경로가 기록되어 있어 사용자 작업 트리는 `/home/shadeform/PhyRC_2027_phase1`, 실험 데이터는 `/data`에 둔다. 일정은 한국시간 기준이며 예약 시각은 새 호스트의 시간대로 변환한다. 공개 자료 갱신과 조작 에이전트를 사용하려면 새 호스트에서 기존에 허용된 GitHub 계정과 Codex 계정으로 로그인한다. 자격 증명은 호스트에서 준비한다.
 
-1. **고정 시점 다운로드.** 새 서버의 비어 있는 `/data`에 스냅샷을 복원한다. 임시 작업 경로와 충분한 디스크 공간을 확보한다. Docker 이미지 압축 파일, 압축 해제 후 레이어, 체크포인트·기본 가중치와 Python 환경이 함께 놓인다.
+1. **고정 시점 다운로드.** 위 예제의 저장소 복제·Python 환경 생성·Hugging Face 로그인까지 준비한 뒤 아래 블록을 실행한다. 새 서버의 비어 있는 `/data`에 복원하며, 파일 확인만 하는 모의 복원은 생략할 수 있다. 임시 작업 경로와 충분한 디스크 공간을 확보한다. Docker 이미지 압축 파일, 압축 해제 후 레이어, 체크포인트·기본 가중치와 Python 환경이 함께 놓인다.
 2. **실행 환경 준비.** 프로젝트 소스는 스냅샷에 기록된 커밋과 당시의 실행기 세 파일을 사용한다. 준비 스크립트는 해당 Git 커밋에서 정책·채점·시뮬레이션 코드의 차이만 읽어 적용하고, 허용된 세 실행 파일에는 비공개 스냅샷의 내용을 입힌다. 새 서버의 main과 복구 도구를 유지하며, 연구 소스·복구 도구 각각의 커밋과 적용한 파일의 SHA-256을 `phyrc-initial/continuity-runtime/project-source.json`에 남긴다.
 3. **검증과 시작.** 환경 준비 스크립트가 공식 CP3 세 checkout, Docker 이미지, Python 런타임 및 조작 모델 CLI를 준비한다. `preflight`는 이미지 ID·CUDA 장치·공식 커밋·출발 자세 영수증을 확인한다. `launch`가 이전 서버의 미완료 기록을 보존하고 독립 tmux 대기열을 시작한다.
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
 .venv/bin/python -m participant.initial_experiment.continuity_snapshot restore \
+  --snapshot 20261210-A-dev-T3-handoff --revision 2108f91f24125861514c438a8991436c801d6773 \
   --dest /data --work /var/tmp/phyrc-restore-work
+.venv/bin/python -m participant.initial_experiment.clean_host status --data-root /data
 bash participant/initial_experiment/restore_runtime.sh
 /data/phyrc-initial/actor/node_modules/.bin/codex login
 gh auth login
