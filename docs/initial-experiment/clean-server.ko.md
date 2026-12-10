@@ -6,6 +6,13 @@
 
 [비공개 백업 최신 포인터](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/main/continuity/v1/latest.json)
 
+| 12월 10일 복구 점검 (KST) | 실제 확인한 내용 |
+| --- | --- |
+| 14:31 스냅샷 · 전체 복원 | 14:55 현재 서버의 빈 경로에 원격 객체 84개(42.99 GB)를 모두 내려받아 파일 142개의 SHA-256을 확인했다. [고정 스냅샷](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/849a2432ca50aa847671ec441ea5b3c62ee04711/continuity/v1/snapshots/20261210T0531Z.json) |
+| 14:50 스냅샷 · A 학습 완료 | 최종 π0.5(5.45 GB)와 SmolVLA(1.20 GB) 평가용 번들을 포함한다. 14:55에 추가된 객체 15개(5.65 GB)를 원격에서 다시 읽어 해시를 검증했다. 이 시점부터 A 평가에 두 번들을 바로 쓸 수 있다. [고정 스냅샷](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/eb596b6341c49e38ee6db5fc236ea03ddf16343b/continuity/v1/snapshots/20261210T055045Z.json) |
+
+14:31 복원본에서 Docker 이미지 ID 3개와 이미지 구성 파일·레이어 68개의 해시를 대조했다. 공식 CP3 커밋의 코드를 사용해 개발 T1 기록을 다시 읽었을 때 Astra와 SmolVLA 모두 60초·카메라 시점 301개였고, 기록된 공식 점수는 각각 5점·0점이었다. 이 점검은 같은 서버의 CPU에서 진행했다. 새 GPU 호스트의 시뮬레이션 완주는 서버를 이전할 때 확인한다.
+
 ## 서버를 반납하기 전
 
 저장소 루트에서 실행한다. 백업하는 동안에도 학습과 시뮬레이션은 계속 진행할 수 있다. 다음 서버에는 최신 백업의 **스냅샷 ID와 검증된 원격 리비전**을 함께 전달한다.
