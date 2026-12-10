@@ -26,17 +26,10 @@
       "1/92821",
       "2/80131",
       "2/92821",
+      "3/80131",
       "3/92821"
     ],
-    "unavailable_after_physical_attempts": {
-      "3/80131": {
-        "physical_attempts": 1,
-        "receipt_sha256": "3616cddd4b650980847350704d88c2b6ee096f2524fe4f23fa0cd1d2e928db0e",
-        "evidence_sha256": [
-          "c94ae784da0ababf5525ac708284eddd33746b21c41b26fb7ca31f46fb5e8387"
-        ]
-      }
-    },
+    "unavailable_after_physical_attempts": {},
     "missing_groups": {
       "A": {
         "run_or_review": [
@@ -44,22 +37,20 @@
           "astra/1/92821",
           "astra/2/80131",
           "astra/2/92821",
+          "astra/3/80131",
           "astra/3/92821",
           "pi05/1/80131",
           "pi05/1/92821",
           "pi05/2/80131",
           "pi05/2/92821",
+          "pi05/3/80131",
           "pi05/3/92821",
           "smolvla/1/80131",
           "smolvla/1/92821",
           "smolvla/2/80131",
           "smolvla/2/92821",
+          "smolvla/3/80131",
           "smolvla/3/92821"
-        ],
-        "fixture_unavailable": [
-          "astra/3/80131",
-          "pi05/3/80131",
-          "smolvla/3/80131"
         ],
         "fixture": [
           "astra/5/80131",
@@ -82,6 +73,7 @@
           "astra/1/92821",
           "astra/2/80131",
           "astra/2/92821",
+          "astra/3/80131",
           "astra/3/92821",
           "astra/5/80131",
           "astra/5/92821",
@@ -91,6 +83,7 @@
           "pi05/1/92821",
           "pi05/2/80131",
           "pi05/2/92821",
+          "pi05/3/80131",
           "pi05/3/92821",
           "pi05/5/80131",
           "pi05/5/92821",
@@ -100,21 +93,17 @@
           "smolvla/1/92821",
           "smolvla/2/80131",
           "smolvla/2/92821",
+          "smolvla/3/80131",
           "smolvla/3/92821",
           "smolvla/5/80131",
           "smolvla/5/92821",
           "smolvla/6/80131",
           "smolvla/6/92821"
-        ],
-        "fixture_unavailable": [
-          "astra/3/80131",
-          "pi05/3/80131",
-          "smolvla/3/80131"
         ]
       }
     },
     "matched_target_met": false
   },
   "closed_kst_days": {},
-  "last_change_kst": "2026-12-10T13:47:20.580377+09:00"
+  "last_change_kst": "2026-12-10T14:16:00.975498+09:00"
 }
