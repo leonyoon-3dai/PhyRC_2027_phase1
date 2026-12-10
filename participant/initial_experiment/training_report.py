@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from participant.initial_experiment.training_plan import BLOCK_ROWS, BLOCKS, PROMPT
+from participant.initial_experiment.training_plan import BLOCK_ROWS, BLOCKS, PROMPT, initial_schedule
 
 
 def digest(path):
@@ -72,7 +72,20 @@ def export(run, cache, bundle, out, figure=None):
     best = min(validations[1:], key=lambda val: val["weighted_mse"])
     if best["step"] != metrics["best_step"]:
         raise ValueError("Selected checkpoint disagrees with validation records")
+    import numpy as np
+    train = [r for r in manifest["episodes"] if r["split"] == "train"]
+    order, _ = initial_schedule(manifest, metrics["train_rows"], metrics["batch_size"])
+    ends = np.cumsum([r["transitions"] for r in train])
+    indices = np.searchsorted(ends, order, side="right")
+    per_source = dict(zip([r["id"] for r in train], np.bincount(indices, minlength=len(train)).tolist()))
+    if "seen_rows_per_source" in metrics and metrics["seen_rows_per_source"] != per_source:
+        raise ValueError("Executed row exposure differs from the seeded schedule")
+    per_origin = {}
+    for r in train:
+        per_origin[r["origin"]] = per_origin.get(r["origin"], 0) + per_source[r["id"]]
     report = {
+        "start_exposures_by_origin": per_origin,
+        "start_exposures_by_clip_from_schedule": per_source,
         "round": manifest["round"],
         "model": "SmolVLA" if "base_safetensors_sha256" in metrics else "π0.5",
         "metric_scope": "Supervised predictions on held-out Studio actions. No new task rollout or official score.",

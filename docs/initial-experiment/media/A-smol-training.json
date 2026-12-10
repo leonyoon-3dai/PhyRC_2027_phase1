@@ -1,4 +1,19 @@
 {
+  "start_exposures_by_origin": {
+    "selected-existing": 25600
+  },
+  "start_exposures_by_clip_from_schedule": {
+    "studio-95a32864": 6760,
+    "studio-14494157": 6771,
+    "studio-ab07653b": 7399,
+    "atlas-demo0014-a01": 741,
+    "atlas-demo0026-a01": 739,
+    "pilot-02": 686,
+    "atlas-demo0007-a01": 397,
+    "atlas-demo0011-a01": 411,
+    "atlas-demo0015-a01": 680,
+    "atlas-demo0018-a01": 1016
+  },
   "round": "A",
   "model": "SmolVLA",
   "metric_scope": "Supervised predictions on held-out Studio actions. No new task rollout or official score.",

@@ -10,6 +10,75 @@ import sys
 CP3 = "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb"
 
 
+
+def pose_metrics(obs, spawn):
+    import numpy as np
+    from Policy.state import rotation
+
+    center = np.asarray(spawn["table_center_world_m"])
+    size = np.asarray(spawn["table_size_m"])
+    jaws = np.asarray([b[:3] + rotation(b[3:]) @ g[:3] for b, g in
+                       zip(obs["base_pose_world"], obs["grasp_pose_base"])])
+    xy = np.linalg.norm(np.maximum(np.abs(jaws[:, :2] - center[:2]) - size[:2] / 2, 0), axis=1)
+    dz = jaws[:, 2] - center[2] - size[2] / 2
+    return {"jaw_xy_distance_m": xy.tolist(), "jaw_dz_m": dz.tolist()}
+
+
+def grasp_metrics(env):
+    from Policy.state import array
+    from Policy.evaluation_live import grasp_health
+
+    health = grasp_health(env.cloths, env.rigs, env.stage)
+    anchors = []
+    for rig, state in zip(env.rigs, health):
+        if state["attached"]:
+            held = rig["state"]
+            mask = array(held["_grab_anchor_mask"]).astype(bool)
+            anchors.append(set(array(held["grabbed"][1]).astype(int)[mask].tolist()))
+        else:
+            anchors.append(set())
+    distinct = bool(anchors[0] and anchors[1] and anchors[0].isdisjoint(anchors[1]))
+    return {"attachment": health, "disjoint_anchor_sets": distinct}
+
+
+def entry_check(stage, seed, prefix_sha256, observed, obs, spawn):
+    import numpy as np
+    from eval_visibility import blue_patch, CAMS
+
+    terminal = observed[-1]
+    result = {"stage": stage, "seed": seed, "prefix_sha256": prefix_sha256, "boundary": terminal["step"],
+              "control_hz": 20, "checked_before_first_policy_action": True,
+              "first_checked_boundary": observed[0]["step"], "at_boundary": terminal}
+    if stage == 2:
+        terminal.update(pose_metrics(obs, spawn))
+        rgb = np.asarray(obs["rgb"])
+        if rgb.shape != (5, 256, 256, 3) or rgb.dtype != np.uint8:
+            raise ValueError("Invalid CP3 camera observations for start check")
+        pixels = {cam: blue_patch(view)[0] for cam, view in zip(CAMS, rgb)}
+        reachable = [xy <= .2 and abs(dz) <= .2 for xy, dz in
+                     zip(terminal["jaw_xy_distance_m"], terminal["jaw_dz_m"])]
+        checks = {"target_blue_patch_visible": any(pixels.values()), "jaw_near_table": any(reachable),
+                  "both_jaws_unattached": not any(x["attached"] for x in terminal["attachment"])}
+        result.update(blue_patch_pixels=pixels, near_table_by_jaw=reachable)
+    elif stage == 3:
+        consecutive = 0
+        next_boundary = terminal["step"]
+        for row in reversed(observed):
+            if row["step"] != next_boundary or not row["disjoint_anchor_sets"] or not all(
+                x["attached"] and x["anchor_count"] > 0 and x["anchor_p95_error_m"] <= .035
+                for x in row["attachment"]
+            ):
+                break
+            consecutive += 1
+            next_boundary -= 1
+        retained_s = max(0, consecutive - 1) / 20
+        result.update(continuous_bilateral_hold_at_least_s=retained_s)
+        checks = {"distinct_healthy_bilateral_hold_for_one_second": retained_s >= 1}
+    else:
+        raise ValueError("Unexpected stage for this start check")
+    return {**result, "checks": checks, "eligible": all(checks.values())}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidates", required=True, type=Path)
@@ -23,8 +92,6 @@ def main():
     from policy_cli import install_failure_handler
     install_failure_handler()
     from Policy.environment import DressingEnv
-    from Policy.state import array, rotation
-    from Policy.evaluation_live import grasp_health
     from Env_Config.Randomization import spawn_randomization_enabled
 
     if not spawn_randomization_enabled():
@@ -51,8 +118,6 @@ def main():
                 raise ValueError("Stage prefixes at the same seed must share the same commands")
             obs, info = env.reset(seed=seed)
             table = info["garment_spawn"]
-            center = np.asarray(table["table_center_world_m"])
-            size = np.asarray(table["table_size_m"])
             metrics = []
 
             boundaries = {row["stop"] for row, _ in rows}
@@ -60,22 +125,7 @@ def main():
             for step in range(len(actions) + 1):
                 # These measurements are computed by the supervisor during replay only.
                 # The controller receives the recorded public action sequence.
-                jaws = np.asarray([b[:3] + rotation(b[3:]) @ g[:3] for b, g in
-                                   zip(obs["base_pose_world"], obs["grasp_pose_base"])])
-                xy = np.linalg.norm(np.maximum(np.abs(jaws[:, :2]-center[:2])-size[:2]/2, 0), axis=1)
-                dz = jaws[:, 2] - center[2] - size[2]/2
-                health = grasp_health(env.cloths, env.rigs, env.stage)
-                anchors = []
-                for rig, state in zip(env.rigs, health):
-                    if state["attached"]:
-                        held = rig["state"]
-                        mask = array(held["_grab_anchor_mask"]).astype(bool)
-                        anchors.append(set(array(held["grabbed"][1]).astype(int)[mask].tolist()))
-                    else:
-                        anchors.append(set())
-                distinct = bool(anchors[0] and anchors[1] and anchors[0].isdisjoint(anchors[1]))
-                metrics.append({"step": step, "jaw_xy_distance_m": xy.tolist(), "jaw_dz_m": dz.tolist(),
-                                "attachment": health, "disjoint_anchor_sets": distinct})
+                metrics.append({"step": step, **pose_metrics(obs, table), **grasp_metrics(env)})
                 if step in inspection:
                     rgb = np.asarray(obs["rgb"])
                     if rgb.shape != (5, 256, 256, 3) or rgb.dtype != np.uint8:

@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--prefix", type=Path, help="Research stages only: replay held-out public actions before scoring")
+    parser.add_argument("--stage", type=int, choices=[1, 2, 3, 5, 6], help="Verified stage of the local comparison")
     parser.add_argument("--instruction", help="Shared stage instruction for a local research trial")
     parser.add_argument("--training-origin", type=Path, help="Private Astra training-origin metadata; enables DatasetWriter")
     args = parser.parse_args()
@@ -34,6 +35,8 @@ def main():
                    or origin.get("model_id") != "gpt-6.2-astra" or origin.get("root_seed") != args.seed
                    or args.output.parent.parent.name != "initial-collection"):
         parser.error("Training capture requires its separate collection lane and matching Astra provenance")
+    if args.stage in (2, 3) and not args.prefix:
+        parser.error("the stage start check requires a replayable prefix")
     if args.instruction:
         os.environ["PHYRC_STAGE_INSTRUCTION"] = args.instruction
     if not 1 <= args.steps <= 18000 or args.seed < 0:
@@ -73,10 +76,25 @@ def main():
     )
     load_time = perf_counter() - load_started
     obs, info = env.reset(seed=args.seed)
-    for action in prefix:
-        obs, _, done, truncated, _ = env.step(action)
-        if done or truncated:
-            raise RuntimeError("Precondition replay failed before the stage")
+    check_entry = args.stage in (2, 3)
+    if check_entry:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from probe_starts import entry_check, grasp_metrics
+        first_checked = len(prefix) if args.stage == 2 else max(0, len(prefix) - 20)
+        observed = []
+    for boundary in range(len(prefix) + 1):
+        if check_entry and boundary >= first_checked:
+            observed.append({"step": boundary, **grasp_metrics(env)})
+        if boundary < len(prefix):
+            obs, _, done, truncated, _ = env.step(prefix[boundary])
+            if done or truncated:
+                raise RuntimeError("Precondition replay failed before the stage")
+    if check_entry:
+        report = entry_check(args.stage, args.seed, sha256(args.prefix), observed, obs, info["garment_spawn"])
+        (args.output / "start-check.json").write_text(json.dumps(report, allow_nan=False, indent=2) + "\n")
+        if not report["eligible"]:
+            env.close()
+            raise RuntimeError(f"Stage {args.stage} failed its start check; see start-check.json")
     if hasattr(agent, "reset"):
         agent.reset()
     meta = dict(

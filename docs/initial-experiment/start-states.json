@@ -273,15 +273,253 @@
       "distinct_anchor_sets": false,
       "continuous_bilateral_hold_s_at_boundary": 0.0,
       "eligible_development_start": false
+    },
+    {
+      "task": 3,
+      "source": "atlas-demo0020-a01",
+      "seed": 18207,
+      "source_split": "held out from A data and A model selection; development only",
+      "source_revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "source_raw_hash": "46c19cbfc3aef730e797e1115afb53c8b17fe7f5a6298023e41fe0e1e32d83df",
+      "prefix_file": "atlas-demo0020-a01-t3-b155.npy",
+      "prefix_sha256": "a12b671d5de2f2fea84a22b1cb19ef4ab17c856dff8e5ad2906b9bee885bb329",
+      "interval": [
+        0,
+        155
+      ],
+      "source_friction": 0.35,
+      "replay_friction": 0.5,
+      "cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+      "metric_log_sha256": "eecab902fd12bf2aa581ce3c68ac3076360242f9879c070a7e5765b3457182f8",
+      "native_rgb_boundary_sha256": "93493ff097d3cca495c170a427e35ff52a67bb36a370edbdd7f7da996efc0f8c",
+      "jaw_xy_gap_m": [
+        0.22827213285980774,
+        0.21542414133515653
+      ],
+      "jaw_z_relative_to_tabletop_m": [
+        0.4412496612032372,
+        0.4501799411928557
+      ],
+      "healthy_attachments_R0_R1": [
+        true,
+        true
+      ],
+      "distinct_anchor_sets": true,
+      "anchor_count": [
+        48,
+        48
+      ],
+      "p95_anchor_error_m": [
+        0.0003473422143449089,
+        2.0745370550929827e-05
+      ],
+      "continuous_bilateral_hold_s_at_boundary": 1.3,
+      "eligible_development_start": true
     }
   ],
   "atlas_judgment_notes": "CP3 GPU replay, one fresh reset per seed, original public actions only. Supervisory physics measurements are never policy inputs. T2 requires a visible shirt and at least one jaw horizontally within 0.20 m and vertically within ±0.20 m of the table, before grasp. T3 requires two healthy attachments on disjoint cloth vertices held together at least 1 s at the boundary. A one-run feasibility check does not establish cross-reset determinism. Recheck the prerequisites after every reset before scoring a controller.",
   "eligible_development_starts_by_task": {
     "2": 2,
-    "3": 0,
+    "3": 1,
     "5": 0,
     "6": 0
   },
   "eligible_starts_by_task_definition": "Unseen confirmatory starts. Historical development setups are reported separately.",
-  "atlas_comparison_image": "media/atlas-replay-starts.jpg"
+  "atlas_comparison_image": "media/atlas-replay-starts.jpg",
+  "archived_scorer_audit": [
+    {
+      "source": "atlas-demo0014-a01",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0014-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0014-a01/evaluation/20261130T034313_774510Z_819ca7/samples.jsonl",
+      "raw_samples_sha256": "26cbb01d7b1c8e2c70141c08d64d9e6aae1fab5d312441e39b48dd9c114a2ede",
+      "selected_action_stop": 195,
+      "recorded_observations": 283,
+      "bilateral_pre_action_rows": 47,
+      "bilateral_ranges": [
+        [
+          148,
+          195
+        ]
+      ],
+      "held_R0_R1_at_boundary": [
+        true,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0026-a01",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0026-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0026-a01/evaluation/20261201T024831_087395Z_f08ae8/samples.jsonl",
+      "raw_samples_sha256": "ddf362c7144aa33e2884aa895d6a433571d93d6b4f9327dbeb9aeed072db5601",
+      "selected_action_stop": 190,
+      "recorded_observations": 279,
+      "bilateral_pre_action_rows": 35,
+      "bilateral_ranges": [
+        [
+          155,
+          190
+        ]
+      ],
+      "held_R0_R1_at_boundary": [
+        true,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "pilot-02",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-2027-phase1-private-backup",
+      "revision": "cf8513e35b58c5d3b88fbe8bcc5d7e6e70a88f23",
+      "archive": "sessions/20261123-dressing-series/20261123T032900Z-astra62-autonomous/20261123T032900Z-astra62-autonomous-final.tar.gz",
+      "member": "output/collections/20261123T032900Z-astra62-autonomous/evaluation/20261123T032935_944031Z_847d31/samples.jsonl",
+      "raw_samples_sha256": "407dc492b5b5df721e98252b173db6ad963576ee530da28f512596dcade963e2",
+      "selected_action_stop": 177,
+      "recorded_observations": 2196,
+      "bilateral_pre_action_rows": 0,
+      "bilateral_ranges": [],
+      "held_R0_R1_at_boundary": [
+        false,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0007-a01",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0007-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0007-a01/evaluation/20261130T021426_133317Z_7b71e7/samples.jsonl",
+      "raw_samples_sha256": "97c168b768318f0c9d14d809277827730000997801a53c00df14a82e109223f5",
+      "selected_action_stop": 105,
+      "recorded_observations": 141,
+      "bilateral_pre_action_rows": 0,
+      "bilateral_ranges": [],
+      "held_R0_R1_at_boundary": [
+        false,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0011-a01",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0011-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0011-a01/evaluation/20261130T034033_749706Z_4f3f9e/samples.jsonl",
+      "raw_samples_sha256": "a5c9c5d6a3ac4886ebb431170d6f03ed21d4f50bfcdc808f79bb2c18d1d5b233",
+      "selected_action_stop": 109,
+      "recorded_observations": 218,
+      "bilateral_pre_action_rows": 0,
+      "bilateral_ranges": [],
+      "held_R0_R1_at_boundary": [
+        false,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0015-a01",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0015-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0015-a01/evaluation/20261130T044653_119330Z_6f9b00/samples.jsonl",
+      "raw_samples_sha256": "31f57e36a3cd7cc71cbd37b0df52c927254eb3c2c5e946ebf4fe70ea9ce2d9eb",
+      "selected_action_stop": 177,
+      "recorded_observations": 246,
+      "bilateral_pre_action_rows": 61,
+      "bilateral_ranges": [
+        [
+          116,
+          177
+        ]
+      ],
+      "held_R0_R1_at_boundary": [
+        true,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0018-a01",
+      "heldout_development": false,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0018-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0018-a01/evaluation/20261130T043727_250330Z_f0259b/samples.jsonl",
+      "raw_samples_sha256": "5a76f3ca2d58ccb2561c2b1689623896b33b758b563586649519311acb5e3314",
+      "selected_action_stop": 265,
+      "recorded_observations": 321,
+      "bilateral_pre_action_rows": 98,
+      "bilateral_ranges": [
+        [
+          167,
+          265
+        ]
+      ],
+      "held_R0_R1_at_boundary": [
+        true,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0020-a01",
+      "heldout_development": true,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0020-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0020-a01/evaluation/20261130T052436_190465Z_591fdc/samples.jsonl",
+      "raw_samples_sha256": "32a2c9dea264b3cdfe8ee50651c35ed7a5fb71681b0467413e45a5b053eb9003",
+      "selected_action_stop": 155,
+      "recorded_observations": 226,
+      "bilateral_pre_action_rows": 25,
+      "bilateral_ranges": [
+        [
+          130,
+          155
+        ]
+      ],
+      "held_R0_R1_at_boundary": [
+        true,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    },
+    {
+      "source": "atlas-demo0024-a01",
+      "heldout_development": true,
+      "repo": "leonayoon/phyrc-dressing-atlas",
+      "revision": "d9264e8cc2f5890b8a9cd196eca303a4535a0b3d",
+      "archive": "runs/atlas-demo0024-a01/capture.tar.gz",
+      "member": "output/collections/atlas-demo0024-a01/evaluation/20261130T060429_111063Z_bd0e91/samples.jsonl",
+      "raw_samples_sha256": "f448682b9e9f742f5131b5eb3cd437eb2bfe47d5949454f230ba66d6305e176f",
+      "selected_action_stop": 200,
+      "recorded_observations": 278,
+      "bilateral_pre_action_rows": 28,
+      "bilateral_ranges": [
+        [
+          172,
+          200
+        ]
+      ],
+      "held_R0_R1_at_boundary": [
+        true,
+        true
+      ],
+      "both_wrist_in_sleeve_frames": 0
+    }
+  ],
+  "archived_scorer_note": "Among the frozen pre-action rows of the six Atlas training sources, 241 rows across four runs have both gripper_holding flags true in the original evaluator. The Atlas 7 and 11 visual landmark labels describe observed cloth support; their selected windows never have both physical attachment flags true. This extra audit preserves the original selection and training rows.",
+  "physical_start_image": "media/physical-grasp-starts.jpg"
 }

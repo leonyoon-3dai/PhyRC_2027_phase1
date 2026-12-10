@@ -56,12 +56,18 @@ def main():
     paths.chmod(0o770)
     runner = entry / "eval_isaac.py"
     shutil.copyfile(HERE.parent / "table_pickup_pilot/eval_isaac.py", runner)
+    gate_files = []
+    if args.stage in (2, 3):
+        for source in (HERE / "probe_starts.py", HERE.parent / "table_pickup_pilot/eval_visibility.py"):
+            destination = entry / source.name
+            shutil.copyfile(source, destination)
+            gate_files.append(destination)
     inside = Path("/project/participant") / run
     mount = Path("/output") / lane / run
     text = json.loads((HERE / "stage_instructions.json").read_bytes())[str(args.stage)]
     cmd = ["./run.sh", "python", str(inside / runner.name), "--bundle", str(inside / "bundle"),
            "--output", str(mount / "result"), "--steps", "1200", "--seed", str(args.seed),
-           "--instruction", text]
+           "--instruction", text, "--stage", str(args.stage)]
     if args.prefix:
         shutil.copyfile(args.prefix, entry / "prefix.npy")
         cmd.extend(["--prefix", str(inside / "prefix.npy")])
@@ -95,7 +101,7 @@ def main():
         purpose="training_collection" if collection else "evaluation",
         condition=args.condition, model=args.model, instruction=text, steps=1200, cp3=CP3, command=cmd,
         image_id=subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", args.image], text=True).strip(),
-        runner_sha256=digest(runner), bundle_files=manifest, prefix_sha256=digest(args.prefix) if args.prefix else None,
+        runner_sha256=digest(runner), start_gate_sha256={p.name: digest(p) for p in gate_files}, bundle_files=manifest, prefix_sha256=digest(args.prefix) if args.prefix else None,
         examples_sha256=digest(args.examples) if args.examples else None), indent=2))
     print(paths, flush=True)
     try:
