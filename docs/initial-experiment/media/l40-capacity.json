@@ -1,0 +1,84 @@
+{
+  "as_of_kst": "2026-12-10T12:54:35+09:00",
+  "day_target_kst": "2026-12-11T00:00:00+09:00",
+  "formal_matrix": {
+    "conditions": [
+      "A",
+      "B"
+    ],
+    "models": [
+      "pi05",
+      "smolvla",
+      "astra"
+    ],
+    "stages": [
+      1,
+      2,
+      3,
+      5,
+      6
+    ],
+    "seeds": [
+      80131,
+      92821
+    ],
+    "planned_runs": 60,
+    "completed_at_measurement": 0
+  },
+  "available_physical_L40": 1,
+  "training_and_two_simulators_share_one_gpu": true,
+  "observations": {
+    "astra": {
+      "run": "initial_A_astra_t1_s42_7c86575c96e8",
+      "stage": 1,
+      "development_seed": 42,
+      "first_tick": 0,
+      "last_tick": 732,
+      "simulated_s": 36.6,
+      "wall_s_between_first_and_last_camera": 2693.569,
+      "extrapolated_minutes_per_1200_ticks": 73.595,
+      "snapshot_excludes_startup_and_postprocessing": true,
+      "completed_mailbox_requests": 47,
+      "request_to_response_wall_s": 746.451,
+      "median_request_to_response_wall_s": 10.075
+    },
+    "smolvla": {
+      "run": "initial_A_smolvla_t1_s42_700288c85bda",
+      "stage": 1,
+      "development_seed": 42,
+      "first_tick": 0,
+      "last_tick": 480,
+      "simulated_s": 24.0,
+      "wall_s_between_first_and_last_camera": 1634.089,
+      "extrapolated_minutes_per_1200_ticks": 68.087,
+      "snapshot_excludes_startup_and_postprocessing": true
+    }
+  },
+  "projection_assumptions": [
+    "One host is modeled as the sum of the two observed development-stream rates. All formal cells, including pi05 and later stages, are extrapolations.",
+    "For two hosts, the same rate is replicated independently. Fresh assets, independent simulation slots, sufficient host RAM, and uncongested model service are assumed.",
+    "Continuous evaluation scenario excludes initialization, stage preparation, augmentation, training, judging, and synchronization between A and B. Fractional trials express capacity, not completed results."
+  ],
+  "hours_to_midnight": 11.09,
+  "required_trials_per_hour": 5.41,
+  "scenarios": [
+    {
+      "L40_count": 1,
+      "simultaneous_simulations": 2,
+      "trials_per_hour": 1.696,
+      "time_for_60_formal_trials_h": 35.367,
+      "trial_equivalents_before_midnight": 18.81,
+      "max_mean_minutes_per_trial_to_hit_target": 22.18,
+      "max_mean_minutes_with_3h_nonoverlap": 16.18
+    },
+    {
+      "L40_count": 2,
+      "simultaneous_simulations": 4,
+      "trials_per_hour": 3.393,
+      "time_for_60_formal_trials_h": 17.683,
+      "trial_equivalents_before_midnight": 37.63,
+      "max_mean_minutes_per_trial_to_hit_target": 44.36,
+      "max_mean_minutes_with_3h_nonoverlap": 32.36
+    }
+  ]
+}
