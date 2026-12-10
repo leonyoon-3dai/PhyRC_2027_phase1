@@ -1,0 +1,214 @@
+{
+  "run": "initial_A_astra_t1_s42_7c86575c96e8",
+  "condition": "A",
+  "seed": 42,
+  "task": 1,
+  "budget_sim_s": 60,
+  "captured_until_sim_s": 4.0,
+  "applied_ticks_in_evidenced_decisions": 81,
+  "source_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+  "n_frames": 21,
+  "stage_status": "partial developmental clip; no final score inferred",
+  "formal_ab_eligible": false,
+  "dev_input": "This preliminary run provided all 18 previous action channels, giving 48 public state scalars. The common 32-state protocol uses only two previous gripper commands. Exclude this dev run from formal matched comparisons.",
+  "camera_capture_hz": 5,
+  "simulation_action_hz": 20,
+  "observations_to_actor": [
+    "overview",
+    "R0 wrist",
+    "R1 wrist"
+  ],
+  "image_order_in_video": [
+    "overview",
+    "R1 head",
+    "R0 head",
+    "R1 wrist",
+    "R0 wrist"
+  ],
+  "capture_time_utc": "2026-12-10T03:13:39.345076+00:00",
+  "verified_calls": [
+    {
+      "start_tick": 0,
+      "end_tick": 20,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both wrist views face vertical white surfaces. Neither shows the tabletop or shirt. Raise both open grippers in place and check the next views for the tabletop and fabric.",
+      "request_wall_s": 10.64333580199991,
+      "prompt_sha256": "2b4979b0ecd5a35221adde73f63a75d01b115b561151dd5a57a6ffca3800a99e",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 20,
+      "end_tick": 35,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          -0.75,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          -0.75,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both lifts reached 1.10, and the white obstacles dropped below the grippers in both wrist views. The shirt is still out of view. Tilt both wrists down to inspect the tabletops before moving forward.",
+      "request_wall_s": 15.893328678999751,
+      "prompt_sha256": "da3b1b1677ccae9a1b87012384400965f25aa35775efef279901178f6bdc3604",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 35,
+      "end_tick": 53,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0.2,
+          0,
+          0.85,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0.2,
+          0,
+          0.85,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both wrists reached a pitch of −2.32 radians. The robot housings now obscure both views. Reverse the tilt and extend slightly to clear the housings, then check for the shirt.",
+      "request_wall_s": 13.665098132999901,
+      "prompt_sha256": "16ed26ab6d13d796db88e22a912322ca1ce7ce1bbea23c35bbf2c51e90000f13",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 53,
+      "end_tick": 65,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0.4,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.18,
+          0,
+          0
+        ],
+        [
+          0.4,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.18,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both wrist views have cleared. A white tabletop is visible below each open gripper, but neither view shows fabric yet. Move forward a short distance and tilt down slightly to inspect more of each surface.",
+      "request_wall_s": 19.198271000000204,
+      "prompt_sha256": "b1e1ee8f9d97c7059d5d382c6bef1a4902af3e54cfe54fcd5bf2094f45de77d5",
+      "next_previous_action_matches": true
+    },
+    {
+      "start_tick": 65,
+      "end_tick": 81,
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "cli_version": "codex-cli 0.166.0",
+      "action": [
+        [
+          0.75,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0.75,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "observation": "Both wrists now look down at the near table edges. The visible portions are bare, and the far portions extend beyond the frames. Advance with both grippers open to bring more of the tabletops into view.",
+      "request_wall_s": 7.540396786000201,
+      "prompt_sha256": "cc17b00a7133e775534107e232e5ea9cd5b153c5748faa0b6515bbbf0a4374b4",
+      "next_previous_action_matches": true
+    }
+  ],
+  "sha256_mp4": "8355fc6e676ba87348e77ed6d4f3d22f3159b1d40bb9918ad58274ce7c4ff1e7",
+  "harness_sha256": "d1d31cf73999d70680506be14866f3588d88c615c3089995adcdff0a6ce1d2c6",
+  "examples_sha256": "b9ddf44c502c1b6938c2b9768aa3cb87e3e58fe81782abf2ed060b5c4a76153b",
+  "physics_samples_in_clip": 81,
+  "grippers_ever_holding_in_clip": [
+    false,
+    false
+  ]
+}

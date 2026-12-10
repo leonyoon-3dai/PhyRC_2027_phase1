@@ -135,9 +135,9 @@ def main():
         )
         timing = dict(
             seed=args.seed,
-        stage_instruction=args.instruction,
-        prefix_steps=len(prefix),
-        prefix_sha256=sha256(args.prefix) if args.prefix else None,
+            stage_instruction=args.instruction,
+            prefix_steps=len(prefix),
+            prefix_sha256=sha256(args.prefix) if args.prefix else None,
             actions=len(actions),
             policy_load_s=load_time,
             inference_s=sum(latencies),

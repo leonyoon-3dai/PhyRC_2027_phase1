@@ -92,6 +92,34 @@ def figure(timelines):
     canvas.save(OUT / "pilot-first-minute.jpg", quality=90, optimize=True)
 
 
+def video():
+    """Align the first 301 source frames; output 15.05 s at the pilot's 4x speed."""
+    panels = []
+    for i in range(2):
+        panels.append(f"[{i}:v]trim=end_frame={LAST + 1},split=3[r{i}a][r{i}b][r{i}c]")
+        for label, (_, _, x, y) in zip("abc", PANELS):
+            panels.append(f"[r{i}{label}]crop=256:256:{x}:{y}:exact=1[v{i}{label}]")
+        panels.append(f"[v{i}a][v{i}b][v{i}c]hstack=inputs=3[row{i}]")
+    panels.append("[row0][row1]vstack,pad=884:598:116:86:color=0x14222e")
+    fontfile = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    def label(text, x, y, size):
+        return f"drawtext=fontfile={fontfile}:text='{text}':x={x}:y={y}:fontsize={size}:fontcolor=white"
+    header = [
+        label("Seed 42  /  archived first minute  /  4x", 15, 12, 24),
+        label("%{eif\\:floor(n/5)\\:d}.%{eif\\:mod(n\\,5)*2\\:d} s", 745, 12, 24),
+        label("R0 head", 122, 56, 18), label("R0 wrist", 378, 56, 18), label("R1 wrist", 634, 56, 18),
+        label("π0.5", 12, 200, 20), label("SmolVLA", 12, 462, 20),
+    ]
+    panels[-1] += "," + ",".join(header) + "[out]"
+    inputs = []
+    for model in MODELS:
+        inputs.extend(["-i", str(PILOT / "media" / f"{model}-five-cameras.mp4")])
+    subprocess.run(["ffmpeg", "-y", "-nostdin", "-v", "error", *inputs, "-filter_complex",
+                    ";".join(panels), "-map", "[out]", "-an", "-c:v", "libx264", "-crf", "23",
+                    "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                    str(OUT / "pilot-first-minute.mp4")], check=True)
+
+
 def main():
     visibility_file = PILOT / "media/approach-readout.json"
     geometry_file = PILOT / "media/table-proximity.json"
@@ -154,6 +182,7 @@ def main():
     }
     OUT.mkdir(parents=True, exist_ok=True)
     figure(timelines)
+    video()
     (OUT / "pilot-first-minute.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
 
 

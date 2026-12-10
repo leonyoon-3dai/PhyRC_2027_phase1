@@ -32,3 +32,4 @@ __pycache__/
 # Reviewed public continuous observation videos from completed attempts.
 !docs/collection/attempts/*/overview.mp4
 !docs/table-pickup-pilot/media/*.mp4
+!docs/initial-experiment/media/*.mp4

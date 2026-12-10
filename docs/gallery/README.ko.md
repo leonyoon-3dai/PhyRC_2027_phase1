@@ -1,7 +1,10 @@
-# 시연 목록
+# 시연 영상 · 옷과 집게를 따라 보기
 
-12월 2일 Atlas 105·106번은 각각 신규 160전이에서 종료했습니다. 종료 영상과 다음 시연의 검토 후보는 최신 마감 보고서에 있습니다. [12월 2일 마감과 영상 링크](../active/20261202-atlas-review.ko.md)
+[프로젝트 홈](../../README.md) / [연구 목차](../README.md)
 
-Pilot 45의 영상과 초기 실험은 별도 색인에서 확인할 수 있습니다. [Pilot 시연 영상과 분석](README.md) · [E00–E27 목록](../EPISODES.md)
+| 접근과 운반 | 양쪽 집게의 정렬 | 손목 판독과 가림 |
+| --- | --- | --- |
+| [![사람이 로봇을 움직여 셔츠를 드는 영상](../project/assets/20261026-human-demo-poster.jpg)](../videos/20261026-human-pickup-transport.mp4) | [![사람이 손목 영상에서 옷단을 맞추는 영상](../table-pickup-pilot/media/data-studio-stages.jpg)](../table-pickup-pilot/media/data-studio-lift.mp4) | [![Pilot 45의 손목과 옷 가장자리](20261127-demo44-45-branches/assets/demo45-step000226.jpg)](20261127-demo44-45-branches/README.md) |
+| [첫 사람 원격 시연](20261026-human-pickup-transport.ko.md) | [Studio 학습 장면](../table-pickup-pilot/README.md) | [파지 유지·이탈 분석](20261127-demo44-45-branches/README.md) |
 
-[개편 전 원문](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/f17f5495259468ce2c9fc625b4eff145a28d27cf/docs/gallery/README.ko.md)은 당시 기록이며 현재 실행 지시가 아닙니다.
+[새 실험의 모델별 영상](../initial-experiment/README.md) · [Pilot 1–45 영상과 계보](pilot45/README.ko.md) · [초기 E 계열](../EPISODES.md) · [기존 갤러리 색인](README.md)
