@@ -29,7 +29,15 @@
       "3/80131",
       "3/92821"
     ],
-    "unavailable_after_physical_attempts": {},
+    "unavailable_after_physical_attempts": {
+      "5/92821": {
+        "physical_attempts": 1,
+        "receipt_sha256": "66af095edaece97f23503df70e6d7f823b6c109f0b04ddddff6bde276c2ecc1f",
+        "evidence_sha256": [
+          "e0487193454b44da9dd8df781d793e699bdaa0c11ca6a9653d41cb8bb7d10e7e"
+        ]
+      }
+    },
     "missing_groups": {
       "A": {
         "run_or_review": [
@@ -54,17 +62,19 @@
         ],
         "fixture": [
           "astra/5/80131",
-          "astra/5/92821",
           "astra/6/80131",
           "astra/6/92821",
           "pi05/5/80131",
-          "pi05/5/92821",
           "pi05/6/80131",
           "pi05/6/92821",
           "smolvla/5/80131",
-          "smolvla/5/92821",
           "smolvla/6/80131",
           "smolvla/6/92821"
+        ],
+        "fixture_unavailable": [
+          "astra/5/92821",
+          "pi05/5/92821",
+          "smolvla/5/92821"
         ]
       },
       "B": {
@@ -76,7 +86,6 @@
           "astra/3/80131",
           "astra/3/92821",
           "astra/5/80131",
-          "astra/5/92821",
           "astra/6/80131",
           "astra/6/92821",
           "pi05/1/80131",
@@ -86,7 +95,6 @@
           "pi05/3/80131",
           "pi05/3/92821",
           "pi05/5/80131",
-          "pi05/5/92821",
           "pi05/6/80131",
           "pi05/6/92821",
           "smolvla/1/80131",
@@ -96,14 +104,18 @@
           "smolvla/3/80131",
           "smolvla/3/92821",
           "smolvla/5/80131",
-          "smolvla/5/92821",
           "smolvla/6/80131",
           "smolvla/6/92821"
+        ],
+        "fixture_unavailable": [
+          "astra/5/92821",
+          "pi05/5/92821",
+          "smolvla/5/92821"
         ]
       }
     },
     "matched_target_met": false
   },
   "closed_kst_days": {},
-  "last_change_kst": "2026-12-10T14:55:01.652248+09:00"
+  "last_change_kst": "2026-12-10T14:58:41.715139+09:00"
 }
