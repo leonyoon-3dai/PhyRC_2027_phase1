@@ -1,6 +1,8 @@
 # 연구 문서 · 수집에서 평가까지
 
-[프로젝트 홈](../README.md) / [현재 실험](initial-experiment/README.md)
+[프로젝트 홈](../README.md) / [Data Pipeline](data-pipeline/README.md) / [현재 실험](initial-experiment/README.md)
+
+[![시연 수집·센서 검증·교정 데이터 생성](assets/data-pipeline.svg)](data-pipeline/README.md)　[발표용 그림과 설명](data-pipeline/presentation.ko.md)
 
 <a id="collection"></a>
 

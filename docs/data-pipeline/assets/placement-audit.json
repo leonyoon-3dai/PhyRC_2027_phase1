@@ -1,0 +1,75 @@
+{
+  "scope": "CPU calls to the official seeded garment placement sampler measuring canonical table indices.",
+  "official_repository": "https://github.com/rirolab/PhyRC_2027_Challenge",
+  "official_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+  "source_sha256_relative_to_src_PhyRC_Sim": {
+    "Env_Config/Garment/RandomSpawn.py": "d72e453725e71d4f62e4db39408a9bce12eb638789099dd9ab5dd69fbd879683",
+    "Env_Config/Randomization.py": "dafe6944f71dd937c59bff438120e411de1948169de4061ffe23a78bf45f8ee7",
+    "Env_StandAlone/Teleop_TShirt_Stretch4_Env.py": "98a16d55a071046b1efb07d387abefe531ec684277b05b309b9758d9f6adb5f0"
+  },
+  "default_four_table_source": "Teleop_TShirt_Stretch4_Env.py uses four offsets and names the four world prims in array order.",
+  "numpy_version": "1.26.4",
+  "seed_purpose": "Reserved for this standalone audit. A/B training, development and held-out seed sets are disjoint.",
+  "first_seed_inclusive": 950000,
+  "last_seed_inclusive": 950255,
+  "unique_seed_count": 256,
+  "randomization_switch": "STRETCH4_RANDOMIZE=1",
+  "geometry": {
+    "type": "index-labelled stand-ins for table selection",
+    "table_centers_supplied": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        2.0,
+        0.0,
+        0.0
+      ],
+      [
+        3.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "table_size_supplied": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "coordinate_outputs_used": false
+  },
+  "calls_per_pass": [
+    256,
+    256
+  ],
+  "same_table_on_repeat": 256,
+  "index_vector_sha256_per_pass": [
+    "0a51aac83f972483ddb6233de40e3351b45051a3dc5f71508b2b6c9abc4a3d0f",
+    "0a51aac83f972483ddb6233de40e3351b45051a3dc5f71508b2b6c9abc4a3d0f"
+  ],
+  "hash_encoding": "One unsigned byte containing the zero-based table index per seed, in increasing seed order.",
+  "histogram_first_pass_only": {
+    "0": 59,
+    "1": 74,
+    "2": 69,
+    "3": 54
+  },
+  "distinct_table_indices": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "simulator_resets": 0,
+  "sensor_frames": 0,
+  "physics_transitions": 0,
+  "new_training_examples": 0,
+  "interpretation_ko": "공식 함수의 테이블 번호 선택이 같은 시드에서 재현되는지 측정했다. 중심 좌표는 인덱스를 구별하는 대체 입력이다. 256개 시드를 두 번 호출했고 히스토그램은 첫 회만 집계했다. 로봇 초기화·옷의 낙하와 파지·정책 성능은 측정하지 않았다."
+}

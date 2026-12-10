@@ -2,6 +2,12 @@
 
 Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge** 참가 연구입니다. Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 들어, 앉아 있는 마네킹의 양손을 서로 다른 소매로 빼고 머리를 목선으로 통과시킵니다. 마지막에는 V넥 앞면이 앞을 향해야 합니다. [대회 안내](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)
 
+## Data Pipeline · 시연을 학습 데이터로
+
+다섯 카메라와 두 로봇의 행동을 맞춰 기록하고, 옷단이 빠진 순간을 찾아 다음 교정 시연을 설계합니다. 수집 방법부터 물리·센서 검증, 데이터 증강 계획까지 실제 그림과 영상으로 볼 수 있습니다.
+
+[![Data Pipeline · 수집에서 학습까지](docs/assets/data-pipeline.svg)](docs/data-pipeline/README.md)　[발표 구성과 그림](docs/data-pipeline/presentation.ko.md)
+
 <a id="next-ultra-experiment"></a>
 
 ## Initial Experiment · 현재 실험

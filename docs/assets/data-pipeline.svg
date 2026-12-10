@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="44" viewBox="0 0 300 44" role="img" aria-labelledby="title">
+  <title id="title">Data Pipeline · 수집에서 학습까지</title>
+  <rect width="300" height="44" rx="6" fill="#143e56"/>
+  <g fill="none" stroke="#bbe4eb" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+    <path d="m14 17 9-4 9 4-9 4z M14 22l9 4 9-4 M14 27l9 4 9-4"/>
+  </g>
+  <text x="44" y="28" font-family="Noto Sans CJK KR, Malgun Gothic, sans-serif" font-size="16" fill="#fff">Data Pipeline · 수집에서 학습까지</text>
+  <path d="M272 22h12m-5-5 5 5-5 5" stroke="#bbe4eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
