@@ -31,7 +31,36 @@
     "right": false
   },
   "scope": "development",
-  "visual_review": null,
+  "visual_review": {
+    "decision": {
+      "verdict": "fail",
+      "timestamps_s": [
+        40,
+        45,
+        60
+      ],
+      "observation": "개요 카메라에서 40초에 거의 수평이던 옷이 45초에 오른쪽 아래로 기울어진다. 45초와 60초의 손목 카메라에서는 왼쪽 R1과 오른쪽 R0 집게가 모두 천을 물고 있다. 60초에는 천이 접혀 있어 V넥의 최종 방향을 식별할 수 없다."
+    },
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "cli_version": "codex-cli 0.166.0",
+    "case_sha256": "589ed2d1f70cdf8229861fc2d4e7374046d916299a1ddcf63a329216684f3660",
+    "sample_times_s": [
+      0,
+      5,
+      10,
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      45,
+      50,
+      55,
+      60
+    ]
+  },
   "media": {
     "run": "initial_A_smolvla_t3_s18207_a5b3b8b1cf41",
     "condition": "A",
