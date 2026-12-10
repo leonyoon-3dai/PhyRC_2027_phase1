@@ -1,0 +1,87 @@
+{
+  "run": "initial_A_smolvla_t1_s42_700288c85bda",
+  "condition": "A",
+  "model": "smolvla",
+  "stage": 1,
+  "seed": 42,
+  "prefix_sha256": null,
+  "result_sha256": "8688c34af035bd3c55862e52a63021c20b43b5f16d279c0a669e5bc3b03015b9",
+  "spawn_sha256": "e763f8ecba2187703c7cdcc9886f38767e4eaaad3d9aaca739faa72ba1c2b10a",
+  "sim_s": 60.0,
+  "inference_total_s": 219.31369836199656,
+  "inference_p95_s": 0.3921958740495029,
+  "official_raw_points": 0.0,
+  "official_success": false,
+  "first_in_reach_s": null,
+  "any_wrist_blue_boundaries": 0,
+  "video_boundaries": 301,
+  "attached_grippers": 0,
+  "simultaneous_hold": {
+    "first_s": null,
+    "longest_s": 0.0
+  },
+  "simultaneous_lift": {
+    "first_s": null,
+    "longest_s": 0.0
+  },
+  "wrists_ever_simultaneously": 0,
+  "wrists_at_end": 0,
+  "upper_arm_coverage_end": {
+    "left": false,
+    "right": false
+  },
+  "scope": "development",
+  "visual_review": {
+    "decision": {
+      "verdict": "partial",
+      "timestamps_s": [
+        15,
+        20,
+        25,
+        60
+      ],
+      "observation": "15초에 R0 머리 카메라 화면 오른쪽 가장자리로 흰 테이블 위 파란 셔츠가 일부 들어왔고, 20초에는 화면 중앙 부근에서 셔츠와 테이블이 보였다. 25초에는 셔츠 테이블이 화면 왼쪽에 있었고, 60초에는 다시 중앙 쪽에 보였지만 여전히 앞쪽에 떨어져 있었다. 같은 시각 R0 손목 카메라 화면 오른쪽에는 가까운 흰 테이블이 보였다. 셔츠가 시야에 들어온 것은 확인되며, 마지막 관측까지 셔츠가 놓인 테이블에 도착한 장면은 보이지 않았다."
+    },
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "cli_version": "codex-cli 0.166.0",
+    "case_sha256": "26fb900644361da7b346cee83ede0d7deb847d3a7df820e3583775bb12abb790",
+    "sample_times_s": [
+      0,
+      5,
+      10,
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      45,
+      50,
+      55,
+      60
+    ]
+  },
+  "media": {
+    "run": "initial_A_smolvla_t1_s42_700288c85bda",
+    "condition": "A",
+    "model": "smolvla",
+    "seed": 42,
+    "task": 1,
+    "source_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+    "prefix_sha256": null,
+    "simulated_seconds_shown": [
+      0,
+      60.0
+    ],
+    "stage_budget_sim_s": 60,
+    "playback_speed": 1,
+    "source_frame_hz": 5,
+    "source_frame_count": 301,
+    "ordered_source_frame_digests_sha256": "9920dc41e733b9e5acd8c6575f33ef663e2a0e6be88b3491ed244d8a9f790665",
+    "video_sha256": "79a66b57e903e823d35683e680be5970c1fff684284f4639526882b4e154abb9",
+    "poster_sha256": "22a471d53769a55369221d2e1b151028af8cf7be1d05241d428dac72d910a27a",
+    "note": "Recorded public views; capture interval describes footage, not achievement of the task.",
+    "attachment": "https://github.com/user-attachments/assets/0ba7bfed-8cc8-4fb4-8ceb-1490b90fe54e"
+  }
+}
