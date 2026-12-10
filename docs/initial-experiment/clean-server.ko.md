@@ -15,7 +15,7 @@
 .venv/bin/python -m participant.initial_experiment.continuity_snapshot verify
 ```
 
-같은 날 검증된 백업이 여럿이면 원하는 시점의 `--snapshot ID --revision SHA`를 지정한다. 시작 시각 이후 완료된 작업까지 가져가려면 마지막 백업을 한 번 더 실행한다. 매시 21분 자동 백업은 한국시간 12월 16일까지 동작한다. 서버를 반납하는 기준은 지정한 스냅샷의 **원격 무결성 검증 완료**다. [백업 타이머](../../participant/initial_experiment/backup_timer.sh) · [스냅샷·검증 코드](../../participant/initial_experiment/continuity_snapshot.py)
+같은 날 검증된 백업이 여럿이면 원하는 시점의 `--snapshot ID --revision SHA`를 지정한다. 시작 시각 이후 완료된 작업까지 가져가려면 마지막 백업을 한 번 더 실행한다. 한국시간 12월 16일까지 매시 21분에 백업한다. 5분마다 모델 완료 표시도 확인해, 새 정책 ZIP이 확정되면 다음 정시 백업 전에 추가 스냅샷을 만든다. 최신 원격본은 저장과 검증을 끝낸 시점을 기준으로 확인한다. 서버를 반납하는 기준은 지정한 스냅샷의 **원격 무결성 검증 완료**다. [백업 타이머](../../participant/initial_experiment/backup_timer.sh) · [스냅샷·검증 코드](../../participant/initial_experiment/continuity_snapshot.py)
 
 | 상태 | 새 서버에서 이어지는 지점 |
 | --- | --- |

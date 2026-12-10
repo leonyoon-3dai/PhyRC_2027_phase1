@@ -690,6 +690,13 @@ def main():
                     str(receipt),
                 ]
             )
+            # The short sidecars are written by the bundler only after the model ZIP is sealed.
+            marks = sorted(
+                (directory / "payload/phyrc-initial").glob("bundle-[AB]-*.zip.sha256")
+            )
+            temp_index = work / "published-models.tmp"
+            temp_index.write_bytes(b"".join(mark.read_bytes() for mark in marks))
+            os.replace(temp_index, work / "published-models")
             shutil.rmtree(directory)
         return
     args = ["--repo", a.repo, "--scratch", str(work / "scratch")]
