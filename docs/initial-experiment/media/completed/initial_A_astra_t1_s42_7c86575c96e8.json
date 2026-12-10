@@ -1,0 +1,58 @@
+{
+  "run": "initial_A_astra_t1_s42_7c86575c96e8",
+  "condition": "A",
+  "model": "astra",
+  "stage": 1,
+  "seed": 42,
+  "prefix_sha256": null,
+  "result_sha256": "dbbd8bfb56bcfe5e0ccfaedec670774bcc517f1f8a46320bda62cc5b4d0a574b",
+  "spawn_sha256": "e763f8ecba2187703c7cdcc9886f38767e4eaaad3d9aaca739faa72ba1c2b10a",
+  "sim_s": 60.0,
+  "inference_total_s": 989.709647726002,
+  "inference_p95_s": 8.320374247200242,
+  "official_raw_points": 5.0,
+  "official_success": false,
+  "first_in_reach_s": 11.5,
+  "any_wrist_blue_boundaries": 258,
+  "video_boundaries": 301,
+  "attached_grippers": 2,
+  "simultaneous_hold": {
+    "first_s": 26.45,
+    "longest_s": 33.55
+  },
+  "simultaneous_lift": {
+    "first_s": 26.849999999999998,
+    "longest_s": 33.15
+  },
+  "wrists_ever_simultaneously": 0,
+  "wrists_at_end": 0,
+  "upper_arm_coverage_end": {
+    "left": false,
+    "right": false
+  },
+  "scope": "development",
+  "visual_review": null,
+  "media": {
+    "run": "initial_A_astra_t1_s42_7c86575c96e8",
+    "condition": "A",
+    "model": "astra",
+    "seed": 42,
+    "task": 1,
+    "source_commit": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+    "prefix_sha256": null,
+    "simulated_seconds_shown": [
+      0,
+      60.0
+    ],
+    "stage_budget_sim_s": 60,
+    "playback_speed": 1,
+    "source_frame_hz": 5,
+    "source_frame_count": 301,
+    "ordered_source_frame_digests_sha256": "0b1c036a5033560e082d58fdc23bbef6fbba06faa1bb382234c5999fb3034347",
+    "video_sha256": "dda1758b6132ee705136f23d5bc9297a590a7d43d02d5f263f8264affd967f91",
+    "poster_sha256": "703c8e17c95e794cdc9dda3fcf0cccd2710de621b4261467c3a7a476bd3f2a0b",
+    "note": "Recorded public views; capture interval describes footage, not achievement of the task.",
+    "attachment": "https://github.com/user-attachments/assets/69a0bf34-d2a7-45d9-a263-ff6349ef390b"
+  },
+  "input_dimension_exception": 48
+}
