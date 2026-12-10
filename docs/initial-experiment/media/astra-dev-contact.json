@@ -1,0 +1,216 @@
+{
+  "run": "initial_A_astra_t1_s42_7c86575c96e8",
+  "condition": "A",
+  "stage": 1,
+  "seed": 42,
+  "scope": "T1 development / 48 public state scalars",
+  "formal_ab_eligible": false,
+  "official_cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+  "stage_budget_s": 60,
+  "physical_boundaries": 613,
+  "control_hz": 20,
+  "frozen_until_sim_s": 30.6,
+  "source": "official episode samples.jsonl boundaries 0..612 inclusive in original byte sequence, including LF; public RGB observations at 5 Hz",
+  "native_samples_prefix_sha256": "267883bfa9497c6fff2dd9938477663f13d8d341ecad37822c6ed5026f741059",
+  "image_cameras_in_row_order": [
+    "R0 머리",
+    "R0 손목",
+    "R1 손목"
+  ],
+  "firsts": {
+    "bilateral_attachment": {
+      "boundary": 528,
+      "sim_s": 26.4
+    },
+    "bilateral_holding": {
+      "boundary": 529,
+      "sim_s": 26.45
+    },
+    "bilateral_gripper_lifted": {
+      "boundary": 537,
+      "sim_s": 26.85
+    }
+  },
+  "simultaneous_gripper_lift_contiguous_through_s": 30.6,
+  "garment_lifted_clear_ever": false,
+  "source_frames": [
+    {
+      "boundary": 524,
+      "sim_s": 26.2,
+      "file": "0524.jpg",
+      "raw_jpeg_sha256": "3fd64ccab621021bdc98972fdc509328478741a4dcb7f0c94d93d50a1f768ca4"
+    },
+    {
+      "boundary": 528,
+      "sim_s": 26.4,
+      "file": "0528.jpg",
+      "raw_jpeg_sha256": "12bc1b4a2e7cf0d405482d7447a37451cbc5e77d6363de0c41e2383ca02fbc2c"
+    },
+    {
+      "boundary": 540,
+      "sim_s": 27.0,
+      "file": "0540.jpg",
+      "raw_jpeg_sha256": "7401baeb8c6944ab3fe0b4697b51c8f68cb193b5e7e2abee34111a2daa4145a4"
+    }
+  ],
+  "figure_sha256": "62bb1b41d555c759e4fdd98c9e7442111732a287dce34925807e656b72c9da0c",
+  "samples": [
+    {
+      "boundary": 524,
+      "sim_s": 26.2,
+      "physics_tick": 6288,
+      "attached": [
+        false,
+        false
+      ],
+      "anchor_count": [
+        null,
+        null
+      ],
+      "anchor_median_rise_m": [
+        0.0,
+        0.0
+      ],
+      "gripper_holding": [
+        false,
+        false
+      ],
+      "gripper_lifted": [
+        false,
+        false
+      ],
+      "garment_lifted_clear": false
+    },
+    {
+      "boundary": 528,
+      "sim_s": 26.4,
+      "physics_tick": 6336,
+      "attached": [
+        true,
+        true
+      ],
+      "anchor_count": [
+        48,
+        48
+      ],
+      "anchor_median_rise_m": [
+        0.004672616720199585,
+        0.005321383476257324
+      ],
+      "gripper_holding": [
+        false,
+        false
+      ],
+      "gripper_lifted": [
+        false,
+        false
+      ],
+      "garment_lifted_clear": false
+    },
+    {
+      "boundary": 529,
+      "sim_s": 26.45,
+      "physics_tick": 6348,
+      "attached": [
+        true,
+        true
+      ],
+      "anchor_count": [
+        48,
+        48
+      ],
+      "anchor_median_rise_m": [
+        0.013110548257827759,
+        0.015019267797470093
+      ],
+      "gripper_holding": [
+        true,
+        true
+      ],
+      "gripper_lifted": [
+        false,
+        false
+      ],
+      "garment_lifted_clear": false
+    },
+    {
+      "boundary": 537,
+      "sim_s": 26.85,
+      "physics_tick": 6444,
+      "attached": [
+        true,
+        true
+      ],
+      "anchor_count": [
+        48,
+        48
+      ],
+      "anchor_median_rise_m": [
+        0.05274185538291931,
+        0.05855584144592285
+      ],
+      "gripper_holding": [
+        true,
+        true
+      ],
+      "gripper_lifted": [
+        true,
+        true
+      ],
+      "garment_lifted_clear": false
+    },
+    {
+      "boundary": 540,
+      "sim_s": 27.0,
+      "physics_tick": 6480,
+      "attached": [
+        true,
+        true
+      ],
+      "anchor_count": [
+        48,
+        48
+      ],
+      "anchor_median_rise_m": [
+        0.056069016456604004,
+        0.062197476625442505
+      ],
+      "gripper_holding": [
+        true,
+        true
+      ],
+      "gripper_lifted": [
+        true,
+        true
+      ],
+      "garment_lifted_clear": false
+    },
+    {
+      "boundary": 612,
+      "sim_s": 30.6,
+      "physics_tick": 7344,
+      "attached": [
+        true,
+        true
+      ],
+      "anchor_count": [
+        48,
+        48
+      ],
+      "anchor_median_rise_m": [
+        0.05898067355155945,
+        0.06541800498962402
+      ],
+      "gripper_holding": [
+        true,
+        true
+      ],
+      "gripper_lifted": [
+        true,
+        true
+      ],
+      "garment_lifted_clear": false
+    }
+  ],
+  "note": "Independent official fields. Local contact/holding/lift on each gripper, with 48 attached anchors per side, can coexist with the garment remaining on the table. Earlier rows omit anchor_count for a detached gripper; null preserves this. The stage instruction was T1; this is not a separately completed T2 rollout or a final score."
+}
