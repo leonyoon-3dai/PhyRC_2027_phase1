@@ -11,7 +11,7 @@
 | A · 기존 선별 | L40에서 학습 중 | **학습 완료 · 13분 10초**, 접근 시험 중 | 시드 42 개발 실행 · 실제 조작 영상 공개 |
 | B · 실패 복구 증강 | A 분석 후 재학습 | A 분석 후 재학습 | A 분석 후 사례 교체 |
 
-[![Astra가 두 집게를 올린 뒤 손목을 아래로 기울이는 실제 개발 실행](media/astra-dev.jpg)](media/astra-dev.mp4)
+https://github.com/user-attachments/assets/20628a52-7d25-4b6f-81cd-ff76fd6617e1
 
 **Astra 조작 영상** · **20.6초까지** 22개 조작 지시를 다음 관측의 실행 명령과 대조했다. R0 손목에는 8.6초, R1 손목에는 17.6초에 옷이 나타났다. 17.6–20.6초에는 양쪽 모두 보였고, 이 구간까지 두 집게의 실제 천 부착은 0회였다. 이 개발 실행은 직전 명령 전체를 포함한 48개 상태값을 사용했다. 정식 짝비교에서는 세 모델 모두 32개를 사용한다. [명령·시각 기록](media/astra-dev.json)
 
@@ -23,12 +23,14 @@
 
 ## 12월 10일 · 영상에서 확인한 출발점
 
-[![기존 시드 42의 3초·11.2초·38.2초 장면과 머리·손목의 옷 검출 구간](media/pilot-first-minute.jpg)](media/pilot-first-minute.mp4)
+https://github.com/user-attachments/assets/6ee6ed8a-535e-4d27-a3bc-beaccacff9f3
+
+[주요 장면과 카메라별 검출 시간을 한 장으로 보기](media/pilot-first-minute.jpg)
 
 | 기존 73초 파일럿의 첫 60초 | GPT의 탐색·접근 판독 | 손목에서 파란 옷이 검출된 시점 | 천이 실제 부착된 집게 |
 | --- | --- | ---: | ---: |
-| [π0.5 영상](../table-pickup-pilot/media/C-five-cameras.mp4) | 실패. 0–24초 사이 테이블을 지나갔으나 목표 옷을 향한 접근을 확인하기 어려웠다. | 0 / 301 | 0 / 2 |
-| [SmolVLA 영상](../table-pickup-pilot/media/D-five-cameras.mp4) | 통과. 4초 R0 머리, 36–44초 R1 머리·손목에서 셔츠와 테이블 접근이 보였다. | 87 / 301 | 0 / 2 |
+| [π0.5 영상](../table-pickup-pilot/README.md#pilot-c) | 실패. 0–24초 사이 테이블을 지나갔으나 목표 옷을 향한 접근을 확인하기 어려웠다. | 0 / 301 | 0 / 2 |
+| [SmolVLA 영상](../table-pickup-pilot/README.md#pilot-d) | 통과. 4초 R0 머리, 36–44초 R1 머리·손목에서 셔츠와 테이블 접근이 보였다. | 87 / 301 | 0 / 2 |
 
 **37.0초**, SmolVLA의 R1 집게는 테이블 위에 수평 투영됐지만 상판보다 **70.6cm 높았다**. GPT는 영상을 보고 접근을 인정했고 물리 기록에서는 파지 실패를 확인했다. 시드 42의 두 기존 실행을 재판독한 값이다. GPT에는 모델명을 가리고 영상당 4초 간격 16장을 제공했다. [시각별 판독 원문](media/pilot-visual-review.json) · [측정 기준·해시](media/pilot-first-minute.json)
 
@@ -45,7 +47,7 @@
 
 | 실제 양성 후보를 검토하는 장면 | 착의 판독이 어려운 장면 |
 | --- | --- |
-| [![Studio 옷단 정렬과 상승 영상](../table-pickup-pilot/media/data-studio-stages.jpg)](../table-pickup-pilot/media/data-studio-lift.mp4) | [![Pilot 25의 분기 당시 손목·셔츠 시야](../gallery/20261127-demo44-45-branches/assets/demo25-step001200.jpg)](../gallery/20261127-demo44-45-branches/README.md) |
+| [![Studio 옷단 정렬과 상승 영상](../table-pickup-pilot/media/data-studio-stages.jpg)](../collection/README.ko.md#studio) | [![Pilot 25의 분기 당시 손목·셔츠 시야](../gallery/20261127-demo44-45-branches/assets/demo25-step001200.jpg)](../gallery/20261127-demo44-45-branches/README.md) |
 | 손목에 옷단이 들어온 뒤 집게를 움직일 때 천이 따라오는지 확인한다. | 손끝이나 소매 입구가 가려지면 한쪽만 판독하거나 미확인으로 남긴다. |
 
 ## 다섯 과제 · 시작 장면과 성공 기준

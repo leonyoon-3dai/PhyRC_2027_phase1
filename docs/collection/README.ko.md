@@ -14,18 +14,18 @@
 
 ### 사람이 조작한 파지와 운반
 
-[![사람의 원격 조작 시연](../assets/home/human.jpg)](../videos/20261026-human-pickup-transport.mp4)
+https://github.com/user-attachments/assets/2ee18ac1-3eae-4fd1-9dab-5a6b09908d7c
 
 <a id="pilot"></a>
 
 ### Pilot 2 · 테이블 픽업
 
-[![Pilot 2의 두 집게 접근](../assets/home/pilot.jpg)](../table-pickup-pilot/media/data-pilot2.mp4)
+https://github.com/user-attachments/assets/cb9d17af-5442-43c5-a6c0-b5240db5303b
 
 <a id="studio"></a>
 
 ### Episode Studio · 옷단 정렬과 들기
 
-[![Studio 옷단을 맞추는 손목 영상](../assets/home/studio.jpg)](../table-pickup-pilot/media/data-studio-lift.mp4)
+https://github.com/user-attachments/assets/e73480ef-0b93-4554-9b36-3de77c4c2c2f
 
 [수집기 운용 안내](../ASTRA.md)

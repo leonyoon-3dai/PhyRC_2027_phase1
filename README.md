@@ -21,7 +21,7 @@ Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge**
 
 ## 챌린지 · 어떻게 50점을 얻나
 
-[![주최 측 데모에서 두 로봇이 마네킹에게 옷을 입히는 장면](docs/assets/home/challenge.jpg)](https://emprise.cs.cornell.edu/phyrc/assets/c27/media/teleop-overhead.mp4)
+https://github.com/user-attachments/assets/bc0e85d1-e16e-48a9-892b-8e74f4c6172d
 
 주최 측의 조작 시연 · 오버헤드 시점, 8배속. 아래 그림을 누르면 여덟 채점 항목을 자세히 볼 수 있습니다.
 

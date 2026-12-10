@@ -21,10 +21,23 @@ A의 기존 900초 예산 실행에서 첫 73초를 재채점했다. B·C·D의 
 
 ![같은 시각의 B·C·D 실제 공개 카메라 영상](media/paired-rollouts.gif)
 
-| B · 선별 데이터 CNN | C · π0.5 | D · SmolVLA |
-| --- | --- | --- |
-| [![B 다중 카메라 영상 보기](media/B-overview.jpg)](media/B-five-cameras.mp4) | [![C 다중 카메라 영상 보기](media/C-overview.jpg)](media/C-five-cameras.mp4) | [![D 다중 카메라 영상 보기](media/D-overview.jpg)](media/D-five-cameras.mp4) |
-| [5개 카메라 MP4](media/B-five-cameras.mp4) | [5개 카메라 MP4](media/C-five-cameras.mp4) | [5개 카메라 MP4](media/D-five-cameras.mp4) |
+<a id="pilot-b"></a>
+
+**B · 선별 데이터 CNN**
+
+https://github.com/user-attachments/assets/1a210e25-8e1b-4059-a7f8-a0042a2af2cd
+
+<a id="pilot-c"></a>
+
+**C · π0.5**
+
+https://github.com/user-attachments/assets/52e910c4-fc5b-4e07-97fd-bdbc37e2d510
+
+<a id="pilot-d"></a>
+
+**D · SmolVLA**
+
+https://github.com/user-attachments/assets/fbf139f4-277e-4210-b539-872a7e3d70aa
 
 각 MP4는 카메라를 시뮬레이션 초당 5회 기록해 4배속으로 재생한다. B에는 다섯 뷰가 모두 들어갔다. C·D의 정책 입력은 오버뷰와 두 손목이므로, 영상 속 머리 카메라는 움직임을 해석하는 관찰자 시점이다. A는 이전 평가기의 첫 73초 측정 기록을 재사용했다. 이 실행에서 카메라 영상과 단계별 정책 명령은 저장되지 않았다.
 
@@ -60,7 +73,7 @@ B·C·D는 동일한 **학습 시연 6개, 6,002전이**를 사용했다. 같은
 
 ![Studio 시연 1449의 실제 헤드와 손목 카메라 발췌](media/data-studio-preview.gif)
 
-위 발췌는 Studio 시연 1449의 70.00–83.90초다. 손목에서 보이는 천과 헤드에서 보이는 옷 전체의 움직임을 함께 확인할 수 있다. [Studio 발췌 MP4](media/data-studio-lift.mp4) · [Pilot 2 실제 픽업 발췌 MP4](media/data-pilot2.mp4) · [선별 구간과 원본 대조 기록](media/data-audit.json)
+위 발췌는 Studio 시연 1449의 70.00–83.90초다. 손목에서 보이는 천과 헤드에서 보이는 옷 전체의 움직임을 함께 확인할 수 있다. [Studio 발췌 MP4](../collection/README.ko.md#studio) · [Pilot 2 실제 픽업 발췌 MP4](../collection/README.ko.md#pilot) · [선별 구간과 원본 대조 기록](media/data-audit.json)
 
 짧은 Studio 시연 두 개는 닫기 명령이 없었고 Atlas 12는 양성 파지 근거가 없어 학습에서 제외했다. 8,002개 학습·검증 행동을 원본과 대조했고 일곱 구간의 처음·가운데·끝 21개 시점에서 두 모델의 영상·상태 변환을 확인했다. 0.35와 0.5는 기록 당시 셔츠–마네킹 접촉 조건이다. 이전 자료는 로봇 배치와 조작 방식도 달라 이 실험으로 마찰만의 효과를 추정하기는 어렵다.
 

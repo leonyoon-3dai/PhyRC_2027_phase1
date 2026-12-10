@@ -8,7 +8,7 @@
 
 | 사람의 조작 | GPT의 조작과 복구 | 현행 환경의 독립 시연 |
 | --- | --- | --- |
-| [![사람이 옷을 집어 운반하는 단계](project/assets/20261026-human-demo-stages.jpg)](videos/20261026-human-pickup-transport.mp4) | [![Pilot 2의 공개 카메라 영상](table-pickup-pilot/media/data-pilot2-poster.jpg)](table-pickup-pilot/media/data-pilot2.mp4) | [![Studio에서 옷단이 들리는 장면](table-pickup-pilot/media/data-studio-stages.jpg)](table-pickup-pilot/media/data-studio-lift.mp4) |
+| [![사람이 옷을 집어 운반하는 단계](project/assets/20261026-human-demo-stages.jpg)](collection/README.ko.md#human) | [![Pilot 2의 공개 카메라 영상](table-pickup-pilot/media/data-pilot2-poster.jpg)](collection/README.ko.md#pilot) | [![Studio에서 옷단이 들리는 장면](table-pickup-pilot/media/data-studio-stages.jpg)](collection/README.ko.md#studio) |
 | 키보드로 두 로봇을 움직이며 공개 영상과 행동을 기록했습니다. [첫 사람 시연](gallery/20261026-human-pickup-transport.ko.md) | Pilot에서 파지·착의를 시도하고 Atlas에서 복구를 반복했습니다. Atlas 종료 350회 중 292회가 캡처 품질 검사를 통과했습니다. [대표 시연 갤러리](gallery/pilot45/README.ko.md) | 사람이 공개 카메라를 보며 조작한 Studio 6건에 27,633개 전이가 있습니다. [Episode Studio](active/episode-studio.ko.md) |
 
 [수집 방식과 원본 계보](collection/README.ko.md) · [장면별 영상 갤러리](gallery/README.ko.md) · [Atlas 관제실](active/atlas-observatory.ko.md) · [비공개 원본 색인](first-submission/history.json)
