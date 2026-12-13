@@ -210,3 +210,11 @@ v3는 세 개발 시드에서 모두 픽업 5점을 얻었고, 첫 소매부터�
 ```bash
 PATH="/data/phyrc-initial/actor/node_modules/.bin:$PATH" "$PY" -u -m participant.score_first.refine --previous "$RECORD" --record "$FOLLOW" --lock "$LOCK" --candidates "$D"
 ```
+
+### 12월 14일 08:41 · v3~v5 개발 비교 종료
+
+08:20:50~08:41:34에 v5의 26385 시행 `dev26385_a2fda9d2244c`가 끝났다. **유효 5/50점**으로 14.90초에 픽업, 첫 소매 0점, `no_contact`, `success=false`다. 양쪽 동시 유지 최장 48.85초, 동시 상승 48.10초였다. 추론 0.995초, 실제 1,243.51초, GPU 피크 9,254MiB다. 결과 SHA-256은 `af532483e2f249acf6ea1ae1504b7d8c310d9fafb22aa1405189914d02c270a5`다.
+
+- 488번째 명령에서 손 앞으로 향하는 `present`까지 진행했고, `guide`가 시작되지 않았다. v5에서 달라지는 동작은 `guide`부터다. 공개 자세로 계산한 R0 기울기는 29.50초에 13.45°, 60초에 12.81°였다. v3와 v4에서 R0의 마지막 기울기는 모두 약 0.23°였다. 같은 초기 배치의 공통 경로에서도 실행 편차가 있었다. [영상과 단계별 결과](from-demos-to-submission.ko.md#next)
+- 이 실행의 독립 판독 `pass`는 양쪽 파지(T2)만 확인했다. T5 미도달이다. [개발 배치 3개 × 3개 경로](media/motion-review-1214.json)는 모두 5점이다. T5 판독은 손목 가림 6건, 한쪽 빗나감 2건이고 정렬 전 멈춘 1건은 별도로 기록했다. 실행기의 집계 10건에는 비교 기준인 v2의 42가 포함된다.
+- 08:41:55에 마지막 판독을 마치고 공용 잠금이 넘어갔다. `41068c1`의 `participant.score_first.refine`이 9건의 측정값과 해시를 다시 확인한 뒤 `"$PY" -m participant.score_first.pilot --candidate "$D/direct-v6" --seed 18207 --steps 1200`을 시작했다. 시행은 `dev18207_6590c6e7447c`다. 다음 경로 선택은 위의 비교 기준을 따른다. 같은 버전과 배치를 중복 실행하지 않았다. 학습·보류 배치·제출용 검사는 보류 중이다.
