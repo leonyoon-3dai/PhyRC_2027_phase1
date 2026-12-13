@@ -1,5 +1,11 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
+## [시연에서 제출까지 · 두 로봇은 어떻게 셔츠를 움직였나](docs/initial-experiment/from-demos-to-submission.ko.md)
+
+**12월 10~14일 한눈에 보기**　CNN·π0.5·SmolVLA의 파지 비교부터 교정 시연 A/B 계획, GPT‑6.3 Astra의 직접 조작, 현재의 로컬 RGB-D 제어까지 정리했습니다. 60초 실행을 세 카메라로 보면서 픽업 5점 뒤에 무엇이 막혔는지 확인할 수 있습니다.
+
+[12단계 조작 영상](docs/initial-experiment/from-demos-to-submission.ko.md#motion)　·　[A/B와 모델별 결과](docs/initial-experiment/from-demos-to-submission.ko.md#history)　·　[Astra가 맡은 일](docs/initial-experiment/from-demos-to-submission.ko.md#astra)　·　[다음 실험](docs/initial-experiment/from-demos-to-submission.ko.md#next)　·　[제출 전 확인할 일](docs/initial-experiment/from-demos-to-submission.ko.md#submit)
+
 Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge** 참가 연구입니다. Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 들어, 앉아 있는 마네킹의 양손을 서로 다른 소매로 빼고 머리를 목선으로 통과시킵니다. 마지막에는 V넥 앞면이 앞을 향해야 합니다. [대회 안내](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)
 
 ## 12월 14일 · 픽업 5점 이후, 손목은 어디로 갔을까?
@@ -30,7 +36,7 @@ RGB-D 제어기 v3는 세 개발 배치에서 모두 셔츠를 들어 올려 **5
 
 ## Initial Experiment · 초기 실험 기록
 
-SmolVLA와 π0.5의 학습을 마치고, GPT‑6.2 Astra Ultra와 SmolVLA가 접근, 양쪽 파지, 뒤집기를 각각 한 번 시도했습니다. **개발 평가 6/9건**을 마쳤고, 교정 시연을 추가하기 전후의 정식 비교는 아직 시작하지 않았습니다. [기존 실험 설계](docs/initial-experiment/plan.ko.md)
+12월 10일 인계 시점에 SmolVLA와 π0.5의 학습을 마치고, GPT‑6.2 Astra Ultra와 SmolVLA가 접근, 양쪽 파지, 뒤집기를 각각 한 번 시도했습니다. **개발 평가 6/9건**을 마쳤고, 교정 시연을 추가하기 전후의 정식 비교는 아직 시작하지 않았습니다. [기존 실험 설계](docs/initial-experiment/plan.ko.md)
 
 [![초기 실험의 계획·영상·결과 열기](docs/assets/initial-experiment.svg)](docs/initial-experiment/README.md)
 
