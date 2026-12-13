@@ -1,8 +1,12 @@
-"""Local comparison of two hand-entry strategies after the same RGB-D pickup."""
+"""Local hand-entry strategies after the same RGB-D pickup."""
+from collections import deque
 import importlib.util
 from pathlib import Path
 
 import numpy as np
+
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1")
+POSITION_TOLERANCE = .026
 
 
 def module(name):
@@ -30,7 +34,7 @@ def turn_compensation(grasp, yaw_command):
 
 def plan(start, axes, hands, entry="both"):
     """Targets are relative to the observed grippers and hand surfaces, in metres."""
-    if entry not in ("both", "lead-r1", "early-r1"):
+    if entry not in ENTRY_MODES:
         raise ValueError("Invalid hand entry mode")
     lateral = hands[1]-hands[0]
     lateral[2] = 0
@@ -68,6 +72,9 @@ def plan(start, axes, hands, entry="both"):
     width = np.linalg.norm(at_hands[1]-at_hands[0])
 
     def lead(shift, depth, drop):
+        # Isolate lateral bias: retain the asymmetric pull and the same span.
+        if entry == "center-r1":
+            shift = 0.
         # Adjust the projected span so the deeper R1 jaw does not stretch
         # the hem beyond the intended three-dimensional jaw separation.
         goals = at_hands - shift*lateral - np.outer(depth, front) - np.outer(drop, up)
@@ -81,6 +88,21 @@ def plan(start, axes, hands, entry="both"):
         ("lead", lead(.070, [.22, .27], [.045, .070]), front, .54, .08, .06),
         ("lower", lead(.105, [.28, .37], [.08, .13]), front, .62, .12, .06),
         ("side", lead(.16, [.31, .41], [.11, .17]), front, .70, .12, .05),
+    ]
+
+
+def stalled(window):
+    """Two seconds at 20 Hz, comparing public grasp centres in the world frame."""
+    return len(window) == 41 and np.linalg.norm(np.ptp(np.asarray(window), axis=0)) < .002
+
+
+def retry_targets(lower, side):
+    """Retrace to the last reached target, then retry half the last displacement."""
+    _, start, front, spread, pitch, speed = lower
+    _, end, _, end_spread, _, end_speed = side
+    return [
+        ("backoff", start, front, spread, pitch, speed),
+        ("reenter", (start+end)/2, front, (spread+end_spread)/2, pitch, end_speed),
     ]
 
 
@@ -102,6 +124,7 @@ class Transfer:
         self.index = self.age = self.tick = 0
         self.lost = np.zeros(2, dtype=int)
         self.paused = False
+        self.window = deque(maxlen=41)
 
     def __call__(self, obs):
         self.tick += 1
@@ -123,11 +146,26 @@ class Transfer:
                     self.lost[i] += 1
         if self.lost.max() >= 4:
             # A supported edge must not be released on a suspected slip.
+            self.window.clear()
             if not self.paused:
                 self.paused = True
                 print(f"Transfer step={self.tick} lost support, holding", flush=True)
             return a
         self.paused = False
+        if self.entry == "retry-r1" and self.route[self.index][0] == "side":
+            # No recovery on a suspected loss. Never loosen either gripper.
+            jaw = grasp_positions(obs, self.geo)[1]
+            target = self.route[self.index][1][1]
+            if self.lost.any() or np.linalg.norm(jaw-target) <= POSITION_TOLERANCE:
+                self.window.clear()
+            else:
+                self.window.append(jaw)
+            if stalled(self.window):
+                # Replace the final waypoint, so a second retry is impossible.
+                self.route[self.index:] = retry_targets(self.route[self.index-1],
+                                                        self.route[self.index])
+                self.age = 0
+                self.window.clear()
         self.age += 1
         label, goal, front, splay, pitch, speed = self.route[self.index]
         if self.age == 1:
@@ -153,7 +191,7 @@ class Transfer:
             if splay:
                 velocity += turn_compensation(obs['grasp_pose_base'][i], a[i, 2])
             a[i, :2] = np.clip(velocity/.616, -1., 1.)
-            if (np.linalg.norm(delta) > .026 or abs(turn) > .035
+            if (np.linalg.norm(delta) > POSITION_TOLERANCE or abs(turn) > .035
                     or abs(obs['joint_position'][i, 9]-pitch) > .04):
                 ready = False
         if ready and self.age > 6:

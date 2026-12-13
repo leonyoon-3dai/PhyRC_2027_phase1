@@ -7,12 +7,13 @@ import shutil
 
 from participant.initial_experiment.clean_host import ROOT
 from participant.score_first.check_zip import digest
+from participant.score_first.transfer import ENTRY_MODES
 
 SOURCE = Path(__file__).parent
 
 
 def package(output, smol=False, entry="both"):
-    if entry not in ("both", "lead-r1", "early-r1"):
+    if entry not in ENTRY_MODES:
         raise ValueError("Invalid hand entry mode")
     files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
              "pickup.py": SOURCE/"policy.py"}
@@ -47,6 +48,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--smol', action='store_true')
-    parser.add_argument('--entry', choices=('both', 'lead-r1', 'early-r1'), default='both')
+    parser.add_argument('--entry', choices=ENTRY_MODES, default='both')
     args = parser.parse_args()
     print(package(args.output, args.smol, args.entry), args.output)
