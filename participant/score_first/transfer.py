@@ -21,6 +21,13 @@ def grasp_positions(obs, geometry):
         obs['grasp_pose_base'], obs['base_pose_world'])])
 
 
+def turn_compensation(grasp, yaw_command):
+    """Cancel the jaw's horizontal sweep as the two bases turn apart."""
+    x, y = grasp[:2]
+    omega = 2.86*yaw_command
+    return omega*np.array([y, -x])
+
+
 def plan(start, axes, hands):
     """Targets are relative to the observed grippers and hand surfaces, in metres."""
     lateral = hands[1]-hands[0]
@@ -117,7 +124,10 @@ class Transfer:
             self.geo.joints(a[i], obs['controller_target'][i], goal[i, 2]-base[2],
                             pitch=pitch, speed=.103)
             velocity = 2.35*delta[:2]
-            a[i, :2] = velocity*(speed/max(speed, np.linalg.norm(velocity)))/.616
+            velocity *= speed/max(speed, np.linalg.norm(velocity))
+            if splay:
+                velocity += turn_compensation(obs['grasp_pose_base'][i], a[i, 2])
+            a[i, :2] = np.clip(velocity/.616, -1., 1.)
             if (np.linalg.norm(delta) > .026 or abs(turn) > .035
                     or abs(obs['joint_position'][i, 9]-pitch) > .04):
                 ready = False

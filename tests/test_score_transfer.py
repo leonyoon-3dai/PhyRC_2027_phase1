@@ -40,6 +40,18 @@ def test_route_translation():
     assert not transfer.plan(start, np.eye(3), hands[::-1])
 
 
+def test_turn_keeps_jaws_apart():
+    # The jaws are ahead of each turning axis. Translating the bases in
+    # opposite directions should cancel the inward sweep over a 50 ms tick.
+    arm = np.array([.60, -.08742])
+    for cmd in (-.10, 0., .10):
+        theta = cmd * .143
+        c, s = np.cos(theta), np.sin(theta)
+        sweep = np.array([[c, -s], [s, c]]) @ arm - arm
+        correction = transfer.turn_compensation(arm, cmd)*.05
+        assert np.linalg.norm(sweep + correction) < .0001
+
+
 def test_short_handoff_and_reset():
     class Fake:
         def __init__(self):
