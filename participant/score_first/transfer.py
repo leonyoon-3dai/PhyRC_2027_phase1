@@ -1,0 +1,131 @@
+"""Local comparison of two hand-entry strategies after the same RGB-D pickup."""
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+
+
+def module(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def angle(u, v):
+    return np.arctan2(u[0]*v[1]-u[1]*v[0], u[:2] @ v[:2])
+
+
+def grasp_positions(obs, geometry):
+    return np.stack([geometry.world(g[:3], p) for g, p in zip(
+        obs['grasp_pose_base'], obs['base_pose_world'])])
+
+
+def plan(start, axes, hands):
+    """Targets are relative to the observed grippers and hand surfaces, in metres."""
+    lateral = hands[1]-hands[0]
+    lateral[2] = 0
+    lateral /= np.linalg.norm(lateral)
+    front = np.array([lateral[1], -lateral[0], 0.])
+    if front @ axes[:, 0] < .6:
+        return []
+    offsets = np.array([[-1.], [1.]])
+    up = np.array([0., 0., 1.])
+    shoulder_line = hands.mean(0)
+    # Fold the wrists up to clear the tabletop, then travel along the aisle.
+    high = start.copy()
+    high[:, 2] = hands[:, 2]+.135
+    retreat = high.copy()
+    retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+.64)*axes[:, 0]
+    across = shoulder_line + .64*axes[:, 0]+offsets*.234*axes[:, 1]+.135*up
+    at_hands = hands+offsets*.041*lateral
+    return [
+        ("lift", high, axes[:, 0], 0., .105, .14),
+        ("clear", retreat, axes[:, 0], 0., .105, .22),
+        ("carry", across, axes[:, 0], 0., .105, .34),
+        ("present", at_hands+.23*front+.115*up, front, .34, .10, .14),
+        ("guide", at_hands+.025*front+.073*up, front, .39, .04, .070),
+        ("draw", at_hands-.15*front-.012*up, front, .47, .02, .06),
+        ("lower", at_hands-.26*front-.15*up, front, .56, .12, .055),
+    ]
+
+
+class Transfer:
+    def __init__(self, geometry, estimate_hands, vla=None):
+        self.geo = geometry
+        self.pickup = geometry.Pickup()
+        self.estimate = estimate_hands
+        self.vla = vla
+        self.reset()
+
+    def reset(self):
+        self.pickup.reset()
+        if self.vla is not None:
+            self.vla.reset()
+        self.hands = None
+        self.route = None
+        self.index = self.age = self.tick = 0
+        self.lost = np.zeros(2, dtype=int)
+        self.paused = False
+
+    def __call__(self, obs):
+        self.tick += 1
+        a = np.zeros((2, 9), np.float32)
+        if self.hands is None and self.tick <= 12:
+            self.hands = self.estimate(obs)
+        if self.route is None:
+            if self.pickup.phase != "support" or self.pickup.age < 70 or self.hands is None:
+                return self.pickup(obs)
+            self.route = plan(grasp_positions(obs, self.geo), self.pickup.axes, self.hands)
+            print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)
+        if self.index >= len(self.route):
+            return a
+        if self.tick % 4 == 0:
+            for i in range(2):
+                if self.geo.follows(obs, i):
+                    self.lost[i] = 0
+                elif obs["fingertip_origin_distance"][i, 0] < .047:
+                    self.lost[i] += 1
+        if self.lost.max() >= 4:
+            # A supported edge must not be released on a suspected slip.
+            if not self.paused:
+                self.paused = True
+                print(f"Transfer step={self.tick} lost support, holding", flush=True)
+            return a
+        self.paused = False
+        self.age += 1
+        label, goal, front, splay, pitch, speed = self.route[self.index]
+        if self.age == 1:
+            print(f"Transfer step={self.tick} phase={label}", flush=True)
+        # Alternate in short, non-overlapping blocks. Do not let the model open
+        # the supported jaws or carry a stale prediction across an intervention.
+        if self.vla is not None and label in ("guide", "draw", "lower") and self.age <= 16:
+            if self.age == 1:
+                self.vla.reset()
+            proposal = self.vla(obs)
+            a[:, :8] = np.clip(proposal[:, :8], -.08, .08)
+            return a
+        ready = True
+        pos = grasp_positions(obs, self.geo)
+        for i, base in enumerate(obs['base_pose_world']):
+            turn = angle(self.geo.rot(base)[:, 0], front)+(1-2*i)*splay
+            a[i, 2] = np.clip(turn*.72, -.10, .10)
+            delta = (goal[i]-pos[i]) @ self.geo.rot(base)
+            self.geo.joints(a[i], obs['controller_target'][i], goal[i, 2]-base[2],
+                            pitch=pitch, speed=.103)
+            velocity = 2.35*delta[:2]
+            a[i, :2] = velocity*(speed/max(speed, np.linalg.norm(velocity)))/.616
+            if (np.linalg.norm(delta) > .026 or abs(turn) > .035
+                    or abs(obs['joint_position'][i, 9]-pitch) > .04):
+                ready = False
+        if ready and self.age > 6:
+            self.index += 1
+            self.age = 0
+        return a
+
+
+def load_policy(checkpoint, observation_space, action_space):
+    vla = None
+    if Path(__file__).with_name("smol_adapter.py").is_file():
+        vla = module("smol_adapter").load_policy(checkpoint, observation_space, action_space)
+    return Transfer(module("pickup"), module("hands").estimate_hands, vla)
