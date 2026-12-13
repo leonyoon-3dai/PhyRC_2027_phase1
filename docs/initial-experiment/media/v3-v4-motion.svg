@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="378" viewBox="0 0 880 378" role="img" aria-labelledby="t d">
+<title id="t">배치 18207에서 v3와 v4의 집게 위치와 명령</title>
+<desc id="d">시뮬레이션 30~60초. v3의 마지막 동작 명령은 39.6초에 끝났습니다. v4는 60초까지 명령했지만 마지막 5초의 집게 위치 변화는 0.4밀리미터 미만이었습니다.</desc>
+<rect width="880" height="378" rx="13" fill="#F5F8FC"/>
+<g font-family="Pretendard, Apple SD Gothic Neo, Malgun Gothic, Noto Sans KR, sans-serif">
+<text x="24" y="33" font-size="23" font-weight="750" fill="#142E49" text-anchor="start">명령을 보냈을 때 집게도 움직였나?</text>
+<text x="852" y="32" font-size="16" font-weight="500" fill="#435974" text-anchor="end">배치 18207   /   30~60초</text>
+<text x="24" y="68" font-size="15" font-weight="500" fill="#435974" text-anchor="start">매초 집게가 그 초의 시작 위치에서 가장 멀리 벗어난 거리  ·  두 집게 중 큰 값</text>
+<rect x="726" y="56" width="13" height="13" fill="#2463CB"/>
+<text x="745" y="68" font-size="16" font-weight="750" fill="#2463CB" text-anchor="start">v3</text>
+<rect x="794" y="56" width="13" height="13" fill="#007965"/>
+<text x="813" y="68" font-size="16" font-weight="750" fill="#007965" text-anchor="start">v4</text>
+<rect x="714.5" y="86" width="126.5" height="251" fill="#FFEFCE"/>
+<rect x="82" y="233" width="759.0" height="1" fill="#CBD6E2"/>
+<text x="71" y="238" font-size="14" font-weight="500" fill="#435974" text-anchor="end">0</text>
+<rect x="82" y="183" width="759.0" height="1" fill="#CBD6E2"/>
+<text x="71" y="188" font-size="14" font-weight="500" fill="#435974" text-anchor="end">50</text>
+<rect x="82" y="133" width="759.0" height="1" fill="#CBD6E2"/>
+<text x="71" y="138" font-size="14" font-weight="500" fill="#435974" text-anchor="end">100 mm</text>
+<rect x="84.78" y="122.388" width="8.8" height="110.612" fill="#2463CB"/>
+<rect x="110.08" y="151.478" width="8.8" height="81.522" fill="#2463CB"/>
+<rect x="135.38" y="163.332" width="8.8" height="69.668" fill="#2463CB"/>
+<rect x="160.68" y="163.028" width="8.8" height="69.972" fill="#2463CB"/>
+<rect x="185.98" y="180.036" width="8.8" height="52.964" fill="#2463CB"/>
+<rect x="211.28" y="152.516" width="8.8" height="80.484" fill="#2463CB"/>
+<rect x="236.58" y="172.944" width="8.8" height="60.056" fill="#2463CB"/>
+<rect x="261.88" y="101.16" width="8.8" height="131.84" fill="#2463CB"/>
+<rect x="287.18" y="180.71" width="8.8" height="52.29" fill="#2463CB"/>
+<rect x="312.48" y="199.268" width="8.8" height="33.732" fill="#2463CB"/>
+<rect x="337.78" y="231.736" width="8.8" height="1.264" fill="#2463CB"/>
+<rect x="363.08" y="231.596" width="8.8" height="1.404" fill="#2463CB"/>
+<rect x="388.38" y="232.322" width="8.8" height="0.678" fill="#2463CB"/>
+<rect x="413.68" y="232.281" width="8.8" height="0.719" fill="#2463CB"/>
+<rect x="438.98" y="232.119" width="8.8" height="0.881" fill="#2463CB"/>
+<rect x="464.28" y="231.937" width="8.8" height="1.063" fill="#2463CB"/>
+<rect x="489.58" y="232.184" width="8.8" height="0.816" fill="#2463CB"/>
+<rect x="514.88" y="232.591" width="8.8" height="0.409" fill="#2463CB"/>
+<rect x="540.18" y="232.29" width="8.8" height="0.71" fill="#2463CB"/>
+<rect x="565.48" y="232.138" width="8.8" height="0.862" fill="#2463CB"/>
+<rect x="590.78" y="232.074" width="8.8" height="0.926" fill="#2463CB"/>
+<rect x="616.08" y="232.011" width="8.8" height="0.989" fill="#2463CB"/>
+<rect x="641.38" y="232.1" width="8.8" height="0.9" fill="#2463CB"/>
+<rect x="666.68" y="232.171" width="8.8" height="0.829" fill="#2463CB"/>
+<rect x="691.98" y="232.274" width="8.8" height="0.726" fill="#2463CB"/>
+<rect x="717.28" y="232.169" width="8.8" height="0.831" fill="#2463CB"/>
+<rect x="742.58" y="232.126" width="8.8" height="0.874" fill="#2463CB"/>
+<rect x="767.88" y="232.358" width="8.8" height="0.642" fill="#2463CB"/>
+<rect x="793.18" y="232.481" width="8.8" height="0.519" fill="#2463CB"/>
+<rect x="818.48" y="232.501" width="8.8" height="0.499" fill="#2463CB"/>
+<rect x="82" y="280" width="759.0" height="17" fill="#D9E2ED"/>
+<rect x="82" y="280" width="242.88" height="17" fill="#2463CB"/>
+<text x="68" y="294" font-size="17" font-weight="750" fill="#2463CB" text-anchor="end">v3</text>
+<rect x="94.9" y="113.413" width="8.8" height="119.587" fill="#007965"/>
+<rect x="120.2" y="150.774" width="8.8" height="82.226" fill="#007965"/>
+<rect x="145.5" y="163.304" width="8.8" height="69.696" fill="#007965"/>
+<rect x="170.8" y="163.438" width="8.8" height="69.562" fill="#007965"/>
+<rect x="196.1" y="168.769" width="8.8" height="64.231" fill="#007965"/>
+<rect x="221.4" y="158.943" width="8.8" height="74.057" fill="#007965"/>
+<rect x="246.7" y="164.303" width="8.8" height="68.697" fill="#007965"/>
+<rect x="272.0" y="161.299" width="8.8" height="71.701" fill="#007965"/>
+<rect x="297.3" y="178.372" width="8.8" height="54.628" fill="#007965"/>
+<rect x="322.6" y="173.974" width="8.8" height="59.026" fill="#007965"/>
+<rect x="347.9" y="162.102" width="8.8" height="70.898" fill="#007965"/>
+<rect x="373.2" y="183.883" width="8.8" height="49.117" fill="#007965"/>
+<rect x="398.5" y="178.241" width="8.8" height="54.759" fill="#007965"/>
+<rect x="423.8" y="223.853" width="8.8" height="9.147" fill="#007965"/>
+<rect x="449.1" y="229.804" width="8.8" height="3.196" fill="#007965"/>
+<rect x="474.4" y="229.062" width="8.8" height="3.938" fill="#007965"/>
+<rect x="499.7" y="228.625" width="8.8" height="4.375" fill="#007965"/>
+<rect x="525.0" y="229.629" width="8.8" height="3.371" fill="#007965"/>
+<rect x="550.3" y="223.682" width="8.8" height="9.318" fill="#007965"/>
+<rect x="575.6" y="224.651" width="8.8" height="8.349" fill="#007965"/>
+<rect x="600.9" y="231.391" width="8.8" height="1.609" fill="#007965"/>
+<rect x="626.2" y="232.84" width="8.8" height="0.16" fill="#007965"/>
+<rect x="651.5" y="232.837" width="8.8" height="0.163" fill="#007965"/>
+<rect x="676.8" y="232.735" width="8.8" height="0.265" fill="#007965"/>
+<rect x="702.1" y="232.655" width="8.8" height="0.345" fill="#007965"/>
+<rect x="727.4" y="232.834" width="8.8" height="0.166" fill="#007965"/>
+<rect x="752.7" y="232.88" width="8.8" height="0.12" fill="#007965"/>
+<rect x="778.0" y="232.926" width="8.8" height="0.074" fill="#007965"/>
+<rect x="803.3" y="232.86" width="8.8" height="0.14" fill="#007965"/>
+<rect x="828.6" y="232.799" width="8.8" height="0.201" fill="#007965"/>
+<rect x="82" y="315" width="759.0" height="17" fill="#D9E2ED"/>
+<rect x="82" y="315" width="759.0" height="17" fill="#007965"/>
+<text x="68" y="329" font-size="17" font-weight="750" fill="#007965" text-anchor="end">v4</text>
+<text x="82.0" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">30초</text>
+<text x="208.5" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">35초</text>
+<text x="335.0" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">40초</text>
+<text x="461.5" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">45초</text>
+<text x="588.0" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">50초</text>
+<text x="714.5" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">55초</text>
+<text x="841.0" y="254" font-size="14" font-weight="500" fill="#435974" text-anchor="middle">60초</text>
+<text x="777.75" y="108" font-size="15" font-weight="650" fill="#975700" text-anchor="middle">마지막 5초</text>
+<text x="336" y="294" font-size="15" font-weight="650" fill="#142E49" text-anchor="start">39.6초부터 중립</text>
+<text x="404" y="329" font-size="14" font-weight="700" fill="white" text-anchor="start">60초까지 동작 명령</text>
+<text x="24" y="361" font-size="15" font-weight="500" fill="#435974" text-anchor="start">아래 막대의 색 구간은 두 로봇의 18개 명령 중 하나 이상이 0이 아닌 시간입니다.</text>
+</g></svg>

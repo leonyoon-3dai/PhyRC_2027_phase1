@@ -2,6 +2,8 @@
 
 [프로젝트 홈](../../README.md) / [데이터 수집](../README.md#collection) / **초기 실험**
 
+> **[시연에서 제출까지](from-demos-to-submission.ko.md)**　A/B가 두 번 쓰인 이유, Astra 6.3의 직접 조작, 현재 RGB-D 제어와 검증 순서
+>
 > **12월 14일 결과**　[개발 실험 11건의 사진·영상 비교](cp3-dec14/README.md) · v3는 개발 배치 3개 모두 픽업 5점, 첫 소매 0점입니다.
 >
 > **현재 실행 경로**　[클린 서버 시작](score-first.ko.md) / [결과 해석과 다음 실험](review-1213.ko.md)

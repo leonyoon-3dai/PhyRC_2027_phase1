@@ -2,7 +2,9 @@
 
 [홈](../../README.md) / [판단 근거](review-1213.ko.md) / [첫 시행](#first-run) / [Astra 6.3](#astra) / [900초 평가](#candidate) / [인계](#handoff)
 
-**첫 작업은 저장된 π0.5로 새 배치 한 건을 진단하는 것이다.** 새 배치에서 픽업 5점과 첫 소매 5점을 연속으로 얻는 것이 다음 목표다. 기존 가중치와 개발 평가 6건은 재사용한다. 새 기하 제어기와 6.3 조작기는 이번 계획에서 앞으로 구현하고 검증할 항목이다.
+**12월 14일 진행 상황**　[시연부터 현재 제어와 제출 계획까지](from-demos-to-submission.ko.md) · [cp3-score 실행 원장](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/cp3-score/docs/initial-experiment/score-first-log.ko.md)
+
+아래 절차는 12월 13일에 작성했다. π0.5 A의 T1, RGB-D 픽업·운반, Astra 6.3의 T3 진단은 완료했다. v3가 개발 배치 세 곳에서 픽업 5점을 얻었다. 다음 목표는 첫 소매까지 누적 10점이다. 재개 시 실행 중인 작업과 원장을 먼저 대조하고 완료한 실험은 재사용한다.
 
 > https://github.com/leonyoon-3dai/PhyRC_2027_phase1 의 AGENTS.md와 클린 서버 시작 안내를 따라 실험을 첫 미완료 단계부터 진행해 주세요. 시간과 점수를 기록하고 제출 후보를 검증하되 업로드는 보류합니다.
 
