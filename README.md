@@ -2,11 +2,19 @@
 
 Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge** 참가 연구입니다. Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 들어, 앉아 있는 마네킹의 양손을 서로 다른 소매로 빼고 머리를 목선으로 통과시킵니다. 마지막에는 V넥 앞면이 앞을 향해야 합니다. [대회 안내](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)
 
-## 다음 실험 | 새 배치에서 첫 소매까지
+## 12월 14일 · 픽업 5점 이후, 손목은 어디로 갔을까?
 
-**[클린 GPU 서버에서 시작하기](docs/initial-experiment/score-first.ko.md)**　[실험 6건 분석과 선택 근거](docs/initial-experiment/review-1213.ko.md)　[영상과 물리 기록](docs/initial-experiment/README.md#새-실험-결과)
+**[사진과 영상으로 보는 CP3 개발 실험 11건](docs/initial-experiment/cp3-dec14/README.md)**　·　[두 영상 동시 재생 ↗](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/586cb9cdca5aca280f3f1aac511a90c7b50c0ca1/docs/initial-experiment/cp3-dec14/index.html#sleeves)　·　[전체 영상 목록](docs/initial-experiment/cp3-dec14/README.md#all)
 
-파지 직전부터 시작한 실험에서 Astra는 양쪽을, SmolVLA는 한쪽만 잡았습니다. 두 결과 모두 픽업 5점이었습니다. 이제 **새 배치에서 스스로 옷을 집고 첫 소매를 통과하는지** 확인합니다. 기존 가중치를 복원하고, 공개 RGB-D로 접근과 파지를 보완합니다. GPT‑6.3 Astra는 호환성 확인 후 실패 구간의 교정 시연에 씁니다.
+RGB-D 제어기 v3는 세 개발 배치에서 모두 셔츠를 들어 올려 **5/50점**을 얻었습니다. 첫 소매 득점은 아직 없습니다. 아래 영상에서 왼쪽부터 v3, v4, v5가 옷단을 당길 때 줄무늬 팔과 파란 소매의 위치를 비교할 수 있습니다.
+
+[![시드 42의 45~60초를 나란히 본 R1 머리 카메라 영상. 왼쪽부터 v3, v4, v5입니다.](docs/initial-experiment/cp3-dec14/media/sleeve-loop.webp)](docs/initial-experiment/cp3-dec14/README.md)
+
+시드 42 · 45~60초 · 2배속 · 07:09 KST까지 완료한 개발 진단입니다. 동시 재생은 외부 미리보기에서 **Open the page**를 누르면 열립니다.
+
+## 실험 환경과 재개 방법
+
+**[클린 GPU 서버에서 시작하기](docs/initial-experiment/score-first.ko.md)**　[실험 6건 분석과 선택 근거](docs/initial-experiment/review-1213.ko.md)　[실행 기록과 현재 분기](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/cp3-score/docs/initial-experiment/score-first-log.ko.md)
 
 클린 서버의 Codex에 보낼 한 줄
 

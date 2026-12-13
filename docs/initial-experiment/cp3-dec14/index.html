@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>소매 진입 비교실 · PhyRC 2027</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091421;color:#f1f6fb;font:16px/1.55 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;font-variant-numeric:tabular-nums}
+:root{--line:#2b435b;--dim:#abc1d4;--accent:#81f3d8;--card:#102035}
+main{max-width:1170px;margin:auto;padding:24px 24px 64px}a{color:var(--accent);text-underline-offset:4px}header,.rail,.tools,.time,.mark{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;font-size:14px}header b{font-weight:750;letter-spacing:.09em;color:var(--accent)}
+h1{font-size:clamp(23px,3vw,32px);letter-spacing:-.04em;line-height:1.25;margin:18px 0 6px}
+h2{font-size:22px;margin-bottom:5px}p{margin:0 0 12px;color:var(--dim)}small,.hint{color:var(--dim);font-size:14px}
+button,select{font:inherit;font-size:14px;cursor:pointer;color:#e4f1ff;background:#14283e;border:1px solid #3b566e;border-radius:8px;padding:8px 12px;min-height:40px}
+button:hover,select:hover{border-color:var(--accent)}:focus-visible{outline:3px solid #ffcd82;outline-offset:3px}button.active,button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:#12383c}
+.rail{gap:7px;margin:15px 0 12px}.view{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+article{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mark{padding:8px 11px;gap:8px;flex-wrap:nowrap} .mark b{color:var(--accent)}.mark select{flex:1;min-width:0;background:#0b1828}
+video{display:block;width:100%;aspect-ratio:768/624;object-fit:contain;cursor:pointer;background:#0f2034}
+.single{display:block;max-width:765px;margin:auto}.single article+article{display:none}.single video{aspect-ratio:auto;max-height:62vh}
+.comment{font-size:14px;color:#dbe8f6;margin:8px 14px 12px}.comment strong{color:var(--accent)}
+.controls{margin:14px 0;padding:12px 16px 14px;border:1px solid var(--line);border-radius:12px;background:#102237}
+.time{flex-wrap:nowrap;margin:0 0 8px;gap:14px}.time input{flex:1;width:100%;min-width:60px;accent-color:var(--accent);cursor:pointer;height:23px;margin:0}
+output{font-size:18px;color:#ebfff8;font-weight:700}.tools{gap:8px}.tools span{flex:1}#play{background:var(--accent);color:#072f32;min-width:97px;font-weight:750}.hint{margin:7px 0 0}
+aside{border-left:3px solid var(--accent);padding:5px 0 5px 14px;line-height:1.65;margin:10px 0 18px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px}
+.tile{display:block;text-align:left;border:1px solid var(--line);padding:0;background:var(--card);overflow:hidden;border-radius:10px;color:inherit;font-size:14px}
+.tile img{display:block;width:100%;aspect-ratio:768/624;object-fit:contain;background:#0f2034}.tile b,.tile small{display:block;padding:7px 10px 0}.tile small{padding:3px 10px 12px;font-size:13px}footer{margin-top:25px;border-top:1px solid var(--line);padding-top:15px;font-size:14px;color:var(--dim)}#warning{color:#ffcd82}
+@media(max-width:820px){main{padding:14px 12px 40px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tools span{display:none}.mark{padding:6px;gap:4px}.mark button{padding:6px}.mark select{font-size:13px;padding:4px}.comment{margin:7px 9px 9px;font-size:13px}.view{gap:7px}.rail button{padding:6px 9px}.tools{gap:6px}}
+@media(max-width:630px){body{font-size:15px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.view{grid-template-columns:1fr}header{font-size:12px}.controls{position:sticky;bottom:0;padding:9px;z-index:1;box-shadow:0 -5px 20px #07131a77}.tools button,.tools select{padding:5px 8px}.tools .jump{display:none}.rail{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.rail button{flex-shrink:0}.controls .tools{flex-wrap:nowrap;overflow-x:auto}.tools button,.tools select{flex:none}.controls .tools button,.controls .tools select{padding:4px 6px;font-size:13px}.controls .tools #play{min-width:62px}.controls .hint{display:none}#play{min-width:75px}.mark select{font-size:14px}.view:not(.single) video{max-height:34vh}.time{margin-bottom:3px}.rail{gap:5px}.rail button{font-size:13px}.comment{font-size:13px}h1{margin-top:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><b>PhyRC 2027　/　CP3</b><a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/main/docs/initial-experiment/cp3-dec14">GitHub 실험 기록 ↗</a></header>
+<h1>손목은 어느 쪽으로 빠졌을까?</h1>
+<p>개발 실험 11건 · 2026년 12월 14일 07:09 KST 기준 · v3는 세 배치 모두 픽업 5점, 첫 소매 0점</p>
+<nav id="sets" class="rail" aria-label="비교 주제"></nav>
+<div id="view" class="view">
+<article><div class="mark"><b>A</b><select aria-label="영상 A"></select><button class="expand" title="영상 A 크게 보기">확대</button></div><video preload="metadata" muted playsinline aria-label="실험 A"></video><div class="comment"></div></article>
+<article><div class="mark"><b>B</b><select aria-label="영상 B"></select><button class="expand" title="영상 B 크게 보기">확대</button></div><video preload="metadata" muted playsinline aria-label="실험 B"></video><div class="comment"></div></article>
+</div>
+<div class="controls">
+<div class="time"><output id="now" for="seek">0.0초</output><input id="seek" type="range" min="0" max="60" step="0.2" value="0" aria-label="시뮬레이션 시각"><small id="end"></small></div>
+<div class="tools">
+<button id="play">▶ 재생</button><button id="prev" aria-label="한 프레임 뒤로">−0.2초</button><button id="next" aria-label="한 프레임 앞으로">+0.2초</button>
+<select id="speed" aria-label="시뮬레이션 재생 속도"><option value=".5">0.5배속</option><option value="1" selected>1배속</option><option value="2">2배속</option><option value="3">3배속</option></select>
+<button id="repeat" aria-pressed="true">반복</button><span></span><button class="jump" id="origin">처음</button><button id="focus">핵심 시점</button><button class="jump" id="solo">A만 보기</button>
+</div>
+<div id="warning" role="status"></div>
+<div class="hint">공개 카메라 5 Hz　·　스페이스로 재생, ← → 한 프레임　·　파일에 표시된 3배속은 원본 MP4 기준입니다. 이 화면에서는 선택한 배속으로 재생합니다.</div>
+</div>
+<aside id="note"></aside>
+<h2>실험별 영상</h2>
+<p>카드를 누르면 해당 영상의 핵심 구간을 크게 엽니다. 상단의 비교 주제로 돌아가 두 영상을 함께 살펴볼 수 있습니다.</p>
+<section class="grid" id="grid"></section>
+<footer>로컬 CP3 개발 진단 · 마찰 0.5 · L40 한 장 · 가려진 손목은 판정 보류. 점수와 영상 판독은 분리했습니다. π0.5와 Astra는 단계별 진단이며, 제출용 보류 배치는 포함하지 않았습니다.</footer>
+</main>
+<script>
+'use strict';
+const clips={
+'v3-42':['v3 · 회전 보정 · 42','5/50','양쪽을 동시에 당겼습니다. 손목은 천에 가려집니다.',48],
+'v4-42':['v4 · 당긴 뒤 이동 · 42','5/50','당긴 뒤 R1을 먼저 유도했습니다. 소매 통과는 불분명합니다.',48],
+'v5-42':['v5 · 정렬부터 이동 · 42','5/50','55초경 한 손목이 소매 입구 옆으로 빠집니다.',48],
+'compare':['v3 · v4 · v5 세로 비교','모두 5/50','위에서부터 v3, v4, v5입니다. 열은 전체, R0·R1 손목, R0·R1 머리 순서입니다.',45],
+'pickup':['RGB-D 파지 · 42','5/50','양끝이 들리고 23.25초에 픽업 점수를 얻었습니다.',16],
+'v1':['v1 · 초기 운반 · 42','5/50','40.4초에 R1 기울기가 45°를 넘습니다.',36],
+'v2':['v2 · 경로 변경 · 42','5/50','넘어지지 않았지만 회전 중 두 집게가 19.8cm까지 가까워졌습니다.',38],
+'hybrid':['v2 + SmolVLA · 42','5/50','정렬·당기기·하강 시작마다 16개 행동을 맡겼습니다.',45],
+'v3-18207':['v3 · 배치 18207','5/50','14.90초에 픽업했고 양쪽 상승은 48.10초 유지됐습니다.',30],
+'v3-26385':['v3 · 배치 26385','5/50','29.55초에 R0가 13.25° 기울었다가 정렬 전에 회복했습니다.',26],
+'pi05':['π0.5 A · T1 · 42','0/50','테이블에 접근하지 못했습니다. 31.50초에 R0 기울기가 45°를 넘었습니다.',22],
+'astra63':['Astra 6.3 · T3 · 18207','분리 5/50','155행동을 재생한 양쪽 파지 자세에서 시작합니다. 한쪽으로 돌렸지만 V넥 방향은 불분명합니다.',43]
+};
+const presets={
+'sleeves':['소매 진입','v3-42','v5-42',48,'55초에 두 영상의 R1 머리와 손목을 비교하세요. v5에서 줄무늬 팔이 파란 소매 입구 옆으로 뻗습니다. 손목과 손끝이 모두 소매 밖으로 나와야 첫 소매 5점을 받습니다.'],
+'shift':['이동 시점','v4-42','v5-42',46,'v4는 당긴 뒤, v5는 손 정렬부터 셔츠를 옆으로 옮깁니다. 50~60초에 손목이 옷단과 소매 중 어디에 있는지 확인하세요.'],
+'triple':['세 버전 한눈에','compare','',36,'각 행은 같은 시드의 별도 실행입니다. 36~60초를 같은 시뮬레이션 시각에 맞췄습니다.'],
+'route':['운반 경로','v1','v2',35,'40초 전후 전체 카메라에서 베이스의 간격을 보세요. v2에서는 손 중심을 기준으로 운반 경로를 44cm 앞으로 옮겼습니다.'],
+'turn':['회전 보정','v2','v3-42',38,'회전 중 집게의 최소 수평 간격이 19.8cm에서 44.4cm로 늘었습니다. 두 집게 사이가 벌어져도 소매가 열린다고 단정할 수 없습니다.'],
+'batches':['배치 차이','v3-18207','v3-26385',26,'처음부터 실행한 서로 다른 개발 배치입니다. 손 앞에서 방향을 바꿀 때와 40초 이후 옷단을 내릴 때의 차이를 확인하세요.'],
+'vla':['SmolVLA','v2','hybrid',44,'같은 개발 배치의 별도 실행입니다. B에서는 손 정렬부터 일부 동작을 SmolVLA가 제안했습니다. 두 시행의 첫 소매 점수는 모두 0점입니다.'],
+'grip':['접근과 파지','pi05','pickup',12,'A는 단계 지시를 준 접근 진단, B는 지시 없이 실행한 30초 픽업입니다. 비교는 공통인 0~30초까지이며 개별 영상에서 전 구간을 볼 수 있습니다.'],
+'flip':['Astra 뒤집기','astra63','',43,'개발용 T3 분리 진단입니다. 한쪽으로 셔츠를 지지하며 회전했지만 V넥이 아래를 향했는지는 확인되지 않았습니다.']
+};
+const embedded={};
+const media=file=>embedded[file]||'media/'+file;
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const videos=all('video'), boxes=all('article select'), active=()=>videos.slice(0,ids.length);
+let ids=[], start=0, stop=60, cue=0, loopStart=0, running=false, serial=0, target=0;
+const originOf=id=>id==='compare'?36:0, finishOf=id=>id==='pickup'?30:60;
+const pos=i=>videos[i].currentTime*3+originOf(ids[i]);
+const clamp=t=>Math.max(start,Math.min(stop,t));
+function display(t){$('#seek').value=clamp(t);$('#now').textContent=clamp(t).toFixed(1)+'초'}
+function pause(){running=false;videos.forEach(v=>v.pause());$('#play').textContent='▶ 재생'}
+function seek(t){target=clamp(t);display(target);active().forEach((v,i)=>{if(v.readyState>=1)v.currentTime=(target-originOf(ids[i]))/3})}
+function rate(){active().forEach(v=>v.playbackRate=Number($('#speed').value)/3)}
+function play(){
+ if(running){pause();return}
+ if(pos(0)>=stop-.03)seek(loopStart>=stop?start:loopStart);
+ rate();running=true;$('#play').textContent='Ⅱ 정지';let thisTime=serial;
+ Promise.all(active().map(v=>v.play())).catch(e=>{if(serial===thisTime&&running&&e.name!=='AbortError'){pause();$('#warning').textContent='재생할 수 없습니다. 인터넷 연결을 확인하거나 개별 MP4를 여세요.'}});
+}
+function tick(){
+ if(running&&videos[0].readyState>=2){
+  const t=pos(0);display(t);
+  if(t>=stop||videos[0].ended){
+   if($('#repeat').getAttribute('aria-pressed')==='true'){pause();seek(loopStart);play()}else{pause();seek(stop)}
+  }else if(ids.length===2&&!videos[1].seeking&&videos[1].readyState>=2&&Math.abs(t-pos(1))>.21){
+   videos[1].currentTime=(clamp(t)-originOf(ids[1]))/3
+  }
+ }
+ requestAnimationFrame(tick);
+}
+function show(a,b,at,note,which){
+ pause();serial++;ids=b?[a,b]:[a];start=Math.max(...ids.map(originOf));stop=Math.min(...ids.map(finishOf));
+ if(start>=stop){show(a,'',clips[a][3],'두 영상의 공통 시간이 없어 한 개만 표시합니다.');return}
+ $('#warning').textContent='';$('#view').classList.toggle('single',!b);
+ $('#seek').min=start;$('#seek').max=stop;$('#end').textContent='/ '+stop+'초';
+ $('#note').textContent=note||'두 영상은 시뮬레이션 시각을 기준으로 정렬했습니다. 초기 자세와 과제 조건은 영상별로 확인하세요.';
+ $('#solo').textContent=b?'A만 보기':'두 영상 보기';
+ all('#sets button').forEach(btn=>btn.classList.toggle('active',btn.dataset.key===which));
+ cue=loopStart=target=clamp(at);
+ active().forEach((v,i)=>{
+  const id=ids[i]; boxes[i].value=id;
+  const parent=v.closest('article'), caption=parent.querySelector('.comment');
+  caption.textContent=clips[id][2];const label=document.createElement('strong');label.textContent=clips[id][1]+'　';caption.prepend(label);
+  v.onloadedmetadata=()=>{if(ids[i]===id){v.currentTime=(target-originOf(id))/3;rate()}};
+  v.onerror=()=>{$('#warning').textContent='영상을 불러올 수 없습니다. 저장소의 MP4 링크나 오프라인 파일을 이용하세요.'};
+  v.poster=media(id+'-poster.jpg');v.src=media(id+'.mp4');v.load()
+ });
+ display(cue);
+ if(which||!b){try{history.replaceState(null,'','#'+(which||a))}catch(e){}}
+}
+function choose(key){if(presets[key]){const p=presets[key];show(p[1],p[2],p[3],p[4],key)}else if(clips[key]){show(key,'',clips[key][3],clips[key][2])}else{choose('sleeves')}}
+function jump(t){pause();loopStart=t>=stop?start:clamp(t);seek(t)}
+function step(n){pause();seek((Math.round(pos(0)*5)+n)/5)}
+for(const [key,p] of Object.entries(presets)){
+ const btn=document.createElement('button');btn.dataset.key=key;btn.textContent=p[0];btn.onclick=()=>choose(key);$('#sets').append(btn)
+}
+for(const [key,c] of Object.entries(clips)){
+ boxes.forEach(b=>b.add(new Option(c[0],key)));
+ const b=document.createElement('button');b.className='tile';
+ b.innerHTML='<img loading="lazy" alt=""><b></b><small></small>';b.querySelector('img').src=media(key+'-poster.jpg');b.querySelector('b').textContent=c[0];
+ b.querySelector('small').textContent='▶  '+c[1]+'　·　'+originOf(key)+'–'+finishOf(key)+'초';
+ b.onclick=()=>{choose(key);$('#sets').scrollIntoView({block:'start'})};$('#grid').append(b)
+}
+boxes.forEach((b,i)=>b.onchange=()=>show(boxes[0].value,ids.length===2?boxes[1].value:'',clips[boxes[0].value][3]));
+videos.forEach((v,i)=>{v.onclick=play;all('.expand')[i].onclick=()=>{if(v.requestFullscreen)v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else choose(ids[i])}});
+$('#solo').onclick=()=>ids.length===2?choose(ids[0]):show(ids[0],ids[0]==='v3-42'?'v5-42':'v3-42',cue);
+$('#seek').oninput=e=>jump(+e.target.value);
+$('#origin').onclick=()=>jump(start);$('#focus').onclick=()=>jump(cue);
+$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
+$('#play').onclick=play;$('#speed').onchange=rate;
+$('#repeat').onclick=e=>e.target.setAttribute('aria-pressed',String(e.target.getAttribute('aria-pressed')!=='true'));
+document.addEventListener('keydown',e=>{if(e.target.matches('input,select')||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.code==='Space'||e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();if(e.code==='Space')play();else step(e.code==='ArrowRight'?1:-1)}});
+window.addEventListener('hashchange',()=>choose(location.hash.slice(1)));
+choose(location.hash.slice(1));requestAnimationFrame(tick);
+</script>
+</body>
+</html>
