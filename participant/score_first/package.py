@@ -11,7 +11,9 @@ from participant.score_first.check_zip import digest
 SOURCE = Path(__file__).parent
 
 
-def package(output, smol=False):
+def package(output, smol=False, entry="both"):
+    if entry not in ("both", "lead-r1", "early-r1"):
+        raise ValueError("Invalid hand entry mode")
     files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
              "pickup.py": SOURCE/"policy.py"}
     if smol:
@@ -31,6 +33,8 @@ def package(output, smol=False):
                 raise ValueError(f'Unexpected module {name}')
             files[key] = base/name
     with ZipFile(output, 'x') as archive:
+        if entry != "both":
+            archive.writestr(ZipInfo("entry.txt"), entry)
         for name, path in sorted(files.items()):
             info = ZipInfo(name)
             info.file_size = path.stat().st_size
@@ -43,5 +47,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--smol', action='store_true')
+    parser.add_argument('--entry', choices=('both', 'lead-r1', 'early-r1'), default='both')
     args = parser.parse_args()
-    print(package(args.output, args.smol), args.output)
+    print(package(args.output, args.smol, args.entry), args.output)

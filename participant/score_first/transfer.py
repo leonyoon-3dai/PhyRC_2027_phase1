@@ -28,8 +28,10 @@ def turn_compensation(grasp, yaw_command):
     return omega*np.array([y, -x])
 
 
-def plan(start, axes, hands):
+def plan(start, axes, hands, entry="both"):
     """Targets are relative to the observed grippers and hand surfaces, in metres."""
+    if entry not in ("both", "lead-r1", "early-r1"):
+        raise ValueError("Invalid hand entry mode")
     lateral = hands[1]-hands[0]
     lateral[2] = 0
     lateral /= np.linalg.norm(lateral)
@@ -49,23 +51,46 @@ def plan(start, axes, hands):
     retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+aisle)*axes[:, 0]
     across = shoulder_line + aisle*axes[:, 0]+offsets*.234*axes[:, 1]+.135*up
     at_hands = hands+offsets*.041*lateral
-    return [
+    bias = lateral if entry == "early-r1" else np.zeros(3)
+    route = [
         ("lift", high, axes[:, 0], 0., .105, .14),
         ("clear", retreat, axes[:, 0], 0., .105, .22),
         ("carry", across, axes[:, 0], 0., .105, .34),
         ("present", at_hands+.23*front+.115*up, front, .34, .10, .14),
-        ("guide", at_hands+.025*front+.073*up, front, .39, .04, .070),
-        ("draw", at_hands-.15*front-.012*up, front, .47, .02, .06),
-        ("lower", at_hands-.26*front-.15*up, front, .56, .12, .055),
+        ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
+        ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
+    ]
+    if entry == "both":
+        return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
+
+    # Bring the R1 sleeve towards its hand by shifting the supported hem
+    # toward R0. Compare starting that shift during alignment vs after draw.
+    width = np.linalg.norm(at_hands[1]-at_hands[0])
+
+    def lead(shift, depth, drop):
+        # Adjust the projected span so the deeper R1 jaw does not stretch
+        # the hem beyond the intended three-dimensional jaw separation.
+        goals = at_hands - shift*lateral - np.outer(depth, front) - np.outer(drop, up)
+        delta = goals[1]-goals[0]
+        span = delta @ lateral
+        transverse = delta-span*lateral
+        target = np.sqrt(max(0., width**2 - transverse @ transverse))
+        return goals + offsets*.5*(target-span)*lateral
+
+    return route + [
+        ("lead", lead(.070, [.22, .27], [.045, .070]), front, .54, .08, .06),
+        ("lower", lead(.105, [.28, .37], [.08, .13]), front, .62, .12, .06),
+        ("side", lead(.16, [.31, .41], [.11, .17]), front, .70, .12, .05),
     ]
 
 
 class Transfer:
-    def __init__(self, geometry, estimate_hands, vla=None):
+    def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
         self.pickup = geometry.Pickup()
         self.estimate = estimate_hands
         self.vla = vla
+        self.entry = entry
         self.reset()
 
     def reset(self):
@@ -86,7 +111,7 @@ class Transfer:
         if self.route is None:
             if self.pickup.phase != "support" or self.pickup.age < 70 or self.hands is None:
                 return self.pickup(obs)
-            self.route = plan(grasp_positions(obs, self.geo), self.pickup.axes, self.hands)
+            self.route = plan(grasp_positions(obs, self.geo), self.pickup.axes, self.hands, self.entry)
             print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)
         if self.index >= len(self.route):
             return a
@@ -141,4 +166,6 @@ def load_policy(checkpoint, observation_space, action_space):
     vla = None
     if Path(__file__).with_name("smol_adapter.py").is_file():
         vla = module("smol_adapter").load_policy(checkpoint, observation_space, action_space)
-    return Transfer(module("pickup"), module("hands").estimate_hands, vla)
+    config = Path(__file__).with_name("entry.txt")
+    entry = config.read_text().strip() if config.is_file() else "both"
+    return Transfer(module("pickup"), module("hands").estimate_hands, vla, entry)

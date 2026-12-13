@@ -74,3 +74,36 @@ def test_short_handoff_and_reset():
     assert vla.calls == 3
     controller.reset()
     assert not vla.calls and controller.route is None and not controller.pickup.held.any()
+
+
+def test_asymmetric_paths_control_grasp_width(tmp_path):
+    start = np.array([[.5, -.26, .8], [.5, .26, .8]])
+    hands = np.array([[-1., .0, 1.1], [-1., .38, 1.11]])
+    routes = [transfer.plan(start, np.eye(3), hands, e)
+              for e in ("both", "lead-r1", "early-r1")]
+    baseline, late, early = routes
+    for i in range(6):
+        np.testing.assert_allclose(late[i][1], baseline[i][1])
+        offset = [0, 0, 0, 0, -.035, -.06][i]
+        np.testing.assert_allclose(early[i][1], late[i][1]+[0, offset, 0])
+    width = np.linalg.norm(late[5][1][1]-late[5][1][0])
+    for i in range(6, 9):
+        goals = late[i][1]
+        np.testing.assert_allclose(goals, early[i][1])
+        assert goals[1, 0] < goals[0, 0]
+        np.testing.assert_allclose(np.linalg.norm(goals[1]-goals[0]), width)
+    # The route moves with the observed hands and bases.
+    rotation = np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]])
+    moved = transfer.plan(start @ rotation.T, rotation, hands @ rotation.T, "lead-r1")
+    for original, rotated in zip(late, moved):
+        np.testing.assert_allclose(original[1] @ rotation.T, rotated[1], atol=1e-7)
+    archive = tmp_path / 'early.zip'
+    package.package(archive, entry='early-r1')
+    with ZipFile(archive) as z:
+        z.extractall(tmp_path)
+    spec = importlib.util.spec_from_file_location('early', tmp_path / 'policy.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    p = module.load_policy(None, None, None)
+    p.reset()
+    assert p.entry == 'early-r1'

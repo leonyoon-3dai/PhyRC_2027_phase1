@@ -1,8 +1,49 @@
 import json
+import sys
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 
+from participant.score_first import pilot
 from participant.score_first.pilot import analyze, CP3
+
+
+@pytest.mark.parametrize('seed', [42, 18207, 26385])
+def test_development_reset_and_launch(tmp_path, monkeypatch, seed):
+    candidate = tmp_path / 'candidate'
+    candidate.mkdir()
+    (candidate / 'policy.py').write_text('pass')
+    for directory in ('output', 'participant'):
+        (tmp_path / directory).mkdir()
+    argv = ['pilot', '--official', str(tmp_path), '--candidate', str(candidate)]
+    if seed != 42:
+        argv.extend(['--seed', str(seed)])
+    monkeypatch.setattr(sys, 'argv', argv)
+    monkeypatch.setattr(pilot, 'check_source', lambda root: None)
+    monkeypatch.setattr(pilot, 'capture', lambda *args: 'test')
+    monkeypatch.setattr(pilot, 'analyze', lambda run: {})
+    monkeypatch.setattr(pilot, 'subprocess', Mock())
+    pilot.main()
+    run, = (tmp_path / 'output/score-first').iterdir()
+    launch = json.loads((run / 'launch.json').read_text())
+    assert launch['seed'] == seed and launch['run'] == run.name
+    assert run.name.startswith(f'dev{seed}_')
+    assert launch['command'] == pilot.subprocess.run.call_args.args[0] == [
+        './run.sh', 'python', f'/project/participant/{run.name}/pilot.py',
+        '--bundle', f'/project/participant/{run.name}/bundle',
+        '--output', f'/output/score-first/{run.name}/result', '--seed', str(seed), '--steps', '600']
+    assert set(launch['files']) == {'policy.py'}
+
+
+@pytest.mark.parametrize('seed', [80131, 92821, 61001])
+def test_non_development_seeds_are_rejected(seed, monkeypatch):
+    with pytest.raises(ValueError):
+        pilot.runner_args(seed, 1200)
+    monkeypatch.setattr(sys, 'argv', ['pilot', '--candidate', '.', '--seed', str(seed)])
+    with pytest.raises(SystemExit) as error:
+        pilot.main()
+    assert error.value.code == 2
 
 
 def test_non_scoring_pilot_and_frame_gap(tmp_path):

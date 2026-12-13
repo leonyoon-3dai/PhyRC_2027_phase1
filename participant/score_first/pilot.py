@@ -18,6 +18,20 @@ from participant.score_first.check_zip import BASE, OVERRIDES, capture, check_so
 from participant.table_pickup_pilot.eval_records import durations
 
 
+DEV_SEEDS = (42, 18207, 26385)
+
+
+def runner_args(seed, steps):
+    """Only the simulator receives the development reset seed."""
+    if seed not in DEV_SEEDS:
+        raise ValueError('Expected a development seed')
+    name = f'dev{seed}_{uuid4().hex[:12]}'
+    inside = Path('/project/participant') / name
+    command = ['./run.sh', 'python', str(inside/'pilot.py'), '--bundle', str(inside/'bundle'),
+               '--output', f'/output/score-first/{name}/result', '--seed', str(seed), '--steps', str(steps)]
+    return name, command
+
+
 def analyze(run):
     launch = read(run / 'launch.json')
     result = run / 'result'
@@ -50,6 +64,7 @@ def main():
     parser.add_argument('--candidate', required=True, type=Path, help='Policy-only bundle directory')
     parser.add_argument('--official', type=Path, default=SECONDARY)
     parser.add_argument('--image', default=BASE)
+    parser.add_argument('--seed', type=int, choices=DEV_SEEDS, default=42)
     parser.add_argument('--steps', type=int, choices=(600, 1200), default=600)
     args = parser.parse_args()
     root = args.official.resolve()
@@ -58,20 +73,17 @@ def main():
         raise ValueError('Use clean CP3 environment')
     lock = (root / 'output/score-first.lock').open('a')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    name = f'dev42_{uuid4().hex[:12]}'
+    name, cmd = runner_args(args.seed, args.steps)
     entry = root / 'participant' / name
     run = root / 'output' / 'score-first' / name
     run.mkdir(parents=True)
     run.chmod(0o770)
     entry.mkdir()
-    inside = Path('/project/participant') / name
     shutil.copyfile(Path(__file__).parents[1]/'table_pickup_pilot/eval_isaac.py', entry/'pilot.py')
     bundle = entry / 'bundle'
     shutil.copytree(args.candidate, bundle, ignore=shutil.ignore_patterns('__pycache__'))
     subprocess.run(['chmod', '-R', 'g+rX', entry], check=True)
-    cmd = ['./run.sh', 'python', str(inside/'pilot.py'), '--bundle', str(inside/'bundle'),
-           '--output', f'/output/score-first/{name}/result', '--seed', '42', '--steps', str(args.steps)]
-    launch = dict(cp3=CP3, seed=42, steps=args.steps, command=cmd, run=name, purpose='development',
+    launch = dict(cp3=CP3, seed=args.seed, steps=args.steps, command=cmd, run=name, purpose='development',
                   started_kst=datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),
                   code=capture(Path(__file__).parent, 'git', 'rev-parse', 'HEAD'),
                   runner_sha256=digest(entry/'pilot.py'),
