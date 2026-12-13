@@ -24,6 +24,15 @@ def test_route_translation():
     stages = transfer.plan(start, np.eye(3), hands)
     assert stages[-1][0] == 'lower'
     assert stages[1][1][:, 0].max() < start[:, 0].min()
+    for name, goals, *_ in stages[1:3]:
+        assert name in ('clear', 'carry')
+        base = goals[:, 0]-policy.REACH
+        np.testing.assert_allclose(base-hands[:, 0].mean(), .48)
+    # A closer pickup may already have less space. Never retreat by
+    # advancing the grippers into the table.
+    closer = start - [1., 0., 0.]
+    short = transfer.plan(closer, np.eye(3), hands)
+    np.testing.assert_allclose(short[1][1][:, :2], closer[:, :2])
     shift = np.array([.5, -.2, 0.])
     translated = transfer.plan(start+shift, np.eye(3), hands+shift)
     for x, y in zip(stages, translated):

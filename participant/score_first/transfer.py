@@ -36,8 +36,11 @@ def plan(start, axes, hands):
     high = start.copy()
     high[:, 2] = hands[:, 2]+.135
     retreat = high.copy()
-    retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+.64)*axes[:, 0]
-    across = shoulder_line + .64*axes[:, 0]+offsets*.234*axes[:, 1]+.135*up
+    # The bases follow 0.60 m behind the jaws. Keep another 0.48 m in
+    # front of the observed hands until lateral travel is complete.
+    aisle = .60 + .48
+    retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+aisle)*axes[:, 0]
+    across = shoulder_line + aisle*axes[:, 0]+offsets*.234*axes[:, 1]+.135*up
     at_hands = hands+offsets*.041*lateral
     return [
         ("lift", high, axes[:, 0], 0., .105, .14),
