@@ -69,3 +69,37 @@ def test_non_scoring_pilot_and_frame_gap(tmp_path):
     (folder/"frames/0004.jpg").unlink()
     with pytest.raises(ValueError):
         analyze(tmp_path)
+
+
+@pytest.mark.parametrize("steps", [1800, 2400])
+def test_extended_pilot_still_checks_duplicate_bundles(tmp_path, monkeypatch, steps):
+    from participant.score_first import package, publish
+    from zipfile import ZipFile
+
+    candidate = tmp_path / 'direct-v9-17'
+    archive = candidate.with_suffix('.zip')
+    package.package(archive, entry='v9-hem')
+    with ZipFile(archive) as bundle:
+        bundle.extractall(candidate)
+    for directory in ('output', 'participant'):
+        (tmp_path/directory).mkdir()
+    monkeypatch.setattr(sys, 'argv', ['pilot', '--candidate', str(candidate),
+                                     '--official', str(tmp_path), '--steps', str(steps), '--seed', '18207'])
+    monkeypatch.setattr(pilot, 'check_source', lambda root: None)
+    monkeypatch.setattr(pilot, 'capture', lambda *args: 'test')
+    monkeypatch.setattr(pilot, 'simulate', Mock())
+    monkeypatch.setattr(publish, 'publish', Mock(side_effect=AssertionError('No real publication')))
+    monkeypatch.setattr(publish, 'ROOT', tmp_path)
+    gallery = tmp_path / publish.GALLERY
+    gallery.mkdir(parents=True)
+    (gallery / 'latest.json').write_text('{"runs":[]}')
+    pilot.main()
+    run, = (tmp_path / 'output/score-first').iterdir()
+    launch = json.loads((run / 'launch.json').read_text())
+    assert launch['steps'] == steps and launch['command'][-3:] == ['--steps', str(steps), '--record-rgbd']
+    with pytest.raises(FileExistsError, match='Already launched'):
+        pilot.v9_launch(candidate, run.parent, 18207, 1200, '밑단 개방')
+    with pytest.raises(ValueError, match='require a V9'):
+        pilot.v9_launch(tmp_path / 'direct-v8', run.parent, 18207, steps, '밑단 개방')
+    with pytest.raises(ValueError, match='steps'):
+        pilot.v9_launch(candidate, run.parent, 18207, 600, '밑단 개방')

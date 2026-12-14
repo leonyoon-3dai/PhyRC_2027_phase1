@@ -17,6 +17,7 @@ from zipfile import ZipFile
 
 from participant.initial_experiment import continuity as c
 from participant.initial_experiment.continuity_snapshot import OFFICIAL, REPOSITORY, SECRET
+from participant.score_first.check_zip import V9_STEPS
 
 
 PARENT = {
@@ -73,7 +74,7 @@ def stage(data, source, runs):
         launch = json.loads((source / LANE / name / "launch.json").read_bytes())
         if (launch["run"] != name or launch["purpose"] != "development" or
                 launch["version"] != candidate.removeprefix("direct-") or
-                launch["steps"] != 1200 or launch["cp3"] != OFFICIAL or
+                launch["steps"] not in V9_STEPS or launch["cp3"] != OFFICIAL or
                 launch["seed"] != int(seed) or "--record-rgbd" not in launch["command"]):
             raise ValueError("Wrong pilot launch")
         bundle = data / CANDIDATES / candidate
@@ -100,7 +101,7 @@ def stage(data, source, runs):
             episode = list((staged / "result/episodes").glob("*/result.json"))
             if len(episode) != 1 or not episode[0].with_name("samples.jsonl").is_file():
                 raise ValueError("Missing or ambiguous episode")
-            frames = {(staged / "result/frames" / f"{step:04d}.jpg") for step in range(0, 1201, 4)}
+            frames = {(staged / "result/frames" / f"{step:04d}.jpg") for step in range(0, launch["steps"] + 1, 4)}
             if set((staged / "result/frames").glob("*.jpg")) != frames:
                 raise ValueError("Incomplete 5 Hz source frames")
             for rel in ("result/actions.npz", "result/timing.json", "result/rgbd.hdf5"):

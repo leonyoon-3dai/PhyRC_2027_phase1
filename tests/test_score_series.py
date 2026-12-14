@@ -59,3 +59,35 @@ def test_variant_integrity(tmp_path):
     (directory/'entry.txt').write_text('early-r1')
     with pytest.raises(ValueError):
         series.fingerprint(directory)
+
+
+@pytest.mark.parametrize("steps", [1800, 2400])
+def test_extended_pilot_pose_boundaries_match_launch(tmp_path, monkeypatch, steps):
+    import json
+    import numpy as np
+
+    launch = dict(run=tmp_path.name, purpose="development", version="v9-17", seed=18207,
+                  steps=steps, files={"policy.py": "p"}, started_kst="init")
+    report = dict(valid=True, result_sha256="r", raw_points=5, success=False, score_status="no_contact",
+                  score_items={"pickup": {"achieved": True}, "first_sleeve": {"achieved": False}},
+                  simultaneous_hold={"longest_s": 10}, simultaneous_lift={"longest_s": 9}, inference_total_s=1)
+    bundle = dict(files=launch["files"], zip_sha256="z")
+    monkeypatch.setattr(series.pilot, "analyze", lambda run: report)
+    (tmp_path / "launch.json").write_text(json.dumps(launch))
+    (tmp_path / "quantitative.json").write_text(json.dumps(report))
+    (tmp_path / "resources.json").write_text("{}")
+    (tmp_path / "sim.log").write_text("Transfer step=1202 phase=lead")
+    (tmp_path / "result").mkdir()
+    def write_pose(n):
+        pose = np.zeros((n, 2, 7))
+        pose[:, :, 3] = 1
+        np.savez(tmp_path / "result/actions.npz", base_pose_world=pose, grasp_pose_base=pose)
+    write_pose(1201)
+    with pytest.raises(ValueError, match="Incomplete robot pose"):
+        series.measure(tmp_path, 18207, bundle)
+    write_pose(steps+1)
+    assert series.measure(tmp_path, 18207, bundle)["phases"] == {"lead": 1202}
+    launch.pop("version")
+    (tmp_path / "launch.json").write_text(json.dumps(launch))
+    with pytest.raises(ValueError, match="Inconsistent result"):
+        series.measure(tmp_path, 18207, bundle)

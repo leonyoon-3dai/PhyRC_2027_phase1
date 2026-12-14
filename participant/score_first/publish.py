@@ -15,13 +15,14 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFont
 
-from participant.score_first.check_zip import CP3, digest, read
+from participant.score_first.check_zip import CP3, V9_STEPS, digest, read
 
 ROOT = Path(__file__).resolve().parents[2]
 GALLERY = Path('docs/initial-experiment/cp3-dec14')
 ORIGIN = 'https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git'
 FONT = Path.home()/'.local/share/fonts/phyrc-NotoSansKR.ttf'
 SIZE = (768, 624)
+FRAME_STRIDE = 4  # 20 Hz policy, 5 Hz public frames
 VIEWS = ((0, 8, 88, '개요'), (4, 260, 88, 'R1 머리'), (3, 512, 88, 'R0 머리'),
          (2, 260, 368, 'R1 손목'), (1, 512, 368, 'R0 손목'))
 
@@ -43,7 +44,7 @@ def verify(video, poster, count):
     return dict(video_sha256=digest(video), poster_sha256=digest(poster))
 
 
-def render(frames, video, poster, row, count):
+def render(frames, video, poster, row, count, *, duration_s=60):
     back, text, mint, muted = '#112134', '#f6fbff', '#73ebd2', '#a0bad0'
     canvas = Image.new('RGB', SIZE, back)
     draw = ImageDraw.Draw(canvas)
@@ -73,9 +74,10 @@ def render(frames, video, poster, row, count):
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
            '-s', '768x624', '-r', '15', '-i', '-', '-an', '-c:v', 'libx264',
            '-crf', '20', '-threads', '4', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', video]
+    target_x = 147 if duration_s >= 100 else 127
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as pipe:
         for i in range(count):
-            with Image.open(frames/f'{4*i:04d}.jpg') as strip:
+            with Image.open(frames/f'{FRAME_STRIDE*i:04d}.jpg') as strip:
                 if strip.size != (1280, 256) or strip.mode != 'RGB' or strip.format != 'JPEG':
                     raise ValueError('Invalid public camera layout')
                 for view, x, y, _ in VIEWS:
@@ -83,7 +85,7 @@ def render(frames, video, poster, row, count):
                     canvas.paste(tile.resize((248, 248)), (x, y))
             draw.rectangle((16, 504, 247, 565), fill=back)
             label(19, 514, f'{i/5:04.1f}', 38)
-            label(127, 529, '/  60초', 20, muted)
+            label(target_x, 529, f'/  {duration_s}초', 20, muted)
             if i == count*2//3:
                 canvas.save(poster, quality=90, optimize=True)
             pipe.stdin.write(canvas.tobytes())
@@ -94,19 +96,20 @@ def render(frames, video, poster, row, count):
 
 def prepare(run):
     launch = read(run/'launch.json')
-    version, seed = launch['version'], launch['seed']
+    version, seed, steps = launch['version'], launch['seed'], launch['steps']
     if (not re.fullmatch(r'v9-[0-9]{2,}', version) or seed not in (42, 18207, 26385)
-            or launch['purpose'] != 'development' or launch['steps'] != 1200
+            or launch['purpose'] != 'development' or not isinstance(steps, int) or steps not in V9_STEPS
             or launch['run'] != run.name or not re.fullmatch(f'dev{seed}_[a-f0-9]{{12}}', run.name)
             or launch['cp3'] != CP3 or '--record-rgbd' not in launch['command']):
         raise ValueError('Expected a V9 development run')
     report = read(run/'quantitative.json') if (run/'quantitative.json').exists() else {}
     resources = read(run/'resources.json')
     frames = run/'result/frames'
+    expected = steps//FRAME_STRIDE + 1  # Include both initial and terminal observations.
     count = 0
-    while count <= 300 and (frames/f'{4*count:04d}.jpg').is_file():
+    while count < expected and (frames/f'{FRAME_STRIDE*count:04d}.jpg').is_file():
         count += 1
-    if count == 0 or (report.get('valid') and count != 301):
+    if count == 0 or (report.get('valid') and count != expected):
         raise ValueError('No publishable footage or incomplete validated run')
     key = f'{version}-{seed}'
     title = version.upper().replace('-', '.') + ' · ' + launch['stage_title']
@@ -125,7 +128,7 @@ def prepare(run):
         video.parent.mkdir(exist_ok=True)
         with TemporaryDirectory(dir=out) as folder:
             tmp = Path(folder)
-            render(frames, tmp/video.name, tmp/poster.name, row, count)
+            render(frames, tmp/video.name, tmp/poster.name, row, count, duration_s=steps//20)
             checks = verify(tmp/video.name, tmp/poster.name, count)
             (tmp/video.name).replace(video)
             (tmp/poster.name).replace(poster)

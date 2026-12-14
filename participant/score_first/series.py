@@ -79,9 +79,10 @@ def fingerprint(directory):
 def measure(run, seed, bundle):
     launch = read(run/'launch.json')
     data = pilot.analyze(run)
+    allowed = pilot.V9_STEPS if re.fullmatch(r'v9-[0-9]{2,}', launch.get('version', '')) else (1200,)
     if (not data['valid'] or read(run/'quantitative.json') != data or
             launch['run'] != run.name or launch['purpose'] != 'development' or
-            launch['seed'] != seed or launch['steps'] != 1200 or
+            launch['seed'] != seed or launch['steps'] not in allowed or
             launch['files'] != bundle['files']):
         raise ValueError(f'Inconsistent result {run.name}')
     phases = {label: int(step) for step, label in re.findall(
@@ -89,7 +90,7 @@ def measure(run, seed, bundle):
     with np.load(run/'result/actions.npz', allow_pickle=False) as trace:
         b = trace['base_pose_world'].astype(float)
         g = trace['grasp_pose_base'].astype(float)
-    if b.shape != (1201, 2, 7) or g.shape != b.shape or not np.isfinite([b, g]).all():
+    if b.shape != (launch['steps']+1, 2, 7) or g.shape != b.shape or not np.isfinite([b, g]).all():
         raise ValueError('Incomplete robot pose trace')
     tilt = np.degrees(np.arccos(np.clip(1-2*np.sum(b[:, :, 4:6]**2, axis=2), -1., 1.)))
     widths = []

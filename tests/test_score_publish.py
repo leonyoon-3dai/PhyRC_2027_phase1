@@ -5,7 +5,7 @@ import sys
 from unittest.mock import Mock
 from zipfile import ZipFile
 
-from PIL import Image, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 import pytest
 
 from participant.score_first import pilot, publish
@@ -37,11 +37,25 @@ def gallery(tmp_path, monkeypatch):
     return root, server
 
 
-def partial_run(tmp_path):
+@pytest.fixture
+def clock_labels(monkeypatch):
+    labels = {}
+    draw_text = ImageDraw.ImageDraw.text
+
+    def record(draw, xy, text, **kwargs):
+        if xy[1] in (514, 529):
+            labels[xy[1]] = text, draw.textbbox(xy, text, font=kwargs['font'], anchor=kwargs['anchor'])
+        return draw_text(draw, xy, text, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, 'text', record)
+    return labels
+
+
+def partial_run(tmp_path, steps=1200):
     run = tmp_path/'dev18207_111111111111'
     frames = run/'result/frames'
     frames.mkdir(parents=True)
-    launch = dict(run=run.name, seed=18207, purpose='development', steps=1200, version='v9-01',
+    launch = dict(run=run.name, seed=18207, purpose='development', steps=steps, version='v9-01',
                   zip_sha256='a'*64, code='b'*40, stage_title='밑단 개방', cp3=pilot.CP3,
                   command=['--record-rgbd'])
     (run/'launch.json').write_text(json.dumps(launch))
@@ -132,17 +146,41 @@ def test_v9_launch_publishes_once_even_on_error(tmp_path, gallery, monkeypatch):
         pilot.main()
 
 
-def test_complete_zero_point_run_has_measured_score_and_terminal_frame(tmp_path, gallery):
+@pytest.mark.parametrize('steps, seconds', [(1200, 60), (1800, 90), (2400, 120)])
+def test_complete_zero_point_run_has_measured_score_and_terminal_frame(
+        tmp_path, gallery, clock_labels, steps, seconds):
     root, _ = gallery
-    run = partial_run(tmp_path)
+    run = partial_run(tmp_path, steps)
     frames = run/'result/frames'
-    for i in range(12, 1201, 4):
+    for i in range(12, steps, 4):
         (frames/f'{i:04d}.jpg').hardlink_to(frames/'0000.jpg')
     report = dict(valid=True, success=False, raw_points=0.0, result_sha256='c'*64,
                   score_items=dict(first_sleeve=dict(points=0.0)), private='excluded')
     (run/'quantitative.json').write_text(json.dumps(report))
+    with pytest.raises(ValueError, match='incomplete'):
+        publish.prepare(run)
+    (frames/f'{steps:04d}.jpg').hardlink_to(frames/'0000.jpg')
     row = publish.publish(run, local=True, root=root)
     assert row['valid'] and row['success'] is False
     assert row['raw_points'] == row['first_sleeve_points'] == 0.
-    assert row['sim_s'] == 60. and 'private' not in row
+    assert row['sim_s'] == seconds and 'private' not in row
+    elapsed, first = clock_labels[514]
+    target, second = clock_labels[529]
+    assert elapsed == f'{seconds}.0' and target == f'/  {seconds}초'
+    assert first[2] < second[0] < second[2] <= 247
     assert read(root/publish.GALLERY/'latest.json')['runs'] == [row]
+
+
+@pytest.mark.parametrize('steps, seconds', [(1800, 90), (2400, 120)])
+def test_interrupted_run_shows_elapsed_time_and_planned_duration(
+        tmp_path, gallery, clock_labels, steps, seconds):
+    run = partial_run(tmp_path, steps)
+    row, _, _ = publish.prepare(run)
+    assert not row['valid'] and row['sim_s'] == .4
+    assert clock_labels[514][0] == '00.4' and clock_labels[529][0] == f'/  {seconds}초'
+
+
+@pytest.mark.parametrize('steps', [600, 1600, 2500])
+def test_reject_unsupported_v9_duration(tmp_path, steps):
+    with pytest.raises(ValueError, match='V9 development'):
+        publish.prepare(partial_run(tmp_path, steps))

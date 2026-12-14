@@ -78,19 +78,27 @@ def test_refuse_changed_or_unsafe_evidence(tmp_path, data):
         h.stage(data, tmp_path / "changed", [SPEC])
 
 
-def test_complete_run_stage_only_preserves_all_frames(tmp_path, data, monkeypatch):
+@pytest.mark.parametrize("steps", [1200, 1800, 2400])
+def test_complete_run_stage_only_preserves_all_frames(tmp_path, data, monkeypatch, steps):
     run = data / h.LANE / RUN
+    launch = run / "launch.json"
+    launch.write_bytes(c.encode(dict(json.loads(launch.read_bytes()), steps=steps)))
     episode = run / "result/episodes/20261214T012345_678901Z_0123ab"
     episode.mkdir(parents=True)
     (run / "quantitative.json").write_text("{}")
     (episode / "samples.jsonl").write_text("{}\n")
     (episode / "result.json").write_text("{}")
     (run / "result/frames").mkdir()
-    for step in range(0, 1201, 4):
+    for step in range(0, steps+1, 4):
         (run / f"result/frames/{step:04d}.jpg").touch()
     monkeypatch.setattr(c, "Store", lambda repo: pytest.fail("no network staging"))
     out = h.handoff(data, tmp_path / "work", "delta", [SPEC], stage_only=True)
-    assert len(list((out / "source" / h.LANE / RUN / "result/frames").glob("*.jpg"))) == 301
+    assert len(list((out / "source" / h.LANE / RUN / "result/frames").glob("*.jpg"))) == steps//4 + 1
+    last = run / f"result/frames/{steps:04d}.jpg"
+    last.unlink()
+    with pytest.raises(ValueError, match="Incomplete 5 Hz"):
+        h.stage(data, tmp_path / "truncated", [SPEC])
+    last.touch()
     (run / "result/rgbd.hdf5").unlink()
     with pytest.raises(ValueError, match="Missing result/rgbd"):
         h.stage(data, tmp_path / "incomplete", [SPEC])

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from participant.initial_experiment.clean_host import CP3, SECONDARY
-from participant.score_first.check_zip import BASE, OVERRIDES, capture, check_source, digest, read
+from participant.score_first.check_zip import BASE, OVERRIDES, V9_STEPS, capture, check_source, digest, read
 from participant.table_pickup_pilot.eval_records import durations
 
 
@@ -69,10 +69,12 @@ def v9_launch(candidate, runs, seed, steps, title):
     version = candidate.name.removeprefix('direct-')
     v9 = entry.is_file() and entry.read_text().strip().startswith('v9-')
     if not v9 and not version.startswith('v9-'):
+        if steps not in (600, 1200):
+            raise ValueError('Extended development pilots require a V9 candidate')
         return {}
     if (not v9 or not re.fullmatch(r'direct-v9-[0-9]{2,}', candidate.name)
-            or steps != 1200 or not 1 <= len(title.strip()) <= 14 or not title.isprintable()):
-        raise ValueError('Expected direct-v9-NN, a V9 entry, 1200 steps and a short stage title')
+            or steps not in V9_STEPS or not 1 <= len(title.strip()) <= 14 or not title.isprintable()):
+        raise ValueError('Expected direct-v9-NN, a V9 entry, 1200/1800/2400 steps and a short stage title')
     from participant.score_first.publish import GALLERY, ROOT
     from participant.score_first.series import fingerprint
     bundle = fingerprint(candidate)
@@ -93,7 +95,7 @@ def main():
     parser.add_argument('--official', type=Path, default=SECONDARY)
     parser.add_argument('--image', default=BASE)
     parser.add_argument('--seed', type=int, choices=DEV_SEEDS, default=42)
-    parser.add_argument('--steps', type=int, choices=(600, 1200), default=600)
+    parser.add_argument('--steps', type=int, choices=(600, *V9_STEPS), default=600)
     parser.add_argument('--stage-title', default='밑단 개방', help='Short V9 gallery caption')
     args = parser.parse_args()
     root = args.official.resolve()

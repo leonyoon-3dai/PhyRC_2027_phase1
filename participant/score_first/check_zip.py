@@ -25,6 +25,8 @@ from participant.initial_experiment.clean_host import CP3, PRIMARY
 
 ORIGIN = "https://github.com/rirolab/PhyRC_2027_Challenge.git"
 BASE = "phyrc-2027:isaac-6.0.1"
+# Development pilots at 20 Hz. Official ZIP checks below keep their own limits.
+V9_STEPS = (1200, 1800, 2400)
 STAGES = {
     "smoke": (10, [42], None),
     "dev": (900, [42], "smoke"),
