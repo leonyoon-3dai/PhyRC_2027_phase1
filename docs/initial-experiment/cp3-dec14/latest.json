@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-12-18207",
+      "run": "dev18207_fbbaf2bb466c",
+      "title": "V9.12 · 안쪽 파지와 대각선 개방",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T18:57:42.553308+09:00",
+      "valid": true,
+      "video": "media/v9-12-18207.mp4",
+      "code": "84b9470810ce1f797e9c6df8ece911574aca2716",
+      "zip_sha256": "00ca8fee1436c6d63514315cba93da6a724831d458edee9b6ef82f3fd25677af",
+      "result_sha256": "d33366e6e7f43afd6f21ae478761a8c84d25f3387f9830554efdd73262388748",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "0891872c7524f44ef5e0ed9175358f0c140fda0fb7a2629102b430cc9a9f74f1",
+      "poster_sha256": "d045456d9f867759935f64e74a59635d55c74ef9ae7773b6a6feb6f4c4713e0b"
+    },
+    {
       "id": "v9-11-18207",
       "run": "dev18207_4c81882c9eda",
       "title": "V9.11 · GPT 밑단 자세 선택",
