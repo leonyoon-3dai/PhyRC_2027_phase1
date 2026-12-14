@@ -1,4 +1,4 @@
-"""V9.12 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.14 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -57,7 +57,7 @@ def _rim_section(p, normals):
     return mid, bounds, cross
 
 
-def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None):
+def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None, remove_slope=False):
     """Rank visible hem targets. No inference of penetration or a clear swept path.
 
     Positive x is front x UP. For incline t the garment moves toward the wrist
@@ -90,6 +90,12 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None)
     best, result = (False, -np.inf), None
     if filtered:
         p = rim_samples(p)
+    # A sheared profile is ONLY a cue to ease a steep tilt. Its apparent
+    # gap does not represent physical clearance for a hand.
+    slope = ends[1, 2]/ends[1, 0] if remove_slope else 0.
+    if remove_slope:
+        p = p.copy()
+        p[:, 2] -= slope*p[:, 0]
     bins = np.floor(p[:, 0]/.020+.5)
     n = int((half-.035)/.020)
     for i in range(-n, n+1):
@@ -129,6 +135,8 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None)
                 normal = normals[:, k]
                 yz += normal*((upper[k]+lower[k])*.5 - yz @ normal)
                 center = np.array([(i-(count-1)*.5)*.020, *yz])
+                if remove_slope:
+                    center[2] += slope*center[0]
                 relative = axes @ center
                 if anchor is not None:
                     # Follow the same part of a broad opening. A neighbouring
@@ -143,6 +151,8 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None)
                 result = dict(center=origin + relative, span=span,
                               cross=support == 1., support=support,
                               gap=float(gaps[2]), angle=float(theta[k]), tilted=float(gaps[k]))
+    if remove_slope and result is not None:
+        return dict(center=result["center"], level_cue=bool(viable(result)))
     return result
 
 
@@ -256,6 +266,9 @@ class Guide:
         self.port = None
         self.lift = False
         self.span_limit = None
+        self.diagonal = None
+        self.eased = False
+        self.level_cue = None
         self.mode = "scan"
         self.stage = self.age = self.ready = 0
         self.previous = self.angle = None
@@ -297,6 +310,19 @@ class Guide:
             xyz = np.column_stack((np.cross(ctl.front, UP), ctl.front, UP))
             mm = np.round((ctl.end-self.hands.mean(0)) @ xyz*1000, 1)
             print(f"Hem step={tick} astra_target_mm={mm.tolist()}", flush=True)
+            return
+        if self.diagonal and self.limbs is not None and self.stage < 3*len(self.diagonal.CYCLES):
+            self.stage += 1
+            self.eased = False
+            self.level_cue = None
+            target, self.roll, self.twist, n = self.diagonal.target(
+                self.stage, self.limbs, ctl.front, ctl.flip, self.span_limit)
+            if obs is not None:
+                sign = 1 if ctl.flip else -1
+                rolls = self.twist+np.array([sign, -sign])*self.roll
+                travel = np.abs(rolls-obs["controller_target"][:, 4])
+                n = max(n, int(np.ceil(np.max(travel)/(.065*.275))))
+            self.move(ctl, tick, f"diagonal_{self.stage}", target, n)
             return
         distance, width, dz, lead, self.roll, self.twist, n = SEARCH[self.stage]
         self.stage += 1
@@ -392,6 +418,23 @@ class Guide:
                 details = " ".join(f"{k}={reading[k]:.3f}" for k in ("span", "gap", "tilted", "angle", "support"))
             print(f"Hem step={tick} mode={self.mode} direct={self.direct} slot={details} probe_ok={visible} consecutive={self.ready}", flush=True)
         return reading
+
+    def try_easing(self, ctl, obs, tick, jaws):
+        # Two independent readings can request a less oblique pose. Recheck
+        # the ordinary world-space geometry and raw depth after the move.
+        cue = slot(obs, ctl.geo, jaws, ctl.front, prefer_viable=True, remove_slope=True)
+        if not cue or not cue["level_cue"]:
+            self.level_cue = None
+            return False
+        previous = self.level_cue
+        self.level_cue = (tick, cue["center"])
+        if (previous is None or previous[0] != tick-4
+                or np.linalg.norm(previous[1]-cue["center"]) > .024):
+            return False
+        self.eased = True
+        self.level_cue = None
+        self.move(ctl, tick, "ease_diagonal", self.diagonal.ease(ctl.goal, ctl.front), 25)
+        return True
 
     def line_up(self, ctl, tick, jaws, opening):
         # Match the closest fingertip to the visible opening, not to the jaw.
@@ -506,9 +549,12 @@ class Guide:
         if self.mode == "align":
             # Place the mouth under the leading fingertip, far enough
             # below that its rear lip can pass under the wrist.
+            shift = delta+.010*ctl.front-self.drop*UP
+            if self.diagonal and not self.diagonal.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs):
+                self.retreat(ctl, tick)
+                return
             self.mode = "under"
             self.aligned = ctl.goal.copy()
-            shift = delta+.010*ctl.front-self.drop*UP
             self.move(ctl, tick, "under_tip", ctl.goal+shift, 31)
         else:
             if abs(delta @ ctl.front) > .040 or not .055 <= delta[2] <= .140:
@@ -525,7 +571,8 @@ class Guide:
                 shift = delta+offset
             else:
                 shift = delta-.006*ctl.front+.015*UP
-            if (ctl.goal+shift)[:, 2].max() > 1.28:
+            if ((ctl.goal+shift)[:, 2].max() > 1.28 or (self.diagonal
+                    and not self.diagonal.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs))):
                 self.retreat(ctl, tick)
                 return
             self.mode = "probe"
@@ -571,6 +618,15 @@ class Guide:
                 if self.lift and ctl.flip and self.stage == 0 and not self.direct:
                     self.ready = 0
                     self.previous = None
+                if self.diagonal and (self.stage == 0 or self.stage % 3 == 1):
+                    # Complete sideways rotation before testing a high-low shape.
+                    self.ready = 0
+                    self.previous = None
+                if (self.diagonal and self.limbs is not None and self.stage in (3, 6, 9, 12)
+                        and settled and 1 <= self.age <= 15 and not self.ready and not self.eased
+                        and not self.direct and abs(ctl.goal[1, 2]-ctl.goal[0, 2]) >= .16
+                        and self.try_easing(ctl, obs, tick, jaws)):
+                    return
                 if (self.ready >= 3 and self.limbs is not None
                         and tick <= 1650 and np.linalg.norm(ctl.goal-jaws, axis=1).max() < .020):
                     # Freeze a promising in-motion configuration, including its roll.

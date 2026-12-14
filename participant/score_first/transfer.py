@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper")
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal")
 POSITION_TOLERANCE = .026
 
 
@@ -65,7 +65,7 @@ def plan(start, axes, hands, entry="both"):
     aisle = .60 + .48
     retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+aisle)*axes[:, 0]
     half = .234
-    if entry in ("v9-lift", "v9-upper"):
+    if entry in ("v9-lift", "v9-upper", "v9-diagonal"):
         # Carry parallel, preserving the supported separation before yaw.
         half = .5*np.clip(abs((start[1]-start[0]) @ axes[:, 1]), .40, .468)
     across = shoulder_line + aisle*axes[:, 0]+offsets*half*axes[:, 1]+.135*up
@@ -79,7 +79,7 @@ def plan(start, axes, hands, entry="both"):
         ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
         ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
     ]
-    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper"):
+    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal"):
         return route[:3]
     if entry == "both":
         return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
@@ -170,8 +170,8 @@ def retry_targets(lower, side):
 class Transfer:
     def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
-        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper") else None
-        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra", "v9-lift", "v9-upper") else None
+        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal") else None
+        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal") else None
         if self.guide:
             self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
@@ -218,16 +218,18 @@ class Transfer:
             if self.pickup.phase != "support" or self.pickup.age < settle or self.hands is None:
                 return self.pickup(obs)
             start = grasp_positions(obs, self.geo)
-            limit = lift_span(obs, self.geo) if self.entry in ("v9-lift", "v9-upper") else None
+            limit = lift_span(obs, self.geo) if self.entry in ("v9-lift", "v9-upper", "v9-diagonal") else None
             self.route = plan(start, self.pickup.axes, self.hands, self.entry)
             if self.hem and self.route:
                 guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo), self.facing)
                          if self.guide else None)
                 if self.entry == "v9-astra" and self.pickup.neck_up:
                     guide.port = self.port
-                if self.entry in ("v9-lift", "v9-upper"):
+                if self.entry in ("v9-lift", "v9-upper", "v9-diagonal"):
                     guide.lift = True
                     guide.span_limit = limit
+                    if self.entry == "v9-diagonal":
+                        guide.diagonal = module("diagonal")
                     print(f"Transfer step={self.tick} span_limit_m={limit:.4f}", flush=True)
                 self.opening = self.hem.Opening(self.geo, self.pickup, self.hands, guide)
             print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)

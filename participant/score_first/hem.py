@@ -171,6 +171,14 @@ class Opening:
                 self.finished = True
             else:
                 label, self.remaining, self.end, self.angles, self.extension = item
+                if (label == "present_hem" and getattr(self.guide, "diagonal", None)
+                        and self.guide.limbs is not None):
+                    # Rotate both pinch axes while approaching, before the
+                    # height split. The controller is still outside the hands.
+                    g = self.guide
+                    g.stage = 1
+                    self.end, g.roll, g.twist, _ = g.diagonal.target(
+                        g.stage, g.limbs, self.front, self.flip, g.span_limit)
                 if label != self.label:
                     print(f"Transfer step={tick} phase={label}", flush=True)
                     self.label = label
