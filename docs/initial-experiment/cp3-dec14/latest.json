@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-14-18207",
+      "run": "dev18207_78814facea53",
+      "title": "V9.14 · 옆 회전과 20cm 높이차",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T20:11:35.767454+09:00",
+      "valid": true,
+      "video": "media/v9-14-18207.mp4",
+      "code": "68847c83aa231921daa7198b3687980e5a33a9f0",
+      "zip_sha256": "75a5ffb6ffbfc639c73ebe65eacc6120bad3295eaa8ff4613e61d4a5cb8cc5ff",
+      "result_sha256": "0447d5b0aeee183a0eb092822ad11014d5884ec5cc4f55e1bed60564cce6878c",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "23018cd25d64a9e49b858dac733bee90ea33b1dc57a2aac3b3dc3673aa924e33",
+      "poster_sha256": "13e0ecc7b68f4e057e3b491931a58a72762303204aafae07b916d244a57121a3"
+    },
+    {
       "id": "v9-13-18207",
       "run": "dev18207_78388980c547",
       "title": "V9.13 · 윗줄 파지와 시험 상승",
