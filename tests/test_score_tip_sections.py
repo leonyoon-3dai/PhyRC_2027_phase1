@@ -52,3 +52,21 @@ def test_single_slice_cannot_borrow_another_hands_pair_or_fill_an_occlusion():
     assert out["left"]["nearest_40_80"]["span"] == 40
     assert out["right"]["at_tip20"]["two_robot_fraction"] == 0
     assert out["right"]["nearest_40_80"] is None
+
+
+@pytest.mark.parametrize("yaw,reverse", [(-1.2, False), (2.7, True)])
+def test_measured_jaw_minus_tip_survives_hidden_corner(yaw, reverse):
+    obs, jaws, limbs, front = scene(yaw=yaw)
+    right = np.cross(front, guide.UP)
+    jaws[1] += -.023*right + .034*front - .106*guide.UP
+    jaws[0] += -.011*right - .017*front + .052*guide.UP
+    obs["depth_valid"][:] = False
+    result = tip_sections.observe(obs, jaws[::-1] if reverse else jaws, limbs, front)
+    assert result["right"]["jaw"] == ("R0" if reverse else "R1")
+    assert result["left"]["jaw"] == ("R1" if reverse else "R0")
+    assert result["right"]["jaw_outside"] == -13
+    assert result["left"]["jaw_outside"] == 21
+    assert result["right"]["jaw_minus_tip_W"] == [-13, 34, -136]
+    assert result["left"]["jaw_minus_tip_W"] == [-21, -17, 22]
+    for row in result.values():
+        assert row["at_tip20"] is None and row["nearest_40_80"] is None

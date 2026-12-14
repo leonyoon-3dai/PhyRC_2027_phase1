@@ -1,7 +1,8 @@
 """Live yellow sections at each estimated wearer tip, independent of rim rank.
 
 Keys are anatomical right and left. jaw_outside is positive when that side's
-measured jaw lies farther outward than the tip. All other offsets are in W
+measured jaw lies farther outward than the tip. jaw_minus_tip_W uses the
+same jaw and a signed rightward x on BOTH sides. All vector offsets are in W
 (mm, +right, +away from wearer, +up). at_tip20 uses a 20 mm slice centered on
 the tip's x. nearest_40_80 uses adjacent 20 mm jaw-grid slices whose combined
 center is closer laterally to this tip. edge_minus_tip_x_W is zero within
@@ -73,5 +74,6 @@ def observe(obs, jaws, limbs, front):
                 direct = _reading(rim._window(tip[0]/.020, [section]), tip)
         result[guide.SIDES[side]] = dict(
             jaw=f"R{jaw}", jaw_outside=rim._mm(sign*(ends[jaw, 0]-tip[0])),
+            jaw_minus_tip_W=rim._mm(ends[jaw]-tip),
             at_tip20=direct, nearest_40_80=_nearest(runs, tip, tips[1-side]))
     return result
