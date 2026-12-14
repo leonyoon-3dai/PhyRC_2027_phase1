@@ -130,3 +130,17 @@ def test_turn_clears_synthetic_aisle():
         assert np.min(np.linalg.norm(distances, axis=2)) > .26
         speed = np.linalg.norm(20*np.diff(bases[1:], axis=0), axis=2)
         assert speed.max() < .55
+
+
+@pytest.mark.parametrize('flip', [True, False])
+def test_inspection_relaxes_span_without_approaching_hands(flip):
+    hands = np.array([[-.07, -.32, 1.13], [.06, .05, 1.14]])
+    present, inspect = list(hem.targets(np.eye(3), np.zeros((2, 3)), hands, flip))[-2:]
+    assert (present[0], inspect[0], inspect[1]) == ('present_hem', 'inspect', 42)
+    np.testing.assert_allclose(inspect[2].mean(0), present[2].mean(0))
+    np.testing.assert_allclose(inspect[3], present[3])
+    assert inspect[4] == present[4] == .48
+    for phase, span, dz in ((present, .355, .1), (inspect, .320, .13)):
+        delta = phase[2][1] - phase[2][0]
+        assert np.linalg.norm(delta[:2]) == pytest.approx(span)
+        assert delta[2] == pytest.approx(-dz if flip else dz)

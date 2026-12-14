@@ -1,4 +1,4 @@
-"""V9.01. Present the hem without pulling it over either hand."""
+"""V9. Present the hem without pulling it over either hand."""
 import numpy as np
 
 UP = np.array([0., 0., 1.])
@@ -126,7 +126,9 @@ def targets(axes, origin, hands, flip):
     phi = yaw + (np.pi if flip else 0.)
     approach = center + .36*front + .035*UP
     yield 'present_hem', 85, *pose(phi, approach, .355, -.05 if flip else .05), reach
-    yield 'inspect', 42, *pose(phi, approach, .385, -.065 if flip else .065), reach
+    # Reduce lateral tension after the roll, retaining the same height split
+    # and stand-off to let the folded side of the hem relax.
+    yield 'inspect', 42, *pose(phi, approach, .320, -.065 if flip else .065), reach
 
 
 class Opening:
