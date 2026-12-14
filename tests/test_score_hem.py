@@ -31,7 +31,8 @@ def test_opening_requires_two_separate_rims():
 
 
 @pytest.mark.parametrize('flip', [True, False])
-def test_sequential_pickup_and_turn(monkeypatch, flip):
+@pytest.mark.parametrize('visible_gap', [None, .086])
+def test_sequential_pickup_and_turn(monkeypatch, flip, visible_gap):
     o = blank()
     render_table(o)
     hands = np.array([[-.07, -.32, 1.13], [.06, .05, 1.14]])
@@ -39,7 +40,11 @@ def test_sequential_pickup_and_turn(monkeypatch, flip):
     agent.pickup.neckline = lambda *_: flip
     monkeypatch.setattr(policy, 'wrist_corner', lambda obs, i, axes, goal: goal[:2].copy())
     monkeypatch.setattr(policy, 'follows', lambda obs, i: True)
+    monkeypatch.setattr(agent.hem, 'evidence', lambda *_: (False, visible_gap))
     close = []
+    first_check = None
+    before = None
+    leveling = []
     headings = np.zeros(2)
     for t in range(1200):
         target = o['controller_target']
@@ -57,8 +62,12 @@ def test_sequential_pickup_and_turn(monkeypatch, flip):
                 close.append(i)
                 if i == 0:
                     assert pose[1, 2] > .65
-        if agent.opening and agent.opening.finished:
-            break
+        if agent.opening and agent.opening.finished and before is None:
+            before = agent.opening.goal.copy()
+            first_check = t
+        if agent.opening and agent.opening.label == 'level_hem' and agent.opening.remaining < 40 and not agent.opening.finished:
+            assert t == first_check + 24 + len(leveling)
+            leveling.append(agent.opening.goal.copy())
         target[:, :5] += a[:, 3:8]*[.077, .0605, .275, .275, .275]
         for i, base in enumerate(o['base_pose_world']):
             base[:2] += policy.rot(base)[:2, :2] @ a[i, :2]*.0308
@@ -70,6 +79,18 @@ def test_sequential_pickup_and_turn(monkeypatch, flip):
     assert ((jaws[1]-jaws[0]) @ (hands[1]-hands[0]) < 0) == flip
     assert np.linalg.norm(jaws.mean(0)-hands.mean(0)) > .3
     assert agent.opening.seen == 0
+    assert before is not None
+    assert np.ptp(before[:, 2]) == pytest.approx(.13)
+    if visible_gap is None:
+        assert len(leveling) == 40 and agent.opening.age >= 20
+        delta = np.diff(np.array([before, *leveling]), axis=0)
+        np.testing.assert_allclose(delta[:, :, :2], 0., atol=1e-9)
+        np.testing.assert_allclose(delta[:, :, 2].mean(axis=1), 0., atol=1.2e-7)
+        np.testing.assert_allclose(abs(delta[:, :, 2]), .065/40, atol=1.2e-7)
+        np.testing.assert_allclose(agent.opening.goal[:, 2], before[:, 2].mean())
+    else:
+        assert not leveling
+        np.testing.assert_allclose(agent.opening.goal, before)
     # In the wearer frame the roll should raise the near lip, including
     # when the shirt starts in the intended orientation and no turn is made.
     np.testing.assert_allclose(target[:, 4], np.array([-.96, .96])*(1 if flip else -1), atol=.005)
@@ -148,3 +169,22 @@ def test_inspection_relaxes_span_without_approaching_hands(flip):
         delta = phase[2][1] - phase[2][0]
         assert np.linalg.norm(delta[:2]) == pytest.approx(span)
         assert delta[2] == pytest.approx(-dz if flip else dz)
+
+
+@pytest.mark.parametrize('last_tick,adjust', [(1140, True), (1141, False)])
+def test_leveling_requires_continuous_missing_gap_and_time_to_recheck(monkeypatch, last_tick, adjust):
+    hands = np.array([[0., -.2, 1.], [0., .2, 1.]])
+    jaws = np.array([[.36, -.16, .97], [.36, .16, 1.10]])
+    pickup = policy.Pickup()
+    pickup.axes, pickup.origin, pickup.neck_up = np.eye(3), np.zeros((2, 3)), False
+    opening = hem.Opening(policy, pickup, hands)
+    opening.label, opening.finished = 'inspect', True
+    opening.goal, opening.yaw, opening.reach = jaws.copy(), np.zeros(2), .48
+    gaps = iter([None]*23 + [.085] + [None]*24)
+    monkeypatch.setattr(hem, 'evidence', lambda *_: (False, next(gaps)))
+    obs = blank()
+    for tick in range(last_tick-47, last_tick+1):
+        assert opening.label == 'inspect'
+        opening(obs, tick, jaws)
+    assert opening.label == ('level_hem' if adjust else 'inspect')
+    assert opening.remaining == (40 if adjust else 0)

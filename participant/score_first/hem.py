@@ -139,6 +139,7 @@ class Opening:
         self.front = np.cross(hands[1]-hands[0], UP)
         self.front /= np.linalg.norm(self.front)
         self.remaining = self.seen = self.age = 0
+        self.unresolved = 0
         self.label = None
         self.finished = False
 
@@ -180,7 +181,7 @@ class Opening:
             action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
             self.geo.joints(action[i], obs['controller_target'][i], self.goal[i, 2]-base[i, 2],
                             reach=self.reach, pitch=.22, speed=.075)
-            if self.label in ('present_hem', 'inspect'):
+            if self.label in ('present_hem', 'inspect', 'level_hem'):
                 # Try raising the wearer-facing lip and lowering the far lip.
                 # Opposed local roll axes must turn with opposite signs.
                 roll = (2*i-1) * (1. if self.flip else -1.) * .96
@@ -193,8 +194,18 @@ class Opening:
             aligned = order < -.27 if self.flip else order > .27
             down, gap = (evidence(obs, self.geo, jaws, self.front)
                          if aligned and error < .025 else (False, None))
+            # A visible gap with an occluded collar is a reason to hold.
+            self.unresolved = (self.unresolved+1 if aligned and error < .025 and gap is None else 0)
             self.seen = self.seen+1 if down and gap is not None else 0
-            if self.age % 40 == 1 or self.seen == 10:
+            if self.age % 40 == 1 or self.seen == 10 or self.age == 24:
                 print(f"Hem step={tick} swapped={order < 0} aligned={aligned} "
                       f"neck_below={down} gap_m={gap} consecutive={self.seen}", flush=True)
+            # Reserve 40 steps for height correction and 20 for a second look.
+            # Stay in level_hem after the move so it can only trigger once.
+            if self.label == 'inspect' and self.unresolved == 24 and tick + 60 <= 1200:
+                self.end = self.goal.copy()
+                self.end[:, 2] = self.goal[:, 2].mean()
+                self.label, self.remaining, self.finished = 'level_hem', 40, False
+                self.seen = self.age = self.unresolved = 0
+                print(f"Transfer step={tick+1} phase=level_hem", flush=True)
         return action
