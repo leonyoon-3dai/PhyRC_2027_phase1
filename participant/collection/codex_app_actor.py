@@ -1,6 +1,6 @@
 """Experimental persistent stdio actor; not selected by the collection runner.
 
-Protocol: https://learn.chatgpt.com/docs/app-server, CLI 0.166.0 schemas.
+Protocol: https://learn.chatgpt.com/docs/app-server, CLI 0.177.4 schemas.
 Inherits only the existing actor's provisioning/isolation/cleanup. A single
 private app-server and explicit thread persist across turns. No automatic
 restart/resume follows failure, since the action history would be ambiguous.
@@ -20,7 +20,8 @@ import uuid
 
 from participant.collection.codex_actor import (
     Actor, ActorError, MAX_EVENT_BYTES, MAX_RESPONSE_BYTES, STARTUP_NOTICES,
-    _clean_environment, _json_loads, _private_write,
+    _clean_environment, _json_loads, _private_write, _MissingEvidence,
+    check_metadata, require_model, usage_models,
 )
 
 # Exact 0.166.0 informational notice observed before any thread/turn. The
@@ -131,8 +132,10 @@ class TurnResult:
         self.started = False
         self.messages = {}
         self.usage_total = self.usage_last = None
+        self.response_model = None
 
     def turn(self, turn):
+        self.response_model = check_metadata(turn) or self.response_model
         identity = _identifier(turn.get('id'))
         if self.turn_id is not None and identity != self.turn_id:
             raise ActorError('app-server changed turn')
@@ -143,6 +146,7 @@ class TurnResult:
             self.item(item, completed=turn.get('status') == 'completed')
 
     def item(self, item, *, completed):
+        self.response_model = check_metadata(item) or self.response_model
         kind = item.get('type')
         if kind not in ('userMessage', 'agentMessage', 'reasoning'):
             raise ActorError('actor emitted a tool or unsupported item')
@@ -159,6 +163,8 @@ class TurnResult:
                 self.messages[item['id']] = text
 
     def event(self, method, params):
+        for block in (params, params.get('metadata'), params.get('response')):
+            self.response_model = check_metadata(block) or self.response_model
         if params.get('threadId') != self.thread_id:
             raise ActorError('app-server event has a different thread')
         if method in ('turn/started', 'turn/completed'):
@@ -267,6 +273,7 @@ class AppActor(Actor):
             'config': {'model_reasoning_effort': self.effort},
             'developerInstructions': 'Use only supplied public observations. Return the requested JSON without tools.',
         }, deadline)
+        check_metadata(result['thread'])
         self.session_id = _identifier(result['thread']['id'])
         if (self._announced_thread not in (None, self.session_id)
                 or result.get('model') != self.model
@@ -336,6 +343,7 @@ class AppActor(Actor):
                 raise ActorError('app-server remote control must remain disabled')
             return
         if method == 'thread/started':
+            check_metadata(params['thread'])
             identity = _identifier(params['thread']['id'])
             if self.session_id not in (None, identity) or self._announced_thread not in (None, identity):
                 raise ActorError('app-server started another thread')
@@ -389,6 +397,7 @@ class AppActor(Actor):
                 raise ValueError('prompt must be nonempty and at most 256 KiB')
             if len(images) > 16 or (not images and not self._allow_text_only):
                 raise ValueError('one to sixteen designated public images required unless text-only is enabled')
+            require_model(self.model, self.effort)
             validate_schema(None, schema, check_only=True)
             from PIL import Image
             directory = self.public / f'{self.calls:06d}'
@@ -422,6 +431,18 @@ class AppActor(Actor):
             if any(total[k] < self._usage_total.get(k, 0) for k in total):
                 raise ActorError('app-server cumulative usage regressed')
             delta = {k: v - self._usage_total.get(k, 0) for k, v in total.items()}
+            # The persistent app-server may still be flushing the usage record.
+            # Wait for this exact turn only. Never reissue an inference request.
+            flush_deadline = min(deadline, time.monotonic() + 2)
+            while True:
+                try:
+                    usage_model = usage_models(self.codex_home, self.session_id, {self.calls + 1: total},
+                                               turn_id=self._turn.turn_id)[-1]
+                    break
+                except _MissingEvidence:
+                    if time.monotonic() >= flush_deadline:
+                        raise ActorError('missing app-server response model evidence') from None
+                    time.sleep(.05)
             self._usage_total = total.copy()
             _private_write(self.events / f'decision-{self.calls:06d}.json',
                            json.dumps(decision, allow_nan=False))
@@ -431,6 +452,7 @@ class AppActor(Actor):
                     'usage': total, 'usage_scope': 'thread_total', 'turn_usage_delta': delta,
                     'last_reported_usage': self._turn.usage_last,
                     'model': self.model, 'effort': self.effort, 'cli_version': self.cli_version,
+                    'response_model': self._turn.response_model, 'cli_usage_model': usage_model,
                     'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
                     'transport': 'experimental_app_server_stdio',
                     'staging_wall_s': staged - started,

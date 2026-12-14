@@ -16,7 +16,7 @@ from participant.collection import atlas_wrist_micro as micro, atlas_wrist_candi
 from participant.collection.atlas import CAMERAS,GATES
 from participant.collection.checkpoint import verify_checkpoint
 from participant.ops.atlas_evidence_hash import sha256
-from participant.collection.codex_actor import ActorError, SOL_MODEL
+from participant.collection.codex_actor import ActorError, DEFAULT_MODEL
 from participant.collection.continuation import load_replay_prefix
 from participant.collection.validate_capture import validate_capture
 from participant.ops import atlas_branch_campaign, atlas_branch_source as sources, atlas_draw_counts, atlas_gate_practice as gates, atlas_restore_practice as practice
@@ -1161,8 +1161,8 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
     approach=atlas_branch_campaign.approach_profile(folder.name,lane,r0_approach_and_lower,dict(
         r0_verified_approach=r0_verified_approach,r1_view_before_r0_approach=r1_view_before_r0_approach))
     autonomous=atlas_branch_campaign.autonomous_review(folder.name,r0_crown_lead,r0_approach_and_lower,r0_autonomous_review)
-    if autonomous and (action_model!=SOL_MODEL or practice.REVIEW_MODEL!=SOL_MODEL):
-        raise ValueError('40-transition review requires its approved G5 profile and both actors on Sol Ultra')
+    if autonomous and (action_model!=DEFAULT_MODEL or practice.REVIEW_MODEL!=DEFAULT_MODEL):
+        raise ValueError('40-transition review requires its approved G5 profile and both actors on GPT-6.3 Astra Ultra')
     relative=descriptor.relative_to(practice.OUT).as_posix()
     source=sources.read_source(descriptor)
     offset=atlas_branch_campaign.review_display_offset(folder.name,source,autonomous)
@@ -1332,8 +1332,8 @@ def run(folder,descriptor,method,lane,publish,*,action_model=practice.DEFAULT_MO
             or source.get('anchor_robot')!=0 or not source.get('target_run')
             or np.asarray(source['reference_pose']['gripper_close_command']).ravel().tolist()!=expected_source_grips):
         raise ValueError('G5 continuation requires its approved recorded terminal and jaw configuration')
-    if r0_crown_continue and (action_model!=SOL_MODEL or practice.REVIEW_MODEL!=SOL_MODEL):
-        raise ValueError('G5 continuation requires Sol Ultra for action and independent review')
+    if r0_crown_continue and (action_model!=DEFAULT_MODEL or practice.REVIEW_MODEL!=DEFAULT_MODEL):
+        raise ValueError('G5 continuation requires GPT-6.3 Astra Ultra for action and independent review')
     if r0_continue_with_retreat or r0_left_shoulder_view or r0_rear_guide:
         source_boundary=50 if r0_continue_with_retreat else 150
         if (source.get('periodic_source') is not True or source.get('source_step')!=source_boundary

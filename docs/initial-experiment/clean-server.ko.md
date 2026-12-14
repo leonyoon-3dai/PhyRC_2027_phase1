@@ -88,7 +88,7 @@ uv pip install --python .venv/bin/python 'huggingface-hub==2.5.0'
 
 1. **고정 시점 다운로드.** 위 예제의 저장소 복제·Python 환경 생성·Hugging Face 로그인까지 준비한 뒤 아래 블록을 실행한다. 새 서버의 비어 있는 `/data`에 복원하며, 파일 확인만 하는 모의 복원은 생략할 수 있다. 임시 작업 경로와 충분한 디스크 공간을 확보한다. Docker 이미지 압축 파일, 압축 해제 후 레이어, 체크포인트·기본 가중치와 Python 환경이 함께 놓인다.
 2. **실행 환경 준비.** 프로젝트 소스는 스냅샷에 기록된 커밋과 당시의 실행기 세 파일을 사용한다. 준비 스크립트는 해당 Git 커밋에서 정책·채점·시뮬레이션 코드의 차이만 읽어 적용하고, 허용된 세 실행 파일에는 비공개 스냅샷의 내용을 입힌다. 새 서버의 main과 복구 도구를 유지하며, 연구 소스·복구 도구 각각의 커밋과 적용한 파일의 SHA-256을 `phyrc-initial/continuity-runtime/project-source.json`에 남긴다.
-3. **검증과 시작.** 환경 준비 스크립트가 공식 CP3 세 checkout, Docker 이미지, Python 런타임 및 조작 모델 CLI를 준비한다. `preflight`는 이미지 ID·CUDA 장치·공식 커밋·출발 자세 영수증을 확인한다. `launch`가 이전 서버의 미완료 기록을 보존하고 독립 tmux 대기열을 시작한다.
+3. **기존 환경 검증.** 환경 준비 스크립트가 공식 CP3 세 checkout, Docker 이미지, Python 런타임 및 조작 모델 CLI를 준비한다. `preflight`는 이미지 ID·CUDA 장치·공식 커밋·출발 자세 영수증을 확인한다. 복원된 과거 모델로는 새 GPT 작업을 시작할 수 없다. 새 실행은 [V9 작업 트리](score-first.ko.md)에서 GPT-6.3 Astra Ultra로 진행한다.
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
@@ -97,16 +97,15 @@ cd /home/shadeform/PhyRC_2027_phase1
   --dest /data --work /var/tmp/phyrc-restore-work
 .venv/bin/python -m participant.initial_experiment.clean_host status --data-root /data
 bash participant/initial_experiment/restore_runtime.sh
-/data/phyrc-initial/actor/node_modules/.bin/codex login
+codex login status
 gh auth login
 gh auth setup-git
 .venv/bin/python -m participant.initial_experiment.clean_host preflight
-.venv/bin/python -m participant.initial_experiment.clean_host launch
 .venv/bin/python -m participant.initial_experiment.clean_host status
 tmux ls
 ```
 
-이전 호스트의 PID와 잠금 파일은 새 프로세스를 식별하는 데 사용하지 않는다. 새 서버에서 `launch`를 다시 호출하면 이미 실행 중인 동일 작업 세션은 유지된다. 복구 전에 중단된 작업의 대기열 기록은 `/data/phyrc-initial/restored-interruptions/`, 새 시작 로그는 `/data/phyrc-initial/clean-host-workers/`에서 확인한다. 새 CPU·GPU에서 처음 실행한 학습 스텝과 첫 60초 평가가 완주한 시각은 운영 원장에 별도 기록한다. [준비·대기열 재개 코드](../../participant/initial_experiment/clean_host.py)
+이전 호스트의 PID와 잠금 파일은 새 프로세스를 식별하는 데 사용하지 않는다. 복구 전에 중단된 작업의 대기열 기록은 `/data/phyrc-initial/restored-interruptions/`, 새 시작 로그는 `/data/phyrc-initial/clean-host-workers/`에서 확인한다. 새 CPU·GPU에서 처음 실행한 학습 스텝과 첫 60초 평가가 완주한 시각은 운영 원장에 별도 기록한다. [준비·대기열 재개 코드](../../participant/initial_experiment/clean_host.py)
 
 ### 실행 환경의 재현 기준
 

@@ -230,3 +230,14 @@ class PracticeTest(unittest.TestCase):
                     practice.check_window()
             with patch.dict(os.environ, {'PHYRC_ATLAS_AUTOMATIC_PRACTICE': ''}):
                 practice.check_window()
+
+
+def test_recorded_provenance_does_not_mix_actors():
+    for model in ('gpt-6.2-sol', 'gpt-6.3-astra'):
+        report = dict(model=model, review_model=model)
+        assert practice.recorded_model_matches(report)
+        assert not practice.recorded_model_matches(dict(model=model))
+        assert practice.recorded_model_matches(report, dict(model=model))
+        assert not practice.recorded_model_matches(report, dict(model='other'))
+        assert not practice.recorded_model_matches(dict(report, review_model='other'), dict(model=model))
+    assert not practice.recorded_model_matches({}, dict(model='other'))

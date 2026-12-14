@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from participant.collection.codex_actor import Actor
+from participant.initial_experiment.training_capture import ACTOR_CONFIG, check_decision_identity
 
 PROMPT = """Operate R0 and R1 cooperatively on this task: find the shirt on the table and move to it,
 grasp opposite sides with both robots, support on one side and turn it upside down so the V points down,
@@ -33,11 +34,12 @@ SCHEMA = {
 
 def serve(mailbox, private, examples, steps, stage):
     private.mkdir(parents=True, exist_ok=False, mode=0o700)
-    refs = json.loads(examples.read_bytes())
+    example_bytes = examples.read_bytes()
+    refs = json.loads(example_bytes)
     if not 1 <= len(refs) <= 2 or not all(isinstance(s, str) and len(s) <= 600 for s in refs):
         raise ValueError("Expected up to two short training examples")
-    config = {"model": "gpt-6.2-astra", "effort": "ultra", "steps": steps,
-              "examples_sha256": hashlib.sha256(examples.read_bytes()).hexdigest(),
+    config = {**ACTOR_CONFIG, "steps": steps,
+              "examples_sha256": hashlib.sha256(example_bytes).hexdigest(),
               "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     (private / "config.json").write_text(json.dumps(config))
     instruction = json.loads(Path(__file__).with_name("stage_instructions.json").read_bytes())[str(stage)]
@@ -69,6 +71,7 @@ def serve(mailbox, private, examples, steps, stage):
             prompt = ((PROMPT + "\nYour assigned objective for this trial: " + instruction + "\nPrior training examples: " + json.dumps(refs)) if step == 0
                       else "Choose the next action from the current observations.")
             result = actor.invoke(prompt + f"\nStage tick {step}/{steps}. Public state " + json.dumps(state), pictures, SCHEMA)
+            check_decision_identity(result)
             choice = result["decision"]
             action = np.asarray(choice["action"], dtype=np.float32)
             ticks = choice["steps"]

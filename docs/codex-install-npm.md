@@ -14,16 +14,16 @@ if ! command -v node >/dev/null 2>&1 || ! node --version | grep -Eq '^v20\.'; th
 fi
 
 echo "2/4 Installing Codex CLI with npm"
-sudo npm install -g @openai/codex
+sudo npm install -g @openai/codex@0.177.4
 
 echo "3/4 Verifying installation"
 codex --version
 
 echo "4/4 Starting Codex"
 echo "Run this in any repository directory:"
-echo "  codex"
+echo "  codex -m gpt-6.3-astra -c 'model_reasoning_effort=\"ultra\"'"
 ```
 
-설치가 끝나면 버전과 실행 안내가 표시됩니다. 작업할 저장소 폴더에서 `codex`를 입력해 시작하세요.
+설치가 끝나면 버전과 실행 안내가 표시됩니다. 작업할 저장소 폴더에서 위 실행 명령으로 시작하세요.
 
 [로그인 및 저장소 복제 방법](codex-install.md#2-로그인) · [README로 돌아가기](../README.md#restart)

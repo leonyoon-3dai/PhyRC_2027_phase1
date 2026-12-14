@@ -111,10 +111,16 @@ def main():
     if args.record_rgbd and (args.training_origin or args.prefix or args.stage or args.instruction):
         parser.error("RGB-D diagnostics require a fresh development run")
     origin = json.loads(args.training_origin.read_bytes()) if args.training_origin else None
-    if args.training_origin and (not isinstance(origin, dict) or origin.get("purpose") != "training_collection" or origin.get("split") != "train"
-                   or origin.get("model_id") != "gpt-6.2-astra" or origin.get("root_seed") != args.seed
-                   or args.output.parent.parent.name != "initial-collection"):
-        parser.error("Training capture requires its separate collection lane and matching Astra provenance")
+    if args.training_origin:
+        # This standalone runner is copied without the host actor or training modules.
+        expected = dict(purpose="training_collection", split="train", operator_source="gpt",
+                        model_id="gpt-6.3-astra", effort="ultra", cli_version="codex-cli 0.177.4",
+                        root_seed=args.seed, source_group=f"astra-training-seed-{args.seed}",
+                        source=args.output.parent.name, stage=args.stage, friction=0.5, first_new_action=0)
+        if (not isinstance(origin, dict) or any(origin.get(k) != v for k, v in expected.items())
+                or args.seed in {42, 43, 240, 435, 531, 18207, 26385, 30481, 80131, 92821}
+                or args.stage is None or args.output.parent.parent.name != "initial-collection"):
+            parser.error("Training capture requires its separate collection lane and matching Astra provenance")
     if args.stage in (2, 3) and not args.prefix:
         parser.error("the stage start check requires a replayable prefix")
     if args.instruction:

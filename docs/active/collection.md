@@ -45,11 +45,11 @@ ssh -N -L 8765:127.0.0.1:8765 SSH_HOST
 서버의 두 번째 터미널에서 수집기를 시작한다. 아래의 구간 예산과 정착 길이는 첫 회차의 운영값이다. 호출 시간이 걸리는 동안 시뮬레이션은 멈춘다.
 
 ```bash
-export PATH="$PWD/.runtime/codex-0.166.0/node_modules/.bin:$PATH"
-phyrc_run_id="$(date -u +%Y%m%dT%H%M%SZ)-astra62-dressing"
+export PATH="$PWD/.runtime/codex-0.177.4/node_modules/.bin:$PATH"
+phyrc_run_id="$(date -u +%Y%m%dT%H%M%SZ)-astra63-dressing"
 PYTHONPATH=.:src/PhyRC_Sim .venv/bin/python -m participant.collection.codex_client \
   --run-id "$phyrc_run_id" --mode dressing --user-guided \
-  --model gpt-6.2-astra --effort ultra --actor-backend exec --plan-size 1 \
+  --model gpt-6.3-astra --effort ultra --actor-backend exec --plan-size 1 \
   --seed 43 --named-actions --segment-review-dir output/segment-review \
   --segment-decisions 3 --segment-steps 60 --post-action-settle-steps 2 \
   --max-steps 2400 --model-timeout 180

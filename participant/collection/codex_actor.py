@@ -29,13 +29,13 @@ import uuid
 
 
 ACTOR_IMAGE = "python:3.12-slim@sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54"
-SUPPORTED_CLI = "codex-cli 0.166.0"
-DEFAULT_MODEL = "gpt-6.2-astra"
+SUPPORTED_CLI = "codex-cli 0.177.4"
+DEFAULT_MODEL = "gpt-6.3-astra"
+DEFAULT_EFFORT = "ultra"
+SUPPORTED_MODEL_EFFORTS = frozenset({(DEFAULT_MODEL, DEFAULT_EFFORT)})
+# Historical provenance only. Neither is accepted for a new request.
 LEGACY_MODEL = "gpt-6-astra"
 SOL_MODEL = "gpt-6.2-sol"
-SUPPORTED_MODEL_EFFORTS = frozenset({
-    (DEFAULT_MODEL, "ultra"), (LEGACY_MODEL, "ultra"), (SOL_MODEL, "max"), (SOL_MODEL, "ultra"),
-})
 MODEL_ORIGINS = frozenset({"chatgpt.com", "auth.openai.com", "api.openai.com"})
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_EVENT_BYTES = 16 * 1024 * 1024
@@ -54,12 +54,17 @@ DISABLED_FEATURES = (
     "memories", "view_image", "code_mode", "code_mode_host", "skill_search",
     "skill_mcp_dependency_install", "goals", "sleep_tool", "tool_suggest",
     "workspace_dependencies", "daemon_auto_start", "request_permissions_tool",
-    "default_mode_request_user_input", "unbounded_connection_retries",
+    "default_mode_request_user_input", "unbounded_connection_retries", "step_model_switching",
 )
 
 
 class ActorError(RuntimeError):
     """A failed actor turn. Its output must never be dispatched as an action."""
+
+
+def require_model(model: str, effort: str):
+    if (model, effort) not in SUPPORTED_MODEL_EFFORTS:
+        raise ValueError(f"new requests require {DEFAULT_MODEL} with {DEFAULT_EFFORT} reasoning")
 
 
 def _json_loads(text: str):
@@ -144,20 +149,110 @@ def _read_result(events: Path, response: Path, expected_session: str | None):
     return decision, session, usage
 
 
-def _native_binary() -> Path:
-    executable = shutil.which("codex")
+def check_metadata(block):
+    """Check explicit response metadata, never the model's own answer text."""
+    if not isinstance(block, dict):
+        return None
+    reported = None
+    for key in ("model", "model_id", "model_slug", "response_model", "modelId", "responseModel"):
+        if key in block:
+            if block[key] != DEFAULT_MODEL:
+                raise ValueError("Unexpected response model")
+            reported = block[key]
+    for key in ("effort", "reasoningEffort", "reasoning_effort", "model_reasoning_effort"):
+        if key in block and block[key] != DEFAULT_EFFORT:
+            raise ValueError("Unexpected reasoning effort")
+    reasoning = block.get("reasoning")
+    if isinstance(reasoning, dict) and "effort" in reasoning and reasoning["effort"] != DEFAULT_EFFORT:
+        raise ValueError("Unexpected reasoning effort")
+    return reported
+
+
+def response_model(events):
+    """Return explicit model evidence from a completed event, if available."""
+    reported = None
+    for line in events.read_text().splitlines():
+        if not line.strip():
+            continue
+        event = _json_loads(line)
+        for block in (event, event.get("response"), event.get("item"), event.get("metadata")):
+            model = check_metadata(block)
+            if model and event["type"] in ("turn.completed", "item.completed"):
+                reported = model
+    return reported
+
+
+class _MissingEvidence(ValueError):
+    """The persistent app-server can flush its private trace after completion."""
+
+
+def usage_models(home, session, usages, *, turn_id=None):
+    """Match each response to this isolated CLI's turn, session and token counts.
+
+    These are local CLI records, not a signed assertion by the service.
+    Only the latest usage is required live. An audit can supply all turns.
+    """
+    traces = list((home / "sessions").rglob("*.jsonl"))
+    if not traces:
+        raise _MissingEvidence("Missing isolated actor trace")
+    if len(traces) != 1 or traces[0].is_symlink():
+        raise ValueError("Expected one isolated actor trace")
+    models, turns, responses = [], set(), set()
+    turn = None
+    with traces[0].open() as stream:
+        for line in stream:
+            row = json.loads(line)
+            payload = row.get("payload", {})
+            if row["type"] == "turn_context":
+                if (turn or (payload.get("model"), payload.get("effort")) != (DEFAULT_MODEL, DEFAULT_EFFORT)
+                        or not payload.get("turn_id") or payload["turn_id"] in turns):
+                    raise ValueError("Unexpected actor model, effort or turn")
+                turn = payload["turn_id"]
+                turns.add(turn)
+            elif row["type"] == "token_usage_record":
+                response = payload.get("response_id")
+                if (not turn or not response or response in responses or payload.get("turn_id") != turn
+                        or payload.get("thread_id") != session or payload.get("model") != DEFAULT_MODEL):
+                    raise ValueError("Response model or session mismatch")
+                responses.add(response)
+                models.append(payload["model"])
+                usage = usages.get(len(models))
+                if usage is not None:
+                    counts = payload.get("thread_token_usage", {})
+                    if (not usage or (turn_id and turn != turn_id)
+                            or any(counts.get(k) != v for k, v in usage.items())):
+                        raise ValueError("Mismatched response turn or usage")
+                turn = None
+    if turn is not None or len(models) < max(usages):
+        raise _MissingEvidence("Missing response model evidence")
+    if len(models) > max(usages):
+        raise ValueError("Unexpected additional response")
+    return models
+
+
+def _native_binary(executable=None) -> Path:
+    if executable is None:
+        executable = shutil.which("codex")
     if not executable:
         raise ActorError("Codex CLI is not installed")
     path = Path(executable).resolve()
     if path.suffix == ".js":
-        path = (path.parent.parent.parent / "codex-linux-x64/vendor"
-                / "x86_64-unknown-linux-musl/bin/codex")
+        # npm may nest the optional native dependency or hoist it beside codex.
+        package = path.parent.parent
+        native = Path("codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex")
+        path = package / "node_modules/@openai" / native
+        if not path.is_file():
+            path = package.parent / native
     if not path.is_file():
         raise ActorError("the Linux x64 native Codex executable was not found")
     with path.open("rb") as stream:
         if stream.read(4) != b"\x7fELF":
             raise ActorError("actor requires the native Linux Codex executable")
     return path
+
+
+def project_binary(root):
+    return _native_binary(root / ".runtime/codex-0.177.4/node_modules/.bin/codex")
 
 
 def _clean_environment():
@@ -182,11 +277,10 @@ class Actor:
     instead of silently retrying with ambiguous action history.
     """
 
-    def __init__(self, root: Path, model: str = LEGACY_MODEL, effort: str = "ultra",
+    def __init__(self, root: Path, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
                  timeout_s: float = 600, *, auth_path: Path | None = None,
                  binary_path: Path | None = None):
-        if (model, effort) not in SUPPORTED_MODEL_EFFORTS:
-            raise ValueError("select Astra Ultra, GPT-6.2 Sol Max, or GPT-6.2 Sol Ultra")
+        require_model(model, effort)
         if not math.isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("timeout_s must be finite and positive")
         self.root = Path(root).resolve()
@@ -221,7 +315,7 @@ class Actor:
                                      capture_output=True, text=True, timeout=15,
                                      env=_clean_environment()).stdout.strip()
             if version != SUPPORTED_CLI:
-                raise ActorError("this adapter requires Codex CLI 0.166.0")
+                raise ActorError(f"this adapter requires {SUPPORTED_CLI}")
             self.cli_version = version
             self._provision()
         except BaseException:
@@ -269,6 +363,7 @@ class Actor:
         self._docker(["exec", self.proxy, "python", "-c", ready], timeout=15)
 
     def _cli(self, schema_name: str, response_name: str, image_names: list[str]):
+        require_model(self.model, self.effort)
         command = ["codex", "exec", "-s", "read-only", "-C", "/public"]
         if self.session_id is not None:
             command.append("resume")
@@ -392,6 +487,8 @@ class Actor:
                 raise ActorError("Codex CLI failed; inspect the private actor trace")
             parse_started = time.perf_counter()
             decision, session, usage = _read_result(event_path, response, self.session_id)
+            reported = response_model(event_path)
+            usage_model = usage_models(self.codex_home, session, {self.calls + 1: usage})[-1]
             self.last_call_timing["result_parse_wall_s"] = time.perf_counter() - parse_started
             self.last_call_timing["completed"] = True
             self.session_id = session
@@ -400,6 +497,7 @@ class Actor:
                     "wall_s": time.perf_counter() - started, "usage": usage,
                     "phase_wall_s": dict(self.last_call_timing),
                     "model": self.model, "effort": self.effort,
+                    "response_model": reported, "cli_usage_model": usage_model,
                     "cli_version": self.cli_version,
                     "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()}
         except BaseException:

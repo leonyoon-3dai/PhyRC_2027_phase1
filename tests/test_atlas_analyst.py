@@ -62,11 +62,11 @@ class OfflineAnalystTests(unittest.TestCase):
                         prediction='ascent after inside entry'), {'inference_wall_s':1.}
         ok = analyst.analyze(self.output,self.campaign,0,model_call=proposal)
         self.assertEqual((ok['origin'],ok['model'],ok['effort'],ok['hypothesis_id']),
-                         ('sol_ultra','gpt-6.2-sol','ultra','wrist_entry_low'))
+                         ('astra_ultra','gpt-6.3-astra','ultra','wrist_entry_low'))
         self.assertTrue(analyst.validated_report(self.output,ok,self.campaign))
         historical = dict(ok,origin='astra_ultra',model='gpt-6.2-astra')
         self.assertTrue(analyst.validated_report(self.output,historical,self.campaign))
-        for wrong in (dict(ok,origin='astra_ultra'), dict(ok,effort='max'), dict(historical,origin='sol_ultra')):
+        for wrong in (dict(ok,origin='sol_ultra'), dict(ok,effort='max'), dict(historical,origin='sol_ultra')):
             self.assertFalse(analyst.validated_report(self.output,wrong,self.campaign))
         forged = dict(ok,negative_example=dict(ok['negative_example'],settled_step=19))
         self.assertFalse(analyst.validated_report(self.output,forged,self.campaign))

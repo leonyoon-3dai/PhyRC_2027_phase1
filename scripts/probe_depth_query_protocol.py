@@ -14,7 +14,7 @@ import time
 import numpy as np
 
 from participant.collection.boundary import CONTRACT
-from participant.collection.codex_actor import Actor
+from participant.collection.codex_actor import Actor, DEFAULT_MODEL, DEFAULT_EFFORT
 from participant.collection.codex_client import (
     SCHEMA, TokenUsageAccounting, dump, prepare_observation, replay_image_context,
     validate_decision,
@@ -93,7 +93,7 @@ def main():
     first_schema = dq.response_schema(action_schema)
     usage = TokenUsageAccounting()
     report = {'schema': 'phyrc-synthetic-depth-query-probe-v1',
-              'model': 'gpt-6-astra', 'effort': 'ultra', 'model_timeout_s': args.model_timeout,
+              'model': DEFAULT_MODEL, 'effort': DEFAULT_EFFORT, 'model_timeout_s': args.model_timeout,
               'max_model_calls': 2, 'model_calls_attempted': 0, 'calls_completed': 0,
               'physics_transitions': 0, 'simulator_created': False, 'gpu_calls': 0,
               'synthetic_only': True, 'dressing_or_semantic_selection_validated': False,
@@ -105,7 +105,7 @@ def main():
     actor = None
     started = time.monotonic()
     try:
-        actor = Actor(root / 'private-actor', model='gpt-6-astra', effort='ultra',
+        actor = Actor(root / 'private-actor', model=DEFAULT_MODEL, effort=DEFAULT_EFFORT,
                       timeout_s=args.model_timeout)
         report['cli_version'] = actor.cli_version
         first_session = None

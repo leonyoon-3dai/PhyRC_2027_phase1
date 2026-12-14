@@ -33,7 +33,7 @@ def main():
     if ((args.model == "astra") != bool(args.examples) or (args.model != "astra") != bool(args.bundle)
             or (args.stage != 1) != bool(args.prefix)):
         p.error("select the matching policy assets and a verified action prefix for stages 2,3,5,6")
-    from participant.initial_experiment.training_capture import collection_plan, finish_capture
+    from participant.initial_experiment.training_capture import ACTOR_CONFIG, collection_plan, finish_capture
     try:
         collection = collection_plan(args)
     except (ValueError, OSError, KeyError) as e:
@@ -97,12 +97,16 @@ def main():
         with path.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
     manifest = {str(path.relative_to(bundle)): digest(path) for path in sorted(bundle.rglob("*")) if path.is_file()}
+    actor_fields = {}
+    if args.examples:
+        actor_fields = dict(requested_model=ACTOR_CONFIG["model"], effort=ACTOR_CONFIG["effort"],
+                            cli_version=ACTOR_CONFIG["cli_version"], harness_sha256=digest(HERE / "astra.py"))
     (paths / "launch.json").write_text(json.dumps(dict(run=run, seed=args.seed, stage=args.stage,
         purpose="training_collection" if collection else "evaluation",
         condition=args.condition, model=args.model, instruction=text, steps=1200, cp3=CP3, command=cmd,
         image_id=subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", args.image], text=True).strip(),
         runner_sha256=digest(runner), start_gate_sha256={p.name: digest(p) for p in gate_files}, bundle_files=manifest, prefix_sha256=digest(args.prefix) if args.prefix else None,
-        examples_sha256=digest(args.examples) if args.examples else None), indent=2))
+        examples_sha256=digest(args.examples) if args.examples else None, **actor_fields), indent=2))
     print(paths, flush=True)
     try:
         if args.examples:

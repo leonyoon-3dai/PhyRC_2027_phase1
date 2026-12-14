@@ -21,12 +21,12 @@ class Astra63Test(unittest.TestCase):
         self.binary = next(key for key, version in a.CLI.items() if version == "codex-cli 0.177.4")
         self.choice = {"action": [[0.] * 9 for _ in range(2)], "steps": 20, "observation": "table"}
 
-    def test_isolated_allowlist_and_pin(self):
+    def test_shared_allowlist_and_pin(self):
         actor = a.adapter(self.binary)
         self.assertEqual(actor.SUPPORTED_MODEL_EFFORTS, {(a.MODEL, "ultra")})
         self.assertEqual(actor.SUPPORTED_CLI, "codex-cli 0.177.4")
-        self.assertNotIn((a.MODEL, "ultra"), codex_actor.SUPPORTED_MODEL_EFFORTS)
-        self.assertEqual(codex_actor.SUPPORTED_CLI, "codex-cli 0.166.0")
+        self.assertIs(actor, codex_actor)
+        self.assertEqual(set(a.CLI.values()), {"codex-cli 0.177.4"})
         with self.assertRaises(KeyError):
             a.adapter("unreviewed")
 

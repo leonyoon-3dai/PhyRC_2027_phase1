@@ -25,7 +25,7 @@ from participant.ops import atlas_branch_campaign as branches
 from participant.ops import atlas_recipes as recipes
 from participant.collection import atlas_presentation, atlas_wrist_micro
 from participant.collection.checkpoint import sha256
-from participant.collection.codex_actor import SOL_MODEL
+from participant.collection.codex_actor import DEFAULT_MODEL
 from participant.collection.atlas import MILESTONES, TRIAL_BUDGET, VERSION, failure_mode
 from tools.review_wide_media import wide_clip, wide_panel
 from tools.segment_review import Conflict, control_state, get_segment, request_intervention, submit_feedback, validate_direction
@@ -36,7 +36,7 @@ ATLAS = OUT / 'atlas'
 LIVE = OUT / 'atlas-live'
 LEDGER = ATLAS / 'campaign.json'
 PYTHON = ROOT / '.venv/bin/python'
-MODEL, EFFORT = SOL_MODEL, 'ultra'
+MODEL, EFFORT = DEFAULT_MODEL, 'ultra'
 SIDES = ('left', 'right')
 PLANS = (
     ('R0 지지 · R1 바깥 밑단 재파지', 'R0 supports the right side. R1 adjusts to a separately visible outer yellow hem fold by the left hand, checks a short lift, and leads elbowward. Alternate sides once the supporting wrist is visibly retained.'),
@@ -800,7 +800,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         if r0_crown_lead:
             child['r0_crown_lead']=True
         if r0_crown_continue:
-            child.update(r0_crown_continue=True,review_model=SOL_MODEL,review_effort=EFFORT)
+            child.update(r0_crown_continue=True,review_model=DEFAULT_MODEL,review_effort=EFFORT)
         if r0_continue_with_retreat:
             child['r0_continue_with_retreat']=True
         if r0_left_shoulder_view:
@@ -818,7 +818,7 @@ def stage_independent_lane(data, row, request, *, automatic=False):
         if autonomous:
             child.update(r0_autonomous_review=True,review_every_transitions=branches.AUTONOMOUS_REVIEW_TRANSITIONS,
                          display_step_offset=child['source_checkpoint_step'] if resume else 0,
-                         review_model=SOL_MODEL,review_effort=EFFORT)
+                         review_model=DEFAULT_MODEL,review_effort=EFFORT)
         if request.get('outward_side_regrasp') is True:
             child['outward_side_regrasp']=True
         if request.get('clockwise_left_shoulder') is True:
@@ -1880,9 +1880,7 @@ def launch(row, history, gpu):
         (spec / 'task.txt').write_text(f"{row.get('source_kind', 'snapshot')} {row['source_run']} "
                                       f"at {row['source_checkpoint_step']}; {row['continuation_method']}.\n")
         env = dict(os.environ, PYTHONPATH='.:src/PhyRC_Sim')
-        env.setdefault('PHYRC_ATLAS_REVIEW_MODEL', MODEL)
-        if row.get('r0_crown_continue') or row.get('r0_autonomous_review'):
-            env['PHYRC_ATLAS_REVIEW_MODEL']=SOL_MODEL
+        env['PHYRC_ATLAS_REVIEW_MODEL'] = MODEL
         with (spec / 'client.log').open('xb') as log:
             child = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                      stderr=subprocess.STDOUT, start_new_session=True)
@@ -1894,7 +1892,7 @@ def launch(row, history, gpu):
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_')) and k != 'GARMENT_X_OFFSETS'}
     env.update(PYTHONPATH='.:src/PhyRC_Sim', PHYRC_STUDY_GPU_UUID=gpu, PHYRC_STUDY_LANE='atlas-' + row['lane'],
-               PATH=str(ROOT / '.runtime/codex-0.166.0/node_modules/.bin') + os.pathsep + env['PATH'])
+               PATH=str(ROOT / '.runtime/codex-0.177.4/node_modules/.bin') + os.pathsep + env['PATH'])
     if row.get('experiment'):
         env.update(PHYRC_ATLAS_TRANSPORT_STEPS=str(row['experiment']['first_transport_max_steps']),
                    PHYRC_ATLAS_METHOD_VERSION=experiment.VERSION,

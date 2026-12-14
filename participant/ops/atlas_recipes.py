@@ -5,7 +5,7 @@ from statistics import median
 
 from participant.collection.atlas import CAMERAS
 from participant.collection.atlas_presentation import grounded
-from participant.collection.codex_actor import SOL_MODEL
+from participant.collection.codex_actor import DEFAULT_MODEL, SOL_MODEL
 
 # Targets are cumulative physical gates. The entry gate defines the denominator for
 # testing a maneuver; missed opportunities and final scores remain visible separately.
@@ -48,12 +48,12 @@ HYPOTHESES = {
 }
 BASE = 'transport-20'
 SHORT = 'transport-5'
-ANALYST_PROVENANCE = ('sol_ultra', SOL_MODEL, 'ultra')
+ANALYST_PROVENANCE = ('astra_ultra', DEFAULT_MODEL, 'ultra')
 
 
 def has_analyst_provenance(report):
     return (report.get('origin'), report.get('model'), report.get('effort')) in (
-        ANALYST_PROVENANCE, ('astra_ultra', 'gpt-6.2-astra', 'ultra'),
+        ANALYST_PROVENANCE, ('sol_ultra', SOL_MODEL, 'ultra'), ('astra_ultra', 'gpt-6.2-astra', 'ultra'),
     )
 
 
@@ -185,7 +185,7 @@ def pick_block(data, block, goal, analyst=None):
         if (origin == 'measured_training_bottleneck' and (proposed in untried or (measured and not forced_upstream))
                 and isinstance(refs, list) and refs and set(refs) <= known_runs):
             hypothesis = proposed
-            origin = ('independent_sol_analyst' if analyst['origin'] == ANALYST_PROVENANCE[0]
+            origin = ('independent_sol_analyst' if analyst['origin'] == 'sol_ultra'
                       else 'independent_astra_analyst')
             note = {k: analyst.get(k) for k in ('positive_ref', 'negative_ref', 'diagnosis', 'prediction', 'origin')}
     # Factor space exhausted after sustained success: independently replicate the last

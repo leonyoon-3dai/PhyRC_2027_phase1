@@ -128,7 +128,7 @@ def check_review(decision, times):
 
 
 def judge(dest):
-    from participant.collection.codex_actor import Actor
+    from participant.collection.codex_actor import Actor, DEFAULT_MODEL, DEFAULT_EFFORT, SUPPORTED_CLI
     for case in sorted((dest / "packets").iterdir()):
         out = case / "review.json"
         spec = json.loads((case / "case.json").read_text())
@@ -149,11 +149,16 @@ def judge(dest):
                   "관찰 근거와 카메라·좌우를 한국어로 적고, 관련된 실제 시각을 한 개 이상 인용한다. "
                   f"이미지 순서대로 단계 시작 후 시뮬레이션 초는 {times}.")
         with tempfile.TemporaryDirectory() as private:
-            with Actor(Path(private), model="gpt-6.2-sol", effort="ultra") as reviewer:
+            with Actor(Path(private), model=DEFAULT_MODEL, effort=DEFAULT_EFFORT) as reviewer:
                 response = reviewer.invoke(prompt, imgs, VERDICT_SCHEMA)
+        if ((response.get("model"), response.get("effort"), response.get("cli_version"))
+                != (DEFAULT_MODEL, DEFAULT_EFFORT, SUPPORTED_CLI)
+                or response.get("cli_usage_model") != DEFAULT_MODEL
+                or response.get("response_model") not in (None, DEFAULT_MODEL)):
+            raise ValueError("Unexpected review model or CLI")
         check_review(response["decision"], times)
         record = {k: response[k] for k in ("decision", "model", "effort", "prompt_sha256",
-                                               "usage", "wall_s", "cli_version")}
+                                               "usage", "wall_s", "cli_version", "cli_usage_model", "response_model")}
         write(out, {**record, "case_sha256": review_digest(spec)})
 
 

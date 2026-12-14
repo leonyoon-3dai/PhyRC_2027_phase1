@@ -193,3 +193,17 @@ class ContinuityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_restored_actor_cannot_start_new_gpt_work(monkeypatch):
+    import pytest
+    from participant.collection import codex_actor
+    from participant.initial_experiment import clean_host
+    clean_host.require_current_actor()
+    monkeypatch.setattr(codex_actor, "SUPPORTED_CLI", "codex-cli 0.166.0")
+    with pytest.raises(RuntimeError, match="restore verification only"):
+        clean_host.require_current_actor()
+    monkeypatch.setattr(codex_actor, "SUPPORTED_CLI", "codex-cli 0.177.4")
+    monkeypatch.setattr(codex_actor, "SUPPORTED_MODEL_EFFORTS", {("gpt-6.3-astra", "medium")})
+    with pytest.raises(RuntimeError, match="restore verification only"):
+        clean_host.require_current_actor()

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import uuid
 
 from participant.collection.codex_actor import (
-    Actor, ActorError, STARTUP_NOTICES, _json_loads, _native_binary, _proxy_destination, _read_result,
+    Actor, ActorError, STARTUP_NOTICES, response_model, usage_models, _json_loads, _native_binary, _proxy_destination, _read_result,
 )
 
 
@@ -19,6 +19,30 @@ class ActorBoundaryTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.session = str(uuid.uuid4())
+
+    def test_reject_legacy_model_or_effort_before_looking_up_binary(self):
+        with patch("participant.collection.codex_actor._native_binary") as binary:
+            for pair in (("gpt-6-astra", "ultra"), ("gpt-6.2-sol", "ultra"),
+                         ("gpt-6.2-astra", "ultra"), ("gpt-6.3-astra", "max")):
+                with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, "gpt-6.3-astra"):
+                    Actor(self.root, *pair)
+            binary.assert_not_called()
+
+    def test_actor_defaults_and_cli_version_pin(self):
+        auth = self.root / 'fake-auth'
+        auth.touch(mode=0o600)
+        with patch("participant.collection.codex_actor.subprocess.run") as run, \
+             patch.object(Actor, "_provision") as provision:
+            run.return_value.stdout = "codex-cli 0.166.0"
+            with self.assertRaisesRegex(ActorError, '0.177.4'):
+                Actor(self.root/'old', auth_path=auth, binary_path=self.root/'codex')
+            provision.assert_not_called()
+            run.return_value.stdout = "codex-cli 0.177.4"
+            with Actor(self.root/'new', auth_path=auth, binary_path=self.root/'codex') as actor:
+                self.assertEqual((actor.model, actor.effort), ('gpt-6.3-astra', 'ultra'))
+                actor.effort = 'max'
+                with self.assertRaises(ValueError):
+                    actor._cli('schema', 'reply', [])
 
     def test_npm_launcher_resolves_sibling_native_package(self):
         scope = self.root / 'node_modules/@openai'
@@ -32,7 +56,11 @@ class ActorBoundaryTest(unittest.TestCase):
         link.symlink_to(launcher)
         with patch('participant.collection.codex_actor.shutil.which', return_value=str(link)):
             self.assertEqual(_native_binary(), native)
-            native.write_bytes(b'not an executable')
+            nested = scope / 'codex/node_modules/@openai' / native.relative_to(scope)
+            nested.parent.mkdir(parents=True)
+            nested.write_bytes(b'\x7fELFfixture')
+            self.assertEqual(_native_binary(), nested)
+            nested.write_bytes(b'not an executable')
             with self.assertRaises(ActorError):
                 _native_binary()
 
@@ -57,6 +85,28 @@ class ActorBoundaryTest(unittest.TestCase):
         self.assertEqual(decision, {"tool": "stop"})
         self.assertEqual(session, self.session)
         self.assertEqual(usage["input_tokens"], 12)
+
+    def test_evidence_checks_metadata_and_usage(self):
+        path, _ = self.write_result(item={"type": "agent_message", "model": "gpt-6.3-astra"})
+        self.assertEqual(response_model(path), "gpt-6.3-astra")
+        for key, value in (("model", "gpt-6.2-sol"), ("reasoning_effort", "low"),
+                           ("reasoning", {"effort": "max"})):
+            path, _ = self.write_result(item={"type": "agent_message", key: value})
+            with self.assertRaises(ValueError):
+                response_model(path)
+        with self.assertRaises(ValueError):
+            usage_models(self.root, self.session, {1: {"input_tokens": 7}})
+        trace = self.root / "sessions" / "trace.jsonl"
+        trace.parent.mkdir()
+        context = dict(model="gpt-6.3-astra", effort="ultra", turn_id="one")
+        token = dict(model=context["model"], thread_id=self.session, turn_id="one",
+                     response_id="first", thread_token_usage={"input_tokens": 7})
+        for change in (dict(model="other"), dict(thread_id="other"), dict(turn_id="other"),
+                       dict(response_id=""), dict(thread_token_usage={"input_tokens": 0})):
+            trace.write_text(json.dumps(dict(type="turn_context", payload=context)) + "\n"
+                             + json.dumps(dict(type="token_usage_record", payload={**token, **change})))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                usage_models(self.root, self.session, {1: {"input_tokens": 7}})
 
     def test_any_tool_or_unknown_item_rejects_otherwise_valid_decision(self):
         for kind in ("command_execution", "file_change", "mcp_tool_call",
@@ -111,12 +161,14 @@ class ActorBoundaryTest(unittest.TestCase):
 
     def test_resume_keeps_parent_options_and_exact_session(self):
         actor = object.__new__(Actor)
-        actor.model, actor.effort = "gpt-6-astra", "ultra"
+        actor.model, actor.effort = "gpt-6.3-astra", "ultra"
         actor.session_id = self.session
         command = actor._cli("schema.json", "reply.json", ["camera-00.png", "camera-01.png"])
         self.assertLess(command.index("-s"), command.index("resume"))
         self.assertLess(command.index("-C"), command.index("resume"))
         self.assertEqual(command[-2:], [self.session, "-"])
+        self.assertEqual(command[command.index('-m') + 1], 'gpt-6.3-astra')
+        self.assertIn('model_reasoning_effort="ultra"', command)
         self.assertNotIn("--last", command)
         self.assertNotIn("--ephemeral", command)
         self.assertEqual(command.count("-i"), 2)
@@ -143,7 +195,7 @@ class ActorBoundaryTest(unittest.TestCase):
         from PIL.PngImagePlugin import PngInfo
 
         actor = object.__new__(Actor)
-        actor.model, actor.effort = "gpt-6-astra", "ultra"
+        actor.model, actor.effort = "gpt-6.3-astra", "ultra"
         actor.cli_version, actor.timeout_s = "fixture", 10
         actor.session_id, actor.calls = None, 0
         actor._closed = actor._failed = False
@@ -171,6 +223,14 @@ class ActorBoundaryTest(unittest.TestCase):
             def communicate(self, payload, timeout):
                 self.stdout.write((json.dumps({"type": "thread.started", "thread_id": session}) + "\n" +
                                    json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}) + "\n").encode())
+                trace = actor.codex_home / "sessions" / "rollout.jsonl"
+                trace.parent.mkdir(exist_ok=True)
+                context = dict(model=actor.model, effort=actor.effort, turn_id=self.response_name)
+                token = dict(model=actor.model, thread_id=session, turn_id=self.response_name,
+                             response_id=self.response_name, thread_token_usage={"input_tokens": 1})
+                with trace.open("a") as stream:
+                    print(json.dumps(dict(type="turn_context", payload=context)), file=stream)
+                    print(json.dumps(dict(type="token_usage_record", payload=token)), file=stream)
                 (actor.codex_home / self.response_name).write_text('{"tool":"stop"}')
 
         with patch("participant.collection.codex_actor.subprocess.Popen", Process):
@@ -180,6 +240,8 @@ class ActorBoundaryTest(unittest.TestCase):
             second = actor.invoke("public second observation", [incoming], {"type": "object"})
         self.assertEqual(first["session_id"], second["session_id"])
         for result in (first, second):
+            self.assertEqual(result["cli_usage_model"], "gpt-6.3-astra")
+            self.assertIsNone(result["response_model"])
             phases = result["phase_wall_s"]
             self.assertTrue(phases["completed"])
             measured = [phases[key] for key in
@@ -274,7 +336,7 @@ class ActorBoundaryTest(unittest.TestCase):
 
         actor = self.cleanup_actor()
         actor._active_container = None
-        actor.model, actor.effort, actor.timeout_s = "gpt-6-astra", "ultra", 10
+        actor.model, actor.effort, actor.timeout_s = "gpt-6.3-astra", "ultra", 10
         actor.session_id, actor.calls = None, 0
         actor._lock = threading.Lock()
         actor.public, actor.events = self.root / "public", self.root / "events"

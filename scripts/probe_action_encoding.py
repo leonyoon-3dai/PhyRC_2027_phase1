@@ -18,13 +18,13 @@ import numpy as np
 from PIL import Image
 
 from participant.collection.boundary import validate_action
-from participant.collection.codex_actor import Actor
+from participant.collection.codex_actor import Actor, DEFAULT_MODEL, DEFAULT_EFFORT
 from participant.research.action_encoding import (
     CHANNELS, ROBOT_IDS, array_to_named, named_to_array)
 
 
 ORDER = ('array', 'named', 'named', 'array')
-MODEL, EFFORT, TIMEOUT_S = 'gpt-6-astra', 'ultra', 90
+MODEL, EFFORT, TIMEOUT_S = DEFAULT_MODEL, DEFAULT_EFFORT, 90
 EXPECTED = np.array([[-.65, 0, 0, 0, 0, 0, 0, 0, 1]] * 2, np.float32)
 BASE_PROMPT = """This is an encoding-only connection test, not robot task planning.
 Encode this explicit command for BOTH robot_0 and robot_1:

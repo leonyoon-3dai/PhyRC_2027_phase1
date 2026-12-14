@@ -77,7 +77,7 @@ class SupportDiagnosticStrategyTest(unittest.TestCase):
         command = self.prepare(replay=False, strategy='general', segment_review=True)['command']
         self.assertIn('--nearest-table', command)
         self.assertIn('--segment-frame-dir', command)
-        self.assertEqual(command[command.index('--model-id') + 1], 'gpt-6.2-astra')
+        self.assertEqual(command[command.index('--model-id') + 1], 'gpt-6.3-astra')
         self.assertNotIn('--initial-slot', command)
 
     def test_autonomous_prompt_routes_both_arms_before_head_then_fits_sleeves(self):

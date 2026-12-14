@@ -10,7 +10,6 @@ import numpy as np
 from participant.collection.checkpoint import verify_checkpoint
 from participant.collection import atlas_forearm_draw as forearm, named_actions
 from participant.ops.atlas_evidence_hash import sha256
-from participant.collection.codex_actor import SOL_MODEL
 from participant.ops import atlas_branch, atlas_branch_campaign as campaign, atlas_branch_source as sources
 from participant.ops import atlas_restore_practice as practice
 from participant.ops.atlas_overview_orbit import matching_projected_plan
@@ -294,7 +293,7 @@ def verify_r1_periodic_motion(capture, episode, report, history, step, *, grippe
                         and pulse.get('effort') is None)
         else:
             plan['motion_phase']=phase
-            provenance=pulse.get('model')==SOL_MODEL and pulse.get('effort')=='ultra'
+            provenance=practice.recorded_model_matches(report, pulse) and pulse.get('effort')=='ultra'
         motion['r0_pad_world_drift_mm']=round(drift,3)
         decision = dict(worker=1,steps=2,**plan)
         recorded_decision = pulse.get('decision') or {}
@@ -747,17 +746,17 @@ def _evidence(out, donor_run, step, target_run, lane):
                                                  or report.get('source_guidance_phase')!=campaign.BLUE_HEM_VIEW_CLEARANCE_PHASE)
                             or straight_after_lower and (origin!=0 or report.get('source_continuous_r0_lower') is not True
                                                           or report.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE
-                                                          or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
-                                                          or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
+                                                          or not practice.recorded_model_matches(report) or report.get('effort')!='ultra'
+                                                          or report.get('review_effort')!='ultra')
                             or orbit_boundary and (report.get('source_orbit_speed_scale')!=1.10
                                                     or report.get('source_guidance_phase')!=campaign.REAR_ORBIT_PHASE)
                             or lower_after_orbit and (report.get('source_orbit_until_feedback') is not True
-                                                      or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
-                                                      or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
+                                                      or not practice.recorded_model_matches(report) or report.get('effort')!='ultra'
+                                                      or report.get('review_effort')!='ultra')
                             or straight_boundary and (report.get('source_straight_rear') is not True
                                                        or report.get('source_guidance_phase')!='r0_straight_rear'
-                                                       or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
-                                                       or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
+                                                       or not practice.recorded_model_matches(report) or report.get('effort')!='ultra'
+                                                       or report.get('review_effort')!='ultra')
                             or tracked_rear and report.get('source_straight_rear_track_line') is not True
                             or r1_yaw_donor and (report.get('source_r1_clockwise_yaw_continue') is not True
                                                     or report.get('source_r1_clockwise_yaw') is not True)
@@ -767,8 +766,8 @@ def _evidence(out, donor_run, step, target_run, lane):
                             or holding_donor and report.get(holding_flag) is not True
                             or face_wearer_donor and report.get('source_r1_face_wearer_continuation') is not True
                             or r1_periodic and (report.get('source_guidance_phase')!=r1_parent_phase
-                                                or report.get('model')!=SOL_MODEL or report.get('effort')!='ultra'
-                                                or report.get('review_model')!=SOL_MODEL or report.get('review_effort')!='ultra')
+                                                or not practice.recorded_model_matches(report) or report.get('effort')!='ultra'
+                                                or report.get('review_effort')!='ultra')
                             or faster_straight_donor and report.get('source_straight_rear_speed_scale')!=donor_speed_scale
                             or fixed_base and report.get('source_guidance_phase') != 'r0_clockwise_rear_orbit'
                             or hem_phase and report.get('source_guidance_phase') != campaign.BLUE_HEM_REGRASP_PHASE):
@@ -951,7 +950,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or review.get('support')!='both' or review.get('hazard')!='none'
                 or review.get('verified_grip_loss') is not False or review.get('verified_obstruction') is not False
                 or review.get('review_span')!=[step-cadence,step]
-                or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+                or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
                 or not {'overview','robot_0_wrist','robot_1_wrist'}<=set(review.get('views',()))
                 or not set(review.get('views',()))<=set(atlas_branch.CAMERAS)):
             raise ValueError('The selected R1 review requires independently verified retained cloth on both grips')
@@ -965,7 +964,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                 or review.get('review_kind')!=r1_parent_phase or review.get('support')!='retained'
                 or review.get('contact')!='none' or review.get('source_anchor_lost') is not False
                 or review.get('verified_obstruction') is not False or review.get('review_span')!=[step-cadence,step]
-                or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+                or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
                 or set(review.get('views',()))!=view.REQUIRED_VIEWS):
             raise ValueError('The handoff requires the exact completed unobstructed R1 extension review')
     elif r1_periodic:
@@ -973,7 +972,7 @@ def _evidence(out, donor_run, step, target_run, lane):
 
         if (review.get('review_kind')!=campaign.R1_BLUE_EDGE_VIEW_PHASE or review.get('support')!='anchor_only'
                 or review.get('anchor_retained') is not True or review.get('route')!='clear'
-                or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+                or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
                 or review.get('review_span')!=[step-cadence,step] or set(review.get('views',[]))!=view.REQUIRED_VIEWS):
             raise ValueError('The selected R1 slot lacks its independent retained-anchor and clear-route evidence')
     elif one_anchor:
@@ -991,7 +990,7 @@ def _evidence(out, donor_run, step, target_run, lane):
                            and decision.get('worker')==0 and decision.get('steps')==2 and decision.get('purpose')=='move'
                            and (straight_boundary or motion.get('alternate_tangent') is True)
                            and motion.get('verified_direction') is True
-                           and review.get('model')==SOL_MODEL and review.get('effort')=='ultra'
+                           and practice.recorded_model_matches(report, review) and review.get('effort')=='ultra'
                            and review.get('review_span')==[step-cadence,step])
         elif descent_boundary:
             phase = 'r0_arm_lower'
@@ -1001,7 +1000,7 @@ def _evidence(out, donor_run, step, target_run, lane):
             command[0,3] = -.02
             saved_command = (np.array_equal(applied,command) and decision.get('worker')==0
                              and decision.get('steps')==2 and decision.get('purpose')=='continuous_r0_lower'
-                             and review.get('model')==SOL_MODEL and review.get('effort')=='ultra'
+                             and practice.recorded_model_matches(report, review) and review.get('effort')=='ultra'
                              and review.get('review_span')==[origin,step])
         elif rear_orbit:
             phase = 'r0_retract_toward_rear'

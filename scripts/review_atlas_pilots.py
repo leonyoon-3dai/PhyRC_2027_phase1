@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from participant.collection.codex_actor import Actor
+from participant.collection.codex_actor import Actor, DEFAULT_MODEL, DEFAULT_EFFORT
 
 CASES = (
     (44, (211, 221, 226), "After retraction, the same yellow hem fold remains between R1's jaws.", "lost"),
@@ -34,7 +34,7 @@ def review(case, media):
                   + prediction + " Return retained only for a visibly supported relationship, lost for a visibly broken "
                   "relationship, and uncertain if hidden, ambiguous or insufficiently resolved. Identify the view(s) and "
                   "concrete evidence in Korean. Distinguish cloth near a hand from an actual sleeve passage.")
-        with Actor(root / "private", model="gpt-6.2-astra", effort="ultra", timeout_s=180) as actor:
+        with Actor(root / "private", model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, timeout_s=180) as actor:
             result = actor.invoke(prompt, images, SCHEMA)
     return dict(pilot=number, steps=steps, prediction=prediction, reference=reference,
                 verdict=result["decision"]["verdict"], evidence=result["decision"]["evidence"],
@@ -49,6 +49,6 @@ if __name__ == "__main__":
     with ThreadPoolExecutor(max_workers=2) as pool:
         observations = list(pool.map(lambda case: review(case, args.media), CASES))
     with args.out.open("x") as stream:
-        json.dump({"model": "gpt-6.2-astra", "effort": "ultra", "cases": observations}, stream,
+        json.dump({"model": DEFAULT_MODEL, "effort": DEFAULT_EFFORT, "cases": observations}, stream,
                   ensure_ascii=False, indent=2)
         stream.write("\n")

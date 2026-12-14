@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 user=$(id -un)
 test -x "$root/.venv/bin/python"
-test -x "$root/.runtime/codex-0.166.0/node_modules/.bin/codex"
+test -x "$root/.runtime/codex-0.177.4/node_modules/.bin/codex"
 test -f "$root/.runtime/PhyRC_Sim/Assets/Garment/Tops/Modelink/t_shirt_short.usd"
 test -r "$HOME/.codex/auth.json"
 sudo tee /etc/systemd/system/phyrc-dressing-atlas.service >/dev/null <<UNIT
@@ -18,7 +18,7 @@ Wants=network-online.target
 User=$user
 WorkingDirectory=$root
 Environment=HOME=$HOME
-Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$root/.runtime/codex-0.177.4/node_modules/.bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart="$root/.venv/bin/python" -u "$root/participant/ops/dressing_atlas.py"
 Restart=on-failure
 RestartSec=15

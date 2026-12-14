@@ -19,7 +19,7 @@ from PIL import Image
 
 from participant.collection.atlas import CAMERAS, GATES
 from participant.collection.checkpoint import sha256, verify_checkpoint
-from participant.collection.codex_actor import Actor, SOL_MODEL
+from participant.collection.codex_actor import Actor, DEFAULT_MODEL, SOL_MODEL, project_binary
 from participant.collection.codex_client import Simulator
 from participant.collection.continuation import iter_action_chunks, load_replay_prefix
 from participant.collection.physics_profile import (
@@ -31,7 +31,6 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'output'
 PRACTICE = OUT / 'atlas-practice'
 LANE = 'atlas-practice'
-DEFAULT_MODEL = SOL_MODEL
 RUN = re.compile(r'atlas-demo[0-9]{4,}-a[0-9]{2,}')
 POSE_FIELDS = ('base_pose_world', 'grasp_pose_base', 'gripper_close_command')
 # In metres. Two-centimetre drift is substantial at a garment edge. The camera
@@ -529,12 +528,21 @@ def probe_slot(folder, run, record, evidence, report, *, training=None, source_r
 
 
 MODEL_TIMEOUT_S = 240
-REVIEW_MODEL = os.environ.get('PHYRC_ATLAS_REVIEW_MODEL', DEFAULT_MODEL)
+REVIEW_MODEL = DEFAULT_MODEL
+
+
+def recorded_model_matches(report, item=None):
+    """Accept historical Sol evidence only when the recorded identities agree."""
+    if item is None:
+        return (report.get('model') in (DEFAULT_MODEL, SOL_MODEL)
+                and report.get('review_model') == report['model'])
+    model = item.get('model')
+    return (model in (DEFAULT_MODEL, SOL_MODEL) and report.get('model', model) == model
+            and report.get('review_model', model) == model)
 
 
 def make_actor(runtime, *, model=REVIEW_MODEL):
-    binary = (ROOT / '.runtime/codex-0.166.0/node_modules/@openai/codex-linux-x64'
-              / 'vendor/x86_64-unknown-linux-musl/bin/codex')
+    binary = project_binary(ROOT)
     return Actor(runtime, model=model, effort='ultra', timeout_s=MODEL_TIMEOUT_S, binary_path=binary)
 
 

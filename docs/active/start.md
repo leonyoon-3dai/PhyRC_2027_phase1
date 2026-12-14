@@ -61,11 +61,11 @@ chmod g+rwx output/collections
 
 ## 2. 모델과 영상 경로 확인
 
-격리 actor는 저장소에 고정된 Codex CLI 0.166.0으로 모델 ID를 명시한다. 개발자가 접속하는 Codex와 로봇 행동을 만드는 actor는 별도 세션이다. 계정 로그인과 해당 모델 호출을 각각 확인한다.
+격리 actor는 저장소에 고정된 Codex CLI 0.177.4으로 모델 ID를 명시한다. 개발자가 접속하는 Codex와 로봇 행동을 만드는 actor는 별도 세션이다. 계정 로그인과 해당 모델 호출을 각각 확인한다.
 
 ```bash
-npm install --prefix .runtime/codex-0.166.0 @openai/codex@0.166.0
-export PATH="$PWD/.runtime/codex-0.166.0/node_modules/.bin:$PATH"
+npm install --prefix .runtime/codex-0.177.4 @openai/codex@0.177.4
+export PATH="$PWD/.runtime/codex-0.177.4/node_modules/.bin:$PATH"
 codex --version
 codex login status
 # 로그인이 필요한 서버에서만 실행
@@ -77,10 +77,10 @@ PYTHONPATH=.:src/PhyRC_Sim .venv/bin/python -m unittest discover -s tests -p 'te
 `./run.sh smoke`로 실제 GPU에서 `PHYRC-SMOKE-PASS`를 확인한다. 아래 연결 검사는 같은 새 출발 조건에서 실행하고 기술 검사로 기록한다. 새 데이터셋의 본시연은 다음 절의 별도 ID를 사용한다.
 
 ```bash
-phyrc_probe_id="$(date -u +%Y%m%dT%H%M%SZ)-astra62-wiring"
+phyrc_probe_id="$(date -u +%Y%m%dT%H%M%SZ)-astra63-wiring"
 PYTHONPATH=.:src/PhyRC_Sim .venv/bin/python -m participant.collection.codex_client \
   --run-id "$phyrc_probe_id" --mode wiring --nearest-table --seed 43 \
-  --actor-backend exec --model gpt-6.2-astra --effort ultra --plan-size 1 \
+  --actor-backend exec --model gpt-6.3-astra --effort ultra --plan-size 1 \
   --decisions 3 --max-steps 20 --model-timeout 180
 ```
 
@@ -90,7 +90,7 @@ PYTHONPATH=.:src/PhyRC_Sim .venv/bin/python -m participant.collection.codex_clie
 
 사용자가 새 회차의 목표와 시작을 지시하면 기존 실행과 중복되지 않는 ID로 실행한다. `participant/ops/collect_autonomous.sh NEW_RUN_ID`는 새 장면의 0전이에서 시작하며 공식 50점 또는 사용자 피드백으로 종료한다. 시연 5의 카메라 설명은 `--camera-briefing`, 시연 6의 손목·접근 제한은 `--gentle-wrist-dressing` 옵션이다. 두 옵션은 함께 사용할 수 있다. 구간별 승인을 원하는 경우 사용자 피드백 모드를 쓴다. [GPT 단독 실험](autonomous.md) · [수집과 갤러리 운영](collection.md)
 
-시연 7–13의 본 실행 구성은 `--sol-ultra --camera-briefing`이다. 사용자가 특정 영상 경계를 분기점으로 고르면 종료되고 전수 검증된 원본 수집 기록과 운영 추적을 새 서버로 복원한다. 위의 JPEG 복원 결과와 원본 아카이브의 운영 추적을 같은 `output/operator-traces/RUN`에 서로 다른 파일로 배치한다. 원본의 `output/collections/RUN`과 검증 파일도 필요하다. `--wrist-transfer-from SOURCE_RUN END_STEP`은 원본의 시드와 허용 행동을 사용해 선택 전이까지 재실행한다. `--cover-right-wrist`는 현재의 끝 파지 지시를 선택한다. 재실행은 새 시뮬레이터 관측을 만들므로, 그 지점의 밑단과 손목 관계를 다시 확인한다.
+시연 7–13에서 쓴 `--sol-ultra` 옵션은 제거했다. 신규 실행은 기본 설정인 `gpt-6.3-astra`와 `ultra`를 사용한다. 카메라 안내는 `--camera-briefing`으로 지정한다. 사용자가 특정 영상 경계를 분기점으로 고르면 종료되고 전수 검증된 원본 수집 기록과 운영 추적을 새 서버로 복원한다. 위의 JPEG 복원 결과와 원본 아카이브의 운영 추적을 같은 `output/operator-traces/RUN`에 서로 다른 파일로 배치한다. 원본의 `output/collections/RUN`과 검증 파일도 필요하다. `--wrist-transfer-from SOURCE_RUN END_STEP`은 원본의 시드와 허용 행동을 사용해 선택 전이까지 재실행한다. `--cover-right-wrist`는 현재의 끝 파지 지시를 선택한다. 재실행은 새 시뮬레이터 관측을 만들므로, 그 지점의 밑단과 손목 관계를 다시 확인한다.
 
 `--segment-review-dir`는 새 출발 검사를 자동으로 켠다. 공식 샘플러로 고정 테이블을 선택하는 seed를 CPU에서 찾고, 실제 장면은 **한 번만** reset한다. 첫 회차의 seed 43은 그대로 사용된다. 다른 연습 seed를 지정해도 같은 테이블에 놓이도록 요청 seed와 실제 seed를 감독 기록에 함께 남긴다. 공식 제출의 초기화 경로는 주최 측의 배치 규칙을 따른다.
 

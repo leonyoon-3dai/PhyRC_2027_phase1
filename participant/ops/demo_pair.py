@@ -27,7 +27,7 @@ ELBOW_COMMON = PROMPTS / 'demo35_36_elbow_common.txt'
 PYTHON = Path('.venv/bin/python')
 sys.path.insert(0, str(ROOT))
 from participant.collection.checkpoint import verify_checkpoint
-from participant.collection.codex_actor import ACTOR_IMAGE, SUPPORTED_CLI
+from participant.collection.codex_actor import ACTOR_IMAGE, DEFAULT_MODEL, SUPPORTED_CLI
 
 
 def utc():
@@ -89,7 +89,7 @@ def source_plan(root, source, pair_id):
             or attempt['actor_backend'] != 'exec' or attempt['plan_size'] != 1
             or config['source_group'] != group or not config['evaluation_enabled']):
         raise ValueError(f'Demo {old_demo}: unexpected original collection or prompt')
-    run_id = f'{pair_id}-demo{demo}-sol-ultra'
+    run_id = f'{pair_id}-demo{demo}-astra63-ultra'
     run = dict(demo=demo, run_id=run_id, root=str(root), source_run=old_id, source_step=offset,
                 source_end=old['transitions'], source_group=group, slot=str(slot.relative_to(root)),
                 slot_sha256=saved['slot_sha256'], source_prompt=str(prompt.relative_to(root)),
@@ -114,7 +114,7 @@ def collector_command(run):
     run_id = run['run_id']
     options = [str(PYTHON), '-m', 'participant.collection.codex_client', '--run-id', run_id,
                '--mode', 'dressing', '--gpt-only',
-               '--model', 'gpt-6.2-sol', '--effort', 'ultra', '--actor-backend', 'exec',
+               '--model', DEFAULT_MODEL, '--effort', 'ultra', '--actor-backend', 'exec',
                '--plan-size', '1', '--named-actions', '--camera-briefing', '--wrist-depth-panel',
                '--segment-review-dir', 'output/segment-review', '--segment-decisions',
                str(run['source_decisions_per_review']), '--segment-steps', '80', '--post-action-settle-steps', '0',
@@ -185,7 +185,7 @@ def preflight(args):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(('STRETCH4_', 'HUMAN_', 'BOX_', 'ROBOT_', 'ROBOT1_', 'ROBOT2_'))
            and k != 'GARMENT_X_OFFSETS'}
-    env.update(PATH=str(ROOT / '.runtime/codex-0.166.0/node_modules/.bin') + os.pathsep + env['PATH'],
+    env.update(PATH=str(ROOT / '.runtime/codex-0.177.4/node_modules/.bin') + os.pathsep + env['PATH'],
                PYTHONPATH='.:src/PhyRC_Sim')
     if not shutil.which('codex', path=env['PATH']) or output(['codex', '--version'], env=env) != SUPPORTED_CLI:
         raise ValueError(f'Required actor CLI: {SUPPORTED_CLI}')

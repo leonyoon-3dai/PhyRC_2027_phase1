@@ -7,7 +7,7 @@ import time
 
 from participant.collection.atlas import CAMERAS, GATES, grounded_wrists, localized_wrist_schema
 from participant.collection.checkpoint import sha256
-from participant.collection.codex_actor import DEFAULT_MODEL as ASTRA_MODEL, SOL_MODEL
+from participant.collection.codex_actor import DEFAULT_MODEL as ASTRA_MODEL
 from participant.collection import atlas_wrist_micro as micro
 from participant.ops import atlas_branch_campaign, atlas_draw_counts
 from participant.ops import atlas_gate_practice as gates, atlas_restore_practice as practice
@@ -456,7 +456,7 @@ def main():
     parser.add_argument('--method')
     parser.add_argument('--branch-source',type=Path)
     parser.add_argument('--lane',choices=['left','right'])
-    parser.add_argument('--action-model', choices=[SOL_MODEL, ASTRA_MODEL])
+    parser.add_argument('--action-model', choices=[ASTRA_MODEL])
     parser.add_argument('--operator-guidance')
     parser.add_argument('--align-grippers', action='store_true')
     parser.add_argument('--shoulder-sequence', action='store_true')
@@ -486,9 +486,9 @@ def main():
     if args.r0_crown_lead and (not args.neck_dressing or args.align_grippers or args.shoulder_sequence
                               or args.outward_side_regrasp or args.clockwise_left_shoulder or args.open_gripper_orbit):
         parser.error('--r0-crown-lead requires --neck-dressing and its own movement profile')
-    if args.r0_crown_continue and (not args.r0_crown_lead or args.action_model not in (None,SOL_MODEL)
-                                   or practice.REVIEW_MODEL!=SOL_MODEL):
-        parser.error('--r0-crown-continue requires --r0-crown-lead and both actors on Sol Ultra')
+    if args.r0_crown_continue and (not args.r0_crown_lead or args.action_model not in (None,ASTRA_MODEL)
+                                   or practice.REVIEW_MODEL!=ASTRA_MODEL):
+        parser.error('--r0-crown-continue requires --r0-crown-lead and both actors on GPT-6.3 Astra Ultra')
     if args.r0_continue_with_retreat and not args.r0_crown_continue:
         parser.error('--r0-continue-with-retreat requires --r0-crown-continue')
     if args.r0_left_shoulder_view and (not args.r0_crown_continue or args.r0_continue_with_retreat):
@@ -510,8 +510,8 @@ def main():
                                                            args.r0_approach_and_lower,args.r0_autonomous_review)
     except ValueError as exc:
         parser.error(str(exc))
-    if autonomous and (args.action_model not in (None,SOL_MODEL) or practice.REVIEW_MODEL!=SOL_MODEL):
-        parser.error('40-transition review requires its approved G5 profile and both actors on Sol Ultra')
+    if autonomous and (args.action_model not in (None,ASTRA_MODEL) or practice.REVIEW_MODEL!=ASTRA_MODEL):
+        parser.error('40-transition review requires its approved G5 profile and both actors on GPT-6.3 Astra Ultra')
     if args.left_stripe is not None and (not args.shoulder_sequence or args.left_stripe < 1):
         parser.error('--left-stripe requires a positive ordinal and --shoulder-sequence')
     folder = args.output.resolve()

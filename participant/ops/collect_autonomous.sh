@@ -4,20 +4,18 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 027
 if [[ ! ${1:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$ ]]; then
-    echo 'Usage: participant/ops/collect_autonomous.sh NEW_RUN_ID [--sol-max|--sol-ultra] [--camera-briefing] [--gentle-wrist-dressing] [--wrist-transfer-from RUN STEP] [--cover-right-wrist] [--gpt-task-prompt FILE] [--replay-checkpoint-step STEP ...] [--checkpoint-step STEP|finish ...] [--checkpoint-every-review]' >&2
+    echo 'Usage: participant/ops/collect_autonomous.sh NEW_RUN_ID [--camera-briefing] [--gentle-wrist-dressing] [--wrist-transfer-from RUN STEP] [--cover-right-wrist] [--gpt-task-prompt FILE] [--replay-checkpoint-step STEP ...] [--checkpoint-step STEP|finish ...] [--checkpoint-every-review]' >&2
     exit 2
 fi
 run=$1
 shift
-model=gpt-6.2-astra
+model=gpt-6.3-astra
 effort=ultra
 options=()
 reset=(--seed 43)
 segment_decisions=3
 while (( $# )); do
     case "$1" in
-        --sol-max) model=gpt-6.2-sol; effort=max ;;
-        --sol-ultra) model=gpt-6.2-sol; effort=ultra ;;
         --camera-briefing|--gentle-wrist-dressing|--checkpoint-every-review) options+=("$1") ;;
         --cover-right-wrist) options+=("$1"); segment_decisions=1 ;;
         --replay-checkpoint-step|--checkpoint-step)
@@ -51,7 +49,7 @@ for path in "$capture" "output/operator-traces/$run" "output/actors/$run" "$log"
         exit 1
     fi
 done
-export PATH="$PWD/.runtime/codex-0.166.0/node_modules/.bin:$PATH"
+export PATH="$PWD/.runtime/codex-0.177.4/node_modules/.bin:$PATH"
 export PYTHONPATH=.:src/PhyRC_Sim
 python_bin=.venv/bin/python
 # The simulator uses UID 1234 in the host user's group.

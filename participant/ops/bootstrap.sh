@@ -18,9 +18,9 @@ participant/ops/git-auto-push.sh --install
 if [[ ! -d .venv ]]; then uv venv --python 3.12 .venv; fi
 uv pip install --python .venv/bin/python numpy==1.26.4 h5py==3.12.1 pillow==11.0.0 psutil==6.1.1 huggingface_hub==2.5.0
 if ! command -v hf >/dev/null; then uv tool install huggingface_hub==2.5.0; fi
-actor_cli=.runtime/codex-0.166.0/node_modules/.bin/codex
-if [[ ! -x "$actor_cli" ]] || [[ "$("$actor_cli" --version)" != 'codex-cli 0.166.0' ]]; then
-    npm install --prefix .runtime/codex-0.166.0 @openai/codex@0.166.0
+actor_cli=.runtime/codex-0.177.4/node_modules/.bin/codex
+if [[ ! -x "$actor_cli" ]] || [[ "$("$actor_cli" --version)" != 'codex-cli 0.177.4' ]]; then
+    npm install --prefix .runtime/codex-0.177.4 @openai/codex@0.177.4
 fi
 actor_image=$(.venv/bin/python -c 'from participant.collection.codex_actor import ACTOR_IMAGE; print(ACTOR_IMAGE)')
 docker image inspect "$actor_image" >/dev/null 2>&1 || docker pull "$actor_image"

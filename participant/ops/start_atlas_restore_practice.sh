@@ -3,7 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 test -x "$root/.venv/bin/python"
-test -x "$root/.runtime/codex-0.166.0/node_modules/.bin/codex"
+test -x "$root/.runtime/codex-0.177.4/node_modules/.bin/codex"
 test -r "$HOME/.codex/auth.json"
 sudo tee /etc/systemd/system/phyrc-atlas-restore-practice.service >/dev/null <<UNIT
 [Unit]
@@ -17,7 +17,7 @@ Type=oneshot
 User=$(id -un)
 WorkingDirectory=$root
 Environment=HOME=$HOME
-Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$root/.runtime/codex-0.177.4/node_modules/.bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONPATH=.:src/PhyRC_Sim
 ExecStart="$root/.venv/bin/python" -u -m participant.ops.atlas_restore_practice --next
 Nice=10

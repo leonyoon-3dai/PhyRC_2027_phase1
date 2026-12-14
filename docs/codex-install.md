@@ -30,7 +30,14 @@ git clone --branch main https://github.com/leonyoon-3dai/PhyRC_2027_phase1.git /
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
-codex --no-alt-screen
+codex --no-alt-screen -m gpt-6.3-astra -c 'model_reasoning_effort="ultra"'
+```
+
+새 GPT 버전 출시 전까지 모든 작업에 같은 설정을 사용한다. 계속 쓸 서버에서는 `~/.codex/config.toml`의 최상위 두 항목을 아래 값으로 지정한다. 기존 로그인·프로젝트 설정은 유지한다.
+
+```toml
+model = "gpt-6.3-astra"
+model_reasoning_effort = "ultra"
 ```
 
 ## 5. Codex에 붙여넣기
@@ -38,10 +45,10 @@ codex --no-alt-screen
 ```text
 https://github.com/leonyoon-3dai/PhyRC_2027_phase1
 AGENTS.md와 docs/initial-experiment/score-first.ko.md를 읽고 V9부터 재개해 주세요.
-V8 백업 검증 후 V9.01 밑단 개방부터 구현·테스트하고 개발 배치 18207에서 실행해 주세요.
+V8 백업 검증 후 원장에서 다음 미실행 V9 후보를 확인해 구현·테스트하고 개발 배치 18207에서 실행해 주세요.
 한쪽씩 손목에 끼워 양쪽 동시 유지를 확인하고, 매 시연 종료 후 영상과 기록을 갱신해 주세요.
 기존 실험 중복 실행과 Codabench 제출은 제외합니다.
 ```
 
-- [작업 지침](../AGENTS.md) · [V8 백업 검증](initial-experiment/score-first.ko.md#verify) · [V9.01 실행 준비](initial-experiment/score-first.ko.md#first-run)
+- [작업 지침](../AGENTS.md) · [V8 백업 검증](initial-experiment/score-first.ko.md#verify) · [V9 실행 준비](initial-experiment/score-first.ko.md#first-run)
 - 복원만 원할 때는 `V8 고정 백업 복원 및 검증까지만 진행해 주세요.` 입력

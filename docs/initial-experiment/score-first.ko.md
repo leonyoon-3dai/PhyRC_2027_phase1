@@ -9,6 +9,12 @@
 - 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 시 [원장](score-first-log.ko.md#v9)의 다음 미실행 후보부터 진행
 - 구 A/B 대기열과 `clean_host launch` 사용 금지. 학습·보류 배치·Codabench 제출은 이번 실험에서 제외
 
+## GPT 사용 기준
+
+- 새 GPT 버전이 나올 때까지 모든 새 요청과 하위 에이전트에 **`gpt-6.3-astra` · `ultra`** 적용. 다른 모델·추론 강도로 자동 전환 금지
+- 제어 정책은 공개 RGB-D·로봇 상태로 실행. GPT는 독립 판독과 분석 등에 사용하고 별도 모델 요청을 하지 않은 동작은 GPT 시연으로 표시하지 않는다.
+- V8 복원 트리의 이전 CLI와 모델은 과거 기록 확인용이다. 새 GPT 호출은 최신 작업 트리에서 실행한다. [교정 시연의 출처·검증](training.ko.md)과 [설치 절차](../codex-install.md)를 함께 확인한다.
+
 ## 1. 준비
 
 - [Codex 설치·로그인·복제](../codex-install.md) · [공식 환경](../competition/SETUP.md) · [AGENTS.md](../../AGENTS.md)
@@ -47,6 +53,8 @@ codex login status
   cd /home/shadeform/PhyRC_2027_phase1
   git fetch origin main
   git worktree add -b cp3-v9 /home/shadeform/phyrc-score origin/main
+  npm install --prefix /home/shadeform/phyrc-score/.runtime/codex-0.177.4 --ignore-scripts @openai/codex@0.177.4
+  /home/shadeform/phyrc-score/.runtime/codex-0.177.4/node_modules/.bin/codex --version
   uv venv --python 3.12.16 .venv
   uv pip install --python .venv/bin/python 'huggingface-hub==2.5.0'
   .venv/bin/hf auth whoami || .venv/bin/hf auth login
@@ -244,7 +252,7 @@ PY
 3. [원장](score-first-log.ko.md#v9)에 결과와 다음에 바꿀 조건 한 가지 기록
 4. 밑단 개방 확인 후 첫 손목 → 반대 손목 → 동시 유지. 성공한 후보를 42·26385에서 재현
 
-- [기존 독립 판독](../../participant/score_first/review.py)　GPT‑6.2 Sol Ultra · 5초 간격 13장. 손목 진입 확정에 단독 사용 금지
+- [독립 표본 판독](../../participant/score_first/review.py)　GPT‑6.3 Astra Ultra · 5초 간격 13장. 손목 진입 확정에 단독 사용 금지
 - [GPT‑6.3 참고 구현](../../participant/score_first/trial63.py)　기존 T3 전용. V9 연속 판독은 별도 구현하고 실제 모델·관측 시각 기록
 
 <details>
@@ -253,7 +261,7 @@ PY
 ```bash
 cd /home/shadeform/phyrc-score
 PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
-PATH="/data/phyrc-initial/actor/node_modules/.bin:$PATH" \
+PATH="$PWD/.runtime/codex-0.177.4/node_modules/.bin:$PATH" \
   "$PY" -m participant.score_first.review "${RUN:?}"
 ```
 

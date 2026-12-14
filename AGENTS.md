@@ -1,5 +1,12 @@
 # Codex · PhyRC 2027 작업 지침
 
+## GPT 사용 설정 · 2026-12-14부터 새 GPT 버전 출시 전까지
+
+- 새 GPT 호출은 모두 `gpt-6.3-astra`와 추론 강도 `ultra`만 사용. Codex, 하위 에이전트, 분석·코딩·영상 판독, 행동 생성, 교정 시연 수집과 검증에 동일하게 적용
+- 미지원·사용량 제한·설정 불일치 시 다른 모델이나 낮은 강도로 전환하지 않음. 새 버전 출시 시 적용 버전과 호환성을 다시 확인
+- 새 시연의 모델·강도·CLI 버전·응답별 사용 기록을 검증. 기존 모델의 기록은 실제 출처 그대로 보존. V8 복원 전용 트리에서 새 GPT 호출 금지
+- [설치·실행](docs/codex-install.md) · [교정 시연 검증](docs/initial-experiment/training.ko.md)
+
 ## 현재 작업 · V9 양쪽 손목 안착
 
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**

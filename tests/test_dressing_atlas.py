@@ -14,13 +14,13 @@ def view(stage, covered=(), cameras=()):
 
 
 class ModelDefaultTests(unittest.TestCase):
-    def test_clean_server_launch_uses_sol_ultra_for_fresh_and_restored_runs(self):
+    def test_clean_server_launch_uses_astra63_ultra_for_fresh_and_restored_runs(self):
         for restored in (False, True):
             with self.subTest(restored=restored), TemporaryDirectory() as temporary:
                 out = Path(temporary)
                 row = fresh('left', 107, 9, 'next_gate')
-                self.assertEqual((row['model'], row['effort']), ('gpt-6.2-sol', 'ultra'))
-                self.assertEqual((row['review_model'], row['review_effort']), ('gpt-6.2-sol', 'ultra'))
+                self.assertEqual((row['model'], row['effort']), ('gpt-6.3-astra', 'ultra'))
+                self.assertEqual((row['review_model'], row['review_effort']), ('gpt-6.3-astra', 'ultra'))
                 if restored:
                     row.update(start_mode='checkpoint', branch_source='source.json', source_run='atlas-demo0103-a01',
                                source_checkpoint_step=200, continuation_method='test',
@@ -31,13 +31,13 @@ class ModelDefaultTests(unittest.TestCase):
                     atlas.launch(row, [], 'test-gpu')
                 command = popen.call_args.args[0]
                 model_flag = '--action-model' if restored else '--model'
-                self.assertEqual(command[command.index(model_flag) + 1], 'gpt-6.2-sol')
+                self.assertEqual(command[command.index(model_flag) + 1], 'gpt-6.3-astra')
                 if restored:
-                    self.assertEqual(popen.call_args.kwargs['env']['PHYRC_ATLAS_REVIEW_MODEL'], 'gpt-6.2-sol')
+                    self.assertEqual(popen.call_args.kwargs['env']['PHYRC_ATLAS_REVIEW_MODEL'], 'gpt-6.3-astra')
                 else:
                     self.assertEqual(command[command.index('--effort') + 1], 'ultra')
-                self.assertEqual((row['model'], row['effort']), ('gpt-6.2-sol', 'ultra'))
-                self.assertEqual((row['review_model'], row['review_effort']), ('gpt-6.2-sol', 'ultra'))
+                self.assertEqual((row['model'], row['effort']), ('gpt-6.3-astra', 'ultra'))
+                self.assertEqual((row['review_model'], row['review_effort']), ('gpt-6.3-astra', 'ultra'))
 
 
 class LiveCrownFeedbackTests(unittest.TestCase):

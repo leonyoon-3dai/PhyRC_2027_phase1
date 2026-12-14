@@ -2,6 +2,11 @@
 import hashlib
 import json
 
+from participant.collection.codex_actor import DEFAULT_EFFORT, DEFAULT_MODEL, SUPPORTED_CLI
+
+ACTOR_CONFIG = dict(model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, cli_version=SUPPORTED_CLI)
+CAPTURE_IDENTITY = dict(model_id=DEFAULT_MODEL, effort=DEFAULT_EFFORT, cli_version=SUPPORTED_CLI)
+
 # Fixed calibration, existing training, reserved start-probe and formal A/B layouts.
 RESERVED_SEEDS = frozenset({42, 43, 240, 435, 531, 18207, 26385, 30481, 80131, 92821})
 
@@ -9,6 +14,14 @@ RESERVED_SEEDS = frozenset({42, 43, 240, 435, 531, 18207, 26385, 30481, 80131, 9
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def check_decision_identity(result):
+    """Reject missing usage evidence or a model switch before dispatch and at QC."""
+    if (any(result.get(k) != v for k, v in ACTOR_CONFIG.items())
+            or result.get("cli_usage_model") != DEFAULT_MODEL
+            or result.get("response_model") not in (None, DEFAULT_MODEL)):
+        raise ValueError("Astra decision does not match the required model, effort and CLI evidence")
 
 
 def collection_plan(args):
@@ -28,7 +41,7 @@ def collection_plan(args):
     source = {
         "purpose": "training_collection", "split": "train", "operator_source": "gpt",
         "source_group": family, "root_seed": args.seed, "stage": args.stage,
-        "model_id": "gpt-6.2-astra", "effort": "ultra", "friction": 0.5,
+        **CAPTURE_IDENTITY, "friction": 0.5,
         "first_new_action": 0, "diagnosis_sha256": digest(args.diagnosis),
         "examples_sha256": digest(args.examples), "parent": None,
     }
@@ -46,6 +59,7 @@ def collection_plan(args):
             raise ValueError("The reviewed prefix must match its verified training parent, seed, family and stage")
         verify_prefix(args.prefix, manifest.parent, parent, review)
         source["parent"] = {"source": parent["source"], "prefix_sha256": review["prefix_sha256"],
+                            "model_id": parent["model_id"], "effort": parent["effort"],
                             "capture_manifest_sha256": digest(manifest),
                             "review_sha256": digest(args.training_prefix_review)}
     return source
@@ -59,6 +73,17 @@ def verify_prefix(prefix, folder, parent, review):
     qc = validate_capture(folder)
     if not qc["quality_passed"] or len(qc["episodes"]) != 1:
         raise ValueError("Parent capture failed full QC")
+    # Historical actions may be replayed before collection. Keep the original actor on the parent.
+    with h5py.File(folder / "audit.hdf5", "r") as audit:
+        recorded = json.loads(audit["demo_0"].attrs["metadata_json"])
+    fields = ("purpose", "split", "operator_source", "root_seed", "source_group", "source",
+              "model_id", "effort", "cli_version", "replayed_before_capture")
+    if (parent.get("operator_source") != "gpt" or parent.get("effort") != DEFAULT_EFFORT
+            or parent.get("model_id") not in ("gpt-6.2-astra", DEFAULT_MODEL)
+            or any(parent.get(k) != recorded.get(k) for k in fields)
+            or (parent["model_id"] == DEFAULT_MODEL and
+                (parent.get("cli_version") != SUPPORTED_CLI or parent.get("cli_usage_model") != DEFAULT_MODEL))):
+        raise ValueError("Parent actor provenance differs from its audited training capture")
     prior_length = parent["replayed_before_capture"]
     stop = review["parent_action_stop"]
     if type(stop) is not int or not 0 < stop <= qc["validated_transitions"]:
@@ -85,7 +110,9 @@ def finish_capture(folder, origin, steps, prefix_steps):
     from participant.collection.validate_capture import validate_capture
     cap = folder / "capture"
     config = json.loads((folder / "private/config.json").read_bytes())
-    if (config["model"] != origin["model_id"] or config["effort"] != origin["effort"]
+    if (any(config.get(k) != v for k, v in ACTOR_CONFIG.items())
+            or any(origin.get(k) != v for k, v in CAPTURE_IDENTITY.items())
+            or config.get("steps") != steps or steps <= 0
             or config["examples_sha256"] != origin["examples_sha256"]):
         raise ValueError("Actual controller identity/examples differ from collection contract")
     with h5py.File(cap / "audit.hdf5", "r") as audit:
@@ -100,9 +127,10 @@ def finish_capture(folder, origin, steps, prefix_steps):
             raise ValueError("Capture did not complete the stage horizon")
         while step < steps:
             v = json.loads((folder / f"private/decision-{step:04d}.json").read_bytes())
+            check_decision_identity(v)
             count = v["decision"]["steps"]
-            if v["model"] != config["model"] or v["effort"] != config["effort"] or type(count) is not int or not 1 <= count <= 20:
-                raise ValueError("Astra identity or action duration changed")
+            if type(count) is not int or not 1 <= count <= 20:
+                raise ValueError("Astra action duration changed")
             end = min(step + count, steps)
             expected = np.asarray(v["decision"]["action"], dtype=np.float32)
             if expected.shape != (2, 9) or not np.all(actions[step:end] == expected.reshape(1, 18)):
@@ -111,6 +139,7 @@ def finish_capture(folder, origin, steps, prefix_steps):
             step = end
     manifest = {**origin, "schema": "participant-live-capture-v2", "raw_archive": False,
                 "complete": True, "steps": steps, "episodes": 1, "model_decisions": calls,
+                "cli_usage_model": DEFAULT_MODEL,
                 "first_new_action": 0, "replayed_before_capture": prefix_steps,
                 "harness_sha256": config["harness_sha256"], "training_approval": "unreviewed",
                 "files": {name: digest(cap / name) for name in ("policy.hdf5", "audit.hdf5")}}
@@ -118,6 +147,7 @@ def finish_capture(folder, origin, steps, prefix_steps):
     with receipt.open("x") as f:
         json.dump(manifest, f, indent=2)
     qc = validate_capture(cap)
+    qc["actor"] = {**CAPTURE_IDENTITY, "cli_usage_model": DEFAULT_MODEL, "model_decisions": calls}
     with (cap / "qc.json").open("x") as f:
         json.dump(qc, f, indent=2)
     if not qc["quality_passed"]:

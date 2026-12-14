@@ -10,7 +10,6 @@ import h5py
 import numpy as np
 
 from participant.collection import atlas_forearm_draw as forearm, atlas_skills, named_actions
-from participant.collection.codex_actor import SOL_MODEL
 
 from participant.collection.checkpoint import verify_checkpoint
 from participant.ops.atlas_evidence_hash import sha256
@@ -1013,7 +1012,7 @@ def pending_hem_lower_boundary(report, actions, episode):
     if (not 0 <= start < review_step <= step or actions[-1].get('settled_step') != step
             or interval.get('independent_review') != review or review.get('settled_step') != review_step
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
-            or review.get('review_kind') != 'neck_dressing' or review.get('model') != SOL_MODEL
+            or review.get('review_kind') != 'neck_dressing' or not practice.recorded_model_matches(report, review)
             or review.get('effort') != 'ultra' or not {'overview','robot_0_wrist'} <= set(review.get('views', ()))
             or np.any(episode['actions'][start:step]) or not np.all(grips == [True, False])):
         raise ValueError('The terminal must retain the independently reviewed R0 anchor through its neutral tail')
@@ -1037,7 +1036,7 @@ def checked_initial_lower(report, actions, episode, *, require_clear):
             or not np.all(native[:2]==expected) or np.any(native[2:]) or not np.all(grips==[True,False])
             or motion.get('settled_step')!=4 or not (motion.get('r0_lift_change_mm',0)<0)
             or first.get('independent_review')!=review or review.get('settled_step')!=4
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
             or review.get('contact_issue') in ('unsafe','slipped_wrist')
             or review.get('route') not in (('clear',) if require_clear else ('clear','unclear'))):
@@ -1060,7 +1059,7 @@ def pending_rear_orbit_after_lower_boundary(report, actions, episode):
     native=episode['actions'][:].reshape(-1,2,9)
     grips=episode['next_obs/gripper_close_command'][:].reshape(-1,2)
     if (len(native)!=step or not np.all(grips==[True,False]) or not np.all(native[:,1]==0)
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra' or review.get('settled_step')!=40
+            or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra' or review.get('settled_step')!=40
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
             or review.get('route') not in ('clear','unclear') or review.get('contact_issue') in ('unsafe','slipped_wrist')
             or not {'overview','robot_0_wrist'} <= set(review.get('views',()))
@@ -1107,7 +1106,7 @@ def checked_orbit_speed_boundary(report, actions, episode=None):
             or command.shape!=(2,9) or not np.isclose(np.linalg.norm(command[0,:2]),.05,rtol=0,atol=1e-6)
             or np.any(command[0,2:]) or np.any(command[1])
             or motion.get('alternate_tangent') is not True or motion.get('verified_direction') is not True
-            or review.get('review_kind')!='neck_dressing' or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or review.get('review_kind')!='neck_dressing' or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
             or review.get('settled_step')!=step or review.get('review_span')!=[step-40,step]
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
             or review.get('route') not in ('clear','unclear') or review.get('contact_issue') in ('unsafe','slipped_wrist')
@@ -1145,7 +1144,7 @@ def pending_resumed_orbit_boundary(report, actions, episode):
             or (item.get('start_step'),item.get('action_end_step'),item.get('settled_step'))!=(step-4,step-2,step)
             or not np.array_equal(np.asarray(item.get('applied_action'),dtype=np.float32),expected)
             or not matches_native_settle(episode,item,step-4,step-2,step,expected_grips=(True,False))
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
             or review.get('review_span')!=[step-40,step] or review.get('settled_step')!=step
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
             or review.get('route') not in ('clear','unclear') or review.get('contact_issue') in ('unsafe','slipped_wrist')
@@ -1170,7 +1169,7 @@ def pending_forward_slacken_boundary(report, actions, episode):
     review=reviewed.get('independent_review') or {}
     slots=[slot for slot in report.get('review_slots',[]) if slot.get('step')==review_step]
     if (len(slots)!=1 or reviewed.get('review_slot')!=slots[0] or review!=report.get('last_review')
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
             or review.get('review_span')!=[review_step-40,review_step] or review.get('settled_step')!=review_step
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
             or review.get('route') not in ('clear','unclear') or review.get('contact_issue') not in ('stable','uncertain')):
@@ -1220,7 +1219,7 @@ def pending_orbit_after_forward_boundary(report, actions, episode):
             or (item.get('start_step'),item.get('action_end_step'),item.get('settled_step'))!=(step-4,step-2,step)
             or not np.array_equal(np.asarray(item.get('applied_action'),dtype=np.float32),expected)
             or not matches_native_settle(episode,item,step-4,step-2,step,expected_grips=(True,False))
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
             or review.get('review_span')!=[0,step] or review.get('settled_step')!=step
             or review.get('anchor_retained') is not True or review.get('source_anchor_lost') is not False
             or review.get('route') not in ('clear','unclear') or review.get('contact_issue') not in ('stable','uncertain')
@@ -1284,7 +1283,7 @@ def pending_r1_outward_view_boundary(report, actions, episode):
         frame_bound=(hold.get('status')=='released' and hold.get('outcome')=='continue' and hold.get('step')==step
                      and hold.get('frame_sha256')==frame_sha256 and bool(held_feedback)
                      and held_feedback[-1]==feedback and hold.get('evidence')==report.get('closure_evidence'))
-    if (review.get('model')!=SOL_MODEL or review.get('effort')!='ultra' or not review.get('evidence')
+    if (not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra' or not review.get('evidence')
             or review.get('support')!='anchor_only' or review.get('anchor_retained') is not True
             or review.get('route') not in ('clear','unclear') or set(review.get('views',[]))!=view.REQUIRED_VIEWS
             or not frame_bound or not re.fullmatch('[0-9a-f]{64}',feedback.get('id',''))
@@ -1344,7 +1343,7 @@ def pending_r1_outward_view_boundary(report, actions, episode):
                        and motion['radial_change_mm']>=-1. and max(motion['r0_base_drift_mm'],motion['r0_pad_drift_mm'])<5.
                        and view._clear(view._clearance(geometry,moved)) and view._clear(view._clearance(geometry,after)))
         if (item.get('phase')!=motion_phase or (item.get('action_end_step'),item.get('settled_step'))!=(end,settled)
-                or item.get('model')!=SOL_MODEL or item.get('effort')!='ultra'
+                or not practice.recorded_model_matches(report, item) or item.get('effort')!='ultra'
                 or not matching_projected_plan(dict(worker=1,steps=2,**plan),item.get('decision'))
                 or not np.array_equal(np.asarray(item.get('applied_action'),dtype=np.float32),command)
                 or not matches_native_settle(episode,item,start,end,settled,expected_grips=(True,False))
@@ -1499,7 +1498,7 @@ def pending_r1_vertical_grasp_boundary(report, actions, episode, *, continuous_e
             or review.get('settled_step') != review_step or review.get('review_span') != [review_step-40, review_step]
             or review.get('route') != 'clear' or not exact_final_review or final.get('contact') != 'separate'
             or any(proof.get('anchor_retained') is not True or proof.get('support') != 'anchor_only'
-                   or proof.get('model') != SOL_MODEL or proof.get('effort') != 'ultra'
+                   or not practice.recorded_model_matches(report, proof) or proof.get('effort') != 'ultra'
                    or set(proof.get('views', ())) != skill.VIEWS for proof in (review, final))):
         raise ValueError('The R1 handoff requires the settled open-gripper episode and both retained-anchor reviews')
     reviewed_action = actions[review_step//4-1]
@@ -1521,7 +1520,7 @@ def pending_r1_vertical_grasp_boundary(report, actions, episode, *, continuous_e
         command = np.asarray(action.get('applied_action'), dtype=np.float32)
         if (axis not in allowed or phase != allowed[axis] or plan.get('sign') not in (-1, 1)
                 or plan.get('worker') != 1 or plan.get('steps') != 2 or plan.get('expected_grips') != [True, False]
-                or action.get('model') != SOL_MODEL or action.get('effort') != 'ultra'
+                or not practice.recorded_model_matches(report, action) or action.get('effort') != 'ultra'
                 or [action.get(k) for k in ('start_step','action_end_step','settled_step','neutral_steps')]
                 != [start,end,settled,2]
                 or command.shape != (2,9) or np.any(command[0])
@@ -1577,7 +1576,7 @@ def pending_r1_grasp_at_pose_boundary(report, actions, episode, *, profile):
             or review.get('review_kind')!=R1_CONTINUOUS_ARM_EXTENSION_PHASE or review.get('support')!='retained'
             or review.get('contact')!='none' or review.get('verified_obstruction') is not False
             or review.get('source_anchor_lost') is not False or review.get('review_span')!=[review_step-40,review_step]
-            or review.get('model')!=SOL_MODEL or review.get('effort')!='ultra'
+            or not practice.recorded_model_matches(report, review) or review.get('effort')!='ultra'
             or not review.get('evidence') or set(review.get('views',()))!=view.REQUIRED_VIEWS):
         raise ValueError('Close-only R1 grasp requires the latest completed retained-anchor extension review')
     atlas_branch.review_slot_members(practice.OUT,run,report['source_group'],slots[0])
@@ -1733,7 +1732,7 @@ def pending_r1_clockwise_yaw_while_holding_boundary(report, actions, episode, *,
     command[1,8] = 1.
     settle = rest[1:]
     review = report.get('r1_vertical_yellow_capture_review') or {}
-    retained_after_capture = (review.get('anchor_retained') is True and review.get('model')==SOL_MODEL
+    retained_after_capture = (review.get('anchor_retained') is True and practice.recorded_model_matches(report, review)
                               and review.get('effort')=='ultra')
     if (not settle or close.get('phase')!=skill.CLOSE or close.get('operator_authorized') is not True
             or (close.get('decision') or {}).get('purpose')!='operator_direct_close' or close.get('model') is not None
@@ -2839,7 +2838,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_guidance_phase')!=hem_lower['phase']
             or report.get('source_guidance_phase')!=hem_lower['phase']
             or report.get('r1_hem_phase')!='r1_hem_approach' or report.get('review_every_transitions')!=40
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or not base.get('source_r0_rear_geometry')
             or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
@@ -2849,7 +2848,7 @@ def _continuity_evidence(out,run,*,selection=None):
             base.get('target_run')!=run or base.get('branch_lane')!=lane or base.get('anchor_robot')!=0
             or base.get('source_operator_r0_lower') is not True or base.get('r0_autonomous_review') is not True
             or report.get('source_guidance_phase')!=continuous_lower['phase'] or report.get('review_every_transitions')!=40
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or base.get('source_r0_rear_geometry')!=report.get('r0_rear_geometry')
             or (report.get('terminal_slot') or {}).get('sha256')!=continuous_lower['slot_sha256']):
@@ -2861,7 +2860,7 @@ def _continuity_evidence(out,run,*,selection=None):
                 or base.get('source_continuous_r0_lower') is not True or not base.get('source_r0_rear_geometry')
                 or base.get('source_guidance_phase')!=report.get('source_guidance_phase')
                 or report.get('review_every_transitions')!=40 or report.get('lower_review_origin')!=0
-                or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+                or not practice.recorded_model_matches(report)
                 or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
                 or (report.get('terminal_slot') or {}).get('sha256')!=R0_REAR_ORBIT_SOURCE['slot_sha256']
                 or type(feedback_step) is not int or sha256(folder/'frames'/f'{feedback_step:06d}.jpg')!=feedback.get('frame_sha256')):
@@ -2871,7 +2870,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_orbit_dress_over_head') is not True or not base.get('source_r0_rear_geometry')
             or base.get('source_guidance_phase')!=REAR_ORBIT_PHASE or report.get('source_guidance_phase')!=REAR_ORBIT_PHASE
             or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry') or report.get('review_every_transitions')!=40
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=faster_orbit['slot_sha256']):
         raise ValueError('The faster orbit source differs from the selected 400 terminal or its inherited geometry')
@@ -2880,7 +2879,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_continuous_r0_retract') is not True or not base.get('source_r0_rear_geometry')
             or base.get('source_guidance_phase')!=REAR_ORBIT_PHASE or report.get('source_guidance_phase')!=REAR_ORBIT_PHASE
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=resumed_orbit['slot_sha256']):
         raise ValueError('The resumed orbit source differs from the selected terminal or its inherited geometry')
@@ -2890,7 +2889,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or base.get('source_guidance_phase')!=phase or report.get('source_guidance_phase')!=phase
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=R0_FORWARD_SLACKEN_SOURCE['slot_sha256']):
         raise ValueError('The forward relief source differs from the selected left terminal or its inherited geometry')
@@ -2900,7 +2899,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or not base.get('source_r0_rear_geometry')
             or base.get('source_guidance_phase')!=REAR_ORBIT_PHASE or report.get('source_guidance_phase')!=REAR_ORBIT_PHASE
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=orbit_after_forward['slot_sha256']):
         raise ValueError('Clockwise overhead continuation requires the approved same-lane forward terminal and geometry')
@@ -2917,7 +2916,7 @@ def _continuity_evidence(out,run,*,selection=None):
                                       or report.get('source_r1_outward_until_feedback') is not True)
             or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=outward_view['slot_sha256']):
         raise ValueError('The outward R1 source differs from the approved terminal or its inherited geometry')
@@ -2931,7 +2930,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or base['source_r0_rear_geometry']!=report.get('r0_rear_geometry')
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=vertical_parent['slot_sha256']):
         raise ValueError('The vertical R1 endpoint differs from the approved terminal and inherited geometry')
@@ -2939,7 +2938,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_r1_continuous_arm_extension') is not True
             or any(item.get('source_guidance_phase')!=R1_CONTINUOUS_ARM_EXTENSION_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('review_every_transitions')!=40
-            or report.get('display_step_offset')!=0 or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or report.get('display_step_offset')!=0 or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=grasp_at_pose['slot_sha256']):
         raise ValueError('The extension endpoint differs from the exact approved R1 close-only handoff')
@@ -2948,7 +2947,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=direct_operator_grasp['slot_sha256']):
         raise ValueError('The operator-authorized R1 close differs from its exact endpoint or original geometry')
@@ -2957,7 +2956,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
             or report.get('review_every_transitions')!=40 or report.get('display_step_offset')!=0
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=holding_yaw['slot_sha256']):
         raise ValueError('The operator-authorized R1 holding turn differs from its exact endpoint or inherited geometry')
@@ -2965,7 +2964,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_r1_gripper_view_right_continuation') is not True
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=wearer_right['slot_sha256']):
         raise ValueError('The lateral handoff must inherit its exact prior terminal and wearer axis')
@@ -2973,7 +2972,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_r1_wearer_right') is not True
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=face_wearer['slot_sha256']):
         raise ValueError('The facing handoff must inherit its exact lateral terminal and wearer center')
@@ -2983,7 +2982,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or (base.get('source_r1_face_wearer_continuation') is True)!=bool(held_extension or forward_held)
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=yaw_terminal['slot_sha256']):
         raise ValueError('The yaw handoff must preserve its exact prior terminal and wearer center')
@@ -2991,7 +2990,7 @@ def _continuity_evidence(out,run,*,selection=None):
             or base.get('source_r1_held_extension') is not True
             or any(item.get('source_guidance_phase')!=R1_VERTICAL_YELLOW_GRASP_PHASE for item in (base,report))
             or not base.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=base['source_r0_rear_geometry']
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'
             or (report.get('terminal_slot') or {}).get('sha256')!=turn_after_extension['slot_sha256']):
         raise ValueError('The rotation handoff must preserve its exact extension terminal and wearer center')
@@ -3249,7 +3248,7 @@ def zero_terminal_evidence(out, selection=None, *, target_run=ZERO_TARGET_RUN):
             or parent.get('target_run')!=source_run or parent.get('branch_lane')!=lane
             or report.get('terminal_r1_gripper_closed') is not False
             or not parent.get('source_r0_rear_geometry') or report.get('r0_rear_geometry')!=parent['source_r0_rear_geometry']
-            or report.get('model')!=SOL_MODEL or report.get('review_model')!=SOL_MODEL
+            or not practice.recorded_model_matches(report)
             or report.get('effort')!='ultra' or report.get('review_effort')!='ultra'):
         raise ValueError('The approved zero-motion R1 extension requires the actual open terminal and its original geometry')
     if face_wearer_override and (slot_hash!=face_wearer_override['slot_sha256'] or report.get('error') is not None

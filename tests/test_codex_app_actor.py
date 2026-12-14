@@ -18,6 +18,7 @@ SCHEMA = {'type': 'object', 'additionalProperties': False,
 
 FAKE_SERVER = r'''
 import json,sys,time
+from pathlib import Path
 scenario=sys.argv[1]
 thread='00000000-0000-4000-8000-000000000001'
 count=0
@@ -29,14 +30,15 @@ for line in sys.stdin:
  if method=='initialize':
   send({'id':r['id'],'result':{'userAgent':'synthetic-test'}})
  elif method=='thread/start':
-  event('thread/started',{'thread':{'id':thread}})
-  send({'id':r['id'],'result':{'thread':{'id':thread},'model':'gpt-6-astra',
+  assert r['params']['allowProviderModelFallback'] is False
+  event('thread/started',{'thread':{'id':thread,'model':'other' if scenario=='bad_announcement' else 'gpt-6.3-astra'}})
+  send({'id':r['id'],'result':{'thread':{'id':thread},'model':'gpt-6.3-astra',
     'reasoningEffort':'ultra' if scenario!='bad_config' else 'medium',
     'approvalPolicy':'never','sandbox':{'type':'readOnly'},'instructionSources':[]}})
  elif method=='turn/start':
   count+=1;turn=f'00000000-0000-4000-8000-{count+10:012d}'
   assert r['params']['threadId']==thread
-  assert r['params']['model']=='gpt-6-astra' and r['params']['effort']=='ultra'
+  assert r['params']['model']=='gpt-6.3-astra' and r['params']['effort']=='ultra'
   assert 'outputSchema' in r['params']
   if scenario=='text_only':
    assert len(r['params']['input'])==1 and r['params']['input'][0]['type']=='text'
@@ -69,6 +71,16 @@ for line in sys.stdin:
   elif scenario=='duplicate_final':event('item/completed',{'threadId':thread,'turnId':turn,
    'item':dict(item,id='extra-final')})
   status='failed' if scenario=='failed' else 'completed'
+  trace=Path(__file__).parent/'home'/'sessions'/'rollout.jsonl'
+  trace.parent.mkdir(exist_ok=True)
+  context=dict(turn_id=turn,model='gpt-6.3-astra',effort='ultra')
+  token=dict(thread_id=thread,turn_id=turn,model='wrong' if scenario=='wrong_model' else context['model'],
+             response_id=str(count),thread_token_usage=dict(input_tokens=10*count,cached_input_tokens=2*count,
+             cache_write_input_tokens=0,output_tokens=3*count,reasoning_output_tokens=count,total_tokens=13*count))
+  with trace.open('a') as f:
+   print(json.dumps(dict(type='turn_context',payload=context)),file=f)
+   print(json.dumps(dict(type='token_usage_record',payload=token)),file=f)
+  if scenario=='reroute':event('model/rerouted',{'threadId':thread,'turnId':turn,'toModel':'other'})
   event('turn/completed',{'threadId':thread,'turn':{'id':turn,'status':status,'items':[item]}})
 '''
 
@@ -77,9 +89,9 @@ class FakeAppActor(AppActor):
     """Exercises the real adapter while replacing Docker with a local fixture."""
     def __init__(self, root, scenario='ok'):
         self.root = root
-        self.model, self.effort = 'gpt-6-astra', 'ultra'
+        self.model, self.effort = 'gpt-6.3-astra', 'ultra'
         self.timeout_s = .15 if scenario == 'timeout' else 3
-        self.cli_version = 'codex-cli 0.166.0'
+        self.cli_version = 'codex-cli 0.177.4'
         self.session_id = None
         self.calls = 0
         self._closed = self._failed = self._network_created = self._proxy_created = False
@@ -137,6 +149,8 @@ class AppActorTest(unittest.TestCase):
         self.assertEqual(a['decision'], {'answer': 1})
         self.assertEqual(b['decision'], {'answer': 2})
         self.assertEqual(b['usage_scope'], 'thread_total')
+        self.assertEqual(b['cli_usage_model'], 'gpt-6.3-astra')
+        self.assertIsNone(b['response_model'])
         self.assertEqual(b['usage']['input_tokens'], 20)
         self.assertEqual(b['turn_usage_delta']['input_tokens'], 10)
         self.assertTrue((self.actor.public / '000000/camera-00.png').is_file())
@@ -145,7 +159,7 @@ class AppActorTest(unittest.TestCase):
             self.assertGreaterEqual(b[k], 0)
 
     def test_failure_poisoning_and_process_cleanup(self):
-        for scenario in ('bad_rpc', 'bad_thread', 'tool_item', 'tool_request',
+        for scenario in ('reroute', 'bad_rpc', 'bad_thread', 'tool_item', 'tool_request',
                          'failed', 'unknown', 'duplicate_final', 'bad_schema', 'eof', 'timeout', 'blocked_metadata'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as d:
                 actor = FakeAppActor(Path(d), scenario)
@@ -154,6 +168,17 @@ class AppActorTest(unittest.TestCase):
                 self.assertTrue(actor._failed)
                 with self.assertRaises(ActorError): actor.invoke('no reuse', [self.image], SCHEMA)
                 actor.close()
+
+    def test_pending_decision_rejected_on_wrong_usage_model(self):
+        self.actor = FakeAppActor(self.root, 'wrong_model')
+        with self.assertRaisesRegex(ValueError, 'model'):
+            self.actor.invoke('test', [self.image], SCHEMA)
+        self.assertTrue(self.actor._failed)
+        self.assertEqual(self.actor.calls, 0)
+
+    def test_inconsistent_thread_announcement_aborts_before_turn(self):
+        with self.assertRaisesRegex(ValueError, 'model'):
+            FakeAppActor(self.root, 'bad_announcement')
 
     def test_configuration_mismatch_is_not_silently_accepted(self):
         with self.assertRaises(ActorError): FakeAppActor(self.root, 'bad_config')
@@ -194,7 +219,7 @@ class AppActorTest(unittest.TestCase):
 
     def test_app_command_reuses_isolation_settings_without_exec_only_flags(self):
         actor = object.__new__(AppActor)
-        actor.model, actor.effort, actor.session_id = 'gpt-6-astra', 'ultra', None
+        actor.model, actor.effort, actor.session_id = 'gpt-6.3-astra', 'ultra', None
         args = actor._app_command()
         self.assertEqual(args[:5], ['codex', 'app-server', '--listen', 'stdio://', '--strict-config'])
         self.assertNotIn('--ignore-user-config', args)  # not an app-server flag

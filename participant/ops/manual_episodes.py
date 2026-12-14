@@ -21,7 +21,7 @@ import uuid
 import numpy as np
 
 from participant.collection.boundary import CONTRACT, validate_action
-from participant.collection.codex_actor import SOL_MODEL
+from participant.collection.codex_actor import DEFAULT_MODEL, project_binary
 from participant.collection.named_actions import CHANNELS, ROBOTS, pack
 from participant.episode_studio.coordinates import OPERATOR_FRAME, robot_coordinates
 
@@ -224,7 +224,7 @@ class ManualEpisodes:
         return dict(schema=IDENTITY, revision=revision, episode=episode, phase=phase, queued=queued,
                     robots=robots, simulation_time_s=simulation_time_s,
                     operator_frame=OPERATOR_FRAME, direct_controls=True,
-                    last_saved=dict(saved) if saved else None, parser_model=SOL_MODEL, parser_effort='ultra',
+                    last_saved=dict(saved) if saved else None, parser_model=DEFAULT_MODEL, parser_effort='ultra',
                     camera_keys=CAMERAS, cameras={key: dict(revision=episode['frame_revision'] if episode else None)
                                                    for key in CAMERAS},
                     worker_heartbeat=worker['heartbeat'],
@@ -325,9 +325,8 @@ class TextParser:
         from participant.collection.codex_app_actor import AppActor
 
         if self.actor is None:
-            binary = (ROOT / '.runtime/codex-0.166.0/node_modules/@openai/codex-linux-x64'
-                      / 'vendor/x86_64-unknown-linux-musl/bin/codex')
-            self.actor = AppActor(self.directory / uuid.uuid4().hex, model=SOL_MODEL, effort='ultra',
+            binary = project_binary(ROOT)
+            self.actor = AppActor(self.directory / uuid.uuid4().hex, model=DEFAULT_MODEL, effort='ultra',
                                   timeout_s=45, binary_path=binary, allow_text_only=True)
         prompt = ('Translate only the current human instruction into the exact JSON schema. Do not choose an action '
                   'on the human’s behalf. Do not infer direction or robot when unspecified. Interpret both robots as '
@@ -349,7 +348,7 @@ class TextParser:
             except Exception:
                 pass
             raise
-        if (result.get('model'), result.get('effort')) != (SOL_MODEL, 'ultra'):
+        if (result.get('model'), result.get('effort')) != (DEFAULT_MODEL, 'ultra'):
             raise CommandError('지정된 명령 해석 모델을 확인하지 못했습니다.')
         return result['decision']
 
@@ -618,7 +617,7 @@ class EpisodeWorker:
         control_modes = sorted({command['parser'] for command in parsed if command.get('parser')})
         model_calls = sorted({(command['model'], command['effort']) for command in parsed if command.get('model')})
         manifest = dict(schema=IDENTITY, episode_id=self.episode_id, operator_source=self.operator_source,
-                        parser_model=SOL_MODEL, parser_effort='ultra', control_modes=control_modes,
+                        parser_model=DEFAULT_MODEL, parser_effort='ultra', control_modes=control_modes,
                         used_parser_models=[dict(model=model, effort=effort) for model, effort in model_calls],
                         profile=runtime.profile, transitions=count,
                         created_at=created_at, saved_at=saved_at, files=files, events=events)
@@ -676,7 +675,7 @@ class EpisodeWorker:
             if kind == 'move' and METRIC_QUANTITY.search(text):
                 raise CommandError(METRIC_CLARIFICATION)
             parsed_event = dict(kind=kind, moves=parsed['moves'], steps=steps, speed=parsed['speed'],
-                                model=None if exact else SOL_MODEL, effort=None if exact else 'ultra',
+                                model=None if exact else DEFAULT_MODEL, effort=None if exact else 'ultra',
                                 parser='exact' if exact else 'model')
         parsed_event['elapsed_ms'] = round((time.monotonic() - after) * 1000)
         with self.store.connection(write=True) as db:

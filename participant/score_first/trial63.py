@@ -93,7 +93,13 @@ def stage(official, seed, probe, binary, prefix):
                   start_gate_sha256={name: digest(entry / name) for name in ("probe_starts.py", "eval_visibility.py")},
                   bundle_files={f.name: digest(f) for f in bundle.iterdir()},
                   started_kst=datetime.now(ZoneInfo("Asia/Seoul")).isoformat())
-    if (any(launch[k] != baseline[k] for k in ("runner_sha256", "start_gate_sha256"))
+    # The archived CP3 baseline predates optional public RGB-D and collector provenance.
+    runner_pair = baseline["runner_sha256"], launch["runner_sha256"]
+    updated_runner = runner_pair == (
+        "2fbdb0114be4afd74ac67254e97da5fbc758af0642547a704cf64fe26c899a76",
+        "2ed1f38704989683b7b26db5ecc4ee84b019bce203db31765589807adf4cf60e")
+    if ((runner_pair[0] != runner_pair[1] and not updated_runner)
+            or launch["start_gate_sha256"] != baseline["start_gate_sha256"]
             or launch["bundle_files"]["policy.py"] != baseline["bundle_files"]["policy.py"]
             or launch["prefix_sha256"] != astra63.DEV_PREFIXES[seed]):
         raise ValueError("Changed CP3 runner, bridge, start gate or prefix")

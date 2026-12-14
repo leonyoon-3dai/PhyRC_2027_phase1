@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 DATA = Path("/data")
 ROOT = DATA / "phyrc-initial"
 REPO = Path("/home/shadeform/PhyRC_2027_phase1")
+ACTOR_BIN = Path(__file__).resolve().parents[2] / ".runtime/codex-0.177.4/node_modules/.bin"
 HERE = ROOT / "continuity-runtime"
 PRIMARY = DATA / "phyrc-cp3"
 SECONDARY = DATA / "phyrc-cp3-secondary"
@@ -74,6 +75,11 @@ def fresh_host():
 
 
 def required():
+    from participant.collection.codex_actor import ACTOR_IMAGE, SUPPORTED_CLI
+
+    # Read-only V8 preflight verifies its own pinned binary. No worker uses this path.
+    archived = SUPPORTED_CLI == "codex-cli 0.166.0" and Path(__file__).resolve().parents[2] == REPO
+    verify_bin = ROOT / "actor/node_modules/.bin" if archived else ACTOR_BIN
     failures = []
 
     def check(test, name):
@@ -89,7 +95,7 @@ def required():
         ROOT / "env-smol/bin/python",
         ROOT / "openpi/.venv/bin/python",
         ROOT / "formal-fixtures/pose-env/bin/python",
-        ROOT / "actor/node_modules/.bin/codex",
+        verify_bin / "codex",
         ROOT / "cache-A/manifest.json",
         ROOT / "bundle-A-smol/bundle.json",
         ROOT / "actor/A-heldout-t1/manifest.json",
@@ -115,11 +121,9 @@ def required():
         check((lane / ".runtime/PhyRC_Sim/Policy").is_dir(), str(lane / "prepared assets"))
     for tag, expected in read(HERE / "runtime.json")["images"].items():
         check(output(["docker", "image", "inspect", "--format", "{{.Id}}", tag]) == expected, tag)
-    from participant.collection.codex_actor import ACTOR_IMAGE
-
     check(output(["docker", "image", "inspect", "--format", "{{.Id}}", ACTOR_IMAGE]), ACTOR_IMAGE)
     check(
-        output([str(ROOT / "actor/node_modules/.bin/codex"), "--version"]) == "codex-cli 0.166.0",
+        output([str(verify_bin / "codex"), "--version"]) == SUPPORTED_CLI,
         "actor CLI version",
     )
     check(
@@ -353,8 +357,17 @@ def reconcile(data, dest):
             archive([p], dest, data)
 
 
+def require_current_actor():
+    # V8 restoration overlays archived research code but keeps this recovery tool.
+    from participant.collection import codex_actor
+    if (codex_actor.SUPPORTED_CLI != "codex-cli 0.177.4"
+            or codex_actor.SUPPORTED_MODEL_EFFORTS != {("gpt-6.3-astra", "ultra")}):
+        raise RuntimeError("Archived actor is for restore verification only. Use the current development worktree.")
+
+
 def worker(name):
     if name == "astra":
+        require_current_actor()
         # The legacy pid is meaningful only on the host where this fixture was acquired.
         path = ROOT / "actor/run-A-t1.py"
         module = load("heldout_queue", path)
@@ -490,6 +503,7 @@ def install_schedules():
 
 
 def launch():
+    require_current_actor()
     boot = fresh_host()
     required()
     if REPO != Path(__file__).resolve().parents[2]:
@@ -524,7 +538,7 @@ def launch():
         env = {
             **os.environ,
             "PYTHONPATH": str(REPO),
-            "PATH": str(ROOT / "actor/node_modules/.bin")
+            "PATH": str(ACTOR_BIN)
             + ":"
             + str(REPO / ".venv/bin")
             + ":"

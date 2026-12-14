@@ -1,4 +1,4 @@
-"""Blind Sol Ultra review of a completed fresh-start development pilot."""
+"""Blind GPT-6.3 Astra Ultra review of a completed fresh-start development pilot."""
 
 import argparse
 import fcntl
@@ -9,6 +9,7 @@ import re
 
 from PIL import Image
 
+from participant.collection import codex_actor
 from participant.initial_experiment import score
 from participant.score_first import pilot
 from participant.score_first.check_zip import digest, read
@@ -65,12 +66,18 @@ def _review(run):
     if score.trial_key(row) not in decisions:
         raise ValueError("Incomplete independent review")
     receipt = read(case / "review.json")
-    if (receipt["model"], receipt["effort"], receipt["cli_version"]) != (
-            "gpt-6.2-sol", "ultra", "codex-cli 0.166.0"):
+    profile = receipt["model"], receipt["effort"], receipt["cli_version"]
+    legacy = out.exists() and profile == ("gpt-6.2-sol", "ultra", "codex-cli 0.166.0")
+    if not legacy and (
+            profile != (codex_actor.DEFAULT_MODEL, codex_actor.DEFAULT_EFFORT, codex_actor.SUPPORTED_CLI)
+            or receipt.get("cli_usage_model") != codex_actor.DEFAULT_MODEL
+            or receipt["response_model"] not in (None, codex_actor.DEFAULT_MODEL)):
         raise ValueError("Unexpected review model or CLI")
     record = {**evidence, **{k: receipt[k] for k in (
         "model", "effort", "cli_version", "prompt_sha256", "case_sha256", "wall_s", "usage")},
         "decision": decisions[score.trial_key(row)]}
+    if not legacy:
+        record.update(cli_usage_model=receipt["cli_usage_model"], response_model=receipt["response_model"])
     if out.exists():
         if read(out) != record:
             raise ValueError("Existing independent receipt differs from the verified review")

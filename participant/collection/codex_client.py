@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image
 
 from participant.collection.boundary import CONTRACT, PUBLIC, validate_action
-from participant.collection.codex_actor import DEFAULT_MODEL, LEGACY_MODEL, SUPPORTED_MODEL_EFFORTS
+from participant.collection.codex_actor import DEFAULT_EFFORT, DEFAULT_MODEL
 
 
 STAGES = ['preparation', 'approach', 'grasp', 'lift', 'transport', 'first_sleeve',
@@ -325,7 +325,7 @@ USAGE_FIELDS = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens
 
 
 class TokenUsageAccounting:
-    """CLI 0.166.0 usage is cumulative within a thread, including exec resume.
+    """CLI usage is cumulative within a thread, including exec resume.
 
     This client creates a fresh per-attempt CODEX_HOME: each newly encountered
     thread has a zero baseline. Importing a pre-existing thread would require
@@ -726,9 +726,8 @@ def main():
     parser.add_argument('--seed', type=int, help='Trusted practice seed for a fresh official reset')
     parser.add_argument('--nearest-table', action='store_true',
                         help='Use the fresh checkpoint-2 collection start (automatic with local segment review)')
-    parser.add_argument('--model',
-                        help='Defaults to GPT-6.2 Astra for segment review; preserves the original model for legacy runs')
-    parser.add_argument('--effort', default='ultra')
+    parser.add_argument('--model', default=DEFAULT_MODEL, choices=[DEFAULT_MODEL])
+    parser.add_argument('--effort', default=DEFAULT_EFFORT, choices=[DEFAULT_EFFORT])
     parser.add_argument('--named-actions', action='store_true',
                         help='Use exact named actor channels, then pack into official arrays; exec/plan-size1 only')
     parser.add_argument('--pixel-depth-query', action='store_true',
@@ -796,25 +795,21 @@ def main():
     if args.slot_study_original_prompt:
         if (not args.initial_slot or not args.parent_attempt or not args.source_group or not args.gpt_only
                 or not args.named_actions or args.gpt_task_prompt or args.replay_prefix_run or args.nearest_table
-                or args.start_state_validation or args.gentle_wrist_dressing or args.prepare_checkpoint_only
-                or (args.model, args.effort) != ('gpt-6.2-sol', 'ultra')):
-            parser.error('slot study requires a new Sol Ultra named-action run from a parent slot')
+                or args.start_state_validation or args.gentle_wrist_dressing or args.prepare_checkpoint_only):
+            parser.error('slot study requires a new named-action run from a parent slot')
     if args.slot_study_stop_step is not None and (not args.slot_study_original_prompt
             or not 0 < args.slot_study_stop_step < args.max_steps):
         parser.error('slot study stop must be positive and before the environment horizon')
     if args.slot_study_task_prompt and not args.slot_study_original_prompt:
         parser.error('--slot-study-task-prompt requires --slot-study-original-prompt')
     args.nearest_table = args.nearest_table or bool(args.segment_review_dir and not args.slot_study_original_prompt)
-    if args.model is None:
-        args.model = DEFAULT_MODEL if args.nearest_table else LEGACY_MODEL
     if args.nearest_table:
         if (args.initial_slot or ((args.replay_prefix_run or args.parent_attempt or args.retry_reason)
                                   and not (args.wrist_transfer and args.replay_prefix_run))
                 or args.start_state_validation or args.prepare_checkpoint_only):
             parser.error('nearest-table collection starts at step zero in a new run')
-        if ((args.model, args.effort) not in SUPPORTED_MODEL_EFFORTS
-                or args.model == LEGACY_MODEL or args.actor_backend != 'exec'):
-            parser.error('nearest-table collection requires the GPT-6.2 Astra Ultra, Sol Max, or Sol Ultra exec actor')
+        if args.actor_backend != 'exec':
+            parser.error('nearest-table collection requires the exec actor')
     if args.seed is not None and (not 0 <= args.seed < 2**63 or args.initial_slot or args.replay_prefix_run):
         parser.error('--seed requires a fresh reset and an integer in 0..2**63-1')
     if args.user_guided and (args.actor_backend != 'exec' or args.plan_size != 1 or args.pixel_depth_query):

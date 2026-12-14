@@ -11,7 +11,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 from participant.collection.boundary import CONTRACT
-from participant.collection import codex_client
+from participant.collection import codex_client, gpt_client
 from participant.collection.codex_client import (Simulator, TokenUsageAccounting, prepare_observation,
                                                  public_interface, validate_decision)
 
@@ -262,8 +262,18 @@ class TokenUsageAccountingTest(unittest.TestCase):
             return (json.loads((trace/'attempt.json').read_text()),
                     [json.loads(line) for line in (trace/'decisions.jsonl').read_text().splitlines()])
 
+    def test_cli_rejects_old_model_or_lower_effort_before_startup(self):
+        for client in (codex_client, gpt_client):
+            for option in (['--model', 'gpt-6.2-astra'], ['--effort', 'max']):
+                with self.subTest(client=client, option=option), \
+                     mock.patch.object(sys, 'argv', ['client', '--run-id', 'test', *option]), \
+                     mock.patch.object(sys, 'stderr'), self.assertRaises(SystemExit) as error:
+                    client.main()
+                self.assertEqual(error.exception.code, 2)
+
     def test_client_records_success_original_counters_and_accounting_scope(self):
         manifest, events = self.run_client()
+        self.assertEqual((manifest['model'], manifest['reasoning_effort']), ('gpt-6.3-astra', 'ultra'))
         self.assertEqual(manifest['actor_usage']['input_tokens'], 100)
         self.assertTrue(manifest['actor_usage_accounting']['fully_known'])
         decision = next(e for e in events if e['type'] == 'decision')

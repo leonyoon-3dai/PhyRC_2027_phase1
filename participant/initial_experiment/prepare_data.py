@@ -12,7 +12,7 @@ import tempfile
 from participant.collection.validate_capture import validate_capture
 from participant.initial_experiment.select_existing import SELECTION, check_selection
 from participant.initial_experiment.training_plan import PROMPT, SCHEMA
-from participant.initial_experiment.training_capture import RESERVED_SEEDS
+from participant.initial_experiment.training_capture import ACTOR_CONFIG, CAPTURE_IDENTITY, RESERVED_SEEDS
 from participant.table_pickup_pilot.data import CAMERAS, read, sha256, source_metadata, write_clip
 
 PILOT_MANIFEST_SHA256 = "13309eabcdf5f8ef5e6d7eaff867464809467bf8fcf53e0948218d6443896ff5"
@@ -69,6 +69,9 @@ def verify_recorded_origin(capture, window, diagnosis_sha):
     receipt = read(capture / "capture.json")
     if sha256(capture / "capture.json") != window["capture_manifest_sha256"]:
         raise ValueError("Changed capture receipt since visual review")
+    if (window.get("model") != ACTOR_CONFIG["model"] or window.get("effort") != ACTOR_CONFIG["effort"]
+            or receipt.get("cli_usage_model") != ACTOR_CONFIG["model"]):
+        raise ValueError("Correction requires matching Astra model, effort and usage evidence")
     with h5py.File(capture / "audit.hdf5") as audit:
         recorded = json.loads(audit["demo_0"].attrs["metadata_json"])
     seed = window["seed"]
@@ -77,7 +80,7 @@ def verify_recorded_origin(capture, window, diagnosis_sha):
         raise ValueError("Selected correction must belong to its training reset and requested stage")
     expected = dict(purpose="training_collection", split="train", operator_source="gpt",
                     root_seed=seed, source_group=window["family"], source=window["source"],
-                    model_id=window["model"], effort=window["effort"], stage=window["stage"],
+                    **CAPTURE_IDENTITY, stage=window["stage"],
                     first_new_action=window["first_new_action"], friction=window["friction"],
                     diagnosis_sha256=diagnosis_sha)
     if any(receipt.get(k) != value or recorded.get(k) != value for k, value in expected.items()):
@@ -100,7 +103,7 @@ def augmented(args, dest):
     for w in plan["windows"]:
         source, family = w["source"], w["family"]
         if (not re.fullmatch(r"[A-Za-z0-9_-]+", source) or w["split"] != "train" or family in held_out
-                or not family or w["model"] != "gpt-6.2-astra" or w["effort"] != "ultra"
+                or not family
                 or w["review"] != "accepted" or not w["tasks"] or not set(w["tasks"]) <= {1, 2, 3, 5, 6}):
             raise ValueError(f"Invalid reviewed correction or lineage: {source}")
         capture = (args.augmentation.parent / w["capture_dir"]).resolve()
@@ -126,6 +129,7 @@ def augmented(args, dest):
         info = dict(source_id=digest, source_group=family, source_policy_sha256=digest, qc_passed=True,
                     source_transitions=qc["validated_transitions"], friction=w["friction"],
                     source_audit_sha256=w["audit_sha256"], first_new_action=w["first_new_action"],
+                    **CAPTURE_IDENTITY, cli_usage_model=w["model"],
                     root_seed=w["seed"], stage=w["stage"], capture_manifest_sha256=w["capture_manifest_sha256"])
         rows.append(write_clip(row, capture / "policy.hdf5", info, dest, PROMPT))
     return rows, {"round": "B", "base_manifest_sha256": sha256(parent_path), "augmentation_sha256": sha256(args.augmentation),

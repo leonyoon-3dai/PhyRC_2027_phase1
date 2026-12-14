@@ -5,7 +5,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 account=$(id -un)
 python="$root/.venv/bin/python"
 test -x "$python"
-test -x "$root/.runtime/codex-0.166.0/node_modules/.bin/codex"
+test -x "$root/.runtime/codex-0.177.4/node_modules/.bin/codex"
 test -f "$root/.runtime/PhyRC_Sim/Assets/Garment/Tops/Modelink/t_shirt_short.usd"
 if systemctl is-active --quiet phyrc-dressing-atlas.service; then
     printf '%s\n' 'Stop the drained legacy collector before starting Episode Studio.' >&2
@@ -42,7 +42,7 @@ Wants=$dependencies
 User=$account
 WorkingDirectory=$root
 Environment=HOME=$HOME
-Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$root/.runtime/codex-0.177.4/node_modules/.bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=$command
 Restart=on-failure
 RestartSec=3

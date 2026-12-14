@@ -132,3 +132,15 @@ def test_passed_gate_uses_live_cli_and_readable_mailbox(launch_case, tmp_path, m
     assert "participant.score_first.astra63" in live_call.args[0]
     assert live_call.args[0][-2:] == ["--serve-after-probe", str(probe)]
     assert live_call.kwargs["umask"] == 0o027
+
+
+def test_archived_runner_requires_exact_reviewed_successor(launch_case):
+    baseline = trial.read(trial.BASELINE)
+    baseline["runner_sha256"] = "2fbdb0114be4afd74ac67254e97da5fbc758af0642547a704cf64fe26c899a76"
+    trial.BASELINE.write_text(json.dumps(baseline))
+    _, launch = trial.stage(*launch_case)
+    assert launch["runner_sha256"] == trial.digest(trial.PILOT / "eval_isaac.py")
+    baseline["runner_sha256"] = "0" * 64
+    trial.BASELINE.write_text(json.dumps(baseline))
+    with pytest.raises(ValueError, match="Changed CP3 runner"):
+        trial.stage(*launch_case)

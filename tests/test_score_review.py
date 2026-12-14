@@ -26,7 +26,8 @@ def pilot(tmp_path, monkeypatch):
         monkeypatch.setattr(r.pilot, "analyze", lambda _: q)
         actor = MagicMock()
         invoke = actor.return_value.__enter__.return_value.invoke
-        invoke.return_value = dict(model="gpt-6.2-sol", effort="ultra", cli_version="codex-cli 0.166.0",
+        invoke.return_value = dict(model="gpt-6.3-astra", effort="ultra", cli_version="codex-cli 0.177.4",
+                                   cli_usage_model="gpt-6.3-astra", response_model=None,
                                    wall_s=1, usage={}, prompt_sha256="prompt",
                                    decision=dict(verdict="occluded", timestamps_s=[5, 60], observation="가림"))
         monkeypatch.setattr(codex_actor, "Actor", actor)
@@ -81,3 +82,32 @@ def test_resume_after_timeout(pilot):
     invoke.side_effect = None
     assert r.review(run)["stage"] == 5
     assert invoke.call_count == 2
+
+
+def test_completed_legacy_receipt_is_read_only(pilot):
+    run, invoke = pilot()
+    r.review(run)
+    receipt = run / "independent.json"
+    case = next((run / "independent-review/packets").glob("*/review.json"))
+    for path in (receipt, case):
+        record = r.read(path)
+        record.update(model="gpt-6.2-sol", cli_version="codex-cli 0.166.0")
+        del record["cli_usage_model"], record["response_model"]
+        path.write_text(json.dumps(record))
+    assert r.review(run)["model"] == "gpt-6.2-sol"
+    receipt.unlink()
+    with pytest.raises(ValueError, match="Unexpected review model"):
+        r.review(run)
+    invoke.assert_called_once()
+
+
+@pytest.mark.parametrize("change", [
+    {"model": "gpt-6.2-sol"}, {"effort": "medium"}, {"cli_usage_model": "gpt-6.2-astra"},
+    {"response_model": "other"}, {"cli_version": "codex-cli 0.166.0"},
+])
+def test_new_review_requires_verified_astra63(pilot, change):
+    run, invoke = pilot()
+    invoke.return_value.update(change)
+    with pytest.raises(ValueError, match="Unexpected review model"):
+        r.review(run)
+    assert not (run / "independent.json").exists()

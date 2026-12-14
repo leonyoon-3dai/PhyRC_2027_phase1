@@ -85,7 +85,7 @@ def review_actual(folder, stage, seed, bound, prefix_sha, checks, records, rows)
 
 
 def reviewer(run, stage, seed, prefix_sha):
-    from participant.collection.codex_actor import Actor
+    from participant.collection.codex_actor import Actor, DEFAULT_MODEL, DEFAULT_EFFORT
     import tempfile
     packet = run/'result/late-entry'
     request = packet/'request.json'
@@ -115,13 +115,15 @@ def reviewer(run, stage, seed, prefix_sha):
         'evidence':{'type':'string'},'boundaries':{'type':'array','items':{'type':'integer'}}},
         'required':['verdict','evidence','boundaries']}
     with tempfile.TemporaryDirectory() as local:
-        with Actor(Path(local),model='gpt-6.2-sol',effort='ultra') as audit:
+        with Actor(Path(local),model=DEFAULT_MODEL,effort=DEFAULT_EFFORT) as audit:
             answer=audit.invoke(prompt,images,schema)
     verdict=answer['decision']
     if len(set(verdict['boundaries']))<2 or not set(verdict['boundaries'])<=set(r['boundary'] for r in records):
         raise ValueError('The visual review lacks two verifiable observations')
     store(packet/'response.json',{'request_sha256':sha(request),'decision':verdict,'model':answer['model'],
-                                 'effort':answer['effort'],'prompt_sha256':answer['prompt_sha256']})
+                                 'effort':answer['effort'],'cli_version':answer['cli_version'],
+                                 'cli_usage_model':answer['cli_usage_model'],'response_model':answer['response_model'],
+                                 'prompt_sha256':answer['prompt_sha256']})
 
 
 def main():

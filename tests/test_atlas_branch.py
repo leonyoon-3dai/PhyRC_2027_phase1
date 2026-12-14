@@ -122,7 +122,7 @@ class ReconstructedBackawayStartupTests(unittest.TestCase):
         slot_path = '/output/reconstructed/slot.npz'
         self.enterContext(patch.dict(branch.os.environ))
         self.enterContext(patch.object(practice,'OUT',root))
-        self.enterContext(patch.object(practice,'REVIEW_MODEL',branch.SOL_MODEL))
+        self.enterContext(patch.object(practice,'REVIEW_MODEL',branch.DEFAULT_MODEL))
         self.enterContext(patch.object(practice,'check_window'))
         self.enterContext(patch.object(practice,'resources',return_value={'uuid':'unused'}))
         self.enterContext(patch.object(practice,'has_headroom',return_value=True))
@@ -143,7 +143,7 @@ class ReconstructedBackawayStartupTests(unittest.TestCase):
                     source_guidance_phase=branch.atlas_branch_campaign.R1_VERTICAL_YELLOW_GRASP_PHASE,
                     r0_crown_continue=True,r0_approach_and_lower=True,r0_autonomous_review=True,
                     reference_pose={'gripper_close_command':[True,True]})
-                outcome = branch.run(folder,descriptor,'trace_cuff_edge','left',Mock(),action_model=branch.SOL_MODEL,
+                outcome = branch.run(folder,descriptor,'trace_cuff_edge','left',Mock(),action_model=branch.DEFAULT_MODEL,
                                      neck_dressing=True,r0_crown_lead=True,r0_crown_continue=True,
                                      r0_approach_and_lower=True,r0_autonomous_review=True)
                 self.assertEqual(outcome,'stopped_by_window')

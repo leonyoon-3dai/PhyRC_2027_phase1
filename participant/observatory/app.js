@@ -55,6 +55,7 @@ const conversationKinds = {
  operator_guidance:'운영 지시', visual_feedback:'화면 관측', visual_observation:'화면 관측', status:'진행 알림',
 };
 const modelNames = new Map([
+ ['gpt-6.3-astra', 'GPT-6.3-Astra'],
  ['gpt-6.2-sol', 'GPT-6.2-Sol'],
  ['gpt-6.2-astra', 'GPT-6.2-Astra'],
  ['gpt-6-astra', 'GPT-6-Astra'],

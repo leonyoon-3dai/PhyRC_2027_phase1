@@ -17,6 +17,7 @@ import urllib.request
 import numpy as np
 from PIL import Image
 from participant.collection.boundary import CONTRACT,validate_action
+from participant.collection.codex_actor import DEFAULT_EFFORT, DEFAULT_MODEL, require_model
 
 PROMPT='''You operate two Stretch robots using only the supplied designated camera RGB and public robot observations. This is a brief data-collection wiring test, not a dressing-success attempt. First request a small lift motion (absolute velocity <=0.05 normalized) and open grippers, then close grippers, then neutral/stop and finish. Avoid contact and large motion. Return one allowed tool decision per observation. Actions have two rows, robot 0 then robot 1, each: forward,left,CCW yaw,lift,arm extension,wrist yaw,pitch,roll,gripper. All normalized [-1,1]. Gripper +1 closes,-1 opens,0 preserves intent. Steps are official 20Hz simulation steps, at most 10 for this test. Do not infer hidden state or request filesystem/simulator access. No privileged information is available. If uncertain, stop or finish. Give an action array even for other tools (all zeros).'''
 SCHEMA={'type':'object','additionalProperties':False,'required':['tool','action','steps','reason'],
@@ -43,7 +44,8 @@ def content(obs):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--model',required=True)
+    p.add_argument('--model',default=DEFAULT_MODEL,choices=[DEFAULT_MODEL])
+    p.add_argument('--effort',default=DEFAULT_EFFORT,choices=[DEFAULT_EFFORT])
     p.add_argument('--run-id',required=True)
     p.add_argument('--decisions',type=int,default=4)
     p.add_argument('--credentials',type=Path,default=Path.home()/'.config/phyrc/operator.env')
@@ -80,7 +82,7 @@ def main():
             history=[]
             for i in range(a.decisions):
                 parts=content(obs)
-                payload={'model':a.model,'store':False,'instructions':PROMPT,
+                payload={'model':a.model,'reasoning':{'effort':a.effort},'store':False,'instructions':PROMPT,
                     'input':[{'role':'user','content':[{'type':'input_text','text':'Previous decisions: '+json.dumps(history)},*parts]}],
                     'text':{'format':{'type':'json_schema','name':'phyrc_operator','schema':SCHEMA,'strict':True}},
                     'max_output_tokens':1200}
@@ -88,12 +90,13 @@ def main():
                 request=urllib.request.Request('https://api.openai.com/v1/responses',
                     data=json.dumps(payload,allow_nan=False).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
                 with urllib.request.urlopen(request,timeout=120) as response:result=json.load(response)
+                require_model(result.get('model'), (result.get('reasoning') or {}).get('effort'))
                 texts=[item['text'] for entry in result.get('output',[]) for item in entry.get('content',[]) if item.get('type')=='output_text']
                 decision=json.loads(''.join(texts))
                 action=validate_action(decision['action'],decision['steps'])
                 if np.any(np.abs(action[:,:8])>.05):raise ValueError('wiring test motion exceeds 0.05')
                 tool=decision['tool']
-                audit.write(json.dumps({'decision':decision,'model':result.get('model'),'response_id':result.get('id'),
+                audit.write(json.dumps({'decision':decision,'model':result['model'],'effort':result['reasoning']['effort'],'response_id':result.get('id'),
                     'usage':result.get('usage'),'api_wall_s':time.perf_counter()-started,
                     'input_sha256':hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()},allow_nan=False)+'\n');audit.flush()
                 if tool not in ('observe','act','stop','finish_episode'):raise ValueError('unsupported tool')
@@ -110,7 +113,7 @@ def main():
                 except (ValueError,RuntimeError,BrokenPipeError):pass
             process.stdin.close()
             code=process.wait(timeout=180)
-            (trace/'client-result.json').write_text(json.dumps({'returncode':code,'finished':finished,'model':a.model,'decisions':len(history),'prompt_sha256':hashlib.sha256(PROMPT.encode()).hexdigest()})+'\n')
+            (trace/'client-result.json').write_text(json.dumps({'returncode':code,'finished':finished,'model':a.model,'effort':a.effort,'decisions':len(history),'prompt_sha256':hashlib.sha256(PROMPT.encode()).hexdigest()})+'\n')
             if code:raise RuntimeError('simulator recorder failed')
 
 if __name__=='__main__':main()

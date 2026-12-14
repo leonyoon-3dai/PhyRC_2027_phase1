@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import signal
 from time import monotonic, sleep
@@ -17,12 +16,11 @@ from participant.initial_experiment import astra
 MODEL = "gpt-6.3-astra"
 EFFORT = "ultra"
 CLI = {
-    "b8a11fedf24b2dfb59a70c9e52b030f9a508dcd49cd2dd0d41956f4c785156b8": "codex-cli 0.166.0",
     "3a06dba71debee8e224a2456767df20081b94478eae5341af05a8ba5f132885f": "codex-cli 0.177.4",
 }
 EXAMPLES_SHA256 = "b9ddf44c502c1b6938c2b9768aa3cb87e3e58fe81782abf2ed060b5c4a76153b"
 PREFIX_SHA256 = "a12b671d5de2f2fea84a22b1cb19ef4ab17c856dff8e5ad2906b9bee885bb329"
-HARNESS_SHA256 = "2d3e1665265e348148059824fa663ee23c730f80a25ad85735c5107fc767051e"
+HARNESS_SHA256 = "c370ba4f5c437e56476e6feb014cf8b464a0aa1e0a6ffee3a8e5584061a87309"
 DEV_PREFIXES = {
     18207: PREFIX_SHA256,
     26385: "5c61b804a6f029ada0ea6e98e0f37d0087733032c44d4c24fedee5b0d7cd6255",
@@ -43,13 +41,10 @@ def digest(path):
 
 
 def adapter(binary_sha256):
-    # Load a separate module instance to keep the original allowlist immutable.
-    spec = importlib.util.spec_from_file_location("_cp3_astra63_actor", codex_actor.__file__)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.SUPPORTED_MODEL_EFFORTS = frozenset({(MODEL, EFFORT)})
-    module.SUPPORTED_CLI = CLI[binary_sha256]
-    return module
+    if (CLI[binary_sha256] != codex_actor.SUPPORTED_CLI
+            or codex_actor.SUPPORTED_MODEL_EFFORTS != {(MODEL, EFFORT)}):
+        raise ValueError("Unexpected CLI or actor profile")
+    return codex_actor
 
 
 def public_inputs(frame, directory):
@@ -93,62 +88,8 @@ def check_choice(choice):
         raise ValueError("Invalid action encoding")
 
 
-def response_model(events):
-    # The base actor's result["model"] is copied from its configuration.
-    # Only server/CLI response metadata can supply additional evidence here.
-    reported = None
-    for line in events.read_text().splitlines():
-        if not line.strip():
-            continue
-        event = codex_actor._json_loads(line)
-        for block in (event, event.get("response", {}), event.get("item", {}), event.get("metadata", {})):
-            if not isinstance(block, dict):
-                continue
-            for key in ("model", "model_id", "model_slug", "response_model"):
-                if key in block:
-                    if block[key] != MODEL:
-                        raise ValueError("Unexpected model in event metadata")
-                    if event["type"] in ("turn.completed", "item.completed"):
-                        reported = MODEL
-    return reported
-
-
-def usage_models(home, session, usages):
-    """Read only this new Docker actor's isolated trace, never the user's CLI history.
-
-    CLI usage records link a model to each response ID. They are not a signed
-    server attestation. Cumulative token counts tie them to the CLI JSONL turns.
-    """
-    traces = list((home / "sessions").rglob("*.jsonl"))
-    if len(traces) != 1 or traces[0].is_symlink():
-        raise ValueError("Expected one isolated actor trace")
-    models = []
-    turn = None
-    responses = set()
-    with traces[0].open() as stream:
-        for line in stream:
-            row = json.loads(line)
-            payload = row.get("payload", {})
-            if row["type"] == "turn_context":
-                if turn or (payload["model"], payload["effort"]) != (MODEL, EFFORT):
-                    raise ValueError("Actor changed model or effort")
-                turn = payload["turn_id"]
-            elif row["type"] == "token_usage_record":
-                response = payload["response_id"]
-                if (not turn or not response or response in responses or payload["turn_id"] != turn
-                        or payload["thread_id"] != session or payload["model"] != MODEL):
-                    raise ValueError("Response model or session mismatch")
-                responses.add(response)
-                models.append(payload["model"])
-                # Recheck the current turn live and all turns in an offline audit.
-                usage = usages.get(len(models))
-                if usage is not None and (not usage or any(
-                        payload["thread_token_usage"][k] != v for k, v in usage.items())):
-                    raise ValueError("Mismatched response usage")
-                turn = None
-    if turn is not None or len(models) != max(usages):
-        raise ValueError("Missing response model evidence")
-    return models
+response_model = codex_actor.response_model
+usage_models = codex_actor.usage_models
 
 
 def decide(actor, frame, private, examples):
@@ -162,11 +103,7 @@ def decide(actor, frame, private, examples):
     if (result["model"], result["effort"], result["cli_version"]) != (MODEL, EFFORT, actor.cli_version):
         raise ValueError("Actor configuration changed")
     check_choice(result["decision"])
-    evidence = response_model(actor.events / f"{actor.calls - 1:06d}.jsonl")
     result["requested_model"] = result.pop("model")
-    result["response_model"] = evidence
-    result["cli_usage_model"] = usage_models(
-        actor.codex_home, result["session_id"], {actor.calls: result["usage"]})[-1]
     (private / f"decision-{step:04d}.json").write_text(json.dumps(result, allow_nan=False))
     return result
 
