@@ -1,0 +1,205 @@
+"""Unit and actuator checks for the 90 second public RGB-D policy."""
+import importlib.util
+from types import SimpleNamespace
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+
+from participant.score_first import guide, package
+from participant.score_first.guide import UP, clear_probe, slot
+from test_score_pickup import blank, render_table
+
+
+class FakeGeo:
+    @staticmethod
+    def colors(obs, cam):
+        return None, True, None
+
+    @staticmethod
+    def cloud(obs, cam, mask):
+        return obs[cam]
+
+
+def example(dy=.07, dz=.06, width=.20, shift=0., yaw=.5, robots=2, anchors=True):
+    front = np.array([np.cos(yaw), np.sin(yaw), 0.])
+    axes = np.stack([np.cross(front, UP), front, UP])
+    origin = np.array([.4, -.22, .86])
+    jaws = origin + np.outer([-.17, .17], axes[0])
+    x = np.arange(-.169, .17, .002)
+    mask = abs(x-shift) < width/2
+    # Two continuous strips visible across the selected lateral interval.
+    y = np.where(mask, dy/2, 0.)
+    z = np.where(mask, dz/2, 0.)
+    p = np.vstack([np.column_stack([x, -s*y, s*z]) for s in (1, -1)])
+    if not anchors:
+        p = p[abs(p[:, 0]) < .11]
+    pts = origin + p @ axes
+    obs = {i: pts if i <= robots else pts[:0] for i in (1, 2, 3, 4)}
+    return slot(obs, FakeGeo, jaws, front), origin, axes
+
+
+def test_slot():
+    s, o, ax = example()
+    assert s['cross'] and s['support'] == 1. and s['span'] >= .10
+    assert np.isclose(s['gap'], .07*.5+.06*np.sqrt(.75))
+    assert np.isclose(s['angle'], np.deg2rad(40))
+    assert s['tilted'] > .09
+    assert np.allclose((s['center']-o)@ax[1:].T, 0.)
+    s, o, ax = example(robots=1, shift=.06, width=.10, yaw=-1.)
+    assert not s['cross'] and s['support'] == 0.
+    assert np.isclose((s['center']-o)@ax[0], .06)
+    assert np.isclose(s['span'], .10)
+    assert example(anchors=False)[0] is None
+    assert example(robots=0)[0] is None
+    assert example(dy=0, dz=0)[0] is None
+    assert example(dy=.03, dz=-.06)[0]['gap'] < 0
+    assert example(dy=0, dz=.12)[0]['gap'] > .10
+    assert example(width=.04, shift=.01)[0]['span'] <= .06
+    assert example(width=.02)[0] is None
+
+
+def test_clear_probe():
+    class Geo:
+        HEAD = WRIST = np.eye(3, 4)
+        FOCAL = 180.
+
+        @staticmethod
+        def rot(pose):
+            return np.eye(3)
+
+    base = np.tile([0., 0., 0., 1., 0., 0., 0.], (2, 1))
+    valid = np.ones((5, 256, 256, 1), dtype=bool)
+    depth = np.full(valid.shape, 2., dtype=np.float32)
+    obs = dict(base_pose_world=base, grasp_pose_base=base, depth=depth, depth_valid=valid)
+    s = dict(center=np.array([0., 0., 1.]), angle=.8)
+    front = np.array([1., 0., 0.])
+    assert clear_probe(obs, Geo, s, front)
+    assert not clear_probe(obs, Geo, None, front)
+    depth[4,128,128] = 1.  # Surface in one view vetoes all three clear views.
+    assert not clear_probe(obs, Geo, s, front)
+    valid[4] = False
+    assert clear_probe(obs, Geo, s, front)
+    valid[:] = False
+    assert not clear_probe(obs, Geo, s, front)
+    valid[:] = True
+    depth.fill(np.nan)
+    assert not clear_probe(obs, Geo, s, front)
+    depth.fill(.5)  # Occluded throughout.
+    assert not clear_probe(obs, Geo, s, front)
+    depth.fill(2.)
+    s['center'][0] = 3.
+    assert not clear_probe(obs, Geo, s, front)
+
+
+def test_guard_rejects_a_pocket_or_fold():
+    s = dict(gap=.020, tilted=.071, support=.8, span=.08, angle=np.pi/3)
+    assert guide.viable(s)
+    for key, value in dict(gap=-.002, tilted=.05, support=.4, span=.06, angle=.2).items():
+        assert not guide.viable(dict(s, **{key:value}))
+
+
+@pytest.mark.parametrize('flip', [True, False])
+def test_standalone_search_changes_tension_without_blind_crossing(tmp_path, monkeypatch, flip):
+    archive = tmp_path/'wrist.zip'
+    package.package(archive, entry='v9-wrist')
+    with ZipFile(archive) as z:
+        z.extractall(tmp_path)
+    spec = importlib.util.spec_from_file_location('candidate', tmp_path/'policy.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    agent = module.load_policy(None, None, None)
+    assert agent.entry == 'v9-wrist'
+    hands = np.array([[-.07, -.32, 1.13], [.06, .05, 1.14]])
+    o = blank()
+    render_table(o)
+    agent.estimate = lambda obs: hands
+    agent.pickup.neckline = lambda *_: flip
+    monkeypatch.setattr(agent.geo, 'wrist_corner', lambda obs, i, axes, goal: goal[:2].copy())
+    monkeypatch.setattr(agent.geo, 'follows', lambda obs, i: True)
+    monkeypatch.setattr(agent.guide, 'slot', lambda *args: None)
+    headings = np.zeros(2)
+    phases = {}
+    for t in range(1800):
+        target = o['controller_target']
+        pose = o['grasp_pose_base']
+        lift, arm, yaw, pitch, roll = target[:, :5].T
+        pose[:, 0] = .1709+arm+.295358*np.cos(pitch)
+        pose[:, 1] = -.08742
+        pose[:, 2] = .1782205+lift-.295358*np.sin(pitch)
+        o['joint_position'][:, 9] = pitch
+        a = agent(o)
+        assert a.shape == (2, 9) and a.dtype == np.float32 and np.isfinite(a).all()
+        assert abs(a).max() <= 1 and (a[:, 8] >= 0).all()
+        if agent.opening and agent.opening.label:
+            phases.setdefault(agent.opening.label, t)
+            if agent.opening.guide.started:
+                assert np.min((agent.opening.goal-hands.mean(0)) @ agent.opening.front) > .08
+        target[:, :5] += a[:, 3:8]*[.077, .0605, .275, .275, .275]
+        for i, base in enumerate(o['base_pose_world']):
+            base[:2] += agent.geo.rot(base)[:2, :2] @ a[i, :2]*.0308
+            headings[i] += a[i, 2]*.143
+            base[3], base[6] = np.cos(headings[i]/2), np.sin(headings[i]/2)
+    assert phases['slacken']-phases['face_in'] == 96
+    assert phases['spread_1'] < 1050 and 'spread_9' in phases
+    assert agent.opening.guide.tries == 0
+    assert ('turn' in phases) == flip
+    agent.reset()
+    assert agent.opening is agent.limbs is None
+
+
+@pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.parametrize("side", [0, 1])
+@pytest.mark.parametrize("outcome", ["clear", "blocked", "miss", "lost"])
+def test_feedback_paths(monkeypatch, flip, side, outcome):
+    front = np.array([1., 0., 0.])
+    hands = np.array([[0., -.18, 1.10], [0., .18, 1.10]])
+    limbs = np.stack([hands+.025*front, hands-.045*front, hands-.2*front], axis=1)
+    goal = hands+.18*front+.06*UP
+    ctl = SimpleNamespace(goal=goal[::-1].copy() if flip else goal.copy(),
+                          front=front, geo=None, flip=flip, finished=True, label='present_hem')
+    name = guide.SIDES[side]
+    other = guide.SIDES[1-side]
+    def observe(step, obs):
+        state = dict(right='outside', left='outside', first=None, confirmed=False, hold_intervals=0)
+        if g.mode == 'probe':
+            state[name] = 'miss' if outcome == 'miss' else 'partial'
+        if g.mode == 'thread':
+            state[name] = 'entered'
+        if g.mode in ('test_first','second','test_second'):
+            state[name] = 'seated'
+            state['first'] = name
+        if g.mode == 'second':
+            state[other] = 'entered'
+            if outcome == 'lost':
+                state[name] = 'withdrawn'
+        if g.mode == 'test_second':
+            state[other] = 'seated'
+            state['confirmed'] = True
+            state['hold_intervals'] = 10
+        return state
+    g = guide.Guide(hands, limbs, SimpleNamespace(observe=observe))
+    def mouth(obs, geo, jaws, front):
+        center = jaws.mean(0)+[0., .08*(2*side-1), 0.]
+        return dict(center=center, angle=.85, gap=.020, span=.10, support=.8, tilted=.080)
+    monkeypatch.setattr(guide, 'slot', mouth)
+    monkeypatch.setattr(guide, 'clear_probe', lambda *_: outcome!='blocked' or g.mode!='align')
+    phases = []
+    for t in range(1000, 1600):
+        g.update(ctl, {'controller_target':np.zeros((2, 9))}, t, ctl.goal)
+        if not ctl.finished:
+            phases.append(ctl.label)
+            if ctl.label == 'test_retention':
+                delta = np.linalg.norm(ctl.end-ctl.goal, axis=1)
+                assert min(delta) == 0 and max(delta) == pytest.approx(.007)
+            ctl.goal, ctl.finished = ctl.end.copy(), True
+        if g.mode in ('recover','hold'):
+            break
+    assert g.lead == side and phases[0] == 'align_first'
+    if outcome in ('blocked','miss'):
+        assert phases[-1] == 'back_away' and 'first_wrist' not in phases
+        assert ('touch_first' in phases) == (outcome == 'miss')
+    else:
+        assert phases[:5] == ['align_first','touch_first','first_wrist','test_retention','second_wrist']
+        assert phases.count("test_retention") == (2 if outcome == 'clear' else 1)
+        assert g.mode == 'hold'

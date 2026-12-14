@@ -1,4 +1,4 @@
-"""V9. Present the hem without pulling it over either hand."""
+"""V9. Present the hem and optionally guide it over the wrists."""
 import numpy as np
 
 UP = np.array([0., 0., 1.])
@@ -89,7 +89,7 @@ def evidence(obs, geo, jaws, front):
     return neck_down, None
 
 
-def targets(axes, origin, hands, flip):
+def targets(axes, origin, hands, flip, guided=False):
     """Continuous waypoints around the aisle centre. Distances are in metres."""
     forward, across, _ = axes.T
     center = hands.mean(0)
@@ -112,9 +112,9 @@ def targets(axes, origin, hands, flip):
     # Retreat while turning inward. Otherwise the bases swing beyond
     # the jaws into the near table edges before clearing the corners.
     ready = aisle + .64*forward + height*UP
-    yield 'face_in', 115, *pose(0., ready, .46, 0.), reach
+    yield 'face_in', 96 if guided else 115, *pose(0., ready, .46, 0.), reach
     pivot = ready
-    yield 'slacken', 57, *pose(0., pivot, .35, .022), reach
+    yield 'slacken', 38 if guided else 57, *pose(0., pivot, .35, .022), reach
     if flip:
         # A half turn about gravity swaps the supported ends. Bend the centre
         # path away from the near mast and keep the far base in the aisle.
@@ -124,6 +124,11 @@ def targets(axes, origin, hands, flip):
             yield 'turn', 1, *pose(phi, pos, .35, .022), reach
     yaw = np.arctan2(front@across, front@forward)
     phi = yaw + (np.pi if flip else 0.)
+    if guided:
+        # Both wrists have room to roll before the first hand comes near.
+        approach = center + .18*front + .055*UP
+        yield 'present_hem', 95, *pose(phi, approach, .385, -.045 if flip else .045), reach
+        return
     approach = center + .36*front + .035*UP
     yield 'present_hem', 85, *pose(phi, approach, .355, -.05 if flip else .05), reach
     # Reduce lateral tension after the roll, retaining the same height split
@@ -132,9 +137,10 @@ def targets(axes, origin, hands, flip):
 
 
 class Opening:
-    def __init__(self, geo, pickup, hands):
+    def __init__(self, geo, pickup, hands, guide=None):
         self.geo = geo
-        self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up))
+        self.guide = guide
+        self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up, guide is not None))
         self.flip = pickup.neck_up
         self.front = np.cross(hands[1]-hands[0], UP)
         self.front /= np.linalg.norm(self.front)
@@ -159,6 +165,8 @@ class Opening:
                 if label != self.label:
                     print(f"Transfer step={tick} phase={label}", flush=True)
                     self.label = label
+        if self.guide and (self.finished or self.guide.started):
+            self.guide.update(self, obs, tick, jaws)
         velocity = np.zeros_like(jaws)
         omega = np.zeros(2)
         # Keep tracking the same waypoint if a robot falls behind.
@@ -181,12 +189,15 @@ class Opening:
             action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
             self.geo.joints(action[i], obs['controller_target'][i], self.goal[i, 2]-base[i, 2],
                             reach=self.reach, pitch=.22, speed=.075)
-            if self.label in ('present_hem', 'inspect', 'level_hem'):
+            if self.label in ('present_hem', 'inspect', 'level_hem') or (self.guide and self.guide.started):
                 # Try raising the wearer-facing lip and lowering the far lip.
                 # Opposed local roll axes must turn with opposite signs.
                 roll = (2*i-1) * (1. if self.flip else -1.) * .96
-                action[i, 7] = np.clip((roll-obs['controller_target'][i, 4])/.275, -.04, .04)
-        if self.finished:
+                if self.guide:
+                    roll = (1-2*i) * (1. if self.flip else -1.) * self.guide.roll + self.guide.twist
+                cap = .065 if self.guide else .04
+                action[i, 7] = np.clip((roll-obs['controller_target'][i, 4])/.275, -cap, cap)
+        if self.finished and not self.guide:
             self.age += 1
             # Measured ordering is necessary, but does not by itself establish
             # which layer faces down. Keep the independent visual check separate.

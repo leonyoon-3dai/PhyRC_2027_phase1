@@ -1,0 +1,359 @@
+"""V9.07 RGB-D hem opening, first fingertip probe and retention tests."""
+import numpy as np
+
+UP = np.array([0., 0., 1.])
+
+
+def _rim_section(p, normals):
+    """Find two patches in a 20 mm slice. Keep the full thickness of each."""
+    if len(p) < 10:
+        return None
+    # A rolled mouth can separate along depth, height or an oblique axis.
+    proj = p[:, 1:3] @ normals
+    steps = np.diff(np.sort(proj, axis=0), axis=0)
+    k, d = np.unravel_index(steps.argmax(), steps.shape)
+    if steps[k, d] < .016:
+        return None
+    order = proj[:, d].argsort()
+    pair = [p[order[k+1:]], p[order[:k+1]]]
+    if any(len(a) < 5 or np.ptp(a[:, 0]) < .011 for a in pair):
+        return None
+    # Prefer wearer-facing first. For a vertical mouth keep the high rim first.
+    mid = np.stack([np.median(a[:, 1:3], axis=0) for a in pair])
+    if mid[0, 0] > mid[1, 0] + .012:
+        pair.reverse()
+        mid = mid[::-1]
+    cross = True
+    for a in pair:
+        # A third patch or abrupt break on either ribbon is ambiguous.
+        if np.max(np.diff(np.sort(a[:, 1:3], axis=0), axis=0)) > .017:
+            return None
+        u, v = [a[a[:, 3] == i, :3] for i in (0, 1)]
+        # Subsample dense wrist pixels when checking agreement on each lip.
+        u, v = u[::1+len(u)//48], v[::1+len(v)//48]
+        match = np.sum((u[:, None]-v)**2, axis=2) < .012**2
+        if min(match.any(0).sum(), match.any(1).sum()) < 3:
+            cross = False
+    bounds = np.stack([(pair[0][:, 1:3] @ normals).min(0),
+                       (pair[1][:, 1:3] @ normals).max(0)])
+    return mid, bounds, cross
+
+
+def slot(obs, geo, jaws, front):
+    """Rank visible hem targets. No inference of penetration or a clear swept path.
+
+    Positive x is front x UP. For incline t the garment moves toward the wrist
+    along -cos(t)*front -sin(t)*UP. Gap is signed clearance at 30 degrees,
+    tilted is clearance at the recommended angle. Support is the fraction of
+    slices where both robots resolve both lips. All distances in metres.
+    """
+    axes = np.column_stack((np.cross(front, UP), front, UP))
+    origin = jaws.mean(0)
+    ends = (jaws-origin) @ axes
+    half = abs(ends[1, 0])
+    if half < .105:
+        return None
+    clouds = []
+    for cam in (1, 2, 3, 4):
+        yellow = geo.colors(obs, cam)[1]
+        pts = (geo.cloud(obs, cam, yellow)-origin) @ axes
+        clouds.append(np.column_stack((pts, np.full(len(pts), cam % 2))))
+    p = np.vstack(clouds)
+    x, y, z = p[:, :3].T
+    # Follow the jaw line to allow asymmetric height and fore-aft adjustments.
+    p = p[(abs(x) < half+.035) & (abs(y-x*ends[1, 1]/ends[1, 0]) < .205)
+          & (abs(z-x*ends[1, 2]/ends[1, 0]) < .155)]
+    if any(np.sum(np.sum((p[:, :3]-end)**2, axis=1) < .038**2) < 5 for end in ends):
+        return None
+
+    theta = np.deg2rad([0, 15, 30, 40, 50, 60, 65, 90])
+    normals = np.stack((-np.sin(theta), np.cos(theta)))
+    run = []
+    best, result = -np.inf, None
+    bins = np.floor(p[:, 0]/.020+.5)
+    n = int((half-.035)/.020)
+    for i in range(-n, n+1):
+        section = _rim_section(p[bins == i], normals)
+        if section is None:
+            run.clear()
+            continue
+        mid, bounds, _ = section
+        if run and np.max(np.linalg.norm(mid-run[-1][0], axis=1)) > .053:
+            run.clear()
+        run.append(section)
+        # Rank contiguous 40–120 mm windows. Intersect the intervals BEFORE
+        # measuring clearance, so a narrow or tilted pocket cannot inflate it.
+        upper, lower = bounds
+        corroborated = 0
+        for count, (_, bound, agree) in enumerate(reversed(run[-6:]), 1):
+            upper = np.minimum(upper, bound[0])
+            lower = np.maximum(lower, bound[1])
+            corroborated += agree
+            if count < 2:
+                continue
+            span = count*.020
+            support = corroborated/count
+            gaps = upper-lower
+            k = 1+np.argmax(gaps[1:-1]-.012*abs(theta[1:-1]-theta[2]))
+            score = (.45*gaps[2] + .55*min(gaps[k], .080)
+                     + .88*min(span, .100) + .018*support + .005*(support == 1.))
+            if score > best:
+                best = score
+                # Use mean edge position along entry, midpoint of the two
+                # limiting inner edges across it. Weight each slice equally.
+                yz = np.mean([a[0] for a in run[-count:]], (0, 1))
+                normal = normals[:, k]
+                yz += normal*((upper[k]+lower[k])*.5 - yz @ normal)
+                center = np.array([(i-(count-1)*.5)*.020, *yz])
+                result = dict(center=origin + axes @ center, span=span,
+                              cross=support == 1., support=support,
+                              gap=float(gaps[2]), angle=float(theta[k]), tilted=float(gaps[k]))
+    return result
+
+
+
+def clear_probe(obs, geo, slot, front):
+    """Check rays around a proposed tilted target using public depth only."""
+    if slot is None:
+        return False
+    up = np.array([0., 0., 1.])
+    a = slot['angle']
+    axes = np.stack([np.cross(front, up), front*np.cos(a)+up*np.sin(a),
+                     up*np.cos(a)-front*np.sin(a)])
+    grid = np.stack(np.meshgrid(np.arange(-.04, .041, .02), [-.030, -.015, 0., .015, .030, .045],
+                                np.arange(-.02, .021, .02)), axis=-1)
+    world = grid.reshape(-1, 3) @ axes + slot['center']
+    hit = np.zeros(len(world), bool)
+    clear = np.zeros(len(world), bool)
+    for c in (1, 2, 3, 4):
+        i = (c-1) % 2
+        w = world
+        poses = [obs['base_pose_world'][i]]
+        if c < 3:
+            poses.append(obs['grasp_pose_base'][i])
+        for pose in poses:
+            w = (w-pose[:3]) @ geo.rot(pose)
+        tf = geo.WRIST if c < 3 else geo.HEAD
+        x, y, z = ((w-tf[:, 3]) @ tf[:, :3]).T
+        u, v = np.rint(np.stack([x,y])*geo.FOCAL/np.maximum(z,.001)+127.5).astype(int)
+        ok = (u >= 1) & (u < 255) & (v >= 1) & (v < 255) & (z > .05) & (z < 3)
+        dr, dc = np.indices((3,3)).reshape(2,-1)-1
+        idx = (c, v[ok,None]+dr, u[ok,None]+dc, 0)
+        d = obs['depth'][idx]
+        valid = obs['depth_valid'][idx].astype(bool) & np.isfinite(d) & (d > .05) & (d < 3)
+        clear[ok] |= np.all(valid & (d > z[ok,None]+.008), axis=1)
+        hit[ok] |= valid[:,4] & (abs(d[:,4]-z[ok]) < .006)
+    # A single matching surface vetoes the probe, even if other robots see
+    # behind it. Require the centerline and at least 13/15 rays per station.
+    seen = clear.reshape(grid.shape[:-1])
+    return bool(not hit.any() and seen[:, 2, 1].all() and (seen.sum((1, 2)) >= 13).all())
+
+
+# Hand stand-off, span, height difference, right-side lead (metres),
+# opposed and shared local roll (radians), duration (20 Hz).
+SEARCH = (
+    (.17, .395,  .020,  .000,  1.40,  .00, 40),  # Tilt the mouth
+    (.16, .345, -.060,  .045,  1.10, -.35, 44),  # Relax the leading side
+    (.17, .430,  .000,  .000,   .74,  .00, 55),  # Pull folds straight
+    (.16, .380,  .075, -.055,   .70,  .65, 48),  # Roll only one side
+    (.17, .355, -.060,  .045,  -.30,  .55, 70),  # Twist to free a stuck lip
+    (.16, .420,  .000,  .000, -1.10,  .00, 78),
+    (.17, .390,  .080,  .050,  -.30, -.80, 90),
+    (.15, .385,  .045,  .000,   .88, -.50, 88),
+    (.18, .450, -.040, -.025,  1.23,  .10, 64),
+    (.14, .370,  .020,  .080,  1.30,  .00, 42),
+    (.17, .375, -.100, -.060,   .55,  .80, 90),
+    (.16, .410,  .000,  .000,  -.25, 1.10, 68),
+    (.15, .355,  .105,  .030,  -.80, -.55, 110),
+    (.17, .405, -.050,  .000,   .70, -.50, 90),
+)
+SIDES = ("right", "left")
+
+
+def viable(reading):
+    """A candidate for a small probe, never a verdict on either wrist."""
+    return (reading is not None and reading["angle"] >= np.deg2rad(30) and reading["span"] >= .080 and reading["support"] >= .60
+            and reading["tilted"] >= .065 and reading["gap"] >= .012)
+
+
+class Guide:
+    """Search under visual feedback, then align one hand and test retention."""
+
+    def __init__(self, hands, limbs, tracker):
+        self.hands = hands
+        self.limbs = limbs
+        self.tracker = tracker
+        self.roll, self.twist = .96, 0.
+        self.started = False
+        self.mode = "scan"
+        self.stage = self.age = self.ready = 0
+        self.previous = self.angle = None
+        self.lead = None
+        self.tries = 0
+        self.last_tick = None
+
+    def move(self, ctl, tick, name, end, steps):
+        # Preserve both grasp commands, yaw and reach throughout. Keep each
+        # actuator below 4 mm/tick and avoid saturation of the vertical lift.
+        end = np.array(end, float)
+        end[:, 2] -= max(0., end[:, 2].max()-1.28)
+        steps = max(steps, int(np.ceil(np.max(np.linalg.norm(end-ctl.goal, axis=1))/.004)))
+        ctl.end = end
+        ctl.label, ctl.remaining, ctl.finished = name, steps, False
+        self.age = self.ready = 0
+        self.previous = None
+        print(f"Transfer step={tick} phase={name} ticks={steps} roll={self.roll:.2f} twist={self.twist:.2f}", flush=True)
+
+    def reshape(self, ctl, tick):
+        if self.stage == len(SEARCH) or tick > 1780:
+            self.mode = "hold"
+            print(f"Hem step={tick} search_complete probes={self.tries}", flush=True)
+            return
+        distance, width, dz, lead, self.roll, self.twist, n = SEARCH[self.stage]
+        self.stage += 1
+        right = np.cross(ctl.front, UP)
+        center = self.hands.mean(0)+distance*ctl.front+.064*UP
+        axis = width*right-dz*UP-lead*ctl.front
+        sign = 1 if ctl.flip else -1
+        target = center+np.outer([-.5*sign, .5*sign], axis)
+        self.move(ctl, tick, f"spread_{self.stage}", target, n)
+
+    def observe(self, ctl, obs, tick, jaws):
+        reading = slot(obs, ctl.geo, jaws, ctl.front)
+        if reading is not None:
+            if self.previous is not None and (
+                    np.linalg.norm(self.previous-reading["center"]) > .024
+                    or abs(self.angle-reading["angle"]) > np.deg2rad(15)+1e-6):
+                self.ready = 0
+            self.previous = reading["center"]
+            self.angle = reading["angle"]
+        visible = viable(reading) and clear_probe(obs, ctl.geo, reading, ctl.front)
+        self.ready = self.ready+1 if visible else 0
+        if tick % 20 == 0 or self.ready == 3:
+            details = "unknown"
+            if reading is not None:
+                details = " ".join(f"{k}={reading[k]:.3f}" for k in ("span", "gap", "tilted", "angle", "support"))
+            print(f"Hem step={tick} mode={self.mode} slot={details} probe_ok={visible} consecutive={self.ready}", flush=True)
+        return reading
+
+    def line_up(self, ctl, tick, jaws, opening):
+        # Match the closest fingertip to the visible opening, not to the jaw.
+        tips = self.limbs[:, 0]
+        self.lead = int(np.argmin(np.linalg.norm(tips-opening["center"], axis=1)))
+        self.tip = tips[self.lead]
+        self.start = ctl.goal.copy()
+        self.tries += 1
+        self.mode = "align"
+        self.incline = np.clip(opening["angle"], np.deg2rad(30), np.deg2rad(65))
+        self.direction = np.cos(self.incline)*ctl.front+np.sin(self.incline)*UP
+        margin = .115
+        offset = self.tip+margin*self.direction-opening["center"]
+        # Keep jaws in front of the fingers until the slot is re-acquired.
+        stand = np.min((jaws-self.tip) @ ctl.front)
+        offset += max(0., .070-stand-offset @ ctl.front)*ctl.front
+        print(f"Hem step={tick} first={SIDES[self.lead]} probe={self.tries}", flush=True)
+        self.move(ctl, tick, "align_first", ctl.goal+offset, 60)
+
+    def retreat(self, ctl, tick):
+        self.mode = "recover"
+        self.move(ctl, tick, "back_away", self.start, 58)
+
+    def update(self, ctl, obs, tick, jaws):
+        self.started = True
+        if self.mode == "hold":
+            return
+        if self.last_tick != tick-1:
+            self.ready = 0
+            self.previous = None
+        self.last_tick = tick
+        states = self.tracker.observe(tick-1, obs)
+        state = states[SIDES[self.lead]] if self.lead is not None else None
+        if self.mode in ("probe", "thread") and state in ("miss", "withdrawn"):
+            self.retreat(ctl, tick)
+            return
+        if self.mode in ("second", "test_second") and state != "seated":
+            # Never continue pulling the other arm after losing first-hand evidence.
+            ctl.remaining, ctl.finished = 0, True
+            self.mode = "hold"
+            print(f"Hem step={tick} lost_first={state}", flush=True)
+            return
+
+        settled = ctl.finished and np.max(np.linalg.norm(jaws-ctl.goal, axis=1)) < .025
+        self.age = self.age+1 if settled else 0
+        if self.mode == "scan":
+            if tick % 4 == 0:
+                opening = self.observe(ctl, obs, tick, jaws)
+                if (self.ready >= 3 and self.limbs is not None
+                        and tick <= 1650 and np.linalg.norm(ctl.goal-jaws, axis=1).max() < .020):
+                    # Freeze a promising in-motion configuration, including its roll.
+                    current = obs["controller_target"][:, 4]
+                    self.roll = float((current[0]-current[1])*.5*(1 if ctl.flip else -1))
+                    self.twist = float(current.mean())
+                    self.line_up(ctl, tick, jaws, opening)
+                    return
+            if self.age >= 16:
+                self.reshape(ctl, tick)
+            return
+        if not settled:
+            return
+        if self.mode == "recover" and self.age >= 8:
+            self.mode = "scan"
+            self.lead = None
+            self.reshape(ctl, tick)
+        elif self.mode == "align":
+            if tick % 4 == 0:
+                opening = self.observe(ctl, obs, tick, jaws)
+                if self.ready >= 3:
+                    shift = self.tip-.022*self.direction-opening["center"]
+                    lateral = abs(shift @ np.cross(ctl.front, UP))
+                    if lateral < .050 and np.linalg.norm(shift) < .225 and shift @ ctl.front < 0:
+                        self.mode = "probe"
+                        self.move(ctl, tick, "touch_first", ctl.goal+shift, 60)
+                        return
+            if self.age >= 32:
+                self.retreat(ctl, tick)
+        elif self.mode == "probe" and self.age >= 4:
+            if state == "partial":
+                self.mode = "thread"
+                self.move(ctl, tick, "first_wrist", ctl.goal+self.limbs[self.lead, 1]-self.tip, 40)
+            elif state == "entered":
+                self.mode = "thread"
+            elif self.age >= 16:
+                self.retreat(ctl, tick)
+        elif self.mode == "thread" and self.age >= 4:
+            if state == "entered":
+                self.mode = "test_first"
+                self.probe_other(ctl, tick, self.lead)
+            elif self.age >= 18:
+                self.retreat(ctl, tick)
+        elif self.mode == "test_first" and self.age >= 6:
+            if state == "seated" and states["first"] == SIDES[self.lead]:
+                self.mode = "second"
+                end = ctl.goal.copy()
+                other = 1-self.lead
+                other_jaw = 1-other if ctl.flip else other
+                outward = self.hands[other]-self.hands[self.lead]
+                outward /= np.linalg.norm(outward)
+                target = self.limbs[other, 1]+.045*outward-.025*ctl.front
+                # Reach toward the opposite wrist with the first jaw fixed.
+                delta = target-end[other_jaw]
+                end[other_jaw] += delta*min(1., .16/max(1e-6, np.linalg.norm(delta)))
+                self.move(ctl, tick, "second_wrist", end, 80)
+            elif self.age >= 20:
+                self.mode = "hold"
+        elif self.mode == "second" and self.age >= 4:
+            if states[SIDES[1-self.lead]] == "entered":
+                self.mode = "test_second"
+                self.probe_other(ctl, tick, 1-self.lead)
+            elif self.age >= 16:
+                self.mode = "hold"
+        elif self.mode == "test_second" and (states["confirmed"] or self.age >= 30):
+            self.mode = "hold"
+            print(f"Hem step={tick} bilateral_intervals={states['hold_intervals']}", flush=True)
+
+    def probe_other(self, ctl, tick, side):
+        fixed = 1-side if ctl.flip else side
+        end = ctl.goal.copy()
+        direction = end[fixed]-end[1-fixed]
+        end[1-fixed] += .007*direction/np.linalg.norm(direction)
+        self.move(ctl, tick, "test_retention", end, 6)
