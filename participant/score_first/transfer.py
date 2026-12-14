@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1")
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0")
 POSITION_TOLERANCE = .026
 
 
@@ -73,7 +73,7 @@ def plan(start, axes, hands, entry="both"):
 
     def lead(shift, depth, drop):
         # Isolate lateral bias: retain the asymmetric pull and the same span.
-        if entry == "center-r1":
+        if entry in ("center-r1", "follow-r0"):
             shift = 0.
         # Adjust the projected span so the deeper R1 jaw does not stretch
         # the hem beyond the intended three-dimensional jaw separation.
@@ -84,11 +84,55 @@ def plan(start, axes, hands, entry="both"):
         target = np.sqrt(max(0., width**2 - transverse @ transverse))
         return goals + offsets*.5*(target-span)*lateral
 
-    return route + [
+    route += [
         ("lead", lead(.070, [.22, .27], [.045, .070]), front, .54, .08, .06),
         ("lower", lead(.105, [.28, .37], [.08, .13]), front, .62, .12, .06),
         ("side", lead(.16, [.31, .41], [.11, .17]), front, .70, .12, .05),
     ]
+    if entry == "follow-r0":
+        # Continue only once the centered route reaches its last goal. Pull
+        # the R0 edge first, keep R1 supported, then bring R1 into line.
+        route += [
+            ("right_pull", lead(0., [.39, .41], [.15, .17]), front, .70, .12, .045),
+            ("right_draw", lead(0., [.46, .41], [.19, .17]), front, .70, .12, .040),
+            ("left_align", lead(0., [.46, .46], [.19, .19]), front, .70, .12, .040),
+            ("forearms", lead(0., [.51, .51], [.22, .22]), front, .70, .12, .040),
+        ]
+    return route
+
+
+def visible_exit(obs, geo, hand, front, i):
+    """Conservative motion cue only. A visible hand alone does not prove passage.
+
+    In the same RGB-D view look for a light hand and exposed striped wrist,
+    then blue fabric further toward the elbow, away from the yellow hem.
+    """
+    along = -.8 * front - np.array([0., 0., .6])
+    for cam in (i+1, i+3):
+        r, g, b = obs["rgb"][cam].astype(np.int16).transpose(2, 0, 1)
+        z = obs["depth"][cam, ..., 0]
+        valid = obs["depth_valid"][cam, ..., 0].astype(bool) & (z > 0) & np.isfinite(z)
+        skin = valid & (r > 165) & (r-g > 3) & (r-b > 1) & (r-b < 40)
+        if skin.sum() < 6:
+            continue
+        skin_xyz = geo.cloud(obs, cam, skin)
+        if np.count_nonzero(np.linalg.norm(skin_xyz-hand, axis=1) < .065) < 6:
+            continue
+        blue, yellow, _ = geo.colors(obs, cam)
+        dark = valid & (r < 100) & (abs(r-b) < 25) & (abs(r-g) < 25)
+
+        def count(mask, lo, hi, radius):
+            pts = geo.cloud(obs, cam, mask) - hand
+            depth = pts @ along
+            side = np.linalg.norm(pts - depth[:, None]*along, axis=1)
+            return np.count_nonzero((depth > lo) & (depth < hi) & (side < radius))
+
+        if (count(dark, .035, .11, .06) >= 6
+                and count(blue, .11, .25, .095) >= 15
+                and count(blue | yellow, -.06, .055, .055) < 5
+                and count(yellow, .05, .25, .095) < 5):
+            return True
+    return False
 
 
 def stalled(window):
@@ -125,6 +169,8 @@ class Transfer:
         self.lost = np.zeros(2, dtype=int)
         self.paused = False
         self.window = deque(maxlen=41)
+        self.exit_views = 0
+        self.last_cues = None
 
     def __call__(self, obs):
         self.tick += 1
@@ -147,11 +193,28 @@ class Transfer:
         if self.lost.max() >= 4:
             # A supported edge must not be released on a suspected slip.
             self.window.clear()
+            self.exit_views = 0
             if not self.paused:
                 self.paused = True
                 print(f"Transfer step={self.tick} lost support, holding", flush=True)
             return a
         self.paused = False
+        if (self.entry == "follow-r0" and self.route[self.index][0] == "forearms"
+                and self.age == 0):
+            if self.tick % 4:
+                return a
+            front = self.route[self.index][2]
+            cues = tuple(
+                visible_exit(obs, self.geo, self.hands[i], front, i) for i in range(2))
+            if self.last_cues is None:
+                print(f"Transfer step={self.tick} phase=check_cuffs")
+            if cues != self.last_cues:
+                print(f"Visual cues step={self.tick} R0={int(cues[0])} R1={int(cues[1])}")
+                self.last_cues = cues
+            clear = not self.lost.any() and all(cues)
+            self.exit_views = self.exit_views + 1 if clear else 0
+            if self.exit_views < 3:
+                return a
         if self.entry == "retry-r1" and self.route[self.index][0] == "side":
             # No recovery on a suspected loss. Never loosen either gripper.
             jaw = grasp_positions(obs, self.geo)[1]

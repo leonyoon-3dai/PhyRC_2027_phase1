@@ -23,7 +23,7 @@ def test_separate_effects():
         np.testing.assert_allclose(new[1][1]-new[1][0], old[1][1]-old[1][0], atol=1e-9)
 
 
-@pytest.mark.parametrize('entry', refine.MODES.values())
+@pytest.mark.parametrize('entry', [*refine.MODES.values(), *refine.CONTINUATION.values()])
 def test_standalone_local_controller(entry, tmp_path):
     archive = tmp_path/'diagnostic.zip'
     package.package(archive, entry=entry)
@@ -131,7 +131,7 @@ def test_development_runner_with_mock_simulator(tmp_path, monkeypatch):
     fixed = dict(pickup=True, sleeve=False, points=5, lift_s=44, max_tilt_deg=3,
                  phases=['guide', 'lead', 'side'], result_sha256='stub')
     calls = []
-    monkeypatch.setattr(refine, 'prior_rows', lambda path: {(18207, 4): fixed})
+    monkeypatch.setattr(refine, 'prior_rows', lambda path, **kw: {(18207, 4): fixed})
     def simulate(folder, candidate, seed):
         calls.append((candidate.name, seed))
         (folder/f'{candidate.name}-s{seed}.log').touch()
@@ -149,3 +149,101 @@ def test_development_runner_with_mock_simulator(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='Missing launch history'):
         refine.compare(previous, dest, candidates, lock)
     assert len(calls) == 2
+
+
+def test_v8_preserves_v6_lead_and_moves_one_edge_at_a_time():
+    old = route('center-r1')
+    full = route('follow-r0')
+    assert len(old) == 9 and len(full) == 13
+    for baseline, new in zip(old, full):
+        assert baseline[0] == new[0] and baseline[3:] == new[3:]
+        np.testing.assert_array_equal(baseline[1], new[1])
+        np.testing.assert_array_equal(baseline[2], new[2])
+    extended = full[len(old):]
+    assert [step[0] for step in extended] == ['right_pull', 'right_draw', 'left_align', 'forearms']
+    last = old[-1][1]
+    width = np.linalg.norm(last[1]-last[0])
+    for i, (_, target, _, _, _, speed) in enumerate(extended):
+        np.testing.assert_allclose(np.linalg.norm(target[1]-target[0]), width)
+        if i < 3:
+            stationary = int(i < 2)
+            assert np.linalg.norm(target[stationary] - last[stationary]) < .01
+        assert speed <= .045
+        last = target
+    np.testing.assert_allclose(extended[-1][1]-extended[-2][1], [[-.05, 0., -.03]]*2)
+
+
+def test_v8_gate_needs_both_sides_and_resets(monkeypatch):
+    p = transfer.Transfer(policy, lambda _: None, entry='follow-r0')
+    p.route = route('follow-r0')
+    p.index = len(p.route)-1
+    p.hands = np.zeros((2, 3))
+    monkeypatch.setattr(policy, 'follows', lambda obs, i: True)
+    visible = [True, False]
+    monkeypatch.setattr(transfer, 'visible_exit', lambda obs, geo, hand, front, i: visible[i])
+    bases = np.tile([0., 0., 0., 1., 0., 0., 0.], (2, 1))
+    obs = dict(grasp_pose_base=bases.copy(), base_pose_world=bases,
+               joint_position=np.zeros((2, 13)), controller_target=np.zeros((2, 5)))
+    for _ in range(12):
+        assert not p(obs).any()
+    visible[1] = True
+    for _ in range(8):
+        assert not p(obs).any()
+    assert p.exit_views == 2 and p.age == 0
+    visible[0] = False
+    for _ in range(4):
+        assert not p(obs).any()
+    assert p.exit_views == 0
+    visible[0] = True
+    for _ in range(11):
+        assert not p(obs).any()
+    a = p(obs)
+    assert p.age == 1 and np.any(a) and np.max(abs(a)) <= 1
+    assert not a[:, 8].any()
+    p.reset()
+    assert p.exit_views == 0 and p.route is None
+
+
+def test_v8_visible_hand_or_yellow_hem_alone_insufficient():
+    # Synthetic public observations only. Place a small warm hand patch at
+    # the centre of a calibrated wrist camera, then add wrist and cloth cues.
+    rgb = np.full((5, 256, 256, 3), 150, dtype=np.uint8)
+    depth = np.ones((5, 256, 256, 1), dtype=np.float32)
+    frames = np.tile([0., 0., 0., 1., 0., 0., 0.], (2, 1))
+    obs = dict(rgb=rgb, depth=depth, depth_valid=depth>0,
+               grasp_pose_base=frames, base_pose_world=frames)
+    mask = np.zeros((256, 256), bool)
+    mask[126:130,126:130] = True
+    hand = policy.cloud(obs, 1, mask).mean(0)
+    front = np.array([0., 1., 0.])
+    def check():
+        return transfer.visible_exit(obs, policy, hand, front, 0)
+    rgb[1][mask] = [220, 208, 205]
+    assert not check()
+    rgb[1,134:138,136:141] = [45, 45, 45]
+    rgb[1,143:149,149:155] = [10, 10, 240]
+    assert check()
+    depth[1,126:130,126:130] = np.nan
+    assert not check()
+    depth[1,126:130,126:130] = 1.
+    rgb[1,140:143,143:148] = [240, 240, 20]
+    assert not check()
+
+
+def test_v8_repeat_only_after_fresh_gain():
+    def row(points, phase):
+        return dict(sleeve=points>5, points=points, lift_s=41, pickup=True,
+                    max_tilt_deg=2, phases=[phase])
+    before = {(18207, v):row(5, 'side') for v in (6, 7)}
+    fresh = {}
+    def job():
+        return refine.choose(before, fresh, refine.CONTINUATION)
+    assert job() == (18207, 8)
+    fresh[18207, 8] = row(5, 'right_pull')
+    assert job() is None
+    fresh[18207, 8] = row(10, 'right_pull')
+    assert job() == (42, 8)
+    fresh[42, 8] = row(5, 'lead')
+    assert job() == (26385, 8)
+    fresh[26385, 8] = row(5, 'right_pull')
+    assert job() is None

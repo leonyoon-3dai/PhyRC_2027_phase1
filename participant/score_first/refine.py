@@ -15,26 +15,27 @@ from participant.score_first.check_zip import read
 
 PRIMARY = 18207  # Both late and early shifts reached the last target with time left.
 MODES = {6: 'center-r1', 7: 'retry-r1'}
+CONTINUATION = {8: 'follow-r0'}
 
 
-def choose(previous, fresh):
+def choose(previous, fresh, modes=MODES):
     """One trial per variant. Repeat a scoring gain on the other starts."""
     seeds = series.pilot.DEV_SEEDS
     if any(r['sleeve'] or r['points'] > 5 for r in previous.values()):
         return None
     # Avoid testing the end of a route that was never reached.
-    if not series.eligible(previous[PRIMARY, 4], 'side'):
+    if not series.eligible(previous[PRIMARY, 6 if 8 in modes else 4], 'side'):
         return None
-    for version in MODES:
+    for version in modes:
         if (PRIMARY, version) not in fresh:
             return PRIMARY, version
         first = fresh[PRIMARY, version]
-        if not series.eligible(first, 'lead'):
+        if not series.eligible(first, 'right_pull' if version == 8 else 'lead'):
             return None
         if first['sleeve'] or first['points'] > 5:
             for seed in seeds:
                 if ((seed, version) not in fresh
-                        and series.eligible(previous[seed, 4], 'lead')):
+                        and (version == 8 or series.eligible(previous[seed, 4], 'lead'))):
                     return seed, version
             return None
     return None
@@ -48,11 +49,11 @@ def preserve(path, row):
         raise ValueError(f'Conflicting record: {path.name}')
 
 
-def prior_rows(folder):
+def prior_rows(folder, *, continuation=False):
     pins = read(folder/'bundles.json')
     rows = {}
-    for seed in series.pilot.DEV_SEEDS:
-        for v in (3, 4, 5):
+    for seed in ((PRIMARY,) if continuation else series.pilot.DEV_SEEDS):
+        for v in ((6, 7) if continuation else (3, 4, 5)):
             saved = read(folder/f'direct-v{v}-s{seed}.json')
             run = series.pilot.SECONDARY/'output/score-first'/saved['run']
             if series.measure(run, seed, pins[str(v)]) != saved:
@@ -61,24 +62,25 @@ def prior_rows(folder):
     return rows
 
 
-def compare(previous, record, candidates, lock):
+def compare(previous, record, candidates, lock, *, continuation=False):
     record.mkdir(mode=0o700, parents=True, exist_ok=True)
-    dirs = {v: candidates/f'direct-v{v}' for v in MODES}
+    modes = CONTINUATION if continuation else MODES
+    dirs = {v: candidates/f'direct-v{v}' for v in modes}
     with lock.open('a') as fd:
         # Wait on the same exclusive lock as the first series, including reviews.
         fcntl.flock(fd, fcntl.LOCK_EX)
         if any((d/'STOP').exists() for d in (previous, record)):
             return
-        before = prior_rows(previous)
+        before = prior_rows(previous, continuation=continuation)
         pins = {str(v): series.fingerprint(d) for v, d in dirs.items()}
         for version, d in dirs.items():
-            if ((d/'entry.txt').read_text().strip() != MODES[version]
+            if ((d/'entry.txt').read_text().strip() != modes[version]
                     or set(pins[str(version)]['files']) !=
                     {'policy.py', 'entry.txt', 'hands.py', 'pickup.py'}):
                 raise ValueError(f'Incorrect development bundle: {d.name}')
         preserve(record/'bundles.json', pins)
         fresh = {}
-        while (job := choose(before, fresh)) is not None:
+        while (job := choose(before, fresh, modes)) is not None:
             if any((d/'STOP').exists() for d in (previous, record)):
                 return
             seed, version = job
@@ -107,5 +109,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('previous', 'record', 'candidates', 'lock'):
         parser.add_argument('--'+name, required=True, type=Path)
+    parser.add_argument('--continuation', action='store_true',
+                        help='Try v8 using the v6/v7 results as the previous series.')
     args = parser.parse_args()
-    compare(args.previous.resolve(), args.record.resolve(), args.candidates.resolve(), args.lock.resolve())
+    compare(args.previous.resolve(), args.record.resolve(), args.candidates.resolve(), args.lock.resolve(),
+            continuation=args.continuation)
