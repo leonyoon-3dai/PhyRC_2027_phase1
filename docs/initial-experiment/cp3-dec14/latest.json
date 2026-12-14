@@ -16,7 +16,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "23018cd25d64a9e49b858dac733bee90ea33b1dc57a2aac3b3dc3673aa924e33",
-      "poster_sha256": "13e0ecc7b68f4e057e3b491931a58a72762303204aafae07b916d244a57121a3"
+      "poster_sha256": "13e0ecc7b68f4e057e3b491931a58a72762303204aafae07b916d244a57121a3",
+      "review": {
+        "outcome": "오른쪽을 20cm 높이니 삼각형 틈이 보였습니다. 집게 간격을 33cm에서 26cm로 좁히자 같은 위치에서 측정한 60° 방향의 평균 틈은 42mm에서 25mm로 줄었습니다. 손끝은 옷 밖에 있었습니다.",
+        "scenes": [
+          [
+            53.6,
+            "수평 축 33cm"
+          ],
+          [
+            55.4,
+            "수평 축 26cm"
+          ],
+          [
+            72,
+            "옆 회전 33cm"
+          ],
+          [
+            74,
+            "옆 회전 26cm"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-13-18207",
