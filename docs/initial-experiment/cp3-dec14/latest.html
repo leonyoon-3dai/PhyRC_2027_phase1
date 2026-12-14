@@ -165,7 +165,8 @@ function assessment(row) {
   const data = row.review;
   $('outcome').textContent = data?.outcome || '영상 판독 중입니다.';
   $('ledger').hidden = !data;
-  $('ledger').href = 'https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/initial-experiment/score-first-log.ko.md#' + id[1];
+  const multiple = rows.some(other => other.id !== row.id && other.review && other.id.startsWith(id[1] + '-'));
+  $('ledger').href = 'https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/initial-experiment/score-first-log.ko.md#' + (multiple ? row.id : id[1]);
   $('scenes').replaceChildren(...(data?.scenes || []).map(([seconds, name]) => {
     const button = document.createElement('button'), mark = document.createElement('time');
     mark.textContent = seconds.toFixed(1) + '초';
