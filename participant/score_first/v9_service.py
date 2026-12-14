@@ -15,7 +15,8 @@ import numpy as np
 from participant.initial_experiment.training_capture import check_decision_identity
 from participant.score_first.check_zip import digest
 from participant.score_first.v9_host import Decisions, _decision, RGBD_FIELDS, _usage
-from participant.score_first import astra63, direct, hands, history, operator_host, policy, transfer, v9_port
+from participant.score_first import (astra63, direct, hands, history, operator_host, operator_identity,
+                                     policy, transfer, v9_port)
 
 
 def obs_hash(obs):
@@ -43,10 +44,20 @@ def read_public(path):
 
 
 def operator_manifest():
-    files = ("operator_host.py", "operator_context.md", "operator_sensors.py",
-             "direct.py", "v9_port.py", "v9_host.py", "v9_service.py")
     return dict(signal="direct R0 R1", window=operator_host.WINDOW,
-                files={name: digest(Path(__file__).with_name(name)) for name in files})
+                files=operator_identity.source_hashes())
+
+
+def check_operator_launch(run, entry, manifest):
+    launch = json.loads((run/"launch.json").read_bytes())
+    if launch.get("operator") != manifest:
+        raise ValueError("Direct operator differs from launch")
+    operator_identity.check_bundle(manifest["files"], launch)
+    bundle = entry/"bundle"
+    copied = {str(p.relative_to(bundle)): digest(p) for p in bundle.rglob("*")
+              if p.is_file() and "__pycache__" not in p.parts}
+    if copied != launch["files"]:
+        raise ValueError("Direct operator bundle changed after launch")
 
 
 def validate_dispatch(item, n, expected, previous):
@@ -177,6 +188,9 @@ def verify(records, run, operator=False):
 
 @contextmanager
 def actor_service(run, entry, output, operator=False):
+    manifest = operator_manifest() if operator else None
+    if operator:
+        check_operator_launch(run, entry, manifest)
     # Keep CLI credentials and session state outside every CP3 bind mount.
     private = Path(mkdtemp(prefix="phyrc-v9-actor-", dir="/var/tmp"))/"session"
     token = uuid4().hex
@@ -190,7 +204,6 @@ def actor_service(run, entry, output, operator=False):
     stop = Event()
     records = []
     complete = False
-    manifest = operator_manifest() if operator else None
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(serve, port, private, stop, records, operator)
@@ -200,9 +213,9 @@ def actor_service(run, entry, output, operator=False):
                 stop.set()
                 future.result()
         if operator:
-            launch = json.loads((run/"launch.json").read_bytes())
-            if manifest != operator_manifest() or manifest != launch["operator"]:
+            if manifest != operator_manifest():
                 raise ValueError("Direct operator changed during dispatch")
+            check_operator_launch(run, entry, manifest)
         if records or operator:
             verify(records, run, operator)
             complete = True

@@ -35,7 +35,11 @@ def package(output, smol=False, entry="both"):
     if entry == "v9-operator":
         if smol:
             raise ValueError("Direct operation requires an exclusive action source")
-        files = {"policy.py": SOURCE/"direct.py", "v9_port.py": SOURCE/"v9_port.py"}
+        from participant.score_first import operator_identity
+        data, _ = operator_identity.bundle(operator_identity.source_hashes())
+        with open(output, "xb") as archive:
+            archive.write(data)
+        return digest(output)
     if smol:
         base = ROOT/"bundle-A-smol"
         report = SOURCE.parents[1]/"docs/initial-experiment/media/A-smol-training.json"

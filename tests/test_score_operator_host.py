@@ -16,7 +16,8 @@ def sample():
 
 
 def command():
-    return dict(stage="approach", observation="Jaws low.", intent="Lift.", check="Table clearance.",
+    return dict(stage="approach", lead="undecided", first_hand="outside",
+                observation="Jaws low.", intent="Lift.", check="Table clearance.",
                 segments=[dict(steps=20, action=[[0, 0, 0, .2, 0, 0, 0, 0, -1],
                                                  [0, 0, 0, .1, 0, 0, 0, 0, -1]])]*4)
 
@@ -58,7 +59,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(host.codex_actor, "project_binary", lambda root: root/"fake")
     monkeypatch.setattr(host.astra63, "digest", lambda f: next(iter(host.astra63.CLI)))
     monkeypatch.setattr(host.operator_sensors, "telemetry", lambda *_:
-                        dict(jaw_T=[[0]*3]*2, base_T=[[1]*3]*2, finger_origin_spacing=[4, 5]))
+                        dict(jaw_T=[[0]*3]*2, base_T=[[1]*3]*2, base_yaw_T_deg=[0, 0],
+                             finger_origin_spacing=[4, 5]))
     return Actor
 
 
@@ -73,7 +75,27 @@ def test_rotation_and_memory(tmp_path, fake):
         assert "Direct two-robot operator" in fake.prompts[0] and "recent_dispatches" in fake.prompts[8]
         assert "since_previous_command" in fake.prompts[1] and "spacing_change" in fake.prompts[8]
         assert "Direct two-robot operator" not in fake.prompts[7]
+        packet = json.loads(fake.prompts[8].split("Public observation\n")[-1])
+        assert packet["first_hand_reports"] == [dict(step=0, lead="undecided",
+                                                     first_hand="outside", observation="Jaws low.")]
     assert fake.closed == [8, 1]
+
+
+def test_measured_turn_across_heading_wrap():
+    a = dict(jaw_T=[[0]*3]*2, base_T=[[1]*3]*2, base_yaw_T_deg=[179, -175], finger_origin_spacing=[4, 5])
+    assert host.delta(a, dict(a, base_yaw_T_deg=[-165, 175]))["base_turn_deg"] == [16, -10]
+
+
+def test_hand_report_required_live_preserves_legacy_replay():
+    choice = command()
+    legacy = {k: v for k, v in choice.items() if k not in direct.REPORT}
+    np.testing.assert_array_equal(direct.decode(legacy, 0), direct.decode(choice, 0))
+    with pytest.raises(ValueError, match="Missing first-hand"):
+        direct.validate_live(legacy)
+    for field in direct.REPORT:
+        for bad in (dict(legacy, **{field: choice[field]}), dict(choice, **{field: "impossible"})):
+            with pytest.raises(ValueError):
+                direct.validate(bad)
 
 
 @pytest.mark.parametrize("change", [dict(effort="high"), dict(response_model="different"),

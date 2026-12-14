@@ -7,11 +7,16 @@ import numpy as np
 
 STAGES = ("approach", "grasp", "lift", "turn", "carry", "open", "align", "thread", "retain", "recover")
 NOTES = ("observation", "intent", "check")
+REPORT = {"lead": ("undecided", "right", "left"),
+          "first_hand": ("outside", "tip", "wrist", "testing", "retained", "unknown", "slipped")}
 HORIZON = 1800
 
 
 def validate(choice):
-    if (type(choice) is not dict or set(choice) != {"stage", *NOTES, "segments"}
+    # V9.17 traces predate the paired hand report. Never accept a partial report.
+    fields = {"stage", *NOTES, "segments"}
+    if (type(choice) is not dict or set(choice) not in (fields, fields.union(REPORT))
+            or any(k in choice and choice[k] not in options for k, options in REPORT.items())
             or type(choice["stage"]) is not str or choice["stage"] not in STAGES
             or any(type(choice[k]) is not str or not choice[k].strip() or len(choice[k]) > 240
                    or not choice[k].isprintable() for k in NOTES)
@@ -26,6 +31,13 @@ def validate(choice):
                 or any(type(row) is not list or len(row) != 9 for row in rows)
                 or any(type(x) not in (int, float) or not -1 <= x <= 1 for row in rows for x in row)):
             raise ValueError("Invalid R0/R1 action")
+    return choice
+
+
+def validate_live(choice):
+    """Current model dispatches must include the two observation labels."""
+    if not REPORT.keys() <= validate(choice).keys():
+        raise ValueError("Missing first-hand report")
     return choice
 
 

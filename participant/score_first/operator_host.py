@@ -22,9 +22,11 @@ SEGMENT = {
                    "action": {"type": "array", "minItems": 2, "maxItems": 2, "items": ROW}},
 }
 SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["stage", *direct.NOTES, "segments"],
+    "type": "object", "additionalProperties": False,
+    "required": ["stage", *direct.REPORT, *direct.NOTES, "segments"],
     "properties": {
         "stage": {"type": "string", "enum": list(direct.STAGES)},
+        **{k: {"type": "string", "enum": list(values)} for k, values in direct.REPORT.items()},
         **{key: {"type": "string", "minLength": 1, "maxLength": 240} for key in direct.NOTES},
         "segments": {"type": "array", "minItems": 1, "maxItems": 4, "items": SEGMENT},
     },
@@ -38,7 +40,9 @@ def compact(data):
 def delta(before, after):
     def change(key):
         return np.round(np.asarray(after[key])-before[key], 1).tolist()
+    yaw = np.array(after["base_yaw_T_deg"])-before["base_yaw_T_deg"]
     return dict(jaw_motion_T=change("jaw_T"), base_motion_T=change("base_T"),
+                base_turn_deg=np.round((yaw+180) % 360-180, 1).tolist(),
                 spacing_change=change("finger_origin_spacing"))
 
 
@@ -65,6 +69,7 @@ class OperatorDecisions:
         self._state = "new"
         self._session = self._actor = self._last = None
         self._usage, self._recent, self._landmarks = {}, [], {}
+        self._hand_changes = []
         self._next = self.turn = 0
         self.initial = None
         self.brief = CONTEXT.read_text()
@@ -109,7 +114,8 @@ class OperatorDecisions:
             packet["since_previous_command"] = motion
         if not index:
             self._open(window)
-            packet.update(last_report_per_stage=self._landmarks, recent_dispatches=self._recent)
+            packet.update(last_report_per_stage=self._landmarks, recent_dispatches=self._recent,
+                          first_hand_reports=self._hand_changes)
         prompt = ((self.brief if not index else "Continue from this new observation and measured motion.")
                   + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet))
         result = self._actor.invoke(prompt, images, SCHEMA)
@@ -118,12 +124,12 @@ class OperatorDecisions:
         if (type(session) is not str or not session or self._session not in (None, session)
                 or result.get("prompt_sha256") != hashlib.sha256(prompt.encode()).hexdigest()):
             raise ValueError("Mismatched operator prompt or session")
-        choice = direct.validate(result["decision"])
+        choice = direct.validate_live(result["decision"])
         actions = direct.decode(choice, step)
         usage = _usage(result.get("usage"), self._usage)
         record = {k: result[k] for k in ("model", "effort", "cli_version", "cli_usage_model",
                                          "response_model", "prompt_sha256")}
-        evidence = event_evidence(self._actor.events/f"{index:06d}.jsonl", choice, direct.validate)
+        evidence = event_evidence(self._actor.events/f"{index:06d}.jsonl", choice, direct.validate_live)
         record.update(step=step, decision=choice, usage=usage, binary_sha256=self._sha,
                       events_sha256=evidence, window=window, index=index, ticks=len(actions),
                       horizon_cut=sum(s["steps"] for s in choice["segments"])-len(actions),
@@ -131,6 +137,12 @@ class OperatorDecisions:
         self._recent.append(dict(step=step, command=choice))
         self._recent = self._recent[-6:]
         self._landmarks[choice["stage"]] = dict(step=step, observation=choice["observation"])
+        # Preserve previous transitions over CLI resets. These are the operator's
+        # reports, never independent proof of retention or inputs to an autopilot.
+        if not self._hand_changes or any(self._hand_changes[-1][k] != choice[k] for k in direct.REPORT):
+            self._hand_changes.append(dict(step=step, lead=choice["lead"], first_hand=choice["first_hand"],
+                                           observation=choice["observation"]))
+            self._hand_changes = self._hand_changes[-6:]
         self._session, self._usage, self._last = session, usage.copy(), sensed
         self._next += len(actions)
         self.turn += 1

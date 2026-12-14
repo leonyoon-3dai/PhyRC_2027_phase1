@@ -77,7 +77,8 @@ def v9_launch(candidate, runs, seed, steps, title):
         raise ValueError('Expected direct-v9-NN, a V9 entry, 1200/1800/2400 steps and a short stage title')
     from participant.score_first.publish import GALLERY, ROOT
     from participant.score_first.series import fingerprint
-    if entry.read_text().strip() in ("v9-astra", "v9-operator") and steps != 1800:
+    mode = entry.read_text().strip()
+    if mode in ("v9-astra", "v9-operator") and steps != 1800:
         raise ValueError("Expected a 90 second V9 development actor test")
     bundle = fingerprint(candidate)
     for path in runs.glob(f'dev{seed}_*/launch.json'):
@@ -88,7 +89,12 @@ def v9_launch(candidate, runs, seed, steps, title):
         if row['seed'] == seed and (row['id'] == f'{version}-{seed}'
                                     or row.get('zip_sha256') == bundle['zip_sha256']):
             raise FileExistsError(f"Already published {row['run']}")
-    return dict(version=version, stage_title=title.strip(), zip_sha256=bundle['zip_sha256'])
+    launch = dict(version=version, stage_title=title.strip(), zip_sha256=bundle['zip_sha256'])
+    if mode == "v9-operator":
+        from participant.score_first import operator_identity, v9_service
+        launch["operator"] = v9_service.operator_manifest()
+        operator_identity.check_bundle(launch["operator"]["files"], bundle)
+    return launch
 
 
 def main():
@@ -126,12 +132,12 @@ def main():
                   image_id=capture(root, 'docker', 'image', 'inspect', '--format', '{{.Id}}', args.image),
                   files={str(p.relative_to(bundle)):digest(p) for p in bundle.rglob('*') if p.is_file()})
     mode = (bundle/'entry.txt').read_text().strip() if v9 else None
+    if "operator" in v9 and mode != "v9-operator":
+        raise ValueError("Operator entry changed during launch")
     guided = mode in ('v9-astra', 'v9-operator')
     if guided:
         from participant.score_first import astra63, v9_service
         launch.update(guide_model=astra63.MODEL, guide_effort=astra63.EFFORT)
-        if mode == 'v9-operator':
-            launch.update(operator=v9_service.operator_manifest())
     (run/'launch.json').write_text(json.dumps(launch, indent=2))
     print(run, flush=True)
     try:
