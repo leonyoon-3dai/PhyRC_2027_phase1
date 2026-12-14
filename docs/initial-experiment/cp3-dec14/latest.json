@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-20-18207",
+      "run": "dev18207_ffad7aaca736",
+      "title": "V9.20 · GPT 아래에서 정렬",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-15T05:37:45.666025+09:00",
+      "valid": true,
+      "video": "media/v9-20-18207.mp4",
+      "code": "b035034de9882e3849d64852bf6f6ebdec3c56e3",
+      "zip_sha256": "83f861ae6de021e89f398722ebddcafe960a4f8c291bb5173a183d6c6062e66c",
+      "result_sha256": "8dde0082890428173f86c4e24352f050a4fbfe6cd0ebab2076fb82197990225b",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "df4937f32fc8ebc7c5fe6d3f90dcd84cd2dd4cbae4691ba33f3717caaa81ddef",
+      "poster_sha256": "fe8ec9efe87fa29c730a98a76f090cfcf53a4bf46338c078f451940345f859ee"
+    },
+    {
       "id": "v9-19-26385",
       "run": "dev26385_d3c9a6baafdf",
       "title": "V9.19 · GPT 양손목 재현",
