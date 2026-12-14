@@ -4,7 +4,7 @@
 
 **12월 14일 진행 상황**　[시연부터 현재 제어와 제출 계획까지](from-demos-to-submission.ko.md) · [cp3-score 실행 원장](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/cp3-score/docs/initial-experiment/score-first-log.ko.md)
 
-아래 절차는 12월 13일에 작성했다. π0.5 A의 T1, RGB-D 픽업·운반, Astra 6.3의 T3 진단은 완료했다. v3가 개발 배치 세 곳에서 픽업 5점을 얻었다. 다음 목표는 첫 소매까지 누적 10점이다. 재개 시 실행 중인 작업과 원장을 먼저 대조하고 완료한 실험은 재사용한다.
+아래 절차는 12월 13일에 작성했다. π0.5 A의 T1, RGB-D 픽업·운반, Astra 6.3의 T3 진단은 완료했다. v3가 개발 배치 세 곳에서 픽업 5점을 얻었다. [v6·v7](from-demos-to-submission.ko.md#v6-v7)은 배치 18207에서 각 한 번씩 완료했다. 모두 픽업 5점, 첫 소매 0점이다. 다음 목표는 v6의 마지막 당김 이후 오른손 쪽부터 정렬해 첫 소매까지 누적 10점을 얻는 것이다. 재개 시 실행 중인 작업과 원장을 먼저 대조하고 완료한 실험은 재사용한다.
 
 > https://github.com/leonyoon-3dai/PhyRC_2027_phase1 의 AGENTS.md와 클린 서버 시작 안내를 따라 실험을 첫 미완료 단계부터 진행해 주세요. 시간과 점수를 기록하고 제출 후보를 검증하되 업로드는 보류합니다.
 

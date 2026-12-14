@@ -1,0 +1,116 @@
+{
+  "scope": "CP3 development only. Fresh starts with 1200 actions at 20 Hz per run. No final validation.",
+  "snapshot_kst": "2026-12-14T09:31:00+09:00",
+  "metrics": {
+    "terminal_neutral_s": "Number of trailing actions with all 18 components zero, divided by 20.",
+    "active_commands_last_5s": "Count of the final 100 actions with any component nonzero.",
+    "max_offset_last_5s_mm_R0_R1": "For each gripper, max Euclidean offset from its position at t=55 s through t=60 s, in mm. Public grasp_pose_base transformed by base_pose_world. Not path length or cloth motion.",
+    "min_turn_width_m": "Minimum horizontal separation of grasp frames during the turn. Not an aperture measurement.",
+    "t5_visual": "Independent visual review only. occluded maps to unknown. partial is a visual clue only. Neither verdict establishes cuff passage. not_reached means only T2 was reviewed.",
+    "recovery_displacement_mm_R0_R1": "Distance between public grasp centres at start and end of each phase, per gripper. Indices count completed actions. This measures net displacement, not path length or sleeve motion."
+  },
+  "runs": [
+    {
+      "variant": "v6",
+      "run": "dev18207_6590c6e7447c",
+      "seed": 18207,
+      "started_kst": "2026-12-14T08:41:55.782987+09:00",
+      "result_sha256": "61a6ec596f6e898c3f93fbf8e40e1547a2a1c587ddc4f6f5d9bc5a7d84b225d5",
+      "zip_sha256": "77513c9da3bf6cef5730bbb6bad59217b07722ebf26fb9196af932cbf00e56c0",
+      "points": 5.0,
+      "success": false,
+      "status": "no_dressing_points",
+      "pickup": true,
+      "sleeve": false,
+      "hold_s": 48.85,
+      "lift_s": 48.1,
+      "phases": {
+        "lift": 344,
+        "clear": 390,
+        "carry": 409,
+        "present": 471,
+        "guide": 611,
+        "draw": 671,
+        "lead": 739,
+        "lower": 782,
+        "side": 816
+      },
+      "min_turn_width_m": 0.42607838653187746,
+      "max_tilt_deg": 1.4776555307738977,
+      "inference_s": 0.6587883881074958,
+      "wall_s": 1402.3085151749983,
+      "gpu_peak_mib": 9320,
+      "pickup_at_s": 14.9,
+      "review_stage": 5,
+      "review_verdict": "partial",
+      "t5_visual": "partial",
+      "terminal_neutral_s": 18.45,
+      "active_commands_last_5s": 0,
+      "max_offset_last_5s_mm_R0_R1": [
+        3.083,
+        2.752
+      ]
+    },
+    {
+      "variant": "v7",
+      "run": "dev18207_d85121ef3fcf",
+      "seed": 18207,
+      "started_kst": "2026-12-14T09:06:02.688227+09:00",
+      "result_sha256": "456e1271badad7c7bd71f787d49d5f3cb0d7b858005815f8d40859fca7885959",
+      "zip_sha256": "97858fff2e92f142240039813533c027fece6e50a9cd3c623faefab41ccad12b",
+      "points": 5.0,
+      "success": false,
+      "status": "no_dressing_points",
+      "pickup": true,
+      "sleeve": false,
+      "hold_s": 48.85,
+      "lift_s": 48.1,
+      "phases": {
+        "lift": 344,
+        "clear": 390,
+        "carry": 409,
+        "present": 471,
+        "guide": 617,
+        "draw": 676,
+        "lead": 746,
+        "lower": 798,
+        "side": 838,
+        "backoff": 962,
+        "reenter": 977
+      },
+      "min_turn_width_m": 0.4367361533787811,
+      "max_tilt_deg": 3.0049303420261984,
+      "inference_s": 0.8176738169422606,
+      "wall_s": 1418.3548981829954,
+      "gpu_peak_mib": 9320,
+      "pickup_at_s": 14.9,
+      "review_stage": 5,
+      "review_verdict": "occluded",
+      "t5_visual": "occluded",
+      "terminal_neutral_s": 10.85,
+      "active_commands_last_5s": 0,
+      "max_offset_last_5s_mm_R0_R1": [
+        2.426,
+        6.071
+      ],
+      "recovery_displacement_mm_R0_R1": {
+        "backoff": {
+          "start": 961,
+          "end": 976,
+          "mm": [
+            48.25,
+            21.16
+          ]
+        },
+        "reenter": {
+          "start": 976,
+          "end": 983,
+          "mm": [
+            11.06,
+            20.75
+          ]
+        }
+      }
+    }
+  ]
+}
