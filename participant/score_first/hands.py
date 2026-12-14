@@ -14,10 +14,14 @@ def _components(mask, points):
         yield points[box][labels[box] == k]
 
 
+def _warm_patch(rgb, valid):
+    r, g, b = rgb.astype(np.int16).transpose(2, 0, 1)
+    return valid & (r > 185) & (r-g > 3) & (r-b > 1) & (r-b < 30)
+
+
 def _hand_pair(rgb, xyz, valid):
     # Small, warm light patches at the ends of two elevated forearms.
-    r, g, b = rgb.astype(np.int16).transpose(2, 0, 1)
-    skin = valid & (r > 185) & (r-g > 3) & (r-b > 1) & (r-b < 30)
+    skin = _warm_patch(rgb, valid)
     candidates = []
     for cloud in _components(skin, xyz):
         if not 6 <= len(cloud) <= 55 or np.max(np.ptp(cloud, axis=0)) > .14:
@@ -91,13 +95,7 @@ def _register(xyz, valid, bases):
     return turn, known.mean(axis=0) - turn @ seen.mean(axis=0)
 
 
-def estimate_hands(obs):
-    """Return two visible hand surface targets in metres sorted by world X.
-
-    Accept packed live public observations or one public HDF5 observation row.
-    Return None on invalid depth, ambiguous hand pairing or poor registration.
-    The surface targets do not establish wrist entry or garment contact.
-    """
+def _observed_hands(obs):
     try:
         def overview(key):
             return np.asarray(obs[key][0] if key in obs else obs["overview_"+key])
@@ -127,5 +125,58 @@ def estimate_hands(obs):
     if hands is None:
         return None
     turn, offset = registration
+    return hands, turn, offset, xyz, valid, rgb
+
+
+def estimate_hands(obs):
+    """Return two visible hand surface targets in metres sorted by world X.
+
+    Accept packed live public observations or one public HDF5 observation row.
+    Return None on invalid depth, ambiguous hand pairing or poor registration.
+    The surface targets do not establish wrist entry or garment contact.
+    """
+    scene = _observed_hands(obs)
+    if scene is None:
+        return None
+    hands, turn, offset, *_ = scene
     hands[:, :2] = hands[:, :2] @ turn.T + offset
     return hands[hands[:, 0].argsort()]
+
+
+def estimate_limbs(obs):
+    """Approximate tip, wrist and elbow surface anchors in wearer's right, left order.
+
+    Fit the visible receding forearm at reset and extend its axis across the
+    warm hand patch. The overview alone cannot establish insertion.
+    """
+    scene = _observed_hands(obs)
+    if scene is None:
+        return None
+    hands, turn, offset, xyz, valid, rgb = scene
+    skin = _warm_patch(rgb, valid)
+    limbs = []
+    for center in hands:
+        dx, dy, dz = (xyz-center).transpose(2, 0, 1)
+        support = valid & (abs(dx) < .055) & (dy > .075) & (dy < .32)
+        arm = xyz[support & (dz < -.025) & (dz > -.24)]
+        # Reject disconnected background at a different depth from the arm.
+        arm = arm[np.abs((arm-center) @ [0., .6, .8]) < .052]
+        if len(arm) < 12:
+            return None
+        elbow = np.median(arm[arm[:, 1] >= np.quantile(arm[:, 1], .85)], axis=0)
+        along = elbow-center
+        if np.linalg.norm(along) < .15:
+            return None
+        along /= np.linalg.norm(along)
+        patch = xyz[skin & (dx*dx+dy*dy+dz*dz < .07**2)]
+        if len(patch) < 6:
+            return None
+        lo, hi = np.quantile((patch-center) @ along, [.05, .95])
+        # Allow one overview pixel at each end for the foreshortened fist.
+        limbs.append([center+(lo-.015)*along, center+(hi+.015)*along, elbow])
+    limbs = np.array(limbs)
+    # The overview looks at the back of the wearer. Its reconstructed
+    # horizontal coordinate increases toward camera left, regardless of yaw.
+    limbs = limbs[limbs[:, 0, 0].argsort()]
+    limbs[:, :, :2] = limbs[:, :, :2] @ turn.T + offset
+    return limbs

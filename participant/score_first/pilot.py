@@ -4,6 +4,7 @@ from datetime import datetime
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -51,12 +52,39 @@ def analyze(run):
                                                      np.arange(n+1)/20, atol=1e-7, rtol=0)
             or sorted(int(f.stem) for f in (result/'frames').glob('*.jpg')) != list(range(0, n+1, 4))):
         raise ValueError('Incomplete or inconsistent CP3 run')
+    if '--record-rgbd' in launch.get('command', []):
+        from participant.table_pickup_pilot.eval_isaac import verify_rgbd
+        verify_rgbd(result / 'rgbd.hdf5', actions)
     return dict(valid=True, result_sha256=digest(file), **episode['result'],
                 inference_total_s=float(sum(inference)), inference_p95_s=float(np.quantile(inference, .95)),
                 simultaneous_hold=durations(samples, lambda r: all(r['gripper_holding'])),
                 simultaneous_lift=durations(samples, lambda r: all(r['gripper_holding']) and all(r['gripper_lifted'])),
                 attached=[durations(samples, lambda r: r['pickup_diagnostics'][i]['attached']) for i in range(2)],
                 independent_review='missing')
+
+
+def v9_launch(candidate, runs, seed, steps, title):
+    """Reject duplicate V9 candidates before allocating a new simulator run."""
+    entry = candidate/'entry.txt'
+    version = candidate.name.removeprefix('direct-')
+    v9 = entry.is_file() and entry.read_text().strip().startswith('v9-')
+    if not v9 and not version.startswith('v9-'):
+        return {}
+    if (not v9 or not re.fullmatch(r'direct-v9-[0-9]{2,}', candidate.name)
+            or steps != 1200 or not 1 <= len(title.strip()) <= 14 or not title.isprintable()):
+        raise ValueError('Expected direct-v9-NN, a V9 entry, 1200 steps and a short stage title')
+    from participant.score_first.publish import GALLERY, ROOT
+    from participant.score_first.series import fingerprint
+    bundle = fingerprint(candidate)
+    for path in runs.glob(f'dev{seed}_*/launch.json'):
+        previous = read(path)
+        if previous.get('version') == version or previous['files'] == bundle['files']:
+            raise FileExistsError(f'Already launched {path.parent}. Retry publication only.')
+    for row in read(ROOT/GALLERY/'latest.json')['runs']:
+        if row['seed'] == seed and (row['id'] == f'{version}-{seed}'
+                                    or row.get('zip_sha256') == bundle['zip_sha256']):
+            raise FileExistsError(f"Already published {row['run']}")
+    return dict(version=version, stage_title=title.strip(), zip_sha256=bundle['zip_sha256'])
 
 
 def main():
@@ -66,6 +94,7 @@ def main():
     parser.add_argument('--image', default=BASE)
     parser.add_argument('--seed', type=int, choices=DEV_SEEDS, default=42)
     parser.add_argument('--steps', type=int, choices=(600, 1200), default=600)
+    parser.add_argument('--stage-title', default='밑단 개방', help='Short V9 gallery caption')
     args = parser.parse_args()
     root = args.official.resolve()
     check_source(root)
@@ -73,7 +102,10 @@ def main():
         raise ValueError('Use clean CP3 environment')
     lock = (root / 'output/score-first.lock').open('a')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    v9 = v9_launch(args.candidate, root/'output/score-first', args.seed, args.steps, args.stage_title)
     name, cmd = runner_args(args.seed, args.steps)
+    if v9:
+        cmd.append('--record-rgbd')
     entry = root / 'participant' / name
     run = root / 'output' / 'score-first' / name
     run.mkdir(parents=True)
@@ -83,7 +115,7 @@ def main():
     bundle = entry / 'bundle'
     shutil.copytree(args.candidate, bundle, ignore=shutil.ignore_patterns('__pycache__'))
     subprocess.run(['chmod', '-R', 'g+rX', entry], check=True)
-    launch = dict(cp3=CP3, seed=args.seed, steps=args.steps, command=cmd, run=name, purpose='development',
+    launch = dict(**v9, cp3=CP3, seed=args.seed, steps=args.steps, command=cmd, run=name, purpose='development',
                   started_kst=datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),
                   code=capture(Path(__file__).parent, 'git', 'rev-parse', 'HEAD'),
                   runner_sha256=digest(entry/'pilot.py'),
@@ -91,12 +123,26 @@ def main():
                   files={str(p.relative_to(bundle)):digest(p) for p in bundle.rglob('*') if p.is_file()})
     (run/'launch.json').write_text(json.dumps(launch, indent=2))
     print(run, flush=True)
+    try:
+        simulate(root, run, cmd, args.image)
+    finally:
+        if v9 and (run/'resources.json').exists():
+            from participant.score_first.publish import publish
+            try:
+                print(json.dumps(publish(run), ensure_ascii=False), flush=True)
+            except Exception:
+                print(f'Publication pending. Retry only python -m participant.score_first.publish {run}',
+                      flush=True)
+                raise
+
+
+def simulate(root, run, cmd, image):
     start = time.monotonic()
     with (run/'sim.log').open('x') as log, (run/'gpu.csv').open('x') as gpu:
         proc = subprocess.Popen(['stdbuf', '-oL', 'nvidia-smi', '--query-gpu=timestamp,memory.used',
                                  '--format=csv,noheader,nounits', '-l', '1'], stdout=gpu)
         try:
-            subprocess.run(cmd, cwd=root, env=dict(os.environ, PHYRC_IMAGE=args.image),
+            subprocess.run(cmd, cwd=root, env=dict(os.environ, PHYRC_IMAGE=image),
                            check=True, stdout=log, stderr=subprocess.STDOUT)
         finally:
             proc.terminate()
@@ -104,7 +150,10 @@ def main():
             wall = time.monotonic()-start
             peak = max((int(line.split(',')[-1]) for line in (run/'gpu.csv').read_text().splitlines()
                         if line.split(',')[-1].strip().isdigit()), default=None)
-            (run/'resources.json').write_text(json.dumps(dict(wall_s=wall, gpu_peak_mib=peak)))
+            resources = dict(wall_s=wall, gpu_peak_mib=peak)
+            if '--record-rgbd' in cmd:
+                resources['finished_kst'] = datetime.now(ZoneInfo('Asia/Seoul')).isoformat()
+            (run/'resources.json').write_text(json.dumps(resources))
     report = analyze(run)
     (run/'quantitative.json').write_text(json.dumps(report, indent=2, allow_nan=False))
     print(json.dumps(report, indent=2))

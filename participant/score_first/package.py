@@ -17,6 +17,8 @@ def package(output, smol=False, entry="both"):
         raise ValueError("Invalid hand entry mode")
     files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
              "pickup.py": SOURCE/"policy.py"}
+    if entry == "v9-hem":
+        files.update({name: SOURCE/name for name in ("hem.py", "wrist.py")})
     if smol:
         base = ROOT/"bundle-A-smol"
         report = SOURCE.parents[1]/"docs/initial-experiment/media/A-smol-training.json"

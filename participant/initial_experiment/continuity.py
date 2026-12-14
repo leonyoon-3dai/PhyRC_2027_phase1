@@ -382,7 +382,7 @@ def previous_freeze(store, pointer, rev, work):
     return freeze_time(json.loads(data)["metadata"], pointer["started_utc"])
 
 
-def publish(store, manifest, work, started, verified_revision):
+def publish(store, manifest, work, started, verified_revision, *, update_latest=True):
     tag = manifest["snapshot"]
     path = manifest_path(tag)
     data = encode(manifest)
@@ -414,8 +414,8 @@ def publish(store, manifest, work, started, verified_revision):
                 raise ValueError("Snapshot ID already exists with different contents")
             return rev
         # An older, larger snapshot may finish after a newer one.
-        write_latest = True
-        if LATEST in existing:
+        write_latest = update_latest
+        if update_latest and LATEST in existing:
             pointer = json.loads(store.download(LATEST, rev, work).read_bytes())
             write_latest = (staged, tag) >= (
                 previous_freeze(store, pointer, rev, work),
@@ -487,7 +487,8 @@ def backup(store, args, work):
             f"Store immutable recovery objects for {args.snapshot}",
         )
     consume(store, manifest, pinned, work, selected=needs_readback)
-    rev = publish(store, manifest, work, started, pinned)
+    rev = publish(store, manifest, work, started, pinned,
+                  update_latest=not getattr(args, "no_latest", False))
     return (
         manifest,
         rev,
@@ -590,6 +591,8 @@ def main(argv=None):
         )
         if name == "backup":
             sub.add_argument("--source", type=Path, required=True)
+            sub.add_argument("--no-latest", action="store_true",
+                             help="Keep the current full recovery pointer when backing up a partial tree")
             sub.add_argument("--metadata", type=Path)
         else:
             sub.add_argument(

@@ -119,10 +119,12 @@ def joints(action, target, height, reach=REACH, pitch=PITCH, yaw=0., speed=.22):
 
 
 class Pickup:
-    def __init__(self):
+    def __init__(self, neckline=None):
+        self.neckline = neckline
         self.reset()
 
     def reset(self):
+        self.neck_up = None
         self.axes = None
         self.phase = 'scan'
         self.age = 0
@@ -170,6 +172,11 @@ class Pickup:
                 for i in range(2):
                     found = find_hem(obs, i, self.axes)
                     if found is not None:
+                        if self.neckline is not None:
+                            self.neck_up = self.neckline(obs, i, self.axes, found, colors, cloud)
+                            if self.neck_up is None:
+                                continue
+                            print(f"Hem step={self.t} V_up={self.neck_up}", flush=True)
                         self.goals = found
                         self.enter('approach')
                         break
@@ -183,6 +190,10 @@ class Pickup:
 
         goals = self.goals
         active = np.flatnonzero(~self.held)
+        sequential = self.neckline is not None
+        if sequential and not self.held.any() and self.phase != 'approach':
+            # Keep R0 clear at hover until R1 has visibly lifted its edge.
+            active = np.array([1])
         if self.phase == 'approach':
             ready = True
             if np.min(jaw[active, 2]-goals[active, 2]) > .11:
@@ -242,18 +253,34 @@ class Pickup:
                 self.enter('test')
         elif self.phase == 'test':
             for i in active:
-                joints(a[i], target[i], goals[i, 2]+.15-b[i, 2],
+                # Limit drag on the free corner during a single-sided lift.
+                rise = .105 if sequential and not self.held.any() else .15
+                joints(a[i], target[i], goals[i, 2]+rise-b[i, 2],
                        speed=.028 if self.age < 13 else .085)
             if self.age >= 50:
-                self.confirm.fill(0)
+                if sequential:
+                    self.confirm[active] = 0
+                else:
+                    self.confirm.fill(0)
                 self.enter('verify')
         elif self.phase == 'verify':
             for i in active:
                 if follows(obs, i):
                     self.confirm[i] += 1
             if self.age >= 10:
-                self.held |= self.confirm >= 7
-                self.enter('support' if self.held.all() else 'recover')
+                if not sequential:
+                    self.held |= self.confirm >= 7
+                    self.enter('support' if self.held.all() else 'recover')
+                    return a
+                self.held[active] |= self.confirm[active] >= 7
+                if self.held[1] and not self.held[0] and 0 not in active:
+                    self.fine[0] = False
+                    self.enter('refine')
+                elif self.held.all():
+                    self.confirm.fill(10)
+                    self.enter('support')
+                else:
+                    self.enter('recover')
         elif self.phase == 'recover':
             # Hold a supported edge. Only the failed gripper opens and re-aims.
             for i in active:

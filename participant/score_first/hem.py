@@ -1,0 +1,191 @@
+"""V9.01. Present the hem without pulling it over either hand."""
+import numpy as np
+
+UP = np.array([0., 0., 1.])
+
+
+def neckline(obs, i, axes, ends, colors, cloud):
+    """Classify the distant collar, excluding the broad, near pickup band."""
+    cam = i+3
+    _, yellow, _ = colors(obs, cam)
+    x, y, z = (cloud(obs, cam, yellow) @ axes-ends.mean(0)).T
+    collar = (x > .33) & (x < .65) & (abs(y) < .13) & (abs(z) < .04)
+    apex = x[collar & (abs(y) < .03)]
+    edges = [x[collar & (y*sign > .04)] for sign in (-1, 1)]
+    if len(apex) < 2 or min(map(len, edges)) < 2:
+        return None
+    relief = np.array([np.median(edge) for edge in edges]) - np.median(apex)
+    if relief.min() > .022:
+        return True
+    if np.max(abs(relief)) < .012 and np.ptp(x[collar]) < .045:
+        return False
+    return None
+
+
+def aperture(points, jaws, front):
+    """Require separate yellow clusters on adjacent cross sections of the same band."""
+    axis = jaws[1]-jaws[0]
+    span = np.linalg.norm(axis)
+    if span < .22:
+        return None
+    axis /= span
+    normal = np.cross(front, axis)
+    normal /= max(np.linalg.norm(normal), 1e-6)
+    rel = points-jaws.mean(0)
+    lateral = rel @ axis
+    depth = rel @ front
+    height = rel @ normal
+    # A fold or a far neckline should not count as an opening.
+    near = (abs(depth) < .16) & (abs(height) < .19)
+    lips = []
+    for center in np.linspace(-.24, .24, 7)*span:
+        keep = near & (abs(lateral-center) < .039*span)
+        section = rel[keep]
+        if len(section) < 8:
+            lips.clear()
+            continue
+        # In the tilted opening, the two rims differ both in depth and height.
+        h = height[keep]
+        order = np.argsort(h)
+        split = np.argmax(np.diff(h[order]))+1
+        if min(split, len(order)-split) < 3 or h[order[split]]-h[order[split-1]] < .046:
+            lips.clear()
+            continue
+        pair = np.stack([np.median(section[idx], axis=0)
+                         for idx in (order[:split], order[split:])])
+        if lips and np.linalg.norm(pair-lips[-1], axis=1).max() > .064:
+            lips.clear()
+        lips.append(pair)
+        if len(lips) == 3:
+            return np.mean(lips, axis=0)+jaws.mean(0)
+    return None
+
+
+def evidence(obs, geo, jaws, front):
+    """Check two calibrated views for the same gap. A missing view stays unknown."""
+    estimates = []
+    collars = []
+    for cam in (3, 4, 1, 2):
+        _, yellow, _ = geo.colors(obs, cam)
+        pts = geo.cloud(obs, cam, yellow)
+        # The neck trim hangs well below both grasped edges. Require
+        # matching centres on distinct robots, outside the aperture region.
+        rel = pts-jaws.mean(0)
+        c = pts[(rel[:, 2] < -.32) & (rel[:, 2] > -.65)
+                & (np.linalg.norm(rel[:, :2], axis=1) < .24)]
+        if len(c) >= 6:
+            collars.append((cam, np.median(c, axis=0)))
+        estimate = aperture(pts, jaws, front)
+        if estimate is not None:
+            estimates.append((cam, estimate))
+    neck_down = any(i % 2 != j % 2 and np.linalg.norm(a-b) < .065
+                    for i, a in collars for j, b in collars)
+    for cam, a in estimates:
+        for other, b in estimates:
+            if cam % 2 == other % 2:
+                continue
+            if np.linalg.norm(a-b, axis=1).max() < .038:
+                return neck_down, float(np.linalg.norm((a+b)[0]-(a+b)[1])/2)
+    return neck_down, None
+
+
+def targets(axes, origin, hands, flip):
+    """Continuous waypoints around the aisle centre. Distances are in metres."""
+    forward, across, _ = axes.T
+    center = hands.mean(0)
+    lateral = hands[1]-hands[0]
+    lateral[2] = 0.
+    lateral /= np.linalg.norm(lateral)
+    front = np.cross(lateral, UP)
+    # Register the aisle from the initial robot pair; the hands can be offset.
+    aisle = center + ((origin.mean(0)[1]-center@across)*across)
+    side = np.array([-1., 1.])
+    reach = .48
+    bearing = np.arctan2(forward[1], forward[0])
+    splay = -side*np.pi/2 + np.arctan2(.08742, reach)
+    height = .065
+    def pose(phi, pos, width, tilt):
+        line = np.cos(phi)*across-np.sin(phi)*forward
+        return (pos+np.outer(side, width*.5*line+tilt*UP), bearing+phi+splay)
+
+    # Open the two base headings before narrowing the grip spacing.
+    ready = aisle + 1.02*forward + height*UP
+    yield 'face_in', 115, *pose(0., ready, .46, 0.), reach
+    pivot = aisle + .69*forward + height*UP
+    yield 'slacken', 57, *pose(0., pivot, .35, .022), reach
+    if flip:
+        # A half turn about gravity swaps the supported ends. Bend the centre
+        # path away from the near mast and keep the far base in the aisle.
+        for n in range(1, 201):
+            phi = np.pi*n/200
+            pos = pivot + .32*np.sin(phi)**6*forward - .235*np.sin(2*phi)*across
+            yield 'turn', 1, *pose(phi, pos, .35, .022), reach
+    yaw = np.arctan2(front@across, front@forward)
+    phi = yaw + (np.pi if flip else 0.)
+    approach = center + .36*front + .035*UP
+    yield 'present_hem', 85, *pose(phi, approach, .355, -.05 if flip else .05), reach
+    yield 'inspect', 42, *pose(phi, approach, .385, -.065 if flip else .065), reach
+
+
+class Opening:
+    def __init__(self, geo, pickup, hands):
+        self.geo = geo
+        self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up))
+        self.flip = pickup.neck_up
+        self.front = np.cross(hands[1]-hands[0], UP)
+        self.front /= np.linalg.norm(self.front)
+        self.remaining = self.seen = self.age = 0
+        self.label = None
+        self.finished = False
+
+    def __call__(self, obs, tick, jaws):
+        action = np.zeros((2, 9), np.float32)
+        base = obs['base_pose_world']
+        rotations = np.stack([self.geo.rot(b) for b in base])
+        headings = np.arctan2(rotations[:, 1, 0], rotations[:, 0, 0])
+        if self.label is None:
+            self.goal, self.yaw, self.reach = jaws.copy(), headings, .60
+        if not self.remaining and not self.finished:
+            item = next(self.path, None)
+            if item is None:
+                self.finished = True
+            else:
+                label, self.remaining, self.end, self.angles, self.extension = item
+                if label != self.label:
+                    print(f"Transfer step={tick} phase={label}", flush=True)
+                    self.label = label
+        velocity = np.zeros_like(jaws)
+        omega = np.zeros(2)
+        # Keep tracking the same waypoint if a robot falls behind.
+        error = np.linalg.norm(self.goal-jaws, axis=1).max()
+        if self.remaining and error < .055:
+            velocity = (self.end-self.goal)*20/self.remaining
+            delta = self.angles-self.yaw
+            omega = np.arctan2(np.sin(delta), np.cos(delta))*20/self.remaining
+            self.goal += velocity/20
+            self.yaw = self.yaw + omega/20
+            self.reach += (self.extension-self.reach)/self.remaining
+            self.remaining -= 1
+        for i, rot in enumerate(rotations):
+            diff = self.yaw[i]-headings[i]
+            turn = omega[i]+3*np.arctan2(np.sin(diff), np.cos(diff))
+            action[i, 2] = np.clip(turn/2.86, -.22, .22)
+            v = (velocity[i]+3.4*(self.goal[i]-jaws[i])) @ rot
+            x, y = obs['grasp_pose_base'][i, :2]
+            v[:2] += 2.86*action[i, 2]*np.array([y, -x])
+            action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
+            self.geo.joints(action[i], obs['controller_target'][i], self.goal[i, 2]-base[i, 2],
+                            reach=self.reach, pitch=.22, speed=.075)
+        if self.finished:
+            self.age += 1
+            # Measured ordering is necessary, but does not by itself establish
+            # which layer faces down. Keep the independent visual check separate.
+            order = np.cross(self.front, jaws[1]-jaws[0])[2]
+            aligned = order < -.27 if self.flip else order > .27
+            down, gap = (evidence(obs, self.geo, jaws, self.front)
+                         if aligned and error < .025 else (False, None))
+            self.seen = self.seen+1 if down and gap is not None else 0
+            if self.age % 40 == 1 or self.seen == 10:
+                print(f"Hem step={tick} swapped={order < 0} aligned={aligned} "
+                      f"neck_below={down} gap_m={gap} consecutive={self.seen}", flush=True)
+        return action

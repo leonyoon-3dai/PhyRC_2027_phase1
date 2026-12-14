@@ -1,4 +1,4 @@
-"""Collect 73 seconds of public actions and five camera views with the pinned CP3 scorer."""
+"""Collect public actions and five camera views with the pinned CP3 scorer."""
 
 import argparse
 import hashlib
@@ -11,6 +11,83 @@ from time import perf_counter
 
 STEPS = 1460
 SEED = 42
+
+
+# Keep this runner standalone. The pilot copies only eval_isaac.py into CP3.
+# Use an explicit actor_rgbd allowlist, never env.info, evaluator or policy internals.
+RGBD_FIELDS = {
+    "joint_position": ("float32", (2, 13)),
+    "joint_velocity": ("float32", (2, 13)),
+    "base_pose_world": ("float32", (2, 7)),
+    "base_twist_world": ("float32", (2, 6)),
+    "grasp_pose_base": ("float32", (2, 7)),
+    "fingertip_position_base": ("float32", (2, 2, 3)),
+    "fingertip_origin_distance": ("float32", (2, 1)),
+    "controller_target": ("float32", (2, 9)),
+    "gripper_close_command": ("bool", (2, 1)),
+    "simulation_time_s": ("float64", ()),
+    "rgb": ("uint8", (5, 256, 256, 3)),
+    "depth": ("float32", (5, 256, 256, 1)),
+    "depth_valid": ("bool", (5, 256, 256, 1)),
+    "previous_action": ("float32", (2, 9)),
+}
+
+
+def rgbd_file(path, steps):
+    """Private development evidence. Action i connects boundaries i and i+1."""
+    import h5py
+
+    trace = h5py.File(path, "x")
+    try:
+        trace.attrs.update(complete=False, n_obs=0, n_actions=0, policy_hz=20)
+        for key, (dtype, shape) in RGBD_FIELDS.items():
+            options = {}
+            if key in ("rgb", "depth", "depth_valid"):
+                options = dict(chunks=(1, *shape), compression="lzf", shuffle=key == "depth", fletcher32=True)
+            trace.create_dataset(key, shape=(steps + 1, *shape), dtype=dtype, **options)
+        trace.create_dataset("actions", shape=(steps, 2, 9), dtype="float32")
+        return trace
+    except Exception:
+        trace.close()
+        raise
+
+
+def record_boundary(trace, step, obs, previous_action):
+    """Capture the actual observation before calling the policy, including the terminal frame."""
+    import numpy as np
+
+    if step != trace.attrs["n_obs"] or step > len(trace["actions"]):
+        raise ValueError("Nonconsecutive RGB-D boundaries")
+    if step:
+        dt = float(obs["simulation_time_s"]) - trace["simulation_time_s"][step - 1]
+        if not np.isclose(dt, .05, atol=1e-7, rtol=0) or not np.array_equal(obs["previous_action"], previous_action):
+            raise ValueError("RGB-D time/action mismatch")
+        trace["actions"][step - 1] = previous_action
+    for key, (dtype, shape) in RGBD_FIELDS.items():
+        value = np.asarray(obs[key])
+        if value.shape != shape or value.dtype != dtype:
+            raise ValueError(f"Unexpected RGB-D field {key}: {value.shape}, {value.dtype}")
+        trace[key][step] = value
+    trace.attrs.update(n_obs=step + 1, n_actions=step, complete=step == len(trace["actions"]))
+    trace.flush()
+
+
+def verify_rgbd(path, actions):
+    """Cross-check against actions.npz without consulting the score or audit."""
+    import h5py
+    import numpy as np
+
+    n = len(actions)
+    with h5py.File(path, "r") as trace:
+        if (not trace.attrs["complete"] or trace.attrs["policy_hz"] != 20 or
+                trace.attrs["n_obs"] != n + 1 or trace.attrs["n_actions"] != n or
+                set(trace) != set(RGBD_FIELDS) | {"actions"} or
+                any(trace[k].shape != (n + 1, *shape) or trace[k].dtype != dtype
+                    for k, (dtype, shape) in RGBD_FIELDS.items()) or
+                not np.allclose(np.diff(trace["simulation_time_s"][:]), .05, atol=1e-7, rtol=0) or
+                trace["actions"].dtype != np.float32 or not np.array_equal(trace["actions"][:], actions) or
+                not np.array_equal(trace["previous_action"][1:], actions)):
+            raise ValueError("Incomplete or inconsistent RGB-D trace")
 
 
 def sha256(path):
@@ -29,7 +106,10 @@ def main():
     parser.add_argument("--stage", type=int, choices=[1, 2, 3, 5, 6], help="Verified stage of the local comparison")
     parser.add_argument("--instruction", help="Shared stage instruction for a local research trial")
     parser.add_argument("--training-origin", type=Path, help="Private Astra training-origin metadata; enables DatasetWriter")
+    parser.add_argument("--record-rgbd", action="store_true", help="Private lossless 20 Hz development trace")
     args = parser.parse_args()
+    if args.record_rgbd and (args.training_origin or args.prefix or args.stage or args.instruction):
+        parser.error("RGB-D diagnostics require a fresh development run")
     origin = json.loads(args.training_origin.read_bytes()) if args.training_origin else None
     if args.training_origin and (not isinstance(origin, dict) or origin.get("purpose") != "training_collection" or origin.get("split") != "train"
                    or origin.get("model_id") != "gpt-6.2-astra" or origin.get("root_seed") != args.seed
@@ -124,12 +204,17 @@ def main():
     actions, latencies = [], []
     started = perf_counter()
     writer = None
+    trace = None
     try:
+        if args.record_rgbd:
+            trace = rgbd_file(args.output / "rgbd.hdf5", args.steps)
         if origin:
             from Policy.training_dataset import DatasetWriter
             writer = DatasetWriter(args.output.parent / "capture", env.contract, {**meta, **origin})
             writer.start_episode({**origin, "episode_id": info["episode_id"], "replayed_before_capture": len(prefix)})
         for step in range(args.steps + 1):
+            if trace is not None:
+                record_boundary(trace, step, obs, actions[-1] if step else None)
             for key in fields:
                 public[key].append(np.asarray(obs[key], dtype=np.float32).copy())
             if step % 4 == 0:
@@ -192,6 +277,8 @@ def main():
             writer.close(complete=True)
         print("PILOT-COMPLETE", timing, flush=True)
     finally:
+        if trace is not None:
+            trace.close()
         if writer and not writer.closed:
             writer.close(complete=False)
         if session.active:

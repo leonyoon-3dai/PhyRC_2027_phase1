@@ -67,3 +67,14 @@ def test_unavailable_on_missing_or_ambiguous_evidence():
     obs, _ = scene()
     obs["base_pose_world"][0, 0] += .2  # inconsistent mast spacing
     assert estimate_hands(obs) is None
+
+
+def test_tip_wrist_elbow_follow_measured_forearm():
+    from participant.score_first.hands import estimate_limbs
+    obs, _ = scene()
+    limbs = estimate_limbs(obs)
+    assert limbs.shape == (2, 3, 3)
+    assert np.all(np.diff(limbs[:, :, 1], axis=1) > 0)
+    assert np.all(np.diff(limbs[:, :, 2], axis=1) < 0)
+    obs["overview_depth_valid"][:] = False
+    assert estimate_limbs(obs) is None

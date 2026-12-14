@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0")
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem")
 POSITION_TOLERANCE = .026
 
 
@@ -64,6 +64,8 @@ def plan(start, axes, hands, entry="both"):
         ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
         ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
     ]
+    if entry == "v9-hem":
+        return route[:3]
     if entry == "both":
         return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
 
@@ -153,7 +155,8 @@ def retry_targets(lower, side):
 class Transfer:
     def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
-        self.pickup = geometry.Pickup()
+        self.hem = module("hem") if entry == "v9-hem" else None
+        self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
         self.estimate = estimate_hands
         self.vla = vla
         self.entry = entry
@@ -163,6 +166,7 @@ class Transfer:
         self.pickup.reset()
         if self.vla is not None:
             self.vla.reset()
+        self.opening = None
         self.hands = None
         self.route = None
         self.index = self.age = self.tick = 0
@@ -178,11 +182,15 @@ class Transfer:
         if self.hands is None and self.tick <= 12:
             self.hands = self.estimate(obs)
         if self.route is None:
-            if self.pickup.phase != "support" or self.pickup.age < 70 or self.hands is None:
+            settle = 36 if self.hem else 70
+            if self.pickup.phase != "support" or self.pickup.age < settle or self.hands is None:
                 return self.pickup(obs)
-            self.route = plan(grasp_positions(obs, self.geo), self.pickup.axes, self.hands, self.entry)
+            start = grasp_positions(obs, self.geo)
+            self.route = plan(start, self.pickup.axes, self.hands, self.entry)
+            if self.hem and self.route:
+                self.opening = self.hem.Opening(self.geo, self.pickup, self.hands)
             print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)
-        if self.index >= len(self.route):
+        if self.index >= len(self.route) and self.opening is None:
             return a
         if self.tick % 4 == 0:
             for i in range(2):
@@ -199,6 +207,8 @@ class Transfer:
                 print(f"Transfer step={self.tick} lost support, holding", flush=True)
             return a
         self.paused = False
+        if self.opening is not None and self.index == len(self.route):
+            return self.opening(obs, self.tick, grasp_positions(obs, self.geo))
         if (self.entry == "follow-r0" and self.route[self.index][0] == "forearms"
                 and self.age == 0):
             if self.tick % 4:
