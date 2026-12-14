@@ -152,11 +152,17 @@ function caption() {
 }
 function select(row) {
   video.pause();
+  // Loading another source may cancel the previous clip's pause event.
+  $('play').textContent = '재생';
   current = row;
   $('alert').textContent = '';
   $('notice').hidden = true;
   seek.max = row.sim_s;
   video.poster = poster(row);
+  // Show the starting frame instead of the mid-run thumbnail at time zero.
+  video.onloadedmetadata = () => {
+    if (video.paused && video.currentTime === 0) video.currentTime = .001;
+  };
   video.src = row.video;
   video.load();
   $('speed').onchange();

@@ -2,6 +2,7 @@
 
 **[▶ 최신 영상부터 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)** · [V9 계획](../v9.ko.md) · [클린 서버 재개](../score-first.ko.md) · [홈](../../../README.md)
 
+- 처음 열 때 외부 콘텐츠 안내가 표시되면 **Open the page** 선택
 - 한 번에 한 영상 · 이전 영상은 하단 썸네일 선택
 - 좌우 방향키로 0.2초 이동 · 시뮬레이션 기준 0.25–3배속
 - 새 영상 목록 30초마다 확인 · 시청 중에는 새 영상 알림만 표시
