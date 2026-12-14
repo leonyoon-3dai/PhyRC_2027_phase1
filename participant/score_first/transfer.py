@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal")
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop")
 POSITION_TOLERANCE = .026
 
 
@@ -79,7 +79,7 @@ def plan(start, axes, hands, entry="both"):
         ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
         ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
     ]
-    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal"):
+    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop"):
         return route[:3]
     if entry == "both":
         return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
@@ -170,8 +170,8 @@ def retry_targets(lower, side):
 class Transfer:
     def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
-        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal") else None
-        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal") else None
+        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop") else None
+        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop") else None
         if self.guide:
             self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
@@ -223,6 +223,10 @@ class Transfer:
             if self.hem and self.route:
                 guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo), self.facing)
                          if self.guide else None)
+                if self.entry == "v9-scoop":
+                    # Retain the original carry, turn and presentation.
+                    guide.lift = True
+                    guide.scoop = module("diagonal")
                 if self.entry == "v9-astra" and self.pickup.neck_up:
                     guide.port = self.port
                 if self.entry in ("v9-lift", "v9-upper", "v9-diagonal"):

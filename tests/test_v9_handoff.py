@@ -105,6 +105,7 @@ def test_complete_run_stage_only_preserves_all_frames(tmp_path, data, monkeypatc
 
 
 @pytest.mark.parametrize("entry,member,expected", [
+    ("v9-scoop", "diagonal.py", True), ("v9-scoop", "top_grip.py", False),
     ("v9-upper", "top_grip.py", True), ("v9-diagonal", "diagonal.py", True),
     ("v9-upper", "diagonal.py", False), ("v9-hem", "top_grip.py", False),
     ("v9-diagonal", None, False), ("v9-upper", None, False),

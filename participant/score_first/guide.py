@@ -1,4 +1,4 @@
-"""V9.14 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.15 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -57,7 +57,7 @@ def _rim_section(p, normals):
     return mid, bounds, cross
 
 
-def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None, remove_slope=False):
+def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None, remove_slope=False, options=None):
     """Rank visible hem targets. No inference of penetration or a clear swept path.
 
     Positive x is front x UP. For incline t the garment moves toward the wrist
@@ -128,7 +128,7 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None,
             qualified = prefer_viable and viable(dict(
                 span=span, support=support, gap=gaps[2], tilted=gaps[k], angle=theta[k]))
             priority = (qualified, score)
-            if priority > best or (anchor is not None and qualified):
+            if priority > best or ((anchor is not None or options is not None) and qualified):
                 # Use mean edge position along entry, midpoint of the two
                 # limiting inner edges across it. Weight each slice equally.
                 yz = np.mean([a[0] for a in run[-count:]], (0, 1))
@@ -147,10 +147,13 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None,
                     priority = (qualified, score-3.0*distance)
                     if priority <= best:
                         continue
-                best = priority
-                result = dict(center=origin + relative, span=span,
+                window = dict(center=origin + relative, span=span,
                               cross=support == 1., support=support,
                               gap=float(gaps[2]), angle=float(theta[k]), tilted=float(gaps[k]))
+                if options is not None and qualified:
+                    options.append((window, score))
+                if priority > best:
+                    best, result = priority, window
     if remove_slope and result is not None:
         return dict(center=result["center"], level_cue=bool(viable(result)))
     return result
@@ -158,6 +161,35 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None,
 
 def lift_slot(obs, geo, jaws, front, anchor=None):
     return slot(obs, geo, jaws, front, prefer_viable=True, anchor=anchor)
+
+
+def scoop_slot(obs, geo, jaws, front, tips, anchor=None, lead=None):
+    """Find a visible route inside the wrist reader's supported neighbourhood."""
+    options = []
+    best = slot(obs, geo, jaws, front, prefer_viable=True, options=options)
+    if not options:
+        return best
+    # The reader follows a band connected to the anatomical-side gripper
+    # within 230 mm. Keep some margin for the radius of the cross section.
+    right = np.cross(front, UP)
+    origin = jaws.mean(0)
+    choices = []
+    for window, score in options:
+        center = window["center"]
+        relative = center-origin
+        side = int(np.argmin(np.linalg.norm(tips-center, axis=1))) if lead is None else lead
+        jaw = np.argmax((1-2*side)*(jaws@right))
+        distance = np.linalg.norm(jaws[jaw]-center)
+        if distance > .215:
+            continue
+        drift = abs(relative @ right) if anchor is None else np.linalg.norm(relative-anchor)
+        if anchor is not None and drift > .035:
+            continue
+        choices.append((score-3.*drift, window))
+    for _, window in sorted(choices, key=lambda pair: -pair[0]):
+        if clear_probe(obs, geo, window, front):
+            return window
+    return None
 
 
 def lift_offset(limb):
@@ -267,6 +299,7 @@ class Guide:
         self.lift = False
         self.span_limit = None
         self.diagonal = None
+        self.scoop = None
         self.eased = False
         self.level_cue = None
         self.mode = "scan"
@@ -311,18 +344,26 @@ class Guide:
             mm = np.round((ctl.end-self.hands.mean(0)) @ xyz*1000, 1)
             print(f"Hem step={tick} astra_target_mm={mm.tolist()}", flush=True)
             return
-        if self.diagonal and self.limbs is not None and self.stage < 3*len(self.diagonal.CYCLES):
+        if self.limbs is not None and (
+                (self.scoop and self.stage < len(self.scoop.SCOOP)) or
+                (self.diagonal and self.stage < 3*len(self.diagonal.CYCLES))):
             self.stage += 1
-            self.eased = False
-            self.level_cue = None
-            target, self.roll, self.twist, n = self.diagonal.target(
-                self.stage, self.limbs, ctl.front, ctl.flip, self.span_limit)
+            if self.scoop:
+                name = "scoop"
+                target, self.roll, self.twist, n = self.scoop.scoop_target(
+                    self.stage, self.limbs, ctl.front, ctl.flip)
+            else:
+                name = "diagonal"
+                self.eased = False
+                self.level_cue = None
+                target, self.roll, self.twist, n = self.diagonal.target(
+                    self.stage, self.limbs, ctl.front, ctl.flip, self.span_limit)
             if obs is not None:
                 sign = 1 if ctl.flip else -1
                 rolls = self.twist+np.array([sign, -sign])*self.roll
                 travel = np.abs(rolls-obs["controller_target"][:, 4])
                 n = max(n, int(np.ceil(np.max(travel)/(.065*.275))))
-            self.move(ctl, tick, f"diagonal_{self.stage}", target, n)
+            self.move(ctl, tick, f"{name}_{self.stage}", target, n)
             return
         distance, width, dz, lead, self.roll, self.twist, n = SEARCH[self.stage]
         self.stage += 1
@@ -396,7 +437,15 @@ class Guide:
                 self.ready = 0
                 self.previous = None
                 self.direct = direct
-            reading = candidate if direct else tilted(obs, ctl.geo, jaws, ctl.front)
+            if direct:
+                reading = candidate
+            elif self.scoop and self.limbs is not None:
+                reading = scoop_slot(obs, ctl.geo, jaws, ctl.front, self.limbs[:, 0])
+            else:
+                reading = tilted(obs, ctl.geo, jaws, ctl.front)
+        elif self.scoop and not self.direct:
+            reading = scoop_slot(obs, ctl.geo, jaws, ctl.front, self.limbs[:, 0],
+                                 self.anchor, self.lead)
         elif self.lift and not self.direct:
             reading = lift_slot(obs, ctl.geo, jaws, ctl.front, anchor=self.anchor)
         else:
@@ -467,6 +516,13 @@ class Guide:
         self.drop = np.clip(self.tip[2]-self.limbs[self.lead, 1, 2]+.055, .080, .110)
         offset = self.tip+.115*ctl.front-self.drop*UP-opening["center"]
         stand = np.min((jaws-self.tip) @ ctl.front)
+        if self.scoop and ctl.flip:
+            # A steep opening can put its two lips at different distances
+            # along the forearm. Turn it toward the arm while still outside.
+            # Freeze roll again before the under-tip sweep. The geometry
+            # must still pass follow() on the next three observations.
+            turn = np.clip(opening["angle"]-np.deg2rad(40), 0., np.deg2rad(14))
+            self.roll -= min(turn, max(0., self.roll+1.40-abs(self.twist)))
         offset += max(0., .095-stand-offset @ ctl.front)*ctl.front
         print(f"Hem step={tick} first={SIDES[self.lead]} probe={self.tries}", flush=True)
         self.move(ctl, tick, "align_first", ctl.goal+offset, 16)
@@ -546,11 +602,12 @@ class Guide:
             else:
                 self.retreat(ctl, tick)
             return
+        guard = self.scoop or self.diagonal
         if self.mode == "align":
             # Place the mouth under the leading fingertip, far enough
             # below that its rear lip can pass under the wrist.
             shift = delta+.010*ctl.front-self.drop*UP
-            if self.diagonal and not self.diagonal.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs):
+            if guard and not guard.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs):
                 self.retreat(ctl, tick)
                 return
             self.mode = "under"
@@ -571,8 +628,8 @@ class Guide:
                 shift = delta+offset
             else:
                 shift = delta-.006*ctl.front+.015*UP
-            if ((ctl.goal+shift)[:, 2].max() > 1.28 or (self.diagonal
-                    and not self.diagonal.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs))):
+            if ((ctl.goal+shift)[:, 2].max() > 1.28 or (guard
+                    and not guard.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs))):
                 self.retreat(ctl, tick)
                 return
             self.mode = "probe"
@@ -629,7 +686,7 @@ class Guide:
                     return
                 if (self.ready >= 3 and self.limbs is not None
                         and tick <= 1650 and np.linalg.norm(ctl.goal-jaws, axis=1).max() < .020):
-                    # Freeze a promising in-motion configuration, including its roll.
+                    # Start alignment at the observed rolls, even mid-motion.
                     current = obs["controller_target"][:, 4]
                     self.roll = float((current[0]-current[1])*.5*(1 if ctl.flip else -1))
                     self.twist = float(current.mean())

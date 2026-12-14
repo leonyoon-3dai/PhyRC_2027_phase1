@@ -65,3 +65,39 @@ def room(obs, geo, jaws, target, limbs):
             if not np.all(np.linalg.norm(nearest-path, axis=1) >= .060):
                 return False
     return True
+
+
+# Target coordinates in mm relative to the leading fingertip. The local
+# x-axis runs toward that side, y points away from the wearer. Height and
+# depth differences are leading minus trailing. Rolls are in local degrees.
+# Side, x, y, z, span, depth, height, R0, R1, minimum number of steps.
+SCOOP = (
+    (0, -60, 115,  36, 323, -30, -50,  25,  10, 82),
+    (0, -15, 115,  35, 350, -30, -15,  60,  55, 50),
+    (0, -30, 125,  25, 425, -50, -98,  35, -40, 84),
+    (0, -60, 104,  15, 447,  -8, -95,   5, -10, 40),
+    (0, -60, 140,  20, 405, -80, 110, -45, -65, 70),
+    (0,   5, 100, -50, 355,   0, 100, -45, -55, 48),
+    (0,  10, 115, -90, 340,  25,  55, -55, -40, 32),
+    (0, -30, 155, -45, 390,  70, 140, -75, -15, 44),
+    (0,  10, 115, -75, 330,   0,  65, -45, -35, 40),
+    (0,-185, 165, -40, 380,   0,   0,   0,   0, 60),
+    (1, -55, 145,  10, 400, -85, 105,  65,  45, 78),
+    (1,   5, 105, -65, 350,   0,  85,  55,  45, 46),
+)
+
+
+def scoop_target(stage, limbs, front, flip):
+    """Reverse which corner is high, then bring the lower edge under a tip."""
+    side, x, y, z, span, depth, height, a, b, steps = SCOOP[stage-1]
+    right = np.cross(front, UP)
+    outward = right*(1-2*side)
+    tips = limbs[:, 0]
+    center = tips[side]+.001*(x*outward+y*front+z*UP)
+    line = .001*(span*outward+depth*front+height*UP)
+    sign = 1 if flip else -1
+    jaws = center+np.outer([-.5, .5], sign*(1-2*side)*line)
+    stand = np.min(jaws@front)-np.max(tips@front)
+    jaws += max(.095-stand, 0.)*front
+    a, b = np.deg2rad([a, b])
+    return jaws, sign*(a-b)/2, (a+b)/2, steps
