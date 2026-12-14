@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-02-18207",
+      "run": "dev18207_7bd2f1e4388f",
+      "title": "V9.02 · 밑단 개방 · 회전 경로",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "finished_kst": "2026-12-14T13:43:28.911302+09:00",
+      "valid": true,
+      "video": "media/v9-02-18207.mp4",
+      "code": "beae5135f0799a28430f997ab618fd24658feb8e",
+      "zip_sha256": "9c18b76200775e335ec321940e49d30961f7f7c1f284bd08cbbaf8ca12485b87",
+      "result_sha256": "d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "618d6e79033667fbc0eaec6e5bc2c38b3974ac947d0167d7ef6ab6ae79ae2589",
+      "poster_sha256": "dc639944b94c30677094f919856841bf2275a02e995e27dbf322933b6dc18ff9"
+    },
+    {
       "id": "v9-01-18207",
       "run": "dev18207_47fe6e47ab33",
       "title": "V9.01 · 밑단 개방",
