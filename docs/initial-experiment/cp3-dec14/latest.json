@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-06-18207",
+      "run": "dev18207_7370da4abd59",
+      "title": "V9.06 · 밑단 개방 · 높이 조정",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "finished_kst": "2026-12-14T15:21:19.324721+09:00",
+      "valid": true,
+      "video": "media/v9-06-18207.mp4",
+      "code": "3e965f10d1be15f4c12869507966b0e49fc2b73c",
+      "zip_sha256": "1a9060c73340cfd9ed9238571d9cd91966733551c5db24269c341bbf0c00a951",
+      "result_sha256": "d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "b84abb96ecc0e498cff1f119737a93037ec2dd91f77f5e0c6540459dc25af9ce",
+      "poster_sha256": "e2a72e7273139ce2a56d524c0c4120cc5d20b264d5d8cd8381ec6d75bf948d2d"
+    },
+    {
       "id": "v9-05-18207",
       "run": "dev18207_d5c1e770d4d7",
       "title": "V9.05 · 밑단 개방 · 역회전",
