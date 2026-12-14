@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-05-18207",
+      "run": "dev18207_d5c1e770d4d7",
+      "title": "V9.05 · 밑단 개방 · 역회전",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "finished_kst": "2026-12-14T14:55:40.511476+09:00",
+      "valid": true,
+      "video": "media/v9-05-18207.mp4",
+      "code": "078dad16b33c6ac86a9e7065201cbd29b13d65dd",
+      "zip_sha256": "03ba0b287665d9e047db8b1dcec355c1d9bdf2c102d1ee0094c22c58b5f0ea74",
+      "result_sha256": "d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "66d594f9090aae994bad33d8d0a1e5603effcbd2741318fd9c9d3f45b714c136",
+      "poster_sha256": "c093643b0a843255d81151187098581bac4311a92b42342d6d865f9d50d206e5"
+    },
+    {
       "id": "v9-04-18207",
       "run": "dev18207_97a3fee38212",
       "title": "V9.04 · 밑단 개방 · 장력 완화",
