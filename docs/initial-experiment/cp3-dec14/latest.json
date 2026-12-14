@@ -1,1 +1,22 @@
-{"runs":[]}
+{
+  "runs": [
+    {
+      "id": "v9-01-18207",
+      "run": "dev18207_47fe6e47ab33",
+      "title": "V9.01 · 밑단 개방",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "finished_kst": "2026-12-14T13:21:18.575204+09:00",
+      "valid": true,
+      "video": "media/v9-01-18207.mp4",
+      "code": "1c2024c0b442356c21e757e66ca8ae453ebd1afb",
+      "zip_sha256": "974bae489bcd789c57c282df9ee223629f3e57a318a0fb56ed6dab9fc905337c",
+      "result_sha256": "d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "993f4859fe343c0e25ceed0d29dc5d1d0064eea0fb4ff83fea15aab8a03641bf",
+      "poster_sha256": "3c4e377d6c43620fdb71ca7c2bdabe5fa0b09ac8c4d6ff6773987ec20bc1b950"
+    }
+  ]
+}
