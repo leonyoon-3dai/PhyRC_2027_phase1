@@ -128,6 +128,11 @@ def test_wearer_signs_missing_live_overview_and_slot_deltas(monkeypatch):
     result = sensors.telemetry(now, initial)
     wearer = result["wearer"]
     assert wearer["source"] == "reset"
+    # W right is negative world X here. Both bases initially point along world X.
+    np.testing.assert_allclose(np.abs(wearer["base_yaw_W_deg"]), [180, 180], atol=1)
+    now["base_pose_world"][:, 3:] = [[.5, 0, 0, np.sqrt(.75)], [.5, 0, 0, -np.sqrt(.75)]]
+    np.testing.assert_allclose(sensors.telemetry(now, initial)["wearer"]["base_yaw_W_deg"],
+                               [-60, 60], atol=1)
     # The reset robot points along negative world Y, left is positive world X.
     np.testing.assert_allclose(wearer["midpoint_T"], 1000*np.array([-origin[1], origin[0], origin[2]]), atol=9)
     assert wearer["tips_right_left_W"][0][0] > 0 > wearer["tips_right_left_W"][1][0]

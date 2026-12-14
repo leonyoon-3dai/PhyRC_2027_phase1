@@ -129,8 +129,10 @@ def _wearer(obs, initial, jaws, axes):
     def xyz(p):
         return _mm((p-origin) @ wearer)
 
+    forward = np.stack([policy.rot(b)[:, 0] for b in obs["base_pose_world"]]) @ wearer
     frame = dict(source="reset" if ref is initial else "live", midpoint_T=_mm(origin @ axes),
                  front_yaw_T_deg=_deg(np.arctan2(front @ axes[:, 1], front @ axes[:, 0])),
+                 base_yaw_W_deg=_deg(np.arctan2(forward[:, 1], forward[:, 0])),
                  jaw_W=xyz(jaws), hands_right_left_W=xyz(pair))
     if limbs is not None:
         frame.update(tips_right_left_W=xyz(limbs[:, 0]), wrists_right_left_W=xyz(limbs[:, 1]))

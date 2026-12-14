@@ -138,9 +138,27 @@ def test_timeout_does_not_reuse_the_previous_command():
     assert port.request.call_count == 2
 
 
-def test_standalone_operator_bundle(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bad", [True, 1800., 2400., -1, 1200, 2399, 2401, "2400"])
+def test_invalid_operator_horizon(bad):
+    with pytest.raises(ValueError):
+        direct.Direct(Mock(), bad)
+    with pytest.raises(ValueError):
+        direct.decode(plan(), 0, bad)
+
+
+def test_horizon_does_not_split_extended_dispatch_at_90_seconds():
+    choice = plan(*([segment(20)]*4))
+    assert len(direct.decode(choice, 1799)) == 1
+    assert len(direct.decode(choice, 1799, 2400)) == 80
+    assert len(direct.decode(choice, 2399, 2400)) == 1
+    with pytest.raises(ValueError):
+        direct.decode(choice, 2400, 2400)
+
+
+@pytest.mark.parametrize("steps", [1800, 2400])
+def test_standalone_operator_bundle(tmp_path, monkeypatch, steps):
     archive = tmp_path/"operator.zip"
-    package.package(archive, entry="v9-operator")
+    package.package(archive, entry="v9-operator", operator_steps=steps)
     with ZipFile(archive) as z:
         assert sorted(z.namelist()) == ["entry.txt", "policy.py", "v9_port.py"]
         assert z.read("entry.txt") == b"v9-operator"
@@ -151,6 +169,17 @@ def test_standalone_operator_bundle(tmp_path, monkeypatch):
     loaded = module.load_policy(checkpoint=None, observation_space=None, action_space=None)
     assert isinstance(loaded, module.Direct)
     assert loaded.port.__file__ == str(tmp_path/"v9_port.py")
+    assert loaded.horizon == steps
+    loaded.port = Mock()
+    loaded.port.request.return_value = plan(*([segment(20)]*4))
+    for _ in range(steps):
+        loaded({})
+    with pytest.raises(ValueError, match="End of operator"):
+        loaded({})
+    loaded.reset()
+    assert loaded.horizon == steps and loaded.tick == 0
+    with pytest.raises(ValueError, match="require v9-operator"):
+        package.package(tmp_path/"guided.zip", entry="v9-astra", operator_steps=steps)
     monkeypatch.setattr(package, "ROOT", tmp_path)
     with pytest.raises(ValueError):
         package.package(tmp_path/"mixed.zip", entry="v9-operator", smol=True)

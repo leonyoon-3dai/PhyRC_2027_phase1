@@ -26,6 +26,23 @@ def launch(candidate):
     return pilot.v9_launch(candidate, candidate.parent/"runs", 18207, 1800, "밑단 개방")
 
 
+def test_extended_candidate_binds_horizon_before_launch(candidate, tmp_path):
+    extended = tmp_path/"direct-v9-21"
+    archive = extended.with_suffix(".zip")
+    sha = package.package(archive, entry="v9-operator", operator_steps=2400)
+    assert package.package(tmp_path/"same.zip", entry="v9-operator", operator_steps=2400) == sha
+    with ZipFile(archive) as z:
+        z.extractall(extended)
+    record = pilot.v9_launch(extended, tmp_path/"runs", 18207, 2400, "손목 유지")
+    assert record["zip_sha256"] == sha != launch(candidate)["zip_sha256"]
+    assert record["operator"]["steps"] == 2400
+    with pytest.raises(ValueError, match="current host"):
+        launch(extended)
+    with pytest.raises(ValueError, match="current host"):
+        pilot.v9_launch(candidate, tmp_path/"runs", 18207, 2400, "손목 유지")
+    assert not (tmp_path/"runs").exists()
+
+
 def test_deterministic_operator_identity_and_duplicate_detection(candidate, tmp_path):
     record = launch(candidate)
     files = record["operator"]["files"]

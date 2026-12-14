@@ -1,4 +1,4 @@
-"""Unmodified, time-bounded action rows from the 90 s development operator."""
+"""Time-bounded action rows from the 90 or 120 second development operator."""
 from importlib import util
 from pathlib import Path
 
@@ -11,6 +11,20 @@ HAND_STATES = ("outside", "tip", "wrist", "testing", "retained", "unknown", "sli
 REPORT = {"lead": ("undecided", "right", "left"),
           "first_hand": HAND_STATES, "second_hand": HAND_STATES}
 HORIZON = 1800
+PACKAGE_STEPS = HORIZON
+
+
+def horizon(steps):
+    """Only direct control supports the extended development horizon."""
+    if type(steps) is not int or steps not in (HORIZON, 2400):
+        raise ValueError("Expected 1800 or 2400 direct operator ticks")
+    return steps
+
+
+def remaining(step, steps):
+    if type(step) is not int or not 0 <= step < horizon(steps):
+        raise ValueError("Invalid action index")
+    return steps-step
 
 
 def validate(choice):
@@ -42,18 +56,18 @@ def validate_live(choice):
     return choice
 
 
-def decode(choice, step):
+def decode(choice, step, horizon=HORIZON):
     """Validate even the suffix that falls after the last simulation tick."""
-    if type(step) is not int or not 0 <= step < HORIZON:
-        raise ValueError("Invalid action index")
+    left = remaining(step, horizon)
     segments = validate(choice)["segments"]
     rows = np.asarray([s["action"] for s in segments], dtype=np.float32)
-    return np.repeat(rows, [s["steps"] for s in segments], axis=0)[:HORIZON-step]
+    return np.repeat(rows, [s["steps"] for s in segments], axis=0)[:left]
 
 
 class Direct:
-    def __init__(self, port):
+    def __init__(self, port, horizon=HORIZON):
         self.port = port
+        self.horizon = remaining(0, horizon)
         self.reset()
 
     def reset(self):
@@ -61,13 +75,13 @@ class Direct:
         self.pending = iter(())
 
     def __call__(self, obs):
-        if self.tick >= HORIZON:
+        if self.tick >= self.horizon:
             raise ValueError("End of operator episode")
         if self.tick == 0:
             self.port.reference(obs)
         action = next(self.pending, None)
         if action is None:
-            self.pending = iter(decode(self.port.request(obs, self.tick), self.tick))
+            self.pending = iter(decode(self.port.request(obs, self.tick), self.tick, self.horizon))
             action = next(self.pending)
         self.tick += 1
         return action.copy()
@@ -77,4 +91,4 @@ def load_policy(checkpoint, observation_space, action_space):
     spec = util.spec_from_file_location("v9_port", Path(__file__).with_name("v9_port.py"))
     port = util.module_from_spec(spec)
     spec.loader.exec_module(port)
-    return Direct(port)
+    return Direct(port, PACKAGE_STEPS)

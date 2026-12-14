@@ -57,6 +57,9 @@ def _calls(launch, guide, inference, actions):
     size = operator["window"] if operator is not None else len(choices)
     if type(size) is not int or size <= 0:
         raise ValueError("Invalid operator window")
+    if operator is not None and ("steps" in operator or launch["steps"] > direct.HORIZON):
+        if direct.horizon(operator.get("steps")) != launch["steps"]:
+            raise ValueError("Operator horizon and launch disagree")
     calls, previous = [], {}
     for n, item in enumerate(choices):
         check_decision_identity(item)

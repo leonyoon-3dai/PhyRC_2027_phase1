@@ -123,34 +123,46 @@ def test_no_prefix_or_nonpublic_fields(tmp_path, fake, step):
     assert not fake.prompts
 
 
-def test_full_trace(tmp_path, fake):
+@pytest.mark.parametrize("steps", [1800, 2400])
+def test_full_trace(tmp_path, fake, steps):
     result = tmp_path/"result"
     result.mkdir()
     obs = sample()
     records = []
-    actions = np.empty((1800, 2, 9), np.float32)
-    with host.OperatorDecisions(tmp_path/"private") as op:
+    actions = np.empty((steps, 2, 9), np.float32)
+    with host.OperatorDecisions(tmp_path/"private", horizon=steps) as op:
         op.initial = sample()
-        for k in range(0, 1800, 80):
+        for k in range(0, steps, 80):
             obs["simulation_time_s"] = np.array(.05*k)
             if k:
                 obs["previous_action"] = actions[k-1]
             record = op.decide(obs, k)
             records.append(record | dict(initial_sha256=service.obs_hash(op.initial),
                                          observation_sha256=service.obs_hash(obs)))
-            actions[k:k+80] = direct.decode(record["decision"], k)
+            actions[k:k+80] = direct.decode(record["decision"], k, steps)
+            prompt = fake.prompts[-1]
+            packet = json.loads(prompt.split("Public observation\n")[-1])
+            assert packet["ticks_left"] == steps-k
+            if record["index"] == 0:
+                assert f"{steps//20} s ({steps} ticks)" in prompt
     np.savez(result/"actions.npz", actions=actions)
     with h5py.File(result/"rgbd.hdf5", "w") as f:
-        f.attrs.update(complete=True, policy_hz=20, n_obs=1801, n_actions=1800)
+        f.attrs.update(complete=True, policy_hz=20, n_obs=steps+1, n_actions=steps)
         for name, (dtype, shape) in service.RGBD_FIELDS.items():
-            f.create_dataset(name, shape=(1801, *shape), dtype=dtype)
+            f.create_dataset(name, shape=(steps+1, *shape), dtype=dtype)
         f["actions"] = actions
         f["previous_action"][1:] = actions
-        f["simulation_time_s"][:] = np.arange(1801)*.05
-    service.verify(records, tmp_path, operator=True)
+        f["simulation_time_s"][:] = np.arange(steps+1)*.05
+    service.verify(records, tmp_path, operator=True, horizon=steps)
+    assert all(r["commanded_sha256"] == r["interval_actions_sha256"] for r in records)
+    if steps == 2400:
+        assert fake.closed == [8, 8, 8, 6] and len(records) == 30
+        assert records[-1]["ticks"] == 80 and records[-1]["horizon_cut"] == 0
+        with pytest.raises(ValueError):
+            service.verify(records, tmp_path, operator=True)
+        return
     assert fake.closed == [8, 8, 7] and len(records) == 23
     assert records[-1]["ticks"] == 40 and records[-1]["horizon_cut"] == 40
-    assert all(r["commanded_sha256"] == r["interval_actions_sha256"] for r in records)
     for change in (dict(step=1), dict(window=1), dict(horizon_cut=1), dict(ticks=79),
                    dict(events_sha256="x"*64), dict(index=1), dict(effort="high")):
         with pytest.raises(ValueError):

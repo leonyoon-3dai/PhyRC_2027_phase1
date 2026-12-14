@@ -43,27 +43,42 @@ def read_public(path):
         return {key: data[key] for key in data.files}
 
 
-def operator_manifest():
-    return dict(signal="direct R0 R1", window=operator_host.WINDOW,
-                files=operator_identity.source_hashes())
+def _actor_horizon(operator, steps):
+    if direct.horizon(steps) != direct.HORIZON and not operator:
+        raise ValueError("v9-astra requires a 90 second episode")
+    return steps
 
 
-def check_operator_launch(run, entry, manifest):
+def operator_manifest(horizon=direct.HORIZON):
+    manifest = dict(signal="direct R0 R1", window=operator_host.WINDOW,
+                    files=operator_identity.source_hashes())
+    if direct.horizon(horizon) != direct.HORIZON:
+        manifest["steps"] = horizon
+    return manifest
+
+
+def check_operator_launch(run, entry, manifest=None):
     launch = json.loads((run/"launch.json").read_bytes())
-    if launch.get("operator") != manifest:
+    horizon = direct.horizon(launch.get("steps", direct.HORIZON))
+    current = operator_manifest(horizon)
+    if manifest is not None and current != manifest:
+        raise ValueError("Direct operator changed during dispatch")
+    if (launch.get("operator") != current
+            or type(launch["operator"].get("steps", direct.HORIZON)) is not int):
         raise ValueError("Direct operator differs from launch")
-    operator_identity.check_bundle(manifest["files"], launch)
+    operator_identity.check_bundle(current["files"], launch, horizon)
     bundle = entry/"bundle"
     copied = {str(p.relative_to(bundle)): digest(p) for p in bundle.rglob("*")
               if p.is_file() and "__pycache__" not in p.parts}
     if copied != launch["files"]:
         raise ValueError("Direct operator bundle changed after launch")
+    return horizon, current
 
 
-def validate_dispatch(item, n, expected, previous):
+def validate_dispatch(item, n, expected, previous, horizon=direct.HORIZON):
     k = item["step"]
     window, index = divmod(n, operator_host.WINDOW)
-    actions = direct.decode(item["decision"], k)
+    actions = direct.decode(item["decision"], k, horizon)
     requested = sum(s["steps"] for s in item["decision"]["segments"])
     if (k != expected or (item["window"], item["index"]) != (window, index)
             or item["ticks"] != len(actions) or item["horizon_cut"] != requested-len(actions)
@@ -75,11 +90,12 @@ def validate_dispatch(item, n, expected, previous):
     return actions, _usage(item["usage"], previous if index else {})
 
 
-def serve(port, private, stop, records, operator=False):
+def serve(port, private, stop, records, operator=False, horizon=direct.HORIZON):
     try:
-        factory = operator_host.OperatorDecisions if operator else Decisions
+        _actor_horizon(operator, horizon)
+        session = operator_host.OperatorDecisions(private, horizon) if operator else Decisions(private)
         expected, usage = 0, {}
-        with factory(private) as actor:
+        with session as actor:
             while not stop.wait(.1):
                 frame = next(port.glob("[0-9][0-9][0-9][0-9].npz"), None)
                 if frame is None:
@@ -91,13 +107,13 @@ def serve(port, private, stop, records, operator=False):
                 obs = read_public(frame)
                 before = monotonic()
                 if operator:
-                    print(f"Request at {step}/1800", flush=True)
+                    print(f"Request at {step}/{horizon}", flush=True)
                 record = actor.decide(obs, step)
                 if stop.is_set():
                     return
                 check_decision_identity(record)
                 if operator:
-                    actions, usage = validate_dispatch(record, len(records), expected, usage)
+                    actions, usage = validate_dispatch(record, len(records), expected, usage, horizon)
                     expected += len(actions)
                     choice = record["decision"]
                 else:
@@ -122,8 +138,9 @@ class Replay:
 
     reshape = staticmethod(v9_port.reshape)
 
-    def __init__(self, records, operator=False):
+    def __init__(self, records, operator=False, horizon=direct.HORIZON):
         self.operator = operator
+        self.horizon = _actor_horizon(operator, horizon)
         self.records = records
         self.index = 0
 
@@ -142,25 +159,26 @@ class Replay:
 
     def controller(self):
         if self.operator:
-            return direct.Direct(self)
+            return direct.Direct(self, self.horizon)
         actor = transfer.Transfer(policy, hands.estimate_hands, entry="v9-astra")
         actor.port = self
         return actor
 
     def verify(self, result):
-        history.reconstruct(result, 1800, self.controller)
+        history.reconstruct(result, self.horizon, self.controller)
         if self.index != len(self.records):
             raise ValueError("Controller did not request all recorded decisions")
 
 
-def verify(records, run, operator=False):
+def verify(records, run, operator=False, horizon=direct.HORIZON):
     """Bind each choice to its actual public observation and resulting action segment."""
+    _actor_horizon(operator, horizon)
     if not records:
         raise ValueError("No GPT command was requested")
     result = run/"result"
     with np.load(result/"actions.npz", allow_pickle=False) as trace, h5py.File(result/"rgbd.hdf5", "r") as f:
         actions = trace["actions"]
-        if (actions.shape != (1800, 2, 9) or actions.dtype != np.float32
+        if (actions.shape != (horizon, 2, 9) or actions.dtype != np.float32
                 or not np.array_equal(f["actions"][:], actions)):
             raise ValueError("Unexpected V9 actions")
         expected, usage = 0, {}
@@ -173,7 +191,7 @@ def verify(records, run, operator=False):
                     or obs_hash({name: f[name][k] for name in RGBD_FIELDS}) != item["observation_sha256"]):
                 raise ValueError("GPT decision and recorded trace disagree")
             if operator:
-                commanded, usage = validate_dispatch(item, n, expected, usage)
+                commanded, usage = validate_dispatch(item, n, expected, usage, horizon)
                 expected += len(commanded)
                 if expected != end or actions[k:end].tobytes() != commanded.tobytes():
                     raise ValueError("Direct operator does not cover the recorded actions")
@@ -183,14 +201,14 @@ def verify(records, run, operator=False):
                 usage = _usage(item["usage"], usage)
             item["next_boundary"] = end
             item["interval_actions_sha256"] = hashlib.sha256(actions[k:end].tobytes()).hexdigest()
-    Replay(records, operator).verify(result)
+    Replay(records, operator, horizon).verify(result)
 
 
 @contextmanager
 def actor_service(run, entry, output, operator=False):
-    manifest = operator_manifest() if operator else None
+    horizon, manifest = direct.HORIZON, None
     if operator:
-        check_operator_launch(run, entry, manifest)
+        horizon, manifest = check_operator_launch(run, entry)
     # Keep CLI credentials and session state outside every CP3 bind mount.
     private = Path(mkdtemp(prefix="phyrc-v9-actor-", dir="/var/tmp"))/"session"
     token = uuid4().hex
@@ -206,18 +224,16 @@ def actor_service(run, entry, output, operator=False):
     complete = False
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(serve, port, private, stop, records, operator)
+            future = executor.submit(serve, port, private, stop, records, operator, horizon)
             try:
                 yield
             finally:
                 stop.set()
                 future.result()
         if operator:
-            if manifest != operator_manifest():
-                raise ValueError("Direct operator changed during dispatch")
             check_operator_launch(run, entry, manifest)
         if records or operator:
-            verify(records, run, operator)
+            verify(records, run, operator, horizon)
             complete = True
     finally:
         atomic(run/"guide-decisions.json", dict(source="V9 development", verified=complete,

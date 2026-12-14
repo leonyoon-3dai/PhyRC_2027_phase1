@@ -78,7 +78,7 @@ def v9_launch(candidate, runs, seed, steps, title):
     from participant.score_first.publish import GALLERY, ROOT
     from participant.score_first.series import fingerprint
     mode = entry.read_text().strip()
-    if mode in ("v9-astra", "v9-operator") and steps != 1800:
+    if mode == "v9-astra" and steps != 1800:
         raise ValueError("Expected a 90 second V9 development actor test")
     bundle = fingerprint(candidate)
     for path in runs.glob(f'dev{seed}_*/launch.json'):
@@ -92,8 +92,8 @@ def v9_launch(candidate, runs, seed, steps, title):
     launch = dict(version=version, stage_title=title.strip(), zip_sha256=bundle['zip_sha256'])
     if mode == "v9-operator":
         from participant.score_first import operator_identity, v9_service
-        launch["operator"] = v9_service.operator_manifest()
-        operator_identity.check_bundle(launch["operator"]["files"], bundle)
+        launch["operator"] = v9_service.operator_manifest(steps)
+        operator_identity.check_bundle(launch["operator"]["files"], bundle, steps)
     return launch
 
 

@@ -23,7 +23,7 @@
 1. KST 시각, 실행 중인 프로세스·컨테이너, Git 작업 트리, 마지막 실행 ID 확인. 중복 실행 금지
 2. [V8 고정 백업 복원](docs/initial-experiment/score-first.ko.md#restore) 전 최신 코드용 작업 트리 분리. 복원본 변경은 커밋하지 않음
 3. [복원 검증](docs/initial-experiment/score-first.ko.md#verify) 후 `/home/shadeform/phyrc-score`에서 개발. 완료한 단계는 검증 후 건너뛰기
-4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. 새 후보는 18207에서, 성공 후 같은 후보의 재현은 42와 26385에서 0초부터 **90초** 실행. 밑단 개방과 첫 손목 진입을 한 시연 안에서 시도
+4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. 새 후보는 18207에서, 성공 후 같은 후보의 재현은 42와 26385에서 0초부터 후보와 같은 길이로 실행. V9.07–20은 90초, [V9.21](docs/initial-experiment/v9.ko.md#extended)은 120초. 밑단 개방과 첫 손목 진입을 한 시연 안에서 시도
 5. 매 시연 종료 시 [최신 영상 등록](docs/initial-experiment/v9.ko.md#publish). 실패도 기록. 독립 판독과 RGB-D 측정을 종합해 다음 조건을 스스로 선택. [판단 근거](docs/initial-experiment/v9.ko.md#decision) 기록 후 사용자 피드백 대기 없이 진행
 6. 밑단 개방 → 첫 손목 → 첫 손목 유지하며 반대쪽 진입 → 양쪽 동시 안착 0.5초. 불명·이탈 시 재확인
 7. 성공 후 42·26385에서 재현. [후속 단계](docs/initial-experiment/v9.ko.md#roadmap)는 손목 검증 결과에 맞춰 진행

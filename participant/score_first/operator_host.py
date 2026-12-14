@@ -46,13 +46,13 @@ def delta(before, after):
                 spacing_change=change("finger_origin_spacing"))
 
 
-def public_packet(payload, sensed, step):
+def public_packet(payload, sensed, step, horizon=direct.HORIZON):
     # Preserve all 1,280 tile medians and their order at the original mm precision.
     state = payload["public_robot_observation"]
     robot = {k: np.asarray(v, float).round(5).tolist() if np.asarray(v).dtype.kind == "f" else v
              for k, v in state.items()}
     grids = payload["depth_16x16_grid_m"]
-    return dict(step=step, ticks_left=direct.HORIZON-step, estimates=sensed, robot=robot,
+    return dict(step=step, ticks_left=direct.remaining(step, horizon), estimates=sensed, robot=robot,
                 image_and_depth_order=payload["rgb_image_order"],
                 depth_Z_mm=[[[round(z*1000) if z is not None else None for z in row]
                              for row in grids[name]] for name in payload["rgb_image_order"]])
@@ -61,7 +61,8 @@ def public_packet(payload, sensed, step):
 class OperatorDecisions:
     """Each new CLI window receives the same briefing and episode-local feedback."""
 
-    def __init__(self, private: Path):
+    def __init__(self, private: Path, horizon=direct.HORIZON):
+        self.horizon = direct.horizon(horizon)
         self.private = Path(private).resolve()
         if self.private.is_relative_to(ROOT):
             raise ValueError("Private operator state must stay outside the checkout")
@@ -72,7 +73,7 @@ class OperatorDecisions:
         self._hand_changes = []
         self._next = self.turn = 0
         self.initial = None
-        self.brief = CONTEXT.read_text()
+        self.brief = CONTEXT.read_text().replace("@DURATION@", f"{self.horizon//20} s ({self.horizon} ticks)")
 
     def __enter__(self):
         if self._state != "new":
@@ -98,7 +99,7 @@ class OperatorDecisions:
         if self._state != "ready":
             raise RuntimeError("Inactive or failed operator")
         self._state = "failed"
-        if type(step) is not int or step != self._next or step >= direct.HORIZON:
+        if type(step) is not int or step != self._next or step >= self.horizon:
             raise ValueError("Expected the next uncommanded tick starting at zero")
         public = _observation(obs)
         initial = _observation(self.initial)
@@ -106,7 +107,7 @@ class OperatorDecisions:
             raise ValueError("Reset and first observation disagree")
         payload, images = codex_client.prepare_observation(public, self.private / f"frame-{step:04d}")
         sensed = operator_sensors.telemetry(public, initial)
-        packet = public_packet(payload, sensed, step)
+        packet = public_packet(payload, sensed, step, self.horizon)
         window, index = divmod(self.turn, WINDOW)
         if self._last is not None:
             motion = delta(self._last, sensed)
@@ -125,7 +126,7 @@ class OperatorDecisions:
                 or result.get("prompt_sha256") != hashlib.sha256(prompt.encode()).hexdigest()):
             raise ValueError("Mismatched operator prompt or session")
         choice = direct.validate_live(result["decision"])
-        actions = direct.decode(choice, step)
+        actions = direct.decode(choice, step, self.horizon)
         usage = _usage(result.get("usage"), self._usage)
         record = {k: result[k] for k in ("model", "effort", "cli_version", "cli_usage_model",
                                          "response_model", "prompt_sha256")}

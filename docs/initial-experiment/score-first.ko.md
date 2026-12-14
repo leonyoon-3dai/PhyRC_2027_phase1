@@ -2,7 +2,7 @@
 
 [홈](../../README.md#restart) · [V9 계획](v9.ko.md) · [최신 시연](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html) · [실행 원장](score-first-log.ko.md#v9)
 
-**V8 복원 → 다음 후보 구현·검사 → 18207에서 90초 → 밑단 개방·한쪽씩 손목 진입 → 영상·판단 기록**
+**V8 복원 → 다음 후보 구현·검사 → 18207에서 0초부터 실행 → 밑단 개방·한쪽씩 손목 진입 → 영상·판단 기록**
 
 - V9.20 개발 18207에서 왼손목 지지 확인, 오른손목 진입 유력, 동시 유지 확정 보류. 다음은 V9.21 개발 18207에서 0초부터 120초. 90초 시점과 추가 30초를 따로 확인한다.
 - 재접속 시 실행 중인 작업과 원장 확인. 완료한 단계·게시된 실행 ID 중복 금지
@@ -216,8 +216,8 @@ PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
 | 6 | [pilot.py](../../participant/score_first/pilot.py) · [영상 등록](v9.ko.md#publish) | 종료 후 공개용 영상 생성·검증·등록 연결. 실패·중복·네트워크 중단 시험 |
 
 - **CPU 검사**　기존 V8 회귀 검사 + `tests/test_score_*.py`에 V9 뒤집기·두 줄 동반 통과·가림·이탈·유지·포장 테스트
-- **개발 기준**　V9.01–06은 60초. **V9.07부터 배치 18207 · 0초 시작 · 1,800행동 · 20 Hz · 90초**. 한 번에 새 후보 하나씩. 시연 후 [판단 근거와 다음 조건](v9.ko.md#decision) 기록
-- **포장과 실행**　V9.17부터 `--entry v9-operator`, 실행 시 `--steps 1800`을 사용한다. 실행 전에 [모델 지침](../../participant/score_first/operator_context.md)과 전용 CLI를 확인하고 저장 관측으로 명령 형식과 모델 출처를 검증한다. 아래의 60초 예시는 보관용이다.
+- **개발 기준**　V9.01–06은 60초. V9.07–20은 90초. [V9.21](v9.ko.md#extended)은 개발 18207에서 0초부터 120초 · 20 Hz · 2,400행동. 한 번에 새 후보 하나씩. 시연 후 [판단 근거와 다음 조건](v9.ko.md#decision) 기록
+- **포장과 실행**　V9.17–20은 `--entry v9-operator`와 `--steps 1800`을 사용했다. V9.21은 `--entry v9-operator --operator-steps 2400`으로 포장하고 `--steps 2400`으로 실행한다. 실행 전에 [모델 지침](../../participant/score_first/operator_context.md)과 전용 CLI를 확인하고 저장 관측으로 명령 형식과 모델 출처를 검증한다. 아래의 60초 예시는 보관용이다.
 - **재시도**　실행 번호와 경로 분리. 표시명 `V9.01`, 파일명 `direct-v9-01` 형식 사용
 
 ```bash

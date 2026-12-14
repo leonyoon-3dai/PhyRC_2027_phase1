@@ -14,9 +14,11 @@ ENTRY_MODES = (*TRANSFER_MODES, 'v9-operator')
 SOURCE = Path(__file__).parent
 
 
-def package(output, smol=False, entry="both"):
+def package(output, smol=False, entry="both", *, operator_steps=None):
     if entry not in ENTRY_MODES:
         raise ValueError("Invalid hand entry mode")
+    if operator_steps is not None and entry != "v9-operator":
+        raise ValueError("Operator steps require v9-operator")
     files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
              "pickup.py": SOURCE/"policy.py"}
     if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop", "v9-middle"):
@@ -35,8 +37,9 @@ def package(output, smol=False, entry="both"):
     if entry == "v9-operator":
         if smol:
             raise ValueError("Direct operation requires an exclusive action source")
-        from participant.score_first import operator_identity
-        data, _ = operator_identity.bundle(operator_identity.source_hashes())
+        from participant.score_first import direct, operator_identity
+        steps = direct.HORIZON if operator_steps is None else operator_steps
+        data, _ = operator_identity.bundle(operator_identity.source_hashes(), steps)
         with open(output, "xb") as archive:
             archive.write(data)
         return digest(output)
@@ -72,5 +75,6 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--smol', action='store_true')
     parser.add_argument('--entry', choices=ENTRY_MODES, default='both')
+    parser.add_argument('--operator-steps', type=int, choices=(1800, 2400))
     args = parser.parse_args()
-    print(package(args.output, args.smol, args.entry), args.output)
+    print(package(args.output, args.smol, args.entry, operator_steps=args.operator_steps), args.output)

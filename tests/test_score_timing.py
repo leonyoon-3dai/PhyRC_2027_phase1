@@ -71,6 +71,17 @@ def pilot(run, mode="operator"):
     )
 
 
+def test_operator_horizon_must_agree_with_launch(tmp_path):
+    pilot(tmp_path)
+    for name in ("launch.json", "guide-decisions.json"):
+        path = tmp_path / name
+        data = json.loads(path.read_text())
+        data["operator"]["steps"] = 2400
+        save(path, data)
+    with pytest.raises(ValueError, match="horizon"):
+        timing.analyze(tmp_path)
+
+
 def test_operator_nested_timers_window_reset_and_repeated_stages(tmp_path):
     pilot(tmp_path)
     report = timing.analyze(tmp_path)

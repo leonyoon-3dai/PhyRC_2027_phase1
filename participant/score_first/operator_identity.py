@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 
+from participant.score_first import direct
 from participant.score_first.check_zip import digest
 
 
@@ -29,10 +30,12 @@ def source_hashes():
             **{name: digest(SOURCE.parents[1]/name) for name in SHARED}}
 
 
-def bundle(files):
+def bundle(files, horizon=direct.HORIZON):
     """Rebuild the exact three members and their deterministic ZIP from trusted sources."""
     identity = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     policy = (SOURCE/"direct.py").read_bytes() + f'\nOPERATOR_FILES_SHA256 = "{identity}"\n'.encode()
+    if direct.horizon(horizon) != direct.HORIZON:
+        policy += f'PACKAGE_STEPS = {horizon}\n'.encode()
     members = {"entry.txt": b"v9-operator", "policy.py": policy,
                "v9_port.py": (SOURCE/"v9_port.py").read_bytes()}
     data = BytesIO()
@@ -42,8 +45,8 @@ def bundle(files):
     return data.getvalue(), {name: hashlib.sha256(content).hexdigest() for name, content in members.items()}
 
 
-def check_bundle(files, candidate):
-    data, expected = bundle(files)
+def check_bundle(files, candidate, horizon=direct.HORIZON):
+    data, expected = bundle(files, horizon)
     if (candidate.get("files") != expected
             or candidate.get("zip_sha256") != hashlib.sha256(data).hexdigest()):
         raise ValueError("Operator bundle does not match current host sources")
