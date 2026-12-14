@@ -119,15 +119,18 @@ def joints(action, target, height, reach=REACH, pitch=PITCH, yaw=0., speed=.22):
 
 
 class Pickup:
-    def __init__(self, neckline=None, outer_grip=False, inner_grip=False):
+    def __init__(self, neckline=None, outer_grip=False, inner_grip=False, upper=None):
         self.neckline = neckline
         if outer_grip and inner_grip:
             raise ValueError("Choose one corner adjustment")
         self.outer_grip = outer_grip
         self.inner_grip = inner_grip
+        self.upper = upper
         self.reset()
 
     def reset(self):
+        if self.upper is not None:
+            self.upper.reset()
         self.neck_up = None
         self.axes = None
         self.phase = 'scan'
@@ -233,6 +236,9 @@ class Pickup:
                             print(f"Pickup step={self.t} R{i} inward_m={inward}", flush=True)
                         goals[i, :2] = fix
                         self.fine[i] = True
+                if (self.upper is not None and i == 0 and self.held[1]
+                        and not self.retry[i] and self.fine[i] and self.age in (10, 14, 18)):
+                    self.upper.inspect(obs, self.axes, goals[i], self.t)
                 move(i, goals[i, :2]-jaw[i, :2], .14)
             if self.age >= 26 and all(self.fine[active]):
                 self.enter('lower')
@@ -251,6 +257,19 @@ class Pickup:
                 if self.contact[i]:
                     continue
                 height = jaw[i, 2] - goals[i, 2]
+                if i == 0 and self.upper is not None and self.upper.target is not None:
+                    # Set an absolute lift target before the jaw starts descending.
+                    # A late stop leaves the servo commanded below the table.
+                    top = self.upper.target
+                    joints(a[i], target[i], goals[i, 2]+top-b[i, 2],
+                           speed=.109 if height > .062 else .050)
+                    if abs(height-top) <= .002 and abs(a[i, 3]) <= .002:
+                        self.contact[i] = True
+                        print(f"Pickup step={self.t} high_reached_m={height:.4f}", flush=True)
+                    elif self.age > 65:
+                        self.enter('recover')
+                        return a
+                    continue
                 loaded = obs['joint_position'][i, 9]-target[i, 3] < -.023
                 if (height < .01 and loaded) or height < -.011 or self.age > 65:
                     self.contact[i] = True
@@ -265,6 +284,16 @@ class Pickup:
         elif self.phase == 'close':
             a[active, 8] = 1.
             if self.age >= 19:
+                raised = self.upper is not None and self.upper.target is not None
+                self.enter('sample' if raised else 'test')
+        elif self.phase == 'sample':
+            # A short trial lift exposes differential motion for post-run review.
+            # Keep R1 still. This does not confirm that just one layer was caught.
+            top = self.upper.target
+            height = jaw[0, 2] - goals[0, 2]
+            joints(a[0], target[0], goals[0, 2]+top+.025-b[0, 2], speed=.028)
+            if abs(height-top-.025) <= .002 or self.age >= 26:
+                print(f"Pickup step={self.t} high_sample_m={height:.4f}", flush=True)
                 self.enter('test')
         elif self.phase == 'test':
             for i in active:
@@ -302,6 +331,8 @@ class Pickup:
                 a[i, 8] = -1.
                 joints(a[i], target[i], goals[i, 2]+.205-b[i, 2])
             if self.age >= 28:
+                if self.upper is not None:
+                    self.upper.reset()
                 self.retry[active] += 1
                 self.contact[active] = False
                 self.fine[active] = False

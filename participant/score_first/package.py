@@ -17,11 +17,13 @@ def package(output, smol=False, entry="both"):
         raise ValueError("Invalid hand entry mode")
     files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
              "pickup.py": SOURCE/"policy.py"}
-    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift"):
+    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper"):
         files.update({name: SOURCE/name for name in ("hem.py", "wrist.py")})
-    if entry in ("v9-wrist", "v9-astra", "v9-lift"):
+    if entry in ("v9-wrist", "v9-astra", "v9-lift", "v9-upper"):
         files["guide.py"] = SOURCE/"guide.py"
         files["facing.py"] = SOURCE/"facing.py"
+    if entry == "v9-upper":
+        files["top_grip.py"] = SOURCE/"top_grip.py"
     if entry == "v9-astra":
         files["v9_port.py"] = SOURCE/"v9_port.py"
     if smol:
