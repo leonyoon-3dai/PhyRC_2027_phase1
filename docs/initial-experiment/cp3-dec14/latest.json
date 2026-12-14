@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-10-18207",
+      "run": "dev18207_69d4149fb3ee",
+      "title": "V9.10 · 두 번째 모서리 파지 변경",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T17:38:35.649590+09:00",
+      "valid": true,
+      "video": "media/v9-10-18207.mp4",
+      "code": "39e3a9dc030c8cc6d64d1e74c39839f5fc679942",
+      "zip_sha256": "c3c9f4ffff0c1ff5f410a5e58302e21dc38a738f5fb230ac052a3e5e82d4a580",
+      "result_sha256": "143dafb2ba36daa3964977cdcbf6e75c1c6261a436d19ce04c1c905b101f06d8",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "6707882d8817159e2a60a3aabdf52af14222c02d48a10191a275d77dad2276dd",
+      "poster_sha256": "2f0903797d11bab20448bfeb969e0da67422804427b67d9c93a5180d1507ce05"
+    },
+    {
       "id": "v9-09-18207",
       "run": "dev18207_9f52cebb643d",
       "title": "V9.09 · 회전 중 집게 비틀기",
