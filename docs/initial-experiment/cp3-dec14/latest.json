@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-19-18207",
+      "run": "dev18207_0469c3933c4b",
+      "title": "V9.19 · GPT 두번째 손끝 정렬",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-15T01:38:29.147755+09:00",
+      "valid": true,
+      "video": "media/v9-19-18207.mp4",
+      "code": "311a006da7c94782526001d3f42f9c74d2f04b78",
+      "zip_sha256": "375e57727d132c57d32dcfee54f9b7bb134ac4d059af60ba271027c84e9772b0",
+      "result_sha256": "f00f5c8413f25202555dd7e6fc3c63bec5f7f03c538c28079ae8e7697732ba9d",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "46585441ee4d6071c01f4ba671d43240a7b1a5d4fcbc2a1b09045c8e029be9d0",
+      "poster_sha256": "6d8dad818389df22a0b07af0e8af04f54a43c22e4cb8fef6a6f6e7aef34b407f"
+    },
+    {
       "id": "v9-18-18207",
       "run": "dev18207_369de511a126",
       "title": "V9.18 · GPT 첫 손목 확인",
