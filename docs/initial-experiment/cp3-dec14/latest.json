@@ -16,7 +16,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "e75ab49344b43106dd23cc058cdf4eafb0e3f376d7a6495e6b56bafe484571c7",
-      "poster_sha256": "a3788916ab6b03ece76fa6f1d1210becf49464f1ec8ad271e37bf95c570d6690"
+      "poster_sha256": "a3788916ab6b03ece76fa6f1d1210becf49464f1ec8ad271e37bf95c570d6690",
+      "review": {
+        "outcome": "노란 두 줄이 구분된 뒤 두 번째 집게를 높게 닫고 짧게 들었습니다. 윗줄이 먼저 들렸지만 한 겹만 잡혔는지와 손목 진입은 확인되지 않았습니다.",
+        "scenes": [
+          [
+            14.4,
+            "노란 두 줄"
+          ],
+          [
+            17.4,
+            "높게 집기"
+          ],
+          [
+            19,
+            "시험 상승"
+          ],
+          [
+            23.2,
+            "두 줄 분리"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-12-18207",

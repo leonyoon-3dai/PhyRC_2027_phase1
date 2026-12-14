@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[실험 계획](docs/initial-experiment/v9.ko.md)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.12](docs/initial-experiment/score-first-log.ko.md#v9-12) · 안쪽 파지로 운반 성공 · 손끝 정렬 미도달 · 5/50점
-- **다음 실험**　V9.13 · 두 번째 집게를 높여 윗줄을 집고 25mm 시험 상승
+- **최근 결과**　[V9.13](docs/initial-experiment/score-first-log.ko.md#v9-13) · 두 번째 집게를 높여 운반 · 손목 진입 미확인 · 5/50점
+- **다음 실험**　V9.14 · 손가락 방향을 바꾸고 높이 차 20cm에서 집게 간격 33→26cm로 좁히기
 
 <a id="plan"></a>
 
