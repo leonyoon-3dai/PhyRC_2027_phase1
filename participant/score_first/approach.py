@@ -40,10 +40,14 @@ def summarize(rows):
     close = [item for item in rows if 0 <= item["stand_off_mm"] <= 200 and item["aligned"]]
     spans = windows(rows)
     confirmed = [item for item in rows if item.get("probe_ok")]
+    raw = [item["unfiltered"] for item in rows if "unfiltered" in item]
+    raw_spans = windows(raw)
     return dict(observations=len(rows),
                 first_within_200mm_s=close[0]["step"]/HZ if close else None,
                 measured=sum("gap" in item for item in rows),
                 probe_candidates=len(confirmed),
+                unfiltered_candidates=len(raw),
+                unfiltered_longest_s=max((b-a for a, b in raw_spans), default=0)/HZ,
                 resolved_sections=sum(r.get("resolved_sections", 0) for r in rows),
                 inward_sections=sum(r.get("inward_sections", 0) for r in rows),
                 straight_candidates=sum(bool(r.get("straight_ok")) for r in rows),
@@ -74,6 +78,12 @@ def measure(obs, geo, front, tips, k):
                           straight_center_m=straight["center"].tolist(),
                           straight_ok=bool(guide.viable(straight) and
                                            guide.clear_probe(obs, geo, straight, front)))
+        # Apply the V9.09 fit to exactly the same observations. This
+        # separates a change in detection from a change in visible shape.
+        raw = guide.slot(obs, geo, jaws, front, False)
+        if guide.viable(raw) and guide.clear_probe(obs, geo, raw, front):
+            result["unfiltered"] = dict(step=k, probe_ok=True, angle=raw["angle"],
+                                         center_m=raw["center"].tolist())
         target = guide.slot(obs, geo, jaws, front)
         if target is not None:
             center = target["center"]

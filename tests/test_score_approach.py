@@ -63,3 +63,23 @@ def test_facing_and_tilted_counts_remain_separate(monkeypatch):
     stats = approach.summarize([row])
     assert stats["straight_candidates"] == 1 and stats["probe_candidates"] == 0
     assert stats["resolved_sections"] == 6 and stats["inward_sections"] == 5
+
+
+def test_raw_windows_are_separate_from_control_estimates(monkeypatch):
+    tips = np.array([[0., -.2, 1.], [0., .2, 1.]])
+    obs = dict(base_pose_world=[None]*2, grasp_pose_base=tips+[.180, 0., 0.])
+    geo = SimpleNamespace(world=lambda pt, base: pt)
+    target = dict(center=np.array([.05, -.2, 1.]), gap=.025, tilted=.08,
+                  support=.8, span=.10, angle=1.)
+    monkeypatch.setattr(facing, "sections", lambda *a: [None])
+    monkeypatch.setattr(guide, "clear_probe", lambda *a: True)
+    seen = []
+    for k in range(5):
+        def slot(obs, geo, jaws, front, filtered=True):
+            if (filtered and k <= 2) or (not filtered and k != 2):
+                return target
+        monkeypatch.setattr(guide, "slot", slot)
+        seen.append(approach.measure(obs, geo, np.array([1., 0., 0.]), tips, k))
+    result = approach.summarize(seen)
+    assert result["probe_candidates"] == 3 and result["longest_consistent_s"] == .10
+    assert result["unfiltered_candidates"] == 4 and result["unfiltered_longest_s"] == .05

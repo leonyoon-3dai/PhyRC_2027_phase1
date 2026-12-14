@@ -161,7 +161,9 @@ class Transfer:
             self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
             self.tracker = module("wrist").WristTracker
-        self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
+            self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=True)
+        else:
+            self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
         self.estimate = estimate_hands
         self.vla = vla
         self.entry = entry

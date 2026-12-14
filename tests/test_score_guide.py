@@ -342,3 +342,54 @@ def test_facing_entry_does_not_switch_to_an_unrelated_upward_slot(monkeypatch, l
         assert g.mode == "probe" and ctl.label == "touch_first"
         predicted = mouth(None, None, ctl.end, front)["center"]
         np.testing.assert_allclose(predicted, g.aim-.024*g.face_axis)
+
+
+@pytest.mark.parametrize("angle", [-1., 0., 1.6])
+def test_wide_opening_placed_below_left_tip(angle):
+    front = np.array([np.cos(angle), np.sin(angle), 0.])
+    right = np.cross(front, UP)
+    axes = np.column_stack((right, front, UP))
+    hands = np.array([.1, -.2, 1.15])+np.outer([.19, -.19], right)
+    limbs = np.stack((hands+.03*front+.02*UP, hands-.03*front, hands-.2*front), axis=1)
+    ctl = SimpleNamespace(goal=hands[::-1]+.18*front+.055*UP, front=front, flip=True)
+    g = guide.Guide(hands, limbs, None)
+    g.reshape(ctl, 1013)
+    ctl.goal = ctl.end.copy()
+    g.reshape(ctl, 1080)
+    tip = limbs[1, 0]
+    np.testing.assert_allclose((ctl.end.mean(0)-tip) @ axes, [.060, .115, -.090])
+    np.testing.assert_allclose((ctl.end[1]-ctl.end[0]) @ axes, [.450, .025, .035])
+    np.testing.assert_allclose([g.roll+g.twist, -g.roll+g.twist], [1.33, -1.13])
+    assert np.max(np.linalg.norm(ctl.end-ctl.goal, axis=1)) <= .004*ctl.remaining
+    assert ((ctl.end-tip) @ front).min() >= .095
+    assert g.mode == "scan" and g.tries == 0
+
+
+@pytest.mark.parametrize("case", ["opening", "lost", "jumps", "expired", "empty"])
+def test_pending_confirmation_at_shape_boundary(monkeypatch, case):
+    front = np.array([1., 0., 0.])
+    hands = np.array([[0., -.19, 1.13], [0., .19, 1.13]])
+    limbs = np.stack([hands+.03*front+.02*UP, hands-.03*front, hands-.2*front], axis=1)
+    ctl = SimpleNamespace(goal=hands[::-1]+.17*front, front=front, geo=None,
+                          flip=True, finished=True, label="spread_1", remaining=0)
+    tracker = SimpleNamespace(observe=lambda *_: dict(left="outside", right="outside"))
+    g = guide.Guide(hands, limbs, tracker)
+    g.age, g.stage = 15, 1
+    start = 1652 if case == "expired" else 1084
+
+    def mouth(obs, geo, jaws, front):
+        if case == "empty" or (case == "lost" and t > start):
+            return None
+        center = jaws.mean(0)+[0., .10, 0.]
+        if case == "jumps" and t == start+4:
+            center[1] -= .08
+        return dict(center=center, angle=1.13, gap=.020, span=.10, support=.8, tilted=.080)
+
+    monkeypatch.setattr(guide, "slot", mouth)
+    monkeypatch.setattr(guide, "clear_probe", lambda *_: True)
+    for t in range(start, start+9):
+        g.update(ctl, dict(controller_target=np.zeros((2, 9))), t, ctl.goal)
+        if not ctl.finished:
+            break
+    assert t-start == {"opening":8, "lost":4, "jumps":8, "expired":0, "empty":0}[case]
+    assert ctl.label == ("align_first" if case == "opening" else "spread_2")

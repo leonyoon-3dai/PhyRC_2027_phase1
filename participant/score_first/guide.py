@@ -1,7 +1,25 @@
-"""V9.09 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.10 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
+from scipy.spatial import cKDTree
 
 UP = np.array([0., 0., 1.])
+
+
+def rim_samples(points):
+    """Discard isolated yellow returns only while fitting the two lips.
+
+    Count neighbours across slice boundaries. Retain a sparse pair when
+    both robots see it, even if there is no third return. The independent
+    depth veto still uses every original pixel.
+    """
+    if len(points) < 2:
+        return points[:0]
+    xyz = points[:, :3]
+    dist, idx = cKDTree(xyz).query(xyz, k=3)
+    # When a pair coincides exactly, the tree may return self second.
+    paired = np.any(points[idx[:, :2], 3] != points[:, None, 3], axis=1)
+    keep = (dist[:, 2] <= .017) | (paired & (dist[:, 1] <= .012))
+    return points[keep]
 
 
 def _rim_section(p, normals):
@@ -39,7 +57,7 @@ def _rim_section(p, normals):
     return mid, bounds, cross
 
 
-def slot(obs, geo, jaws, front):
+def slot(obs, geo, jaws, front, filtered=True):
     """Rank visible hem targets. No inference of penetration or a clear swept path.
 
     Positive x is front x UP. For incline t the garment moves toward the wrist
@@ -70,6 +88,8 @@ def slot(obs, geo, jaws, front):
     normals = np.stack((-np.sin(theta), np.cos(theta)))
     run = []
     best, result = -np.inf, None
+    if filtered:
+        p = rim_samples(p)
     bins = np.floor(p[:, 0]/.020+.5)
     n = int((half-.035)/.020)
     for i in range(-n, n+1):
@@ -233,6 +253,13 @@ class Guide:
             tip = self.limbs[side, 0]
             center += ((tip-center) @ right+(2*side-1)*.025)*right
             center[2] = tip[2]-.065
+        if self.limbs is not None and ctl.flip and self.stage == 2:
+            # During V9.08 the broadest supported left opening was about
+            # 60 mm left of the two jaws' midpoint. Lower it before closing
+            # the distance to the hand. Keep both jaws >95 mm ahead.
+            center = self.limbs[1, 0]+.060*right+.115*ctl.front-.090*UP
+            width, dz, lead = .450, -.035, -.025
+            self.roll, self.twist = 1.23, .10
         axis = width*right-dz*UP-lead*ctl.front
         sign = 1 if ctl.flip else -1
         target = center+np.outer([-.5*sign, .5*sign], axis)
@@ -433,7 +460,11 @@ class Guide:
                     self.twist = float(current.mean())
                     self.line_up(ctl, tick, jaws, opening)
                     return
-            if self.age >= 16:
+            # Finish a just-started three-sample check before changing
+            # shape, for at most two further observations (0.4 seconds).
+            pending = (self.limbs is not None and tick <= 1650
+                       and 0 < self.ready < 3 and self.age < 24)
+            if self.age >= 16 and not pending:
                 self.reshape(ctl, tick)
             return
         if self.mode in ("align", "under"):

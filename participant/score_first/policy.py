@@ -119,8 +119,9 @@ def joints(action, target, height, reach=REACH, pitch=PITCH, yaw=0., speed=.22):
 
 
 class Pickup:
-    def __init__(self, neckline=None):
+    def __init__(self, neckline=None, outer_grip=False):
         self.neckline = neckline
+        self.outer_grip = outer_grip
         self.reset()
 
     def reset(self):
@@ -214,8 +215,15 @@ class Pickup:
                 if 5 <= self.age <= 16 and not self.fine[i]:
                     fix = wrist_corner(obs, i, self.axes, goals[i])
                     if fix is not None and np.max(abs(fix-goals[i, :2])) < .08:
-                        # Shift only the failed side inward when regrasping.
-                        fix[1] += (1 if i == 0 else -1) * (0., .025, .045)[self.retry[i] % 3]
+                        # R0 is the second pickup. Aim 20 mm farther out on
+                        # its first try, then retry the unmodified corner.
+                        attempt = self.retry[i]
+                        if self.outer_grip and sequential and i == 0 and self.held[1]:
+                            attempt -= 1
+                        inward = -.020 if attempt < 0 else (0., .025, .045)[attempt % 3]
+                        fix[1] += (1 if i == 0 else -1) * inward
+                        if self.outer_grip:
+                            print(f"Pickup step={self.t} R{i} inward_m={inward}", flush=True)
                         goals[i, :2] = fix
                         self.fine[i] = True
                 move(i, goals[i, :2]-jaw[i, :2], .14)
