@@ -17,9 +17,9 @@ def package(output, smol=False, entry="both"):
         raise ValueError("Invalid hand entry mode")
     files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
              "pickup.py": SOURCE/"policy.py"}
-    if entry in ("v9-hem", "v9-wrist", "v9-astra"):
+    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift"):
         files.update({name: SOURCE/name for name in ("hem.py", "wrist.py")})
-    if entry in ("v9-wrist", "v9-astra"):
+    if entry in ("v9-wrist", "v9-astra", "v9-lift"):
         files["guide.py"] = SOURCE/"guide.py"
         files["facing.py"] = SOURCE/"facing.py"
     if entry == "v9-astra":

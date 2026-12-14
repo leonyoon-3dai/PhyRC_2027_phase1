@@ -89,7 +89,7 @@ def evidence(obs, geo, jaws, front):
     return neck_down, None
 
 
-def targets(axes, origin, hands, flip, guided=False):
+def targets(axes, origin, hands, flip, guided=False, span_limit=None):
     """Continuous waypoints around the aisle centre. Distances are in metres."""
     forward, across, _ = axes.T
     center = hands.mean(0)
@@ -105,6 +105,8 @@ def targets(axes, origin, hands, flip, guided=False):
     splay = -side*np.pi/2 + np.arctan2(.08742, reach)
     height = .065
     def pose(phi, pos, width, tilt):
+        if span_limit is not None:
+            width = min(width, np.sqrt(span_limit**2-(2*tilt)**2))
         line = np.cos(phi)*across-np.sin(phi)*forward
         return (pos+np.outer(side, width*.5*line+tilt*UP), bearing+phi+splay)
 
@@ -143,7 +145,8 @@ class Opening:
     def __init__(self, geo, pickup, hands, guide=None):
         self.geo = geo
         self.guide = guide
-        self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up, guide is not None))
+        self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up,
+                                 guide is not None, getattr(guide, "span_limit", None)))
         self.flip = pickup.neck_up
         if self.guide and self.flip:
             # R0 +1.30 rad, R1 -1.10 rad on the two opposing axes.

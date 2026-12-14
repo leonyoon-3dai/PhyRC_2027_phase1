@@ -119,9 +119,12 @@ def joints(action, target, height, reach=REACH, pitch=PITCH, yaw=0., speed=.22):
 
 
 class Pickup:
-    def __init__(self, neckline=None, outer_grip=False):
+    def __init__(self, neckline=None, outer_grip=False, inner_grip=False):
         self.neckline = neckline
+        if outer_grip and inner_grip:
+            raise ValueError("Choose one corner adjustment")
         self.outer_grip = outer_grip
+        self.inner_grip = inner_grip
         self.reset()
 
     def reset(self):
@@ -215,14 +218,18 @@ class Pickup:
                 if 5 <= self.age <= 16 and not self.fine[i]:
                     fix = wrist_corner(obs, i, self.axes, goals[i])
                     if fix is not None and np.max(abs(fix-goals[i, :2])) < .08:
-                        # R0 is the second pickup. Aim 20 mm farther out on
-                        # its first try, then retry the unmodified corner.
+                        # Offsets are relative to a fresh wrist observation.
+                        # After a changed first grip, retry the original corner.
                         attempt = self.retry[i]
-                        if self.outer_grip and sequential and i == 0 and self.held[1]:
+                        outer = self.outer_grip and sequential and i == 0 and self.held[1]
+                        if outer or self.inner_grip:
                             attempt -= 1
-                        inward = -.020 if attempt < 0 else (0., .025, .045)[attempt % 3]
+                        if attempt < 0:
+                            inward = -.020 if outer else .020
+                        else:
+                            inward = (0., .025, .045)[attempt % 3]
                         fix[1] += (1 if i == 0 else -1) * inward
-                        if self.outer_grip:
+                        if self.outer_grip or self.inner_grip:
                             print(f"Pickup step={self.t} R{i} inward_m={inward}", flush=True)
                         goals[i, :2] = fix
                         self.fine[i] = True

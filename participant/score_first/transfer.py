@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra")
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra", "v9-lift")
 POSITION_TOLERANCE = .026
 
 
@@ -32,6 +32,17 @@ def turn_compensation(grasp, yaw_command):
     return omega*np.array([y, -x])
 
 
+def lift_span(obs, geometry):
+    """Use fingertip midpoints as a proxy for the supported fabric span."""
+    pair = [geometry.world(f.mean(0), b) for f, b in zip(
+        obs['fingertip_position_base'], obs['base_pose_world'])]
+    distance = np.linalg.norm(pair[1]-pair[0])
+    if not np.isfinite(distance):
+        return .350
+    # Leave slack for the two lips. Stay within tested robot separations.
+    return float(np.clip(distance-.014, .350, .420))
+
+
 def plan(start, axes, hands, entry="both"):
     """Targets are relative to the observed grippers and hand surfaces, in metres."""
     if entry not in ENTRY_MODES:
@@ -53,7 +64,11 @@ def plan(start, axes, hands, entry="both"):
     # front of the observed hands until lateral travel is complete.
     aisle = .60 + .48
     retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+aisle)*axes[:, 0]
-    across = shoulder_line + aisle*axes[:, 0]+offsets*.234*axes[:, 1]+.135*up
+    half = .234
+    if entry == "v9-lift":
+        # Carry parallel, preserving the supported separation before yaw.
+        half = .5*np.clip(abs((start[1]-start[0]) @ axes[:, 1]), .40, .468)
+    across = shoulder_line + aisle*axes[:, 0]+offsets*half*axes[:, 1]+.135*up
     at_hands = hands+offsets*.041*lateral
     bias = lateral if entry == "early-r1" else np.zeros(3)
     route = [
@@ -64,7 +79,7 @@ def plan(start, axes, hands, entry="both"):
         ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
         ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
     ]
-    if entry in ("v9-hem", "v9-wrist", "v9-astra"):
+    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift"):
         return route[:3]
     if entry == "both":
         return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
@@ -155,13 +170,14 @@ def retry_targets(lower, side):
 class Transfer:
     def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
-        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra") else None
-        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra") else None
+        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift") else None
+        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra", "v9-lift") else None
         if self.guide:
             self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
             self.tracker = module("wrist").WristTracker
-            self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=entry == "v9-wrist")
+            self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=entry == "v9-wrist",
+                                          inner_grip=entry == "v9-lift")
         else:
             self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
         self.estimate = estimate_hands
@@ -201,12 +217,17 @@ class Transfer:
             if self.pickup.phase != "support" or self.pickup.age < settle or self.hands is None:
                 return self.pickup(obs)
             start = grasp_positions(obs, self.geo)
+            limit = lift_span(obs, self.geo) if self.entry == "v9-lift" else None
             self.route = plan(start, self.pickup.axes, self.hands, self.entry)
             if self.hem and self.route:
                 guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo), self.facing)
                          if self.guide else None)
                 if self.entry == "v9-astra" and self.pickup.neck_up:
                     guide.port = self.port
+                if self.entry == "v9-lift":
+                    guide.lift = True
+                    guide.span_limit = limit
+                    print(f"Transfer step={self.tick} span_limit_m={limit:.4f}", flush=True)
                 self.opening = self.hem.Opening(self.geo, self.pickup, self.hands, guide)
             print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)
         if self.index >= len(self.route) and self.opening is None:

@@ -1,4 +1,4 @@
-"""V9.11 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.12 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -57,7 +57,7 @@ def _rim_section(p, normals):
     return mid, bounds, cross
 
 
-def slot(obs, geo, jaws, front, filtered=True):
+def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None):
     """Rank visible hem targets. No inference of penetration or a clear swept path.
 
     Positive x is front x UP. For incline t the garment moves toward the wrist
@@ -87,7 +87,7 @@ def slot(obs, geo, jaws, front, filtered=True):
     theta = np.deg2rad([0, 15, 30, 40, 50, 60, 65, 90])
     normals = np.stack((-np.sin(theta), np.cos(theta)))
     run = []
-    best, result = -np.inf, None
+    best, result = (False, -np.inf), None
     if filtered:
         p = rim_samples(p)
     bins = np.floor(p[:, 0]/.020+.5)
@@ -117,19 +117,55 @@ def slot(obs, geo, jaws, front, filtered=True):
             k = 1+np.argmax(gaps[1:-1]-.012*abs(theta[1:-1]-theta[2]))
             score = (.45*gaps[2] + .55*min(gaps[k], .080)
                      + .88*min(span, .100) + .018*support + .005*(support == 1.))
-            if score > best:
-                best = score
+            # A wider but unusable window can mask a smaller one that
+            # meets every geometry threshold. Depth still has a veto.
+            qualified = prefer_viable and viable(dict(
+                span=span, support=support, gap=gaps[2], tilted=gaps[k], angle=theta[k]))
+            priority = (qualified, score)
+            if priority > best or (anchor is not None and qualified):
                 # Use mean edge position along entry, midpoint of the two
                 # limiting inner edges across it. Weight each slice equally.
                 yz = np.mean([a[0] for a in run[-count:]], (0, 1))
                 normal = normals[:, k]
                 yz += normal*((upper[k]+lower[k])*.5 - yz @ normal)
                 center = np.array([(i-(count-1)*.5)*.020, *yz])
-                result = dict(center=origin + axes @ center, span=span,
+                relative = axes @ center
+                if anchor is not None:
+                    # Follow the same part of a broad opening. A neighbouring
+                    # peak can move more than the cloth when the view shifts.
+                    distance = np.linalg.norm(relative-anchor)
+                    if not qualified or distance > .035:
+                        continue
+                    priority = (qualified, score-3.0*distance)
+                    if priority <= best:
+                        continue
+                best = priority
+                result = dict(center=origin + relative, span=span,
                               cross=support == 1., support=support,
                               gap=float(gaps[2]), angle=float(theta[k]), tilted=float(gaps[k]))
     return result
 
+
+def lift_slot(obs, geo, jaws, front, anchor=None):
+    return slot(obs, geo, jaws, front, prefer_viable=True, anchor=anchor)
+
+
+def lift_offset(limb):
+    """Aim between the visible tip and wrist, below the estimated upper skin."""
+    tip, wrist, elbow = limb
+    along = np.asarray(elbow-tip, float)
+    if not np.isfinite(limb).all() or np.linalg.norm(along) < .05:
+        return None
+    along /= np.linalg.norm(along)
+    normal = UP-along[2]*along
+    if np.linalg.norm(normal) < .1:
+        return None
+    normal /= np.linalg.norm(normal)
+    # Both directions are from the public initial RGB-D landmarks.
+    offset = .45*(wrist-tip)-.016*normal
+    if np.linalg.norm(offset) > .055 or offset @ along < .012:
+        return None
+    return offset
 
 
 def clear_probe(obs, geo, slot, front):
@@ -218,6 +254,8 @@ class Guide:
         self.roll, self.twist = .96, 0.
         self.started = False
         self.port = None
+        self.lift = False
+        self.span_limit = None
         self.mode = "scan"
         self.stage = self.age = self.ready = 0
         self.previous = self.angle = None
@@ -272,19 +310,57 @@ class Guide:
             tip = self.limbs[side, 0]
             center += ((tip-center) @ right+(2*side-1)*.025)*right
             center[2] = tip[2]-.065
-        if self.limbs is not None and ctl.flip and self.stage == 2:
+        if self.limbs is not None and ctl.flip and self.stage == (1 if self.lift else 2):
             # During V9.08 the broadest supported left opening was about
             # 60 mm left of the two jaws' midpoint. Lower it before closing
-            # the distance to the hand. Keep both jaws >95 mm ahead.
+            # the distance to the hand. Keep both jaws at least 95 mm ahead.
             center = self.limbs[1, 0]+.060*right+.115*ctl.front-.090*UP
             width, dz, lead = .450, -.035, -.025
+            if self.lift:
+                # Raise the far corner, keeping the leading one below the tip.
+                dz, lead = -.075, -.035
             self.roll, self.twist = 1.23, .10
+        elif self.lift and self.limbs is not None and ctl.flip and self.stage == 2:
+            # Relax the hem along one oblique edge while staying low.
+            center = self.limbs[1, 0]+.020*right+.130*ctl.front-.085*UP
+            width, dz, lead = .350, .020, .045
+            self.roll, self.twist = 1.38, .00
+        elif self.lift and self.limbs is not None and ctl.flip and self.stage in (3, 4, 5, 6):
+            # The V9.11 right opening appeared when the raised corner
+            # relaxed after an asymmetric roll. Reorient away from the hands.
+            tip = self.limbs[0, 0]
+            if self.stage == 3:
+                center = self.hands.mean(0)+.20*ctl.front-.025*UP
+                width, lead, dz, n = .380, .008, .095, 76
+                self.roll, self.twist = .13, -.04
+            elif self.stage == 4:
+                center = tip-.055*right+.145*ctl.front+.025*UP
+                width, lead, dz, n = .405, .080, -.110, 70
+                self.roll, self.twist = np.deg2rad([10., -55.])
+            elif self.stage == 5:
+                center = tip-.005*right+.105*ctl.front-.025*UP
+                width, lead, dz, n = .355, 0., -.100, 48
+                self.roll, self.twist = np.deg2rad([5., -50.])
+            else:
+                center = tip-.035*right+.115*ctl.front-.090*UP
+                width, lead, dz, n = .340, -.025, -.055, 36
+                self.roll, self.twist = np.deg2rad([5., -50.])
+        if self.span_limit is not None:
+            width = min(width, np.sqrt(self.span_limit**2 - dz**2 - lead**2))
         axis = width*right-dz*UP-lead*ctl.front
         sign = 1 if ctl.flip else -1
         target = center+np.outer([-.5*sign, .5*sign], axis)
+        if self.lift and self.limbs is not None:
+            stand = np.min(target @ ctl.front)-np.max(self.limbs[:, 0] @ ctl.front)
+            target += max(0., .095-stand)*ctl.front
+            if obs is not None:
+                rolls = self.twist+np.array([sign, -sign])*self.roll
+                travel = np.abs(rolls-obs["controller_target"][:, 4])
+                n = max(n, int(np.ceil(np.max(travel)/(.065*.275))))
         self.move(ctl, tick, f"spread_{self.stage}", target, n)
 
     def observe(self, ctl, obs, tick, jaws):
+        tilted = lift_slot if self.lift else slot
         # A wearer-facing opening can have its far lip ABOVE its near
         # lip. Check both the direction of the opening and signed clearance.
         if self.mode == "scan":
@@ -294,9 +370,11 @@ class Guide:
                 self.ready = 0
                 self.previous = None
                 self.direct = direct
-            reading = candidate if direct else slot(obs, ctl.geo, jaws, ctl.front)
+            reading = candidate if direct else tilted(obs, ctl.geo, jaws, ctl.front)
+        elif self.lift and not self.direct:
+            reading = lift_slot(obs, ctl.geo, jaws, ctl.front, anchor=self.anchor)
         else:
-            detector = self.facing.slot if self.direct else slot
+            detector = self.facing.slot if self.direct else tilted
             reading = detector(obs, ctl.geo, jaws, ctl.front)
         if reading is not None:
             if self.previous is not None and (
@@ -439,7 +517,14 @@ class Guide:
             self.under = ctl.goal.copy()
             # Lift the far lip around the fingertip. Only the tracker
             # can authorize further movement along the forearm.
-            shift = delta-.006*ctl.front+.015*UP
+            if self.lift:
+                offset = lift_offset(self.limbs[self.lead])
+                if offset is None:
+                    self.retreat(ctl, tick)
+                    return
+                shift = delta+offset
+            else:
+                shift = delta-.006*ctl.front+.015*UP
             if (ctl.goal+shift)[:, 2].max() > 1.28:
                 self.retreat(ctl, tick)
                 return
@@ -466,11 +551,26 @@ class Guide:
             print(f"Hem step={tick} lost_first={state}", flush=True)
             return
 
+        if self.lift and not ctl.finished and (
+                (self.mode in ("probe", "thread") and state == "entered")
+                or (self.mode == "second" and states[SIDES[1-self.lead]] == "entered")):
+            # Brake at the measured entry, so remaining common travel
+            # does not mask the 7 mm opposite-hand retention test.
+            ctl.goal = jaws.copy()
+            ctl.end = jaws.copy()
+            ctl.remaining, ctl.finished = 0, True
+            print(f"Hem step={tick} brake={self.mode}", flush=True)
+
         settled = ctl.finished and np.max(np.linalg.norm(jaws-ctl.goal, axis=1)) < .025
         self.age = self.age+1 if settled else 0
         if self.mode == "scan":
             if tick % 4 == 0:
                 opening = self.observe(ctl, obs, tick, jaws)
+                # First move the raised hem below the tip. Readings from
+                # the central presentation cannot authorize a low probe.
+                if self.lift and ctl.flip and self.stage == 0 and not self.direct:
+                    self.ready = 0
+                    self.previous = None
                 if (self.ready >= 3 and self.limbs is not None
                         and tick <= 1650 and np.linalg.norm(ctl.goal-jaws, axis=1).max() < .020):
                     # Freeze a promising in-motion configuration, including its roll.

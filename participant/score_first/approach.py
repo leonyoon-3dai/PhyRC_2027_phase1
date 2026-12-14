@@ -55,7 +55,7 @@ def summarize(rows):
                 windows_steps=spans)
 
 
-def measure(obs, geo, front, tips, k):
+def measure(obs, geo, front, tips, k, lift=False):
     jaws = np.stack([geo.world(g[:3], pose) for g, pose in zip(
         obs["grasp_pose_base"], obs["base_pose_world"])])
     # Signed distance from the jaw midpoint to the fingertip plane is an
@@ -84,7 +84,8 @@ def measure(obs, geo, front, tips, k):
         if guide.viable(raw) and guide.clear_probe(obs, geo, raw, front):
             result["unfiltered"] = dict(step=k, probe_ok=True, angle=raw["angle"],
                                          center_m=raw["center"].tolist())
-        target = guide.slot(obs, geo, jaws, front)
+        detector = guide.lift_slot if lift else guide.slot
+        target = detector(obs, geo, jaws, front)
         if target is not None:
             center = target["center"]
             to_tips = np.linalg.norm(tips-center, axis=1)
@@ -96,7 +97,7 @@ def measure(obs, geo, front, tips, k):
     return result
 
 
-def analyze(trace, start, stop=None):
+def analyze(trace, start, stop=None, lift=False):
     with h5py.File(trace, "r") as f:
         verify_rgbd(trace, f["actions"][:])
         end = len(f["actions"]) if stop is None else stop
@@ -118,8 +119,8 @@ def analyze(trace, start, stop=None):
             raise ValueError("Fingertip estimates unavailable")
         front = np.cross(pair[1]-pair[0], guide.UP)
         front /= np.linalg.norm(front)
-        frames = [measure(row(k), policy, front, limbs[:, 0], k) for k in range(start, end+1)]
-    return dict(hz=HZ, start=start, stop=end, public_trace_sha256=digest(trace),
+        frames = [measure(row(k), policy, front, limbs[:, 0], k, lift) for k in range(start, end+1)]
+    return dict(hz=HZ, prefer_viable=lift, start=start, stop=end, public_trace_sha256=digest(trace),
                 facing_sha256=digest(Path(facing.__file__)),
                 guide_sha256=digest(Path(guide.__file__)), reader_sha256=digest(Path(__file__)),
                 summary=summarize(frames), frames=frames)
@@ -131,8 +132,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--start", type=int, default=900)
     parser.add_argument("--stop", type=int)
+    parser.add_argument("--lift", action="store_true", help="Use V9.12 geometry ranking")
     args = parser.parse_args()
-    report = analyze(args.trace, args.start, args.stop)
+    report = analyze(args.trace, args.start, args.stop, args.lift)
     serialized = json.dumps(report, allow_nan=False)
     with args.output.open("x") as dest:
         dest.write(serialized + "\n")
