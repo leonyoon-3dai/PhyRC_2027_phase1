@@ -1,4 +1,4 @@
-"""V9.07 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.08 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 
 UP = np.array([0., 0., 1.])
@@ -153,8 +153,8 @@ def clear_probe(obs, geo, slot, front):
 # opposed and shared local roll (radians), duration (20 Hz).
 SEARCH = (
     (.17, .395,  .020,  .000,  1.40,  .00, 40),  # Tilt the mouth
-    (.16, .345, -.060,  .045,  1.10, -.35, 44),  # Relax the leading side
-    (.17, .430,  .000,  .000,   .74,  .00, 55),  # Pull folds straight
+    (.16, .360, -.045,  .035,  1.05, -.28, 44),  # Relax the leading side
+    (.17, .420,  .040, -.040,  1.25,  .20, 55),  # Tilt the opposite way
     (.16, .380,  .075, -.055,   .70,  .65, 48),  # Roll only one side
     (.17, .355, -.060,  .045,  -.30,  .55, 70),  # Twist to free a stuck lip
     (.16, .420,  .000,  .000, -1.10,  .00, 78),
@@ -174,6 +174,16 @@ def viable(reading):
     """A candidate for a small probe, never a verdict on either wrist."""
     return (reading is not None and reading["angle"] >= np.deg2rad(30) and reading["span"] >= .080 and reading["support"] >= .60
             and reading["tilted"] >= .065 and reading["gap"] >= .012)
+
+
+def near_panel(obs, geo, tip):
+    """Veto an approach if the visible blue fabric already covers the tip."""
+    for cam in (1, 2, 3, 4):
+        blue = geo.colors(obs, cam)[0]
+        cloud = geo.cloud(obs, cam, blue)
+        if np.count_nonzero(np.sum((cloud-tip)**2, axis=1) < .030**2) >= 4:
+            return True
+    return False
 
 
 class Guide:
@@ -213,6 +223,13 @@ class Guide:
         self.stage += 1
         right = np.cross(ctl.front, UP)
         center = self.hands.mean(0)+distance*ctl.front+.064*UP
+        if self.limbs is not None and self.stage <= 3:
+            # Register the first three shapes near the left tip BEFORE
+            # selecting an opening. This avoids carrying a transient gap
+            # across half the distance between the hands. Keep front depth.
+            tip = self.limbs[1, 0]
+            center += ((tip-center) @ right+.025)*right
+            center[2] = tip[2]-.065
         axis = width*right-dz*UP-lead*ctl.front
         sign = 1 if ctl.flip else -1
         target = center+np.outer([-.5*sign, .5*sign], axis)
@@ -244,19 +261,90 @@ class Guide:
         self.start = ctl.goal.copy()
         self.tries += 1
         self.mode = "align"
-        self.incline = np.clip(opening["angle"], np.deg2rad(30), np.deg2rad(65))
-        self.direction = np.cos(self.incline)*ctl.front+np.sin(self.incline)*UP
-        margin = .115
-        offset = self.tip+margin*self.direction-opening["center"]
-        # Keep jaws in front of the fingers until the slot is re-acquired.
+        self.anchor = opening["center"]-jaws.mean(0)
+        self.blocked = self.waiting = 0
+        self.suspended = None
+        self.aligned = self.under = None
+        # Register laterally and lower the upward-facing mouth before
+        # bringing the hanging blue panel anywhere near the hand.
+        self.drop = np.clip(self.tip[2]-self.limbs[self.lead, 1, 2]+.055, .080, .110)
+        offset = self.tip+.115*ctl.front-self.drop*UP-opening["center"]
         stand = np.min((jaws-self.tip) @ ctl.front)
-        offset += max(0., .070-stand-offset @ ctl.front)*ctl.front
+        offset += max(0., .095-stand-offset @ ctl.front)*ctl.front
         print(f"Hem step={tick} first={SIDES[self.lead]} probe={self.tries}", flush=True)
-        self.move(ctl, tick, "align_first", ctl.goal+offset, 60)
+        self.move(ctl, tick, "align_first", ctl.goal+offset, 16)
 
     def retreat(self, ctl, tick):
-        self.mode = "recover"
-        self.move(ctl, tick, "back_away", self.start, 58)
+        # Follow the low approach in reverse. Lifting straight back to
+        # start from underneath the tip would sweep across the same hand.
+        if self.under is not None:
+            self.mode = "unwind"
+            self.move(ctl, tick, "lower_clear", self.under, 22)
+        elif self.aligned is not None:
+            self.mode = "extract"
+            self.move(ctl, tick, "pull_clear", self.aligned, 28)
+        else:
+            self.mode = "recover"
+            self.move(ctl, tick, "back_away", self.start, 16)
+
+    def follow(self, ctl, obs, tick, jaws, settled):
+        """Check the same mouth during motion, including the low approach."""
+        if tick % 4:
+            return
+        if self.suspended is not None:
+            self.waiting += 1
+            if self.waiting >= 6:
+                self.retreat(ctl, tick)
+                return
+        opening = self.observe(ctl, obs, tick, jaws)
+        relative = None if opening is None else opening["center"]-jaws.mean(0)
+        if (relative is None or np.linalg.norm(relative-self.anchor) > .035
+                or (self.mode == "under" and near_panel(obs, ctl.geo, self.tip))):
+            self.ready = 0
+        if not self.ready:
+            if self.suspended is None:
+                self.suspended = (ctl.end.copy(), ctl.remaining)
+                ctl.remaining, ctl.finished = 0, True
+                print(f"Hem step={tick} pause={self.mode}", flush=True)
+            self.blocked += 1
+            if self.blocked >= 3:
+                self.retreat(ctl, tick)
+            return
+        self.blocked = 0
+        if self.suspended is not None:
+            if self.ready < 2:
+                return
+            ctl.end, ctl.remaining = self.suspended
+            ctl.finished = not ctl.remaining
+            self.suspended = None
+            return
+        if not settled or self.ready < 3:
+            return
+        delta = self.tip-opening["center"]
+        side_error = abs(delta @ np.cross(ctl.front, UP))
+        if side_error > min(.030, opening["span"]/2-.022):
+            self.retreat(ctl, tick)
+            return
+        if self.mode == "align":
+            # Place the mouth under the leading fingertip, far enough
+            # below that its rear lip can pass under the wrist.
+            self.mode = "under"
+            self.aligned = ctl.goal.copy()
+            shift = delta+.010*ctl.front-self.drop*UP
+            self.move(ctl, tick, "under_tip", ctl.goal+shift, 31)
+        else:
+            if abs(delta @ ctl.front) > .040 or not .055 <= delta[2] <= .140:
+                self.retreat(ctl, tick)
+                return
+            self.under = ctl.goal.copy()
+            # Lift the far lip around the fingertip. Only the tracker
+            # can authorize further movement along the forearm.
+            shift = delta-.006*ctl.front+.015*UP
+            if (ctl.goal+shift)[:, 2].max() > 1.28:
+                self.retreat(ctl, tick)
+                return
+            self.mode = "probe"
+            self.move(ctl, tick, "touch_first", ctl.goal+shift, 38)
 
     def update(self, ctl, obs, tick, jaws):
         self.started = True
@@ -294,24 +382,21 @@ class Guide:
             if self.age >= 16:
                 self.reshape(ctl, tick)
             return
+        if self.mode in ("align", "under"):
+            self.follow(ctl, obs, tick, jaws, settled)
+            return
         if not settled:
             return
-        if self.mode == "recover" and self.age >= 8:
+        if self.mode == "unwind":
+            self.under = None
+            self.retreat(ctl, tick)
+        elif self.mode == "extract":
+            self.aligned = None
+            self.retreat(ctl, tick)
+        elif self.mode == "recover" and self.age >= 6:
             self.mode = "scan"
             self.lead = None
             self.reshape(ctl, tick)
-        elif self.mode == "align":
-            if tick % 4 == 0:
-                opening = self.observe(ctl, obs, tick, jaws)
-                if self.ready >= 3:
-                    shift = self.tip-.022*self.direction-opening["center"]
-                    lateral = abs(shift @ np.cross(ctl.front, UP))
-                    if lateral < .050 and np.linalg.norm(shift) < .225 and shift @ ctl.front < 0:
-                        self.mode = "probe"
-                        self.move(ctl, tick, "touch_first", ctl.goal+shift, 60)
-                        return
-            if self.age >= 32:
-                self.retreat(ctl, tick)
         elif self.mode == "probe" and self.age >= 4:
             if state == "partial":
                 self.mode = "thread"

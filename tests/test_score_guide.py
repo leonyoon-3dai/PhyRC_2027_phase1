@@ -183,6 +183,7 @@ def test_feedback_paths(monkeypatch, flip, side, outcome):
         center = jaws.mean(0)+[0., .08*(2*side-1), 0.]
         return dict(center=center, angle=.85, gap=.020, span=.10, support=.8, tilted=.080)
     monkeypatch.setattr(guide, 'slot', mouth)
+    monkeypatch.setattr(guide, 'near_panel', lambda *_: False)
     monkeypatch.setattr(guide, 'clear_probe', lambda *_: outcome!='blocked' or g.mode!='align')
     phases = []
     for t in range(1000, 1600):
@@ -200,6 +201,88 @@ def test_feedback_paths(monkeypatch, flip, side, outcome):
         assert phases[-1] == 'back_away' and 'first_wrist' not in phases
         assert ('touch_first' in phases) == (outcome == 'miss')
     else:
-        assert phases[:5] == ['align_first','touch_first','first_wrist','test_retention','second_wrist']
+        assert phases[:6] == ['align_first','under_tip','touch_first','first_wrist','test_retention','second_wrist']
         assert phases.count("test_retention") == (2 if outcome == 'clear' else 1)
         assert g.mode == 'hold'
+
+@pytest.mark.parametrize("block", ["slot", "blue", "jump", "transient", "none"])
+def test_continuous_registration(monkeypatch, block):
+    """Do not skip the intermediate controller steps or hand off a stale slot."""
+    front = np.array([1., 0., 0.])
+    hands = np.array([[0., -.19, 1.13], [0., .19, 1.13]])
+    limbs = np.stack([hands+.03*front+.02*UP, hands-.03*front-.015*UP, hands-.2*front], axis=1)
+    goal = hands[::-1]+.17*front+.064*UP
+    ctl = SimpleNamespace(goal=goal.copy(), front=front, geo=None, flip=True,
+                          finished=True, label='present_hem', remaining=0)
+    tracker = SimpleNamespace(observe=lambda *_: dict(left="outside", right="outside"))
+    g = guide.Guide(hands, limbs, tracker)
+    obs = dict(controller_target=np.zeros((2, 9)))
+    def mouth(obs, geo, jaws, front):
+        center = jaws.mean(0)+[0., .09, 0.]
+        if stopped and block == "jump":
+            center[1] -= .08
+        return dict(center=center, angle=1.13, gap=.020, span=.10, support=.8, tilted=.080)
+    monkeypatch.setattr(guide, 'slot', mouth)
+    monkeypatch.setattr(guide, 'clear_probe', lambda *_: not (stopped and block in ("slot", "transient")))
+    monkeypatch.setattr(guide, 'near_panel', lambda *_: stopped and block == "blue")
+    paused = False
+    first = None
+    for t in range(1000, 1210):
+        if g.mode == 'under' and first is None:
+            first = t
+        stopped = first is not None and t-first >= 9 and (block != 'transient' or t-first < 14)
+        g.update(ctl, obs, t, ctl.goal)
+        if g.mode == "under" and g.suspended:
+            if paused:
+                assert np.allclose(ctl.goal, frozen)
+            frozen = ctl.goal.copy()
+            paused = True
+            assert ctl.finished and not ctl.remaining
+        if g.mode in ("recover", "unwind", "probe", "extract"):
+            break
+        if not ctl.finished:
+            velocity = (ctl.end-ctl.goal)/ctl.remaining
+            assert np.max(np.linalg.norm(velocity, axis=1)) <= .004001
+            ctl.goal += velocity
+            ctl.remaining -= 1
+            ctl.finished = not ctl.remaining
+        if g.mode == "align":
+            assert ((ctl.goal-g.tip) @ front).min() >= .095-1e-6
+        if g.mode == "under":
+            assert (ctl.goal-g.tip)[:, 2].max() < -.075
+    assert first and paused == (block != "none")
+    if block in ("none", "transient"):
+        assert g.mode == "probe"
+        assert ctl.end.mean(0)[2]-g.tip[2] == pytest.approx(.015)
+    else:
+        assert g.mode in ("recover", "extract")
+        assert t-first < 26
+
+
+def test_near_panel():
+    tip = np.array([0., .5, .8])
+    obs = {k: np.empty((0, 3)) for k in (1, 2, 3, 4)}
+    obs[4] = np.tile(tip+[0., .045, 0.], (12, 1))
+    assert not guide.near_panel(obs, FakeGeo, tip)
+    obs[1] = np.tile(tip+[0., .02, 0.], (4, 1))
+    assert guide.near_panel(obs, FakeGeo, tip)
+
+
+@pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.parametrize("yaw", [-2., .4])
+def test_prepare_left_before_locking(flip, yaw):
+    front = np.array([np.cos(yaw), np.sin(yaw), 0.])
+    right = np.cross(front, UP)
+    center = np.array([.23, -.35, 1.13])
+    hands = center+np.outer([.19, -.19], right)
+    limbs = np.stack([hands+.03*front+.02*UP, hands-.03*front-.015*UP, hands-.2*front], axis=1)
+    goal = hands[::-1] if flip else hands
+    ctl = SimpleNamespace(goal=goal+.18*front+.055*UP, front=front, flip=flip)
+    g = guide.Guide(hands, limbs, None)
+    g.reshape(ctl, 1013)
+    aim = ctl.end.mean(0)
+    assert (aim-limbs[1, 0]) @ right == pytest.approx(.025)
+    assert (aim-center) @ front == pytest.approx(.17)
+    assert aim[2] == pytest.approx(limbs[1, 0, 2]-.065)
+    assert np.max(np.linalg.norm(ctl.end-ctl.goal, axis=1)) <= .004*ctl.remaining
+    assert ((ctl.end[1]-ctl.end[0]) @ right > 0) == flip
