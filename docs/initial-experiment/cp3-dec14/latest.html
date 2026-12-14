@@ -200,21 +200,33 @@ function render() {
     return btn;
   }));
 }
-async function read(path) {
-  const res = await fetch(path,{cache:'no-store'});
+async function read(path, signal) {
+  const res = await fetch(path,{cache:'no-store',signal});
   if (!res.ok) throw Error(path);
   const {runs} = await res.json();
   if (!Array.isArray(runs)) throw Error(path);
   return runs;
+}
+async function recentRuns() {
+  const path = 'latest.json?t='+Math.floor(Date.now()/30000);
+  // On the public main page GitHack can serve the previous list even with
+  // a new query string. Keep commit permalinks and local previews immutable.
+  if (location.hostname === 'raw.githack.com' &&
+      location.pathname === '/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html') {
+    const direct = new URL(path, location.href);
+    direct.hostname = 'raw.githubusercontent.com';
+    try {
+      return await read(direct, AbortSignal.timeout(5000));
+    } catch { /* GitHub may be unreachable from this browser. */ }
+  }
+  return read(path).catch(() => read('latest.json')).catch(() => null);
 }
 async function refresh() {
   if (loading) return;
   loading = true;
   try {
     if (!historyRows.length) historyRows = (await read('records.json')).reverse();
-    // A CDN can serve an obsolete empty list despite browser no-store.
-    const bucket = Math.floor(Date.now()/30000);
-    const added = await read('latest.json?t='+bucket).catch(() => read('latest.json')).catch(() => null);
+    const added = await recentRuns();
     if (!added && rows.length) return;
     if (added && added.length < rows.length-historyRows.length) return;
     const key = JSON.stringify(added || []);
