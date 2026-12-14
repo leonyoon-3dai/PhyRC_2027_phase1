@@ -10,7 +10,9 @@ Cornell EmPRISE Lab과 KAIST RIRO Lab의 **Physical Robot Caregiving Challenge**
 
 ## 12월 14일 · 픽업 5점 이후, 손목은 어디로 갔을까?
 
-**[사진과 영상으로 보는 CP3 개발 실험 11건](docs/initial-experiment/cp3-dec14/README.md)**　·　[두 영상 동시 재생 ↗](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/586cb9cdca5aca280f3f1aac511a90c7b50c0ca1/docs/initial-experiment/cp3-dec14/index.html#sleeves)　·　[전체 영상 목록](docs/initial-experiment/cp3-dec14/README.md#all)
+**[v6·v7 손목 영상 비교](docs/initial-experiment/from-demos-to-submission.ko.md#v6-v7)**　배치 18207에서 v6는 옆 이동을 빼고, v7은 정체 때 물러났다가 다시 당겼습니다. v6의 45초 화면에서 오른손이 보였지만 두 버전 모두 픽업 5점, 첫 소매 0점이었습니다.
+
+**[07:09까지의 CP3 개발 실험 11건 · 사진과 영상](docs/initial-experiment/cp3-dec14/README.md)**　·　[두 영상 동시 재생 ↗](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/586cb9cdca5aca280f3f1aac511a90c7b50c0ca1/docs/initial-experiment/cp3-dec14/index.html#sleeves)　·　[전체 영상 목록](docs/initial-experiment/cp3-dec14/README.md#all)
 
 RGB-D 제어기 v3는 세 개발 배치에서 모두 셔츠를 들어 올려 **5/50점**을 얻었습니다. 첫 소매 득점은 아직 없습니다. 아래 영상에서 왼쪽부터 v3, v4, v5가 옷단을 당길 때 줄무늬 팔과 파란 소매의 위치를 비교할 수 있습니다.
 
