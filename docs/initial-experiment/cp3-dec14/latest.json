@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-19-42",
+      "run": "dev42_d77a0a4d159f",
+      "title": "V9.19 · GPT 양손목 재현",
+      "seed": 42,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-15T02:58:51.090652+09:00",
+      "valid": true,
+      "video": "media/v9-19-42.mp4",
+      "code": "fad66ac560b2929491d149c2eeb5bce905a1569c",
+      "zip_sha256": "375e57727d132c57d32dcfee54f9b7bb134ac4d059af60ba271027c84e9772b0",
+      "result_sha256": "0970f10c3d6f8282b51a13e55482f96bd139aefe0b0da46c63e6d347e6a01570",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "21f478e84c93a02b8e062555cdc61a5405403c0cbc0a31f74ba6f7b06ebad6dd",
+      "poster_sha256": "53b31c9a78ec493c12ffa8520ba92c7c9cd062b5fa1135a6607022bb9fac81f4"
+    },
+    {
       "id": "v9-19-18207",
       "run": "dev18207_0469c3933c4b",
       "title": "V9.19 · GPT 두번째 손끝 정렬",
