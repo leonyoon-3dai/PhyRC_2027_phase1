@@ -16,7 +16,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "46585441ee4d6071c01f4ba671d43240a7b1a5d4fcbc2a1b09045c8e029be9d0",
-      "poster_sha256": "6d8dad818389df22a0b07af0e8af04f54a43c22e4cb8fef6a6f6e7aef34b407f"
+      "poster_sha256": "6d8dad818389df22a0b07af0e8af04f54a43c22e4cb8fef6a6f6e7aef34b407f",
+      "review": {
+        "outcome": "왼손목을 지지한 채 오른손목도 밑단에 넣었습니다. 73.2~74.3초에 영상과 깊이 자료에서 양쪽 동시 유지를 확인했습니다. 소매 통과는 다음 과제입니다.",
+        "scenes": [
+          [
+            48.2,
+            "왼손 끝 진입"
+          ],
+          [
+            58.2,
+            "왼팔 유지 시험"
+          ],
+          [
+            69.4,
+            "오른손 끝 진입"
+          ],
+          [
+            73.2,
+            "양손목 동시 유지"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-18-18207",

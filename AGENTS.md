@@ -11,7 +11,7 @@
 
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
-- 2026-12-15 기준 V9.18 완료. V9.07부터 **밑단 개방과 손목 진입 · 90초**. 실행 원장과 최신 목록에서 다음 미실행 번호 확인
+- 2026-12-15 기준 V9.19 배치 18207에서 양손목 동시 유지 확인. 다음은 동일 후보로 42 → 26385 각 1회. V9.07부터 **밑단 개방과 손목 진입 · 90초**. 실행 원장과 최신 목록에서 다음 미실행 번호 확인
 - [V9.17부터](docs/initial-experiment/v9.ko.md#operator) GPT‑6.3 Astra Ultra가 0초부터 두 로봇의 모든 명령을 선택. 이전 파지·운반·회전 동작 자동 실행 금지. 기존 경험과 관측을 제공하고 전 구간 명령 일치를 검증
 - 추가 피드백 전까지 같은 방식으로 한 번에 한 시연만 진행. 종료 후 영상·판정·자원 사용량·백업을 확인하고 GPT가 다음 실험을 결정해 이어감. 실행 중인 시연이 있으면 우선 해당 시연을 추적
 - V6 33–37초에 노란 밑단 두 줄 모두 손목 위로 이동. 진입 실패 사례로 사용
@@ -23,7 +23,7 @@
 1. KST 시각, 실행 중인 프로세스·컨테이너, Git 작업 트리, 마지막 실행 ID 확인. 중복 실행 금지
 2. [V8 고정 백업 복원](docs/initial-experiment/score-first.ko.md#restore) 전 최신 코드용 작업 트리 분리. 복원본 변경은 커밋하지 않음
 3. [복원 검증](docs/initial-experiment/score-first.ko.md#verify) 후 `/home/shadeform/phyrc-score`에서 개발. 완료한 단계는 검증 후 건너뛰기
-4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. V9.07부터 배치 18207에서 새 후보를 0초부터 **90초** 실행. 밑단 개방과 첫 손목 진입을 한 시연 안에서 시도
+4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. 새 후보는 18207에서, 성공 후 같은 후보의 재현은 42와 26385에서 0초부터 **90초** 실행. 밑단 개방과 첫 손목 진입을 한 시연 안에서 시도
 5. 매 시연 종료 시 [최신 영상 등록](docs/initial-experiment/v9.ko.md#publish). 실패도 기록. 독립 판독과 RGB-D 측정을 종합해 다음 조건을 스스로 선택. [판단 근거](docs/initial-experiment/v9.ko.md#decision) 기록 후 사용자 피드백 대기 없이 진행
 6. 밑단 개방 → 첫 손목 → 첫 손목 유지하며 반대쪽 진입 → 양쪽 동시 안착 0.5초. 불명·이탈 시 재확인
 7. 성공 후 42·26385에서 재현. [후속 단계](docs/initial-experiment/v9.ko.md#roadmap)는 손목 검증 결과에 맞춰 진행
