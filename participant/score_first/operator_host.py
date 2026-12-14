@@ -1,4 +1,4 @@
-"""Isolated operator for all 1,800 development actions, starting at reset."""
+"""Isolated operator for all development actions, starting at reset."""
 from contextlib import ExitStack
 import hashlib
 import json
@@ -73,7 +73,14 @@ class OperatorDecisions:
         self._hand_changes = []
         self._next = self.turn = 0
         self.initial = None
+        self.retention = None
         self.brief = CONTEXT.read_text().replace("@DURATION@", f"{self.horizon//20} s ({self.horizon} ticks)")
+
+    def set_plan(self, plan):
+        if self._state != "new" or plan not in ("pocket", "slack"):
+            raise ValueError("Unexpected operator plan")
+        if plan == "slack":
+            self.brief += "\n"+CONTEXT.with_name("operator_slack.md").read_text()
 
     def __enter__(self):
         if self._state != "new":
@@ -108,6 +115,8 @@ class OperatorDecisions:
         payload, images = codex_client.prepare_observation(public, self.private / f"frame-{step:04d}")
         sensed = operator_sensors.telemetry(public, initial)
         packet = public_packet(payload, sensed, step, self.horizon)
+        if self.retention is not None:
+            packet["support_20hz"] = self.retention
         window, index = divmod(self.turn, WINDOW)
         if self._last is not None:
             motion = delta(self._last, sensed)
@@ -119,7 +128,12 @@ class OperatorDecisions:
                           hand_reports=self._hand_changes)
         prompt = ((self.brief if not index else "Continue from this new observation and measured motion.")
                   + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet))
-        result = self._actor.invoke(prompt, images, SCHEMA)
+        schema = SCHEMA
+        if self.retention is not None and not self.retention["elbow_allowed"]:
+            # All motions still come directly from the operator.
+            stages = [v for v in direct.STAGES if v != "elbow"]
+            schema = dict(SCHEMA, properties=dict(SCHEMA["properties"], stage=dict(type="string", enum=stages)))
+        result = self._actor.invoke(prompt, images, schema)
         check_decision_identity(result)
         session = result.get("session_id")
         if (type(session) is not str or not session or self._session not in (None, session)

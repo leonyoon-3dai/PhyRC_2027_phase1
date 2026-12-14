@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 
-STAGES = ("approach", "grasp", "lift", "turn", "carry", "open", "align", "thread", "retain", "recover")
+STAGES = ("approach", "grasp", "lift", "turn", "carry", "open", "align", "thread", "retain", "recover", "elbow")
 NOTES = ("observation", "intent", "check")
 HAND_STATES = ("outside", "tip", "wrist", "testing", "retained", "unknown", "slipped")
 REPORT = {"lead": ("undecided", "right", "left"),
@@ -65,7 +65,8 @@ def decode(choice, step, horizon=HORIZON):
 
 
 class Direct:
-    def __init__(self, port, horizon=HORIZON):
+    def __init__(self, port, horizon=HORIZON, *, samples=False):
+        self.samples = samples
         self.port = port
         self.horizon = remaining(0, horizon)
         self.reset()
@@ -73,6 +74,7 @@ class Direct:
     def reset(self):
         self.tick = 0
         self.pending = iter(())
+        self.end = 0
 
     def __call__(self, obs):
         if self.tick >= self.horizon:
@@ -81,8 +83,13 @@ class Direct:
             self.port.reference(obs)
         action = next(self.pending, None)
         if action is None:
-            self.pending = iter(decode(self.port.request(obs, self.tick), self.tick, self.horizon))
+            rows = decode(self.port.request(obs, self.tick), self.tick, self.horizon)
+            self.end = self.tick+len(rows)
+            self.pending = iter(rows)
             action = next(self.pending)
+        elif self.samples and self.end < self.horizon:
+            # Supply the intervening observations for the NEXT decision only.
+            self.port.sample(obs, self.tick)
         self.tick += 1
         return action.copy()
 
@@ -91,4 +98,4 @@ def load_policy(checkpoint, observation_space, action_space):
     spec = util.spec_from_file_location("v9_port", Path(__file__).with_name("v9_port.py"))
     port = util.module_from_spec(spec)
     spec.loader.exec_module(port)
-    return Direct(port, PACKAGE_STEPS)
+    return Direct(port, PACKAGE_STEPS, samples=True)

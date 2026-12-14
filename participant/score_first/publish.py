@@ -2,6 +2,7 @@
 
 Retry without launching the simulator: python -m participant.score_first.publish RUN
 Use --local to leave a single media commit for a separate GitHub transport.
+Use --prepare-only to verify and stage a run under RUN/publication without Git.
 """
 import argparse
 from fractions import Fraction
@@ -140,7 +141,11 @@ def prepare(run):
     return row, video, poster
 
 
-def publish(run, *, local=False, root=ROOT):
+def publish(run, *, local=False, prepare_only=False, root=None):
+    if local and prepare_only:
+        raise ValueError('Choose one publication mode')
+    if root is None:
+        root = ROOT
     row, video, poster = prepare(run)
     out = run/'publication'
     env = dict(os.environ, GIT_TERMINAL_PROMPT='0')
@@ -149,9 +154,9 @@ def publish(run, *, local=False, root=ROOT):
         return subprocess.check_output(['git', *args], cwd=root, text=True, timeout=120,
                                        env=dict(env, **extra)).strip()
 
-    if git('status', '--porcelain'):
+    if not prepare_only and git('status', '--porcelain'):
         raise RuntimeError(f'Clean the development worktree before publishing {run.name}')
-    if not local:
+    if not local and not prepare_only:
         if any(git('remote', 'get-url', *flags, '--all', 'origin') != ORIGIN
                for flags in ((), ('--push',))):
             raise ValueError('Unexpected gallery remote')
@@ -172,7 +177,12 @@ def publish(run, *, local=False, root=ROOT):
         raise FileExistsError('Media path already exists')
     index['runs'].insert(0, row)
     latest = out/'latest.json'
-    latest.write_text(json.dumps(index, ensure_ascii=False, indent=2, allow_nan=False)+'\n')
+    with TemporaryDirectory(dir=out) as folder:
+        pending = Path(folder)/'latest.json'
+        pending.write_text(json.dumps(index, ensure_ascii=False, indent=2, allow_nan=False)+'\n')
+        pending.replace(latest)
+    if prepare_only:
+        return row
     # Create an isolated commit. A failed push leaves the visible gallery untouched.
     head = git('rev-parse', 'HEAD')
     with TemporaryDirectory() as tmp:
@@ -195,6 +205,9 @@ def publish(run, *, local=False, root=ROOT):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
-    parser.add_argument('--local', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--local', action='store_true')
+    modes.add_argument('--prepare-only', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(publish(args.run.resolve(), local=args.local), ensure_ascii=False))
+    print(json.dumps(publish(args.run.resolve(), local=args.local, prepare_only=args.prepare_only),
+                     ensure_ascii=False))

@@ -26,6 +26,7 @@ PARENT = {
     "manifest_sha256": "d58bf81440a4705f53367a47173849c4354b787764e2d336838765c0fe059d4b",
 }
 LANE = Path("phyrc-cp3-secondary/output/score-first")
+LANES = (LANE, Path("phyrc-cp3/output/score-first"))
 CANDIDATES = Path("phyrc-score/candidates")
 MODULES = {"entry.txt", "policy.py", "pickup.py", "hands.py", "hem.py", "wrist.py", "guide.py", "facing.py", "v9_port.py"}
 ENTRY_FILES = {
@@ -76,10 +77,14 @@ def stage(data, source, runs):
         if not match or match[1] in records:
             raise ValueError("Expected unique development run=candidate pairs")
         name, seed, candidate = match.groups()
-        run = data / LANE / name
+        lanes = [p for p in LANES if (data / p / name).exists()]
+        if len(lanes) != 1:
+            raise ValueError("Missing or ambiguous development run across CP3 trees")
+        lane, = lanes
+        run = data / lane / name
         for rel in REQUIRED:
             add(run / rel)
-        launch = json.loads((source / LANE / name / "launch.json").read_bytes())
+        launch = json.loads((source / lane / name / "launch.json").read_bytes())
         if (launch["run"] != name or launch["purpose"] != "development" or
                 launch["version"] != candidate.removeprefix("direct-") or
                 launch["steps"] not in V9_STEPS or launch["cp3"] != OFFICIAL or
@@ -106,7 +111,7 @@ def stage(data, source, runs):
             rel = path.relative_to(run).as_posix()
             if rel in RUN_FILES or FRAME.fullmatch(rel) or EPISODE.fullmatch(rel):
                 add(path)
-        staged = source / LANE / name
+        staged = source / lane / name
         if (staged / "quantitative.json").exists():
             episode = list((staged / "result/episodes").glob("*/result.json"))
             if len(episode) != 1 or not episode[0].with_name("samples.jsonl").is_file():

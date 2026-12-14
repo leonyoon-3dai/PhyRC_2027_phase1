@@ -1,5 +1,6 @@
 """Fresh-start development diagnostic, independent from the A/B trial ledger."""
 import argparse
+from contextlib import ExitStack
 from datetime import datetime
 import fcntl
 import json
@@ -63,7 +64,7 @@ def analyze(run):
                 independent_review='missing')
 
 
-def v9_launch(candidate, runs, seed, steps, title):
+def v9_launch(candidate, runs, seed, steps, title, *peer_runs):
     """Reject duplicate V9 candidates before allocating a new simulator run."""
     entry = candidate/'entry.txt'
     version = candidate.name.removeprefix('direct-')
@@ -81,38 +82,69 @@ def v9_launch(candidate, runs, seed, steps, title):
     if mode == "v9-astra" and steps != 1800:
         raise ValueError("Expected a 90 second V9 development actor test")
     bundle = fingerprint(candidate)
-    for path in runs.glob(f'dev{seed}_*/launch.json'):
-        previous = read(path)
-        if previous.get('version') == version or previous['files'] == bundle['files']:
-            raise FileExistsError(f'Already launched {path.parent}. Retry publication only.')
-    for row in read(ROOT/GALLERY/'latest.json')['runs']:
-        if row['seed'] == seed and (row['id'] == f'{version}-{seed}'
-                                    or row.get('zip_sha256') == bundle['zip_sha256']):
-            raise FileExistsError(f"Already published {row['run']}")
+    for directory in (runs, *peer_runs):
+        for path in directory.glob(f'dev{seed}_*/launch.json'):
+            previous = read(path)
+            if (previous.get('version') == version or previous.get('files') == bundle['files']
+                    or previous.get('zip_sha256') == bundle['zip_sha256']):
+                raise FileExistsError(f'Already launched {path.parent}. Retry publication only.')
+    gallery = ROOT/GALLERY
+    for index in (gallery/'latest.json', gallery/'records.json'):
+        if index.name == 'records.json' and not index.exists() and not peer_runs:
+            continue
+        for row in read(index)['runs']:
+            if row['seed'] == seed and (row['id'] == f'{version}-{seed}'
+                                        or row.get('zip_sha256') == bundle['zip_sha256']):
+                raise FileExistsError(f"Already published {row['run']}")
     launch = dict(version=version, stage_title=title.strip(), zip_sha256=bundle['zip_sha256'])
     if mode == "v9-operator":
         from participant.score_first import operator_identity, v9_service
-        launch["operator"] = v9_service.operator_manifest(steps)
+        launch["operator"] = v9_service.identify_operator(bundle, steps)
         operator_identity.check_bundle(launch["operator"]["files"], bundle, steps)
     return launch
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate', required=True, type=Path, help='Policy-only bundle directory')
     parser.add_argument('--official', type=Path, default=SECONDARY)
+    parser.add_argument('--peer-official', type=Path, help='Other CP3 checkout in a parallel pair')
+    parser.add_argument('--prepare-only', action='store_true', help='Stage verified gallery files without Git')
     parser.add_argument('--image', default=BASE)
     parser.add_argument('--seed', type=int, choices=DEV_SEEDS, default=42)
     parser.add_argument('--steps', type=int, choices=(600, *V9_STEPS), default=600)
     parser.add_argument('--stage-title', default='밑단 개방', help='Short V9 gallery caption')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     root = args.official.resolve()
+    roots = [root]
+    if args.peer_official:
+        if not args.prepare_only:
+            parser.error('--peer-official requires --prepare-only')
+        peer = args.peer_official.resolve(strict=True)
+        if (root/'output').samefile(peer/'output'):
+            parser.error('Parallel pilots require separate output directories')
+        roots.append(peer)
     check_source(root)
     if any(key.startswith(OVERRIDES) for key in os.environ):
         raise ValueError('Use clean CP3 environment')
-    lock = (root / 'output/score-first.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    v9 = v9_launch(args.candidate, root/'output/score-first', args.seed, args.steps, args.stage_title)
+    with (root / 'output/score-first.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code = capture(Path(__file__).parent, 'git', 'rev-parse', 'HEAD')
+        image_id = capture(root, 'docker', 'image', 'inspect', '--format', '{{.Id}}', args.image)
+        # Serialize only duplicate checks and launch records, in a fixed order on both lanes.
+        with ExitStack() as stack:
+            for tree in sorted(roots):
+                guard = stack.enter_context((tree/'output/score-first-reserve.lock').open('a'))
+                fcntl.flock(guard, fcntl.LOCK_EX)
+            run, entry, cmd, mode = reserve(args, code, image_id, *roots)
+        execute(args, root, run, entry, cmd, mode)
+
+
+def reserve(args, code, image_id, root, *peers):
+    v9 = v9_launch(args.candidate, root/'output/score-first', args.seed, args.steps, args.stage_title,
+                   *(tree/'output/score-first' for tree in peers))
+    if args.prepare_only and not v9:
+        raise ValueError('Gallery preparation requires a V9 candidate')
     name, cmd = runner_args(args.seed, args.steps)
     if v9:
         cmd.append('--record-rgbd')
@@ -127,38 +159,44 @@ def main():
     subprocess.run(['chmod', '-R', 'g+rX', entry], check=True)
     launch = dict(**v9, cp3=CP3, seed=args.seed, steps=args.steps, command=cmd, run=name, purpose='development',
                   started_kst=datetime.now(ZoneInfo('Asia/Seoul')).isoformat(),
-                  code=capture(Path(__file__).parent, 'git', 'rev-parse', 'HEAD'),
-                  runner_sha256=digest(entry/'pilot.py'),
-                  image_id=capture(root, 'docker', 'image', 'inspect', '--format', '{{.Id}}', args.image),
+                  code=code, runner_sha256=digest(entry/'pilot.py'), image_id=image_id,
                   files={str(p.relative_to(bundle)):digest(p) for p in bundle.rglob('*') if p.is_file()})
     mode = (bundle/'entry.txt').read_text().strip() if v9 else None
     if "operator" in v9 and mode != "v9-operator":
         raise ValueError("Operator entry changed during launch")
-    guided = mode in ('v9-astra', 'v9-operator')
-    if guided:
-        from participant.score_first import astra63, v9_service
+    if mode in ('v9-astra', 'v9-operator'):
+        from participant.score_first import astra63
         launch.update(guide_model=astra63.MODEL, guide_effort=astra63.EFFORT)
-    (run/'launch.json').write_text(json.dumps(launch, indent=2))
+    pending = run/'launch.json.tmp'
+    pending.write_text(json.dumps(launch, indent=2))
+    pending.replace(run/'launch.json')
+    return run, entry, cmd, mode
+
+
+def execute(args, root, run, entry, cmd, mode):
     print(run, flush=True)
     try:
         if mode == 'v9-operator':
-            from participant.score_first import sampler, performance
+            from participant.score_first import sampler, performance, v9_service
             with v9_service.actor_service(run, entry, root/'output', operator=True):
                 with sampler.monitor(run, entry, root/'output'):
                     simulate(root, run, cmd, args.image)
             performance.save(run)
-        elif guided:
+        elif mode == 'v9-astra':
+            from participant.score_first import v9_service
             with v9_service.actor_service(run, entry, root/'output'):
                 simulate(root, run, cmd, args.image)
         else:
             simulate(root, run, cmd, args.image)
     finally:
-        if v9 and (run/'resources.json').exists():
+        if mode and (run/'resources.json').exists():
             from participant.score_first.publish import publish
             try:
-                print(json.dumps(publish(run), ensure_ascii=False), flush=True)
+                row = publish(run, prepare_only=True) if args.prepare_only else publish(run)
+                print(json.dumps(row, ensure_ascii=False), flush=True)
             except Exception:
-                print(f'Publication pending. Retry only python -m participant.score_first.publish {run}',
+                flag = ' --prepare-only' if args.prepare_only else ''
+                print(f'Publication pending. Retry only python -m participant.score_first.publish {run}{flag}',
                       flush=True)
                 raise
 

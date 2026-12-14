@@ -2,9 +2,9 @@
 
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[전체 실험 계획](docs/initial-experiment/v9.ko.md#program)
 
-- **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.20](docs/initial-experiment/score-first-log.ko.md#v9-20) · 왼손목 지지 확인 · 오른손목 진입 유력, 동시 유지 판정 보류 · 5/50점
-- **다음 실험**　V9.21 · 개발 18207에서 120초로 연장해 오른손목 지지 확인
+- **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태를 유지한 채 팔꿈치까지 접근
+- **최근 결과**　[V9.21](docs/initial-experiment/score-first-log.ko.md#v9-21) · 왼손목 지지 확인 · 연장 구간에 오른손끝 진입 유력, 동시 유지 보류 · 5/50점
+- **다음 실험**　V9.22와 V9.23 병렬 · 첫 틈 유지와 당김 완화 비교 · 양손목 지지 후 같은 시연에서 V10으로 진행
 
 <a id="plan"></a>
 
@@ -29,7 +29,8 @@
 https://github.com/leonyoon-3dai/PhyRC_2027_phase1
 AGENTS.md와 docs/initial-experiment/score-first.ko.md를 읽고 V9부터 재개해 주세요.
 V8 백업 검증 후 원장에서 미실행인 다음 후보를 구현·테스트하고 개발 배치 18207에서 실행해 주세요.
-V9.21은 0초부터 120초로 실행해 한쪽씩 손목에 끼우고 90초 시점과 추가 30초에 양쪽 동시 유지를 확인해 주세요.
+V9.21부터 0초에서 120초까지 한쪽씩 손목에 끼우고 양손목 지지를 확인하면 같은 시연에서 V10 팔꿈치 접근으로 이어가 주세요.
+현재 서버에서 독립 시연 두 건을 병렬로 실행하고, 특별한 문제가 없고 처리량 이득이 있으면 사용자 피드백 전까지 계속 진행해 주세요.
 매 시연 종료 후 영상과 기록을 갱신하고, 다음 조건을 스스로 선택해 판단 근거를 기록해 주세요.
 기존 실험 중복 실행과 Codabench 제출은 제외합니다.
 ```

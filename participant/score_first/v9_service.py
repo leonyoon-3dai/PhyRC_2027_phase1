@@ -14,7 +14,7 @@ import numpy as np
 
 from participant.initial_experiment.training_capture import check_decision_identity
 from participant.score_first.check_zip import digest
-from participant.score_first.v9_host import Decisions, _decision, RGBD_FIELDS, _usage
+from participant.score_first.v9_host import Decisions, _decision, RGBD_FIELDS, _usage, _observation
 from participant.score_first import (astra63, direct, hands, history, operator_host, operator_identity,
                                      policy, transfer, v9_port)
 
@@ -49,18 +49,32 @@ def _actor_horizon(operator, steps):
     return steps
 
 
-def operator_manifest(horizon=direct.HORIZON):
+def operator_manifest(horizon=direct.HORIZON, plan="pocket"):
     manifest = dict(signal="direct R0 R1", window=operator_host.WINDOW,
-                    files=operator_identity.source_hashes())
+                    files=operator_identity.source_hashes(plan))
+    if plan != "pocket":
+        manifest["plan"] = plan
     if direct.horizon(horizon) != direct.HORIZON:
         manifest["steps"] = horizon
     return manifest
 
 
+def identify_operator(candidate, horizon):
+    """Select a reviewed briefing by the exact packaged bytes, independent of the seed."""
+    for plan in operator_identity.PLANS:
+        manifest = operator_manifest(horizon, plan)
+        _, expected = operator_identity.bundle(manifest["files"], horizon)
+        if candidate.get("files") == expected:
+            return manifest
+    raise ValueError("Operator bundle does not match current host sources")
+
+
 def check_operator_launch(run, entry, manifest=None):
     launch = json.loads((run/"launch.json").read_bytes())
     horizon = direct.horizon(launch.get("steps", direct.HORIZON))
-    current = operator_manifest(horizon)
+    if not isinstance(launch.get("operator"), dict):
+        raise ValueError("Missing operator manifest")
+    current = operator_manifest(horizon, launch["operator"].get("plan", "pocket"))
     if manifest is not None and current != manifest:
         raise ValueError("Direct operator changed during dispatch")
     if (launch.get("operator") != current
@@ -90,10 +104,34 @@ def validate_dispatch(item, n, expected, previous, horizon=direct.HORIZON):
     return actions, _usage(item["usage"], previous if index else {})
 
 
-def serve(port, private, stop, records, operator=False, horizon=direct.HORIZON):
+class Samples:
+    """Consume each intervening frame exactly once. The simulator never waits for a sample reply."""
+    def __init__(self):
+        from participant.score_first.retention import Retention
+        self.support = Retention()
+
+    def receive(self, port, obs, step):
+        start = self.support.step+1
+        if not start <= step < start+80:
+            raise ValueError("Unexpected observation interval")
+        sha = hashlib.sha256()
+        for k in range(start, step):
+            path = port/f"sample-{k:04d}.npz"
+            value = _observation(read_public(path))
+            self.support.observe(value, k)
+            sha.update(bytes.fromhex(obs_hash(value)))
+            path.unlink()
+        self.support.observe(_observation(obs), step)
+        return self.support.report(), sha.hexdigest()
+
+
+def serve(port, private, stop, records, operator=False, horizon=direct.HORIZON, plan="pocket"):
     try:
         _actor_horizon(operator, horizon)
         session = operator_host.OperatorDecisions(private, horizon) if operator else Decisions(private)
+        samples = Samples() if operator else None
+        if operator:
+            session.set_plan(plan)
         expected, usage = 0, {}
         with session as actor:
             while not stop.wait(.1):
@@ -108,6 +146,8 @@ def serve(port, private, stop, records, operator=False, horizon=direct.HORIZON):
                 before = monotonic()
                 if operator:
                     print(f"Request at {step}/{horizon}", flush=True)
+                    state, sha = samples.receive(port, obs, step)
+                    actor.retention = state
                 record = actor.decide(obs, step)
                 if stop.is_set():
                     return
@@ -116,6 +156,8 @@ def serve(port, private, stop, records, operator=False, horizon=direct.HORIZON):
                     actions, usage = validate_dispatch(record, len(records), expected, usage, horizon)
                     expected += len(actions)
                     choice = record["decision"]
+                    samples.support.command(choice, state)
+                    record.update(support_20hz=state, sample_sha256=sha)
                 else:
                     choice = _decision(record["decision"])
                 record.update(initial_sha256=initial_sha, observation_sha256=obs_hash(obs), actor_seconds=monotonic()-before)
@@ -143,6 +185,11 @@ class Replay:
         self.horizon = _actor_horizon(operator, horizon)
         self.records = records
         self.index = 0
+        self.samples = hashlib.sha256()
+        self.live = operator and any("sample_sha256" in item for item in records)
+
+    def sample(self, obs, step):
+        self.samples.update(bytes.fromhex(obs_hash(obs)))
 
     def reference(self, obs):
         if any(rec.get("initial_sha256") != obs_hash(obs) for rec in self.records):
@@ -154,12 +201,16 @@ class Replay:
         rec = self.records[self.index]
         if rec["step"] != step or rec["observation_sha256"] != obs_hash(obs):
             raise ValueError("Recorded decision at wrong policy boundary")
+        if self.live:
+            if rec.get("sample_sha256") != self.samples.hexdigest():
+                raise ValueError("Intervening observations differ from public recording")
+            self.samples = hashlib.sha256()
         self.index += 1
         return (direct.validate if self.operator else _decision)(rec["decision"])
 
     def controller(self):
         if self.operator:
-            return direct.Direct(self, self.horizon)
+            return direct.Direct(self, self.horizon, samples=self.live)
         actor = transfer.Transfer(policy, hands.estimate_hands, entry="v9-astra")
         actor.port = self
         return actor
@@ -224,7 +275,8 @@ def actor_service(run, entry, output, operator=False):
     complete = False
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(serve, port, private, stop, records, operator, horizon)
+            plan = manifest.get("plan", "pocket") if operator else "pocket"
+            future = executor.submit(serve, port, private, stop, records, operator, horizon, plan)
             try:
                 yield
             finally:

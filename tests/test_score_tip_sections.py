@@ -14,7 +14,9 @@ def test_tip_centered_and_nearest_pair_after_swap(yaw):
     limbs[:, 0] += np.outer([-.09, .09], np.cross(front, guide.UP))
     out = tip_sections.observe(obs, jaws[::-1], limbs, front)
     encoded = json.dumps(out, allow_nan=False, separators=(",", ":"))
-    assert len(encoded) < 900 and json.loads(encoded) == out
+    assert len(encoded) < 1150 and json.loads(encoded) == out
+    original = {s: {k: v for k, v in row.items() if k != "nearby20"} for s, row in out.items()}
+    assert len(json.dumps(original, separators=(",", ":"))) < 900
     assert [out[s]["jaw"] for s in guide.SIDES] == ["R0", "R1"]
     for row in out.values():
         assert row["jaw_outside"] == 100
@@ -70,3 +72,38 @@ def test_measured_jaw_minus_tip_survives_hidden_corner(yaw, reverse):
     assert result["left"]["jaw_minus_tip_W"] == [-21, -17, 22]
     for row in result.values():
         assert row["at_tip20"] is None and row["nearest_40_80"] is None
+
+
+@pytest.mark.parametrize("yaw,reverse", [(-1.3, False), (2.1, True)])
+def test_tip_neighbors_are_signed_in_w_not_mirrored_by_jaw(yaw, reverse):
+    obs, jaws, limbs, front = scene(yaw=yaw)
+    limbs[:, 0] += np.outer([-.09, .09], np.cross(front, guide.UP))
+    out = tip_sections.observe(obs, jaws[::-1] if reverse else jaws, limbs, front)
+    for row in out.values():
+        neighbors = row["nearby20"]
+        assert [a[0] for a in neighbors] == [-40, -20, 20, 40]
+        for dx, y1, z1, y2, z2, both in neighbors:
+            assert both == 1
+            np.testing.assert_allclose([y1, z1, y2, z2], [-25, 13, 25, -73], atol=3)
+
+
+def test_hidden_center_is_not_filled_from_one_neighbor_or_one_robot():
+    obs, jaws, limbs, front = scene([(-.060, -.020, .10), (.080, .100, .10)])
+    limbs[:, 0] += np.outer([-.09, .09], np.cross(front, guide.UP))
+    obs["depth_valid"][4] = False
+    out = tip_sections.observe(obs, jaws, limbs, front)
+    for side, offsets in (("left", [20, 40]), ("right", [20])):
+        row = out[side]
+        assert row["at_tip20"] is None
+        assert [a[0] for a in row["nearby20"]] == offsets
+        assert all(a[-1] == 0 for a in row["nearby20"])
+    obs["depth_valid"][:] = False
+    assert all(not r["nearby20"] for r in tip_sections.observe(obs, jaws, limbs, front).values())
+
+
+def test_neighbors_respect_jaw_exclusion_even_when_ribbons_are_visible():
+    obs, jaws, limbs, front = scene([(-.150, .150, .10)])
+    limbs[:, 0] += np.outer([-.04, .04], np.cross(front, guide.UP))
+    out = tip_sections.observe(obs, jaws, limbs, front)
+    assert [a[0] for a in out["right"]["nearby20"]] == [-40, -20]
+    assert [a[0] for a in out["left"]["nearby20"]] == [20, 40]

@@ -135,7 +135,8 @@ def _wearer(obs, initial, jaws, axes):
                  base_yaw_W_deg=_deg(np.arctan2(forward[:, 1], forward[:, 0])),
                  jaw_W=xyz(jaws), hands_right_left_W=xyz(pair))
     if limbs is not None:
-        frame.update(tips_right_left_W=xyz(limbs[:, 0]), wrists_right_left_W=xyz(limbs[:, 1]))
+        frame.update(tips_right_left_W=xyz(limbs[:, 0]), wrists_right_left_W=xyz(limbs[:, 1]),
+                     elbows_right_left_W=xyz(limbs[:, 2]))
     if np.linalg.norm(jaws.mean(0)-origin) > .65:
         return frame
 

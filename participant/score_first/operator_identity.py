@@ -13,7 +13,7 @@ SOURCE = Path(__file__).parent
 LOCAL = (
     "operator_host.py", "operator_context.md", "operator_sensors.py",
     "hand_evidence.py", "rim_observation.py", "tip_sections.py", "arm_center.py",
-    "wrist.py", "guide.py", "hands.py",
+    "wrist.py", "guide.py", "hands.py", "forearm_review.py", "forearm_live.py", "retention.py",
     "facing.py", "policy.py", "middle.py", "hem.py",
     "direct.py", "v9_port.py", "v9_host.py", "v9_service.py", "astra63.py",
 )
@@ -24,9 +24,15 @@ SHARED = (
 )
 
 
-def source_hashes():
+PLANS = ("pocket", "slack")
+
+
+def source_hashes(plan="pocket"):
+    if plan not in PLANS:
+        raise ValueError("Unknown operator plan")
+    extra = ("operator_slack.md",) if plan == "slack" else ()
     # Keep the original local keys in the launch record. Shared paths are repo-relative.
-    return {**{name: digest(SOURCE/name) for name in LOCAL},
+    return {**{name: digest(SOURCE/name) for name in LOCAL+extra},
             **{name: digest(SOURCE.parents[1]/name) for name in SHARED}}
 
 

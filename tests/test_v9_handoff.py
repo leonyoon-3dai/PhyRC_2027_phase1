@@ -135,3 +135,14 @@ def test_require_exact_entry_specific_module(tmp_path, data, entry, member, expe
     else:
         with pytest.raises(ValueError, match="Unexpected candidate members"):
             h.stage(data, dest, [SPEC])
+
+
+def test_primary_lane_roundtrip_and_ambiguous_run_rejected(tmp_path, data):
+    other = h.LANES[1]
+    (data / other).mkdir(parents=True)
+    (data / h.LANE / RUN).rename(data / other / RUN)
+    h.stage(data, tmp_path / "primary", [SPEC])
+    assert (tmp_path / "primary" / other / RUN / "launch.json").is_file()
+    (data / h.LANE / RUN).mkdir()
+    with pytest.raises(ValueError, match="ambiguous"):
+        h.stage(data, tmp_path / "duplicate", [SPEC])

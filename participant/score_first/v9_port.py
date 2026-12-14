@@ -24,6 +24,11 @@ def reference(obs):
     store(directory()/"initial.npz", obs)
 
 
+def sample(obs, step):
+    """One public observation inside a model-selected command, no new action."""
+    store(directory()/f"sample-{step:04d}.npz", obs)
+
+
 def request(obs, step):
     return exchange(directory(), obs, step)
 

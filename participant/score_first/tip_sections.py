@@ -7,6 +7,9 @@ same jaw and a signed rightward x on BOTH sides. All vector offsets are in W
 the tip's x. nearest_40_80 uses adjacent 20 mm jaw-grid slices whose combined
 center is closer laterally to this tip. edge_minus_tip_x_W is zero within
 their nominal span, otherwise the signed offset to its nearer edge.
+nearby20 lists independently resolved neighboring slices at W x offsets
+-40, -20, +20, +40 mm as [dx, away1, up1, away2, up2, both_robots].
+Offsets are relative to the same tip. No interpolation across missing slices.
 
 Lips use nominal slice/window x and observed band medians, wearer-facing or
 high first. Gaps are signed inner-edge separations, not distances between
@@ -67,13 +70,23 @@ def observe(obs, jaws, limbs, front):
     for side, tip in enumerate(tips):
         sign = 1-2*side
         jaw = int(np.argmax(sign*ends[:, 0]))
-        direct = None
-        if p is not None and abs(tip[0]) <= half-.035:
-            section = guide._rim_section(p[abs(p[:, 0]-tip[0]) < .010], rim.NORMALS)
-            if section is not None:
-                direct = _reading(rim._window(tip[0]/.020, [section]), tip)
+        direct, nearby = None, []
+        if p is not None:
+            for offset in (-40, -20, 0, 20, 40):
+                x = tip[0]+offset/1000
+                if abs(x) > half-.035:
+                    continue
+                section = guide._rim_section(p[abs(p[:, 0]-x) < .010], rim.NORMALS)
+                if section is None:
+                    continue
+                if offset == 0:
+                    direct = _reading(rim._window(x/.020, [section]), tip)
+                else:
+                    mid, _, agree = section
+                    yz = np.rint((mid-tip[1:])*1000).astype(int).ravel().tolist()
+                    nearby.append([offset, *yz, int(agree)])
         result[guide.SIDES[side]] = dict(
             jaw=f"R{jaw}", jaw_outside=rim._mm(sign*(ends[jaw, 0]-tip[0])),
             jaw_minus_tip_W=rim._mm(ends[jaw]-tip),
-            at_tip20=direct, nearest_40_80=_nearest(runs, tip, tips[1-side]))
+            at_tip20=direct, nearby20=nearby, nearest_40_80=_nearest(runs, tip, tips[1-side]))
     return result
