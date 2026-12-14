@@ -7,15 +7,16 @@ import numpy as np
 
 STAGES = ("approach", "grasp", "lift", "turn", "carry", "open", "align", "thread", "retain", "recover")
 NOTES = ("observation", "intent", "check")
+HAND_STATES = ("outside", "tip", "wrist", "testing", "retained", "unknown", "slipped")
 REPORT = {"lead": ("undecided", "right", "left"),
-          "first_hand": ("outside", "tip", "wrist", "testing", "retained", "unknown", "slipped")}
+          "first_hand": HAND_STATES, "second_hand": HAND_STATES}
 HORIZON = 1800
 
 
 def validate(choice):
-    # V9.17 traces predate the paired hand report. Never accept a partial report.
+    # V9.17 predates the hand report. V9.18 reported only the lead hand.
     fields = {"stage", *NOTES, "segments"}
-    if (type(choice) is not dict or set(choice) not in (fields, fields.union(REPORT))
+    if (type(choice) is not dict or set(choice) not in (fields, fields | {"lead", "first_hand"}, fields.union(REPORT))
             or any(k in choice and choice[k] not in options for k, options in REPORT.items())
             or type(choice["stage"]) is not str or choice["stage"] not in STAGES
             or any(type(choice[k]) is not str or not choice[k].strip() or len(choice[k]) > 240
@@ -35,9 +36,9 @@ def validate(choice):
 
 
 def validate_live(choice):
-    """Current model dispatches must include the two observation labels."""
+    """Current model dispatches must describe both hands."""
     if not REPORT.keys() <= validate(choice).keys():
-        raise ValueError("Missing first-hand report")
+        raise ValueError("Missing two-hand report")
     return choice
 
 

@@ -30,7 +30,8 @@ def test_deterministic_operator_identity_and_duplicate_detection(candidate, tmp_
     record = launch(candidate)
     files = record["operator"]["files"]
     assert {"operator_host.py", "operator_sensors.py", "operator_context.md",
-            "hand_evidence.py", "rim_observation.py", "wrist.py", "guide.py", "hands.py",
+            "hand_evidence.py", "rim_observation.py", "tip_sections.py", "arm_center.py",
+            "wrist.py", "guide.py", "hands.py",
             "facing.py", "policy.py", "middle.py", "hem.py", "v9_service.py"} <= files.keys()
     identity = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert (candidate/"policy.py").read_bytes() == (

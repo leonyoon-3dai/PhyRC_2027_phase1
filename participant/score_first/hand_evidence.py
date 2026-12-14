@@ -20,7 +20,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from participant.score_first import hands, policy, wrist
+from participant.score_first import arm_center, hands, policy, wrist
 
 
 def _overview(obs, mask, reference):
@@ -138,7 +138,7 @@ def _hand(views, limb, front):
         parts = {cam: p[select(p[:, 2])] for cam, p in yellow.items()}
         return _nearest(parts, 0., length, .15)
 
-    return dict(warm_px=counts, wrist_at=round(1000*length),
+    return dict(warm_px=counts, wrist_at=round(1000*length), center=arm_center.observe(yellow, length),
                 yellow_above=stripe(lambda z: z > .020), yellow_mid=stripe(lambda z: abs(z) <= .020),
                 yellow_below=stripe(lambda z: z < -.020), blue_tip=_nearest(blue, 0., 0., .095),
                 blue_wrist=_nearest(blue, length, length, .095))

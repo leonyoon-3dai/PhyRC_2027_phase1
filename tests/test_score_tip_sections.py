@@ -1,0 +1,54 @@
+"""Synthetic public-camera checks at anatomical lateral tip positions."""
+import json
+
+import numpy as np
+import pytest
+
+from participant.score_first import guide, tip_sections
+from test_score_rim_observation import scene
+
+
+@pytest.mark.parametrize("yaw", [-1.3, 2.1])
+def test_tip_centered_and_nearest_pair_after_swap(yaw):
+    obs, jaws, limbs, front = scene(yaw=yaw)
+    limbs[:, 0] += np.outer([-.09, .09], np.cross(front, guide.UP))
+    out = tip_sections.observe(obs, jaws[::-1], limbs, front)
+    encoded = json.dumps(out, allow_nan=False, separators=(",", ":"))
+    assert len(encoded) < 900 and json.loads(encoded) == out
+    assert [out[s]["jaw"] for s in guide.SIDES] == ["R0", "R1"]
+    for row in out.values():
+        assert row["jaw_outside"] == 100
+        pair = row["nearest_40_80"]
+        assert pair["span"] == 80 and pair["edge_minus_tip_x_W"] == 0
+        assert pair["inclined_gap"] == 100 and pair["incline_deg"] == 30
+        for window in (row["at_tip20"], pair):
+            assert window["two_robot_fraction"] == 1 and window["signed_gap_30deg"] == 100
+            np.testing.assert_allclose(window["lips_minus_tip_W"],
+                                       [[0, -25, 13.3], [0, 25, -73.3]], atol=2)
+
+
+def test_signed_overhang_corner_exclusion_and_lost_depth():
+    obs, jaws, limbs, front = scene()
+    limbs[0, 0] += .025*np.cross(front, guide.UP)
+    out = tip_sections.observe(obs, jaws, limbs, front)
+    for side, jaw, margin, edge in (("right", "R1", -15, -75), ("left", "R0", 10, 50)):
+        row = out[side]
+        assert row["jaw"] == jaw and row["jaw_outside"] == margin
+        assert row["at_tip20"] is None
+        assert row["nearest_40_80"]["edge_minus_tip_x_W"] == edge
+    obs["depth_valid"][:] = False
+    lost = tip_sections.observe(obs, jaws, limbs, front)
+    assert lost == {side: dict(row, nearest_40_80=None) for side, row in out.items()}
+    assert tip_sections.observe(obs, jaws, None, front) is None
+    limbs[0, 0, 0] = np.nan
+    assert tip_sections.observe(obs, jaws, limbs, front) is None
+
+
+def test_single_slice_cannot_borrow_another_hands_pair_or_fill_an_occlusion():
+    obs, jaws, limbs, front = scene([(-.090, -.050, .1), (.010, .030, .1), (.050, .070, .1)])
+    limbs[:, 0] += np.outer([-.14, .09], np.cross(front, guide.UP))
+    obs["depth_valid"][4] = False
+    out = tip_sections.observe(obs, jaws, limbs, front)
+    assert out["left"]["nearest_40_80"]["span"] == 40
+    assert out["right"]["at_tip20"]["two_robot_fraction"] == 0
+    assert out["right"]["nearest_40_80"] is None

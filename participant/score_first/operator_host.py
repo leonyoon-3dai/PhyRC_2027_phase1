@@ -115,7 +115,7 @@ class OperatorDecisions:
         if not index:
             self._open(window)
             packet.update(last_report_per_stage=self._landmarks, recent_dispatches=self._recent,
-                          first_hand_reports=self._hand_changes)
+                          hand_reports=self._hand_changes)
         prompt = ((self.brief if not index else "Continue from this new observation and measured motion.")
                   + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet))
         result = self._actor.invoke(prompt, images, SCHEMA)
@@ -140,8 +140,8 @@ class OperatorDecisions:
         # Preserve previous transitions over CLI resets. These are the operator's
         # reports, never independent proof of retention or inputs to an autopilot.
         if not self._hand_changes or any(self._hand_changes[-1][k] != choice[k] for k in direct.REPORT):
-            self._hand_changes.append(dict(step=step, lead=choice["lead"], first_hand=choice["first_hand"],
-                                           observation=choice["observation"]))
+            self._hand_changes.append(dict(step=step, observation=choice["observation"],
+                                           **{key: choice[key] for key in direct.REPORT}))
             self._hand_changes = self._hand_changes[-6:]
         self._session, self._usage, self._last = session, usage.copy(), sensed
         self._next += len(actions)

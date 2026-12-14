@@ -143,5 +143,7 @@ def test_wearer_signs_missing_live_overview_and_slot_deltas(monkeypatch):
     assert wearer["wearer_facing_slot"] is None
     assert wearer["rim"] == {"windows": []}
     assert set(wearer["hand_surfaces"]) == {"right", "left"}
+    assert wearer["hand_surfaces"]["right"]["center"] == dict(above=None, below=None, bridge=None)
+    assert wearer["tip_sections"]["left"]["at_tip20"] is None
     assert json.loads(json.dumps(result, allow_nan=False)) == result
     assert "yellow_slot" not in sensors.telemetry(initial, initial)["wearer"]

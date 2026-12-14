@@ -5,7 +5,8 @@ cloth proximity nor an apparent gap establishes grasp, clearance or insertion.
 """
 import numpy as np
 
-from participant.score_first import facing, guide, hand_evidence, hands, hem, middle, policy, rim_observation
+from participant.score_first import (facing, guide, hand_evidence, hands, hem, middle,
+                                     policy, rim_observation, tip_sections)
 
 
 def _mm(m):
@@ -155,6 +156,7 @@ def _wearer(obs, initial, jaws, axes):
                  wearer_facing_slot=opening(facing.slot(obs, policy, jaws, front, short=True)))
     if limbs is not None:
         frame["rim"] = rim_observation.observe(obs, jaws, limbs, front)
+        frame["tip_sections"] = tip_sections.observe(obs, jaws, limbs, front)
         frame["hand_surfaces"] = hand_evidence.observe(obs, jaws, limbs, front, initial=ref)
         frame["min_tool_axis_or_camera_to_arm_axis"] = _mm(
             middle.wrist_clearance(obs, policy, jaws, jaws, limbs))

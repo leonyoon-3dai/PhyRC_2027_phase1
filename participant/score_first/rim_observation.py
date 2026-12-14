@@ -12,8 +12,8 @@ ANGLES = np.deg2rad([0, 15, 30, 40, 50, 60, 65, 90])
 NORMALS = np.stack((-np.sin(ANGLES), np.cos(ANGLES)))
 
 
-def _runs(obs, origin, axes, ends):
-    """Contiguous resolved slices between two yellow-supported jaws."""
+def _samples(obs, origin, axes, ends):
+    """Yellow samples between two supported jaws in the local wearer axes."""
     half = abs(ends[1, 0])
     if half < .090:
         return
@@ -30,7 +30,17 @@ def _runs(obs, origin, axes, ends):
           & (abs(z-t*ends[1, 2]) < .155)]
     if any(np.sum(np.linalg.norm(p[:, :3]-end, axis=1) < .038) < 5 for end in ends):
         return
-    p = guide.rim_samples(p)
+    return guide.rim_samples(p)
+
+
+def _runs(obs, origin, axes, ends):
+    """Contiguous resolved slices between two yellow-supported jaws."""
+    p = _samples(obs, origin, axes, ends)
+    if p is not None:
+        yield from _sections(p, abs(ends[1, 0]))
+
+
+def _sections(p, half):
     bins = np.floor(p[:, 0]/.020+.5)
     n = int((half-.035)/.020)
     run = []

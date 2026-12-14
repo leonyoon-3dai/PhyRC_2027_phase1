@@ -16,7 +16,7 @@ def sample():
 
 
 def command():
-    return dict(stage="approach", lead="undecided", first_hand="outside",
+    return dict(stage="approach", lead="undecided", first_hand="outside", second_hand="outside",
                 observation="Jaws low.", intent="Lift.", check="Table clearance.",
                 segments=[dict(steps=20, action=[[0, 0, 0, .2, 0, 0, 0, 0, -1],
                                                  [0, 0, 0, .1, 0, 0, 0, 0, -1]])]*4)
@@ -76,8 +76,8 @@ def test_rotation_and_memory(tmp_path, fake):
         assert "since_previous_command" in fake.prompts[1] and "spacing_change" in fake.prompts[8]
         assert "Direct two-robot operator" not in fake.prompts[7]
         packet = json.loads(fake.prompts[8].split("Public observation\n")[-1])
-        assert packet["first_hand_reports"] == [dict(step=0, lead="undecided",
-                                                     first_hand="outside", observation="Jaws low.")]
+        assert packet["hand_reports"] == [dict(step=0, lead="undecided", first_hand="outside",
+                                              second_hand="outside", observation="Jaws low.")]
     assert fake.closed == [8, 1]
 
 
@@ -89,9 +89,10 @@ def test_measured_turn_across_heading_wrap():
 def test_hand_report_required_live_preserves_legacy_replay():
     choice = command()
     legacy = {k: v for k, v in choice.items() if k not in direct.REPORT}
-    np.testing.assert_array_equal(direct.decode(legacy, 0), direct.decode(choice, 0))
-    with pytest.raises(ValueError, match="Missing first-hand"):
-        direct.validate_live(legacy)
+    for old in [legacy, dict(legacy, lead="left", first_hand="testing")]:
+        np.testing.assert_array_equal(direct.decode(old, 0), direct.decode(choice, 0))
+        with pytest.raises(ValueError, match="Missing two-hand"):
+            direct.validate_live(old)
     for field in direct.REPORT:
         for bad in (dict(legacy, **{field: choice[field]}), dict(choice, **{field: "impossible"})):
             with pytest.raises(ValueError):

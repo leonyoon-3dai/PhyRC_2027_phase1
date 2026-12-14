@@ -11,7 +11,8 @@ from participant.score_first.check_zip import digest
 SOURCE = Path(__file__).parent
 LOCAL = (
     "operator_host.py", "operator_context.md", "operator_sensors.py",
-    "hand_evidence.py", "rim_observation.py", "wrist.py", "guide.py", "hands.py",
+    "hand_evidence.py", "rim_observation.py", "tip_sections.py", "arm_center.py",
+    "wrist.py", "guide.py", "hands.py",
     "facing.py", "policy.py", "middle.py", "hem.py",
     "direct.py", "v9_port.py", "v9_host.py", "v9_service.py", "astra63.py",
 )
