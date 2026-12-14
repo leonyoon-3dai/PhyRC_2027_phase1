@@ -6,7 +6,9 @@
 
 ## 1. Codex CLI 설치
 
-`curl`과 `git`이 설치된 서버에서 [OpenAI 공식 설치 프로그램](https://developers.openai.com/codex/cli/)을 사용합니다. 이미 설치되어 있으면 버전만 확인하세요.
+**[Node.js 20과 npm으로 Codex CLI 설치하기](codex-install-npm.md)**에서 설치 명령 전체를 한 번에 복사할 수 있습니다. 설치를 마쳤다면 [로그인](#2-로그인)으로 이동하세요.
+
+다른 방법으로는 `curl`과 `git`이 설치된 서버에서 [OpenAI 공식 설치 프로그램](https://developers.openai.com/codex/cli/)을 사용할 수 있습니다. 이미 설치되어 있으면 버전만 확인하세요.
 
 ```bash
 curl -fsSL https://chatgpt.com/codex/install.sh | sh

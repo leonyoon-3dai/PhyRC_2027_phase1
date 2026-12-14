@@ -1,8 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 169 40" width="169" height="40" role="img" aria-label="Codex 설치 명령">
-  <rect x=".5" y=".5" width="168" height="39" rx="7" fill="#f0f4fc" stroke="#becbe4"/>
-  <g fill="none" stroke="#325688" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="13" y="12" width="20" height="16" rx="2"/>
-    <path d="m17 17 3 3-3 3m6 0h5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="262" height="44" viewBox="0 0 262 44" role="img" aria-label="Codex CLI 설치 명령 보기">
+  <rect x=".5" y=".5" width="261" height="43" rx="8" fill="#19375b" stroke="#53769b"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#9edfff" stroke-width="1.6">
+      <rect x="15" y="13" width="22" height="18" rx="3"/>
+      <path d="m20 18.5 3.5 3.5-3.5 3.5m6.5 0H32"/>
+    </g>
+    <path d="M233 22h13m-5-5 5 5-5 5" stroke="#fff" stroke-width="1.8"/>
   </g>
-  <text x="43" y="25" font-family="system-ui,sans-serif" font-weight="600" font-size="14" fill="#223d63">Codex 설치 명령</text>
+  <text x="135" text-anchor="middle" y="27.3" font-family="system-ui, 'Noto Sans CJK KR', sans-serif" font-size="15" font-weight="600" fill="#fff">Codex CLI 설치 명령 보기</text>
 </svg>

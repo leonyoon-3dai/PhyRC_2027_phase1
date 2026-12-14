@@ -103,4 +103,6 @@ https://github.com/user-attachments/assets/bc0e85d1-e16e-48a9-892b-8e74f4c6172d
 
 **V8 실험과 독립 판독까지 마쳤습니다.** 공개 코드와 영상은 이 저장소의 `main`에, 원본 실행 기록과 모델은 [비공개 백업](docs/initial-experiment/score-first.ko.md#restore)에 보관합니다. 새 서버에서는 먼저 복원 상태를 검증합니다. 다음 실험은 영상 검토 의견을 받은 뒤 시작합니다.
 
-[![Codex 설치 명령](docs/assets/codex-install-menu.svg)](docs/codex-install.md)　[설치 · 로그인 · 실행 명령](docs/codex-install.md)　·　[클린 서버 인계서](docs/initial-experiment/score-first.ko.md)
+[![Codex CLI 설치 명령 보기](docs/assets/codex-install-menu.svg)](docs/codex-install-npm.md)
+
+[설치 · 로그인 · 실행 안내](docs/codex-install.md)　·　[클린 서버 인계서](docs/initial-experiment/score-first.ko.md)
