@@ -158,6 +158,7 @@ class Transfer:
         self.hem = module("hem") if entry in ("v9-hem", "v9-wrist") else None
         self.guide = module("guide") if entry == "v9-wrist" else None
         if self.guide:
+            self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
             self.tracker = module("wrist").WristTracker
         self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
@@ -197,7 +198,7 @@ class Transfer:
             start = grasp_positions(obs, self.geo)
             self.route = plan(start, self.pickup.axes, self.hands, self.entry)
             if self.hem and self.route:
-                guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo))
+                guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo), self.facing)
                          if self.guide else None)
                 self.opening = self.hem.Opening(self.geo, self.pickup, self.hands, guide)
             print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)

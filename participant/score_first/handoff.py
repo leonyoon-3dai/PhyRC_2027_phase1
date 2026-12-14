@@ -27,7 +27,7 @@ PARENT = {
 }
 LANE = Path("phyrc-cp3-secondary/output/score-first")
 CANDIDATES = Path("phyrc-score/candidates")
-MODULES = {"entry.txt", "policy.py", "pickup.py", "hands.py", "hem.py", "wrist.py", "guide.py"}
+MODULES = {"entry.txt", "policy.py", "pickup.py", "hands.py", "hem.py", "wrist.py", "guide.py", "facing.py"}
 REQUIRED = {"launch.json", "resources.json", "gpu.csv", "sim.log"}
 RUN_FILES = {
     "quantitative.json",

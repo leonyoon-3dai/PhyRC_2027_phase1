@@ -10,7 +10,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from participant.score_first import guide, hands, policy
+from participant.score_first import facing, guide, hands, policy
 from participant.score_first.check_zip import digest
 from participant.table_pickup_pilot.eval_isaac import verify_rgbd
 
@@ -44,6 +44,9 @@ def summarize(rows):
                 first_within_200mm_s=close[0]["step"]/HZ if close else None,
                 measured=sum("gap" in item for item in rows),
                 probe_candidates=len(confirmed),
+                resolved_sections=sum(r.get("resolved_sections", 0) for r in rows),
+                inward_sections=sum(r.get("inward_sections", 0) for r in rows),
+                straight_candidates=sum(bool(r.get("straight_ok")) for r in rows),
                 longest_consistent_s=max((b-a for a, b in spans), default=0)/HZ,
                 windows_steps=spans)
 
@@ -58,6 +61,19 @@ def measure(obs, geo, front, tips, k):
                   aligned=bool(abs(delta @ np.cross(front, guide.UP)) >= .27
                                and abs(delta @ front) <= .1))
     if result["aligned"]:
+        # Preserve the historical tilted search as a separate measurement.
+        # A directionally correct section does not establish a complete path.
+        parts = list(facing.sections(obs, geo, jaws, front))
+        visible = [p for p in parts if p is not None]
+        result.update(resolved_sections=len(visible),
+                      inward_sections=sum(int(p.normal @ facing.RAY < 0) for p in visible))
+        straight = facing.select(parts, jaws, front)
+        if straight is not None:
+            result.update(straight_gap_mm=1000*straight["gap"],
+                          straight_span_mm=1000*straight["span"],
+                          straight_center_m=straight["center"].tolist(),
+                          straight_ok=bool(guide.viable(straight) and
+                                           guide.clear_probe(obs, geo, straight, front)))
         target = guide.slot(obs, geo, jaws, front)
         if target is not None:
             center = target["center"]
@@ -94,6 +110,7 @@ def analyze(trace, start, stop=None):
         front /= np.linalg.norm(front)
         frames = [measure(row(k), policy, front, limbs[:, 0], k) for k in range(start, end+1)]
     return dict(hz=HZ, start=start, stop=end, public_trace_sha256=digest(trace),
+                facing_sha256=digest(Path(facing.__file__)),
                 guide_sha256=digest(Path(guide.__file__)), reader_sha256=digest(Path(__file__)),
                 summary=summarize(frames), frames=frames)
 

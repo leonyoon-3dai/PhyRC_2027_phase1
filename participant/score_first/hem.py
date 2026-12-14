@@ -121,7 +121,10 @@ def targets(axes, origin, hands, flip, guided=False):
         for n in range(1, 201):
             phi = np.pi*n/200
             pos = pivot + .36*np.sin(phi)**6*forward + .45*np.sin(2*phi)*across
-            yield 'turn', 1, *pose(phi, pos, .35, .022), reach
+            # Start reshaping during the last 81 turn waypoints. The
+            # turn path and the time allocated to it stay unchanged.
+            phase = 'turn_roll' if guided and n >= 120 else 'turn'
+            yield phase, 1, *pose(phi, pos, .35, .022), reach
     yaw = np.arctan2(front@across, front@forward)
     phi = yaw + (np.pi if flip else 0.)
     if guided:
@@ -142,6 +145,9 @@ class Opening:
         self.guide = guide
         self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up, guide is not None))
         self.flip = pickup.neck_up
+        if self.guide and self.flip:
+            # R0 +1.30 rad, R1 -1.10 rad on the two opposing axes.
+            self.guide.roll, self.guide.twist = 1.20, .10
         self.front = np.cross(hands[1]-hands[0], UP)
         self.front /= np.linalg.norm(self.front)
         self.remaining = self.seen = self.age = 0
@@ -189,9 +195,10 @@ class Opening:
             action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
             self.geo.joints(action[i], obs['controller_target'][i], self.goal[i, 2]-base[i, 2],
                             reach=self.reach, pitch=.22, speed=.075)
-            if self.label in ('present_hem', 'inspect', 'level_hem') or (self.guide and self.guide.started):
-                # Try raising the wearer-facing lip and lowering the far lip.
-                # Opposed local roll axes must turn with opposite signs.
+            if (self.label in ('turn_roll', 'present_hem', 'inspect', 'level_hem')
+                    or (self.guide and self.guide.started)):
+                # The jaw axes oppose one another. The supported rolls in
+                # guided mode differ from the original hem-only policy.
                 roll = (2*i-1) * (1. if self.flip else -1.) * .96
                 if self.guide:
                     roll = (1-2*i) * (1. if self.flip else -1.) * self.guide.roll + self.guide.twist

@@ -1,4 +1,4 @@
-"""V9.08 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.09 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 
 UP = np.array([0., 0., 1.])
@@ -153,13 +153,13 @@ def clear_probe(obs, geo, slot, front):
 # opposed and shared local roll (radians), duration (20 Hz).
 SEARCH = (
     (.17, .395,  .020,  .000,  1.40,  .00, 40),  # Tilt the mouth
-    (.16, .360, -.045,  .035,  1.05, -.28, 44),  # Relax the leading side
-    (.17, .420,  .040, -.040,  1.25,  .20, 55),  # Tilt the opposite way
-    (.16, .380,  .075, -.055,   .70,  .65, 48),  # Roll only one side
-    (.17, .355, -.060,  .045,  -.30,  .55, 70),  # Twist to free a stuck lip
-    (.16, .420,  .000,  .000, -1.10,  .00, 78),
-    (.17, .390,  .080,  .050,  -.30, -.80, 90),
-    (.15, .385,  .045,  .000,   .88, -.50, 88),
+    (.17, .438, -.018, -.020,  1.17,  .06, 44),  # Widen before relaxing
+    (.16, .360, -.045,  .035,  1.05, -.28, 50),  # Relax the leading side
+    (.19, .380,  .075, -.055,   .70,  .65, 51),  # Roll only one side
+    (.18, .390,  .070, -.055,  1.27,  .17, 56),  # Draw the right corner back
+    (.16, .350, -.035,  .075,   .83, -.25, 46),  # Lead with the right corner
+    (.17, .435, -.010,  .010,  1.15,  .03, 48),  # Tension both lips
+    (.20, .360,  .000,  .000,   .45,  .65, 72),  # Unwind R1
     (.18, .450, -.040, -.025,  1.23,  .10, 64),
     (.14, .370,  .020,  .080,  1.30,  .00, 42),
     (.17, .375, -.100, -.060,   .55,  .80, 90),
@@ -189,10 +189,12 @@ def near_panel(obs, geo, tip):
 class Guide:
     """Search under visual feedback, then align one hand and test retention."""
 
-    def __init__(self, hands, limbs, tracker):
+    def __init__(self, hands, limbs, tracker, facing=None):
         self.hands = hands
         self.limbs = limbs
         self.tracker = tracker
+        self.facing = facing
+        self.direct = False
         self.roll, self.twist = .96, 0.
         self.started = False
         self.mode = "scan"
@@ -223,12 +225,13 @@ class Guide:
         self.stage += 1
         right = np.cross(ctl.front, UP)
         center = self.hands.mean(0)+distance*ctl.front+.064*UP
-        if self.limbs is not None and self.stage <= 3:
-            # Register the first three shapes near the left tip BEFORE
-            # selecting an opening. This avoids carrying a transient gap
-            # across half the distance between the hands. Keep front depth.
-            tip = self.limbs[1, 0]
-            center += ((tip-center) @ right+.025)*right
+        if self.limbs is not None and self.stage in (1, 2, 3, 5, 6, 7):
+            # Register near a tip before selecting an opening. After the
+            # first three left-hand shapes, retract through the middle and
+            # try the right side without reversing both wrist rolls.
+            side = 1 if self.stage <= 3 else 0
+            tip = self.limbs[side, 0]
+            center += ((tip-center) @ right+(2*side-1)*.025)*right
             center[2] = tip[2]-.065
         axis = width*right-dz*UP-lead*ctl.front
         sign = 1 if ctl.flip else -1
@@ -236,7 +239,19 @@ class Guide:
         self.move(ctl, tick, f"spread_{self.stage}", target, n)
 
     def observe(self, ctl, obs, tick, jaws):
-        reading = slot(obs, ctl.geo, jaws, ctl.front)
+        # A wearer-facing opening can have its far lip ABOVE its near
+        # lip. Check both the direction of the opening and signed clearance.
+        if self.mode == "scan":
+            candidate = self.facing.slot(obs, ctl.geo, jaws, ctl.front) if self.facing else None
+            direct = viable(candidate) and clear_probe(obs, ctl.geo, candidate, ctl.front)
+            if direct != self.direct:
+                self.ready = 0
+                self.previous = None
+                self.direct = direct
+            reading = candidate if direct else slot(obs, ctl.geo, jaws, ctl.front)
+        else:
+            detector = self.facing.slot if self.direct else slot
+            reading = detector(obs, ctl.geo, jaws, ctl.front)
         if reading is not None:
             if self.previous is not None and (
                     np.linalg.norm(self.previous-reading["center"]) > .024
@@ -244,13 +259,14 @@ class Guide:
                 self.ready = 0
             self.previous = reading["center"]
             self.angle = reading["angle"]
-        visible = viable(reading) and clear_probe(obs, ctl.geo, reading, ctl.front)
+        visible = ((self.mode == "scan" and self.direct)
+                   or (viable(reading) and clear_probe(obs, ctl.geo, reading, ctl.front)))
         self.ready = self.ready+1 if visible else 0
         if tick % 20 == 0 or self.ready == 3:
             details = "unknown"
             if reading is not None:
                 details = " ".join(f"{k}={reading[k]:.3f}" for k in ("span", "gap", "tilted", "angle", "support"))
-            print(f"Hem step={tick} mode={self.mode} slot={details} probe_ok={visible} consecutive={self.ready}", flush=True)
+            print(f"Hem step={tick} mode={self.mode} direct={self.direct} slot={details} probe_ok={visible} consecutive={self.ready}", flush=True)
         return reading
 
     def line_up(self, ctl, tick, jaws, opening):
@@ -265,6 +281,20 @@ class Guide:
         self.blocked = self.waiting = 0
         self.suspended = None
         self.aligned = self.under = None
+        if self.direct:
+            self.face_axis = np.cos(opening["angle"])*ctl.front+np.sin(opening["angle"])*UP
+            # The overview tip is on the visible upper hand surface.
+            self.aim = self.tip-.018*UP
+            offset = self.aim-opening["center"]
+            stand = np.min((jaws+offset-self.tip) @ ctl.front)
+            reach = max(.120, (.085-stand)/(self.face_axis @ ctl.front))
+            target = ctl.goal+offset+reach*self.face_axis
+            if reach > .235 or target[:, 2].max() > 1.28:
+                self.retreat(ctl, tick)
+                return
+            print(f"Hem step={tick} first={SIDES[self.lead]} direct={self.tries}", flush=True)
+            self.move(ctl, tick, "face_tip", target, 24)
+            return
         # Register laterally and lower the upward-facing mouth before
         # bringing the hanging blue panel anywhere near the hand.
         self.drop = np.clip(self.tip[2]-self.limbs[self.lead, 1, 2]+.055, .080, .110)
@@ -279,7 +309,8 @@ class Guide:
         # start from underneath the tip would sweep across the same hand.
         if self.under is not None:
             self.mode = "unwind"
-            self.move(ctl, tick, "lower_clear", self.under, 22)
+            label = "reverse_probe" if self.direct else "lower_clear"
+            self.move(ctl, tick, label, self.under, 22)
         elif self.aligned is not None:
             self.mode = "extract"
             self.move(ctl, tick, "pull_clear", self.aligned, 28)
@@ -299,7 +330,7 @@ class Guide:
         opening = self.observe(ctl, obs, tick, jaws)
         relative = None if opening is None else opening["center"]-jaws.mean(0)
         if (relative is None or np.linalg.norm(relative-self.anchor) > .035
-                or (self.mode == "under" and near_panel(obs, ctl.geo, self.tip))):
+                or ((self.direct or self.mode == "under") and near_panel(obs, ctl.geo, self.tip))):
             self.ready = 0
         if not self.ready:
             if self.suspended is None:
@@ -324,6 +355,29 @@ class Guide:
         side_error = abs(delta @ np.cross(ctl.front, UP))
         if side_error > min(.030, opening["span"]/2-.022):
             self.retreat(ctl, tick)
+            return
+        if self.direct:
+            # Stay on the same observed 30-degree ray. Stop short of
+            # the fingers before committing to a short crossing.
+            to_aim = self.aim-opening["center"]
+            distance = -to_aim @ self.face_axis
+            residual = np.linalg.norm(to_aim+distance*self.face_axis)
+            if residual > .022 or not .045 <= distance <= .265:
+                self.retreat(ctl, tick)
+                return
+            if self.mode == "align":
+                if distance < .090:
+                    self.retreat(ctl, tick)
+                    return
+                self.mode = "under"
+                self.aligned = ctl.goal.copy()
+                self.move(ctl, tick, "face_close", ctl.goal+to_aim+.075*self.face_axis, 18)
+            elif distance <= .095:
+                self.mode = "probe"
+                self.under = ctl.goal.copy()
+                self.move(ctl, tick, "touch_first", ctl.goal+to_aim-.024*self.face_axis, 32)
+            else:
+                self.retreat(ctl, tick)
             return
         if self.mode == "align":
             # Place the mouth under the leading fingertip, far enough

@@ -120,6 +120,7 @@ def test_standalone_search_changes_tension_without_blind_crossing(tmp_path, monk
     monkeypatch.setattr(agent.guide, 'slot', lambda *args: None)
     headings = np.zeros(2)
     phases = {}
+    rolls = {}
     for t in range(1800):
         target = o['controller_target']
         pose = o['grasp_pose_base']
@@ -133,6 +134,7 @@ def test_standalone_search_changes_tension_without_blind_crossing(tmp_path, monk
         assert abs(a).max() <= 1 and (a[:, 8] >= 0).all()
         if agent.opening and agent.opening.label:
             phases.setdefault(agent.opening.label, t)
+            rolls.setdefault(agent.opening.label, target[:, 4].copy())
             if agent.opening.guide.started:
                 assert np.min((agent.opening.goal-hands.mean(0)) @ agent.opening.front) > .08
         target[:, :5] += a[:, 3:8]*[.077, .0605, .275, .275, .275]
@@ -143,7 +145,12 @@ def test_standalone_search_changes_tension_without_blind_crossing(tmp_path, monk
     assert phases['slacken']-phases['face_in'] == 96
     assert phases['spread_1'] < 1050 and 'spread_9' in phases
     assert agent.opening.guide.tries == 0
-    assert ('turn' in phases) == flip
+    assert ('turn' in phases) == ('turn_roll' in phases) == flip
+    if flip:
+        assert phases['turn_roll']-phases['turn'] == 119
+        assert phases['present_hem']-phases['turn_roll'] == 81
+        np.testing.assert_allclose(rolls['turn_roll'], 0., atol=1e-6)
+        np.testing.assert_allclose(rolls['present_hem'], [1.30, -1.10], atol=.001)
     agent.reset()
     assert agent.opening is agent.limbs is None
 
@@ -286,3 +293,52 @@ def test_prepare_left_before_locking(flip, yaw):
     assert aim[2] == pytest.approx(limbs[1, 0, 2]-.065)
     assert np.max(np.linalg.norm(ctl.end-ctl.goal, axis=1)) <= .004*ctl.remaining
     assert ((ctl.end[1]-ctl.end[0]) @ right > 0) == flip
+    for i in range(2, 8):
+        ctl.goal = ctl.end.copy()
+        g.reshape(ctl, 1000+60*i)
+        mid = ctl.end.mean(0)
+        if i == 4:
+            assert (mid-center) @ right == pytest.approx(0.)
+        if i >= 5:
+            assert (mid-limbs[0, 0]) @ right == pytest.approx(-.025)
+            assert mid[2] == pytest.approx(limbs[0, 0, 2]-.065)
+            assert g.roll > abs(g.twist)
+        assert np.max(np.linalg.norm(ctl.end-ctl.goal, axis=1)) <= .004*ctl.remaining
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_facing_entry_does_not_switch_to_an_unrelated_upward_slot(monkeypatch, lost):
+    front = np.array([1., 0., 0.])
+    hands = np.array([[0., -.18, 1.13], [0., .18, 1.13]])
+    limbs = np.stack([hands+.025*front, hands-.045*front, hands-.2*front], axis=1)
+    ctl = SimpleNamespace(goal=hands[::-1]+.18*front+.05*UP, front=front,
+                          geo=None, flip=True, finished=True, remaining=0)
+    def mouth(obs, geo, jaws, front):
+        center = jaws.mean(0)+[0., .08, 0.]
+        return dict(center=center, angle=np.pi/6, gap=.075, span=.10, support=1., tilted=.075)
+    def facing(*args):
+        return None if lost and g.mode == "under" else mouth(*args)
+    tracker = SimpleNamespace(observe=lambda *_: dict(left="outside", right="outside"))
+    g = guide.Guide(hands, limbs, tracker, SimpleNamespace(slot=facing))
+    monkeypatch.setattr(guide, "slot", mouth)
+    monkeypatch.setattr(guide, "near_panel", lambda *_: False)
+    monkeypatch.setattr(guide, "clear_probe", lambda *_: True)
+    trace = []
+    for t in range(1000, 1250):
+        g.update(ctl, {"controller_target":np.zeros((2, 9))}, t, ctl.goal)
+        if g.mode in ("recover", "extract", "probe"):
+            break
+        if not ctl.finished:
+            if not trace or trace[-1] != ctl.label:
+                trace.append(ctl.label)
+            ctl.goal += (ctl.end-ctl.goal)/ctl.remaining
+            ctl.remaining -= 1
+            ctl.finished = not ctl.remaining
+    assert g.direct and g.lead == 1
+    assert trace == ["face_tip", "face_close"]
+    if lost:
+        assert g.mode == "extract" and ctl.label == "pull_clear"
+    else:
+        assert g.mode == "probe" and ctl.label == "touch_first"
+        predicted = mouth(None, None, ctl.end, front)["center"]
+        np.testing.assert_allclose(predicted, g.aim-.024*g.face_axis)
