@@ -1,64 +1,59 @@
-# V8 이후 클린 GPU 서버에서 이어가기
+# 클린 서버 · V9 재개
 
-[홈](../../README.md) · [시연부터 V8까지](from-demos-to-submission.ko.md) · [실험 원장](score-first-log.ko.md#v8) · [복원](#restore) · [다음 실험](#first-run) · [제출 후보 검증](#candidate)
+[홈](../../README.md#restart) · [V9 계획](v9.ko.md) · [최신 시연](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html) · [실행 원장](score-first-log.ko.md#v9)
 
-**2026년 12월 14일 한국시간 기준으로 V8과 독립 판독까지 완료했습니다.** 사용자가 직접 영상을 검토하고 새 서버에서 피드백을 전달합니다. 자동으로 시작할 작업은 없습니다. 복원만 요청했다면 [검증](#verify)에서 멈춥니다.
+**V8 복원 → V9.01 구현·검사 → 18207에서 60초 → 영상 등록 → 한쪽씩 손목 진입**
 
-| 무엇을 확인했나 | 어디서 이어가나 |
-|---|---|
-| 12월 10일에 A 모델 2개를 학습하고 개발 진단 6건을 마쳤습니다. | [훈련 기록](training.ko.md)과 [당시 영상](README.md#새-실험-결과)을 재사용합니다. |
-| 12월 13–14일에 π0.5 접근 1건, Astra 6.3 뒤집기 1건, 로컬 제어 16건까지 총 18건을 추가로 확인했습니다. | [개발 기록](score-first-log.ko.md)과 [V6–V7](from-demos-to-submission.ko.md#v6-v7)·[V8 영상](from-demos-to-submission.ko.md#v8)을 비교합니다. |
-| V8은 배치 18207에서 픽업 5점, 첫 소매 0점으로 총 **5/50점**입니다. 46.15초부터 양쪽 손목 통과를 확인할 수 없어 13.85초 동안 중립 명령을 유지했습니다. | 다음 과제는 첫 소매 득점입니다. 구체적인 변경은 사용자 분석을 반영해 정합니다. 새 학습, 보류 배치 평가, 제출은 대기 중입니다. |
+- V8까지 완료. V9 제어 모드·시연 종료 후 자동 게시 기능은 **새 서버에서 구현**
+- 재접속 시 실행 중인 작업과 원장 확인. 완료한 단계·게시된 실행 ID 중복 금지
+- 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 요청이면 [V9.01](#first-run)까지 진행
+- 구 A/B 대기열과 `clean_host launch` 사용 금지. 학습·보류 배치·Codabench 제출은 이번 실험에서 제외
 
-## 1. 새 서버에서 사용자가 할 일
+## 1. 준비
 
-[Codex 설치 및 로그인](../codex-install.md)을 따라 `main`을 복제합니다. 원격 서버에서 브라우저가 열리지 않으면 [기기 코드 로그인](https://developers.openai.com/codex/auth/)을 사용합니다. 로그인 후 저장소 디렉터리에서 실행합니다.
+- [Codex 설치·로그인·복제](../codex-install.md) · [공식 환경](../competition/SETUP.md) · [AGENTS.md](../../AGENTS.md)
+- Linux · NVIDIA GPU · Docker · NVIDIA Container Toolkit · Git · uv · npm · zstd · tmux · flock · gh · ffmpeg
+- 비공개 Hugging Face 읽기 권한. GitHub 게시 권한 확인. 토큰·개인 설정은 터미널에서만 사용
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
+TZ=Asia/Seoul date
+git status --short --branch
+git remote get-url origin
+git worktree list
+nvidia-smi
+docker ps
+tmux ls || true
+pgrep -af 'continuity_snapshot|score_first[.]|initial_experiment[.]trial' || true
+df -h /data /var/tmp
 codex login status
-codex --yolo --no-alt-screen
 ```
-
-이전 서버의 Bash 설정은 새 서버에 따라오지 않습니다. [CLI 옵션 설명](https://developers.openai.com/codex/cli/reference/)에 따르면 `--no-alt-screen`은 터미널 스크롤 기록을 유지하고 `--yolo`는 승인 절차와 샌드박스를 해제합니다. 외부에서 격리한 서버에서만 두 옵션을 함께 사용합니다. 보호 설정을 유지하려면 `codex --no-alt-screen`으로 실행합니다.
-
-**아래 문장의 대괄호 안을 채워 Codex에 전달합니다.**
-
-> AGENTS.md와 docs/initial-experiment/score-first.ko.md를 읽고 V8까지의 비공개 백업을 복원·검증해 주세요. 내 분석은 [영상 시각·관찰 내용]입니다. [바꿀 동작과 판정 기준]을 반영해 다음 개발 실험을 진행해 주세요. 기존 실행을 반복하거나 Codabench에 업로드하지 마세요.
-
-먼저 자료만 보려면 “V8까지 복원하고 검증 결과만 알려 주세요. 실험은 아직 시작하지 마세요.”라고 입력합니다. 비공개 백업 접근을 위해 Hugging Face 로그인이 필요할 때만 본인이 터미널에 인증합니다. 토큰이나 인증 파일을 대화창에 붙여 넣지 않습니다.
 
 <a id="restore"></a>
 
-## 2. Codex가 복원할 위치와 순서
+## 2. V8 고정 백업 복원
 
-[공식 환경](../competition/SETUP.md)의 Linux·NVIDIA GPU·Docker·NVIDIA Container Toolkit과 `git`, `uv`, `npm`, `zstd`, `tmux`, `flock`, `gh`, `ffmpeg`를 확인합니다. `TZ=Asia/Seoul date`, `nvidia-smi`, `docker ps`, `tmux ls`, `git worktree list`로 시간과 다른 작업을 먼저 확인합니다. 다운로드 임시 파일, 복원한 모델, Docker 이미지와 Python 환경을 모두 둘 공간이 필요합니다.
-
-| 경로 | 역할 |
+| 위치 | 용도 |
 |---|---|
-| `/home/shadeform/PhyRC_2027_phase1` | 고정된 복원 경로입니다. [런타임 준비 스크립트](../../participant/initial_experiment/restore_runtime.sh)가 일부 연구 코드를 12월 10일 상태로 되돌리면서 `participant/score_first`를 제거할 수 있습니다. 이 변경은 커밋하지 않습니다. |
-| `/home/shadeform/phyrc-score` | 최신 `main`에서 분리한 작업 트리입니다. 새 실험과 분석은 여기서 하고, Python은 위 경로의 `.venv/bin/python`을 사용합니다. |
-| `/data` | 모델·실행 환경과 비공개 기록의 고정 경로입니다. 최초 복원은 쓰기 가능한 빈 볼륨에서만 진행합니다. |
+| `/home/shadeform/PhyRC_2027_phase1` | 복원 전용. 런타임 설치 중 연구 코드가 과거 버전으로 바뀜. 이 변경은 커밋 금지 |
+| `/home/shadeform/phyrc-score` | 최신 main에서 분리한 V9 개발·검증용 작업 트리 |
+| `/data` | 최초 복원은 쓰기 가능한 빈 볼륨. 백업 54.0 GB와 Docker·임시 파일 공간 확보 |
 
-### 첫 복원 준비
-
-새 서버의 깨끗한 `main` 복제본에서 아래 준비를 한 번만 합니다. 재접속했다면 기존 작업 트리와 환경을 확인한 뒤 누락된 단계만 이어갑니다.
+**① 새 서버 최초 1회** · 복원 스크립트보다 먼저 작업 트리 분리
 
 ```bash
-cd /home/shadeform/PhyRC_2027_phase1
-git worktree add -b cp3-next /home/shadeform/phyrc-score HEAD
-uv venv --python 3.12.16 .venv
-uv pip install --python .venv/bin/python 'huggingface-hub==2.5.0'
-.venv/bin/hf auth login
+(
+  set -euo pipefail
+  cd /home/shadeform/PhyRC_2027_phase1
+  git fetch origin main
+  git worktree add -b cp3-v9 /home/shadeform/phyrc-score origin/main
+  uv venv --python 3.12.16 .venv
+  uv pip install --python .venv/bin/python 'huggingface-hub==2.5.0'
+  .venv/bin/hf auth whoami || .venv/bin/hf auth login
+)
 ```
 
-### 비공개 스냅샷 복원
-
-[고정 매니페스트](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/79d03b2c15bfe0a64a95fa6a671185ef43246264/continuity/v1/snapshots/20261214-CP3-v8-handoff.json)는 별도 읽기 권한이 필요합니다. 12월 10일 기본 자료와 V8까지의 추가 기록을 한 번에 복원합니다. 기본 자료를 먼저 따로 복원할 필요가 없습니다. 보관 파일 1,481개는 총 54,013,795,049바이트입니다.
-
-**서버 반납 전 복원 점검**　12월 14일 10:33 KST에 같은 서버의 빈 경로에서 복원했습니다. 객체 112개 중 이전에 검증한 44개는 캐시를 사용했고, 나머지 68개는 고정 리비전에서 읽었습니다. 전체 객체와 파일의 SHA-256을 대조했습니다. 복원한 A 번들 2개, 후보 ZIP 11개, 시행 18건의 결과와 영상 판독을 확인했습니다. 새 GPU 호스트에서의 이미지 설치와 실제 실행은 재개 시 확인합니다.
-
-복원 후 `/data/phyrc-score/handoff-1214/index.json`에 추가 진단 18건의 결과·판독 경로와 후보 ZIP 11개의 SHA-256이 있습니다. 경로는 `/data` 기준입니다. 중복되는 π0.5와 하이브리드 모델 가중치는 각각 A 학습 번들과 후보 ZIP에 보관합니다. 로그인 정보, Codex 대화 기록과 개인 셸 설정은 포함하지 않습니다.
+**② [고정 매니페스트](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/79d03b2c15bfe0a64a95fa6a671185ef43246264/continuity/v1/snapshots/20261214-CP3-v8-handoff.json) 복원** · 기존 `/data/restore-receipt.json`이 있으면 먼저 [검증](#verify)
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
@@ -67,15 +62,23 @@ cd /home/shadeform/PhyRC_2027_phase1
   --dest /data --work /var/tmp/phyrc-restore-work
 ```
 
-복원이 중단되면 실행 중인 복원 프로세스가 없는지 확인하고 **동일한 명령**으로 이어갑니다. 이미 `/data/restore-receipt.json`이 있으면 해당 기록부터 확인합니다. 다른 데이터가 있다면 지우지 말고 복원 대상을 확인합니다.
+- 중단 후 실행 중인 복원 프로세스가 없으면 동일 명령으로 재개
+- 다른 데이터가 있으면 삭제·덮어쓰기 금지. 경로와 기존 영수증부터 확인
+- CP3 개발 백업에 포함되지 않은 [직접 조작 원본](../first-submission/data.ko.md#studio)은 별도 확인
 
 <a id="verify"></a>
 
-## 3. 원본·실행 환경·V8 검증
+## 3. 검증
 
-[이전 데이터 수집 자료](../ARCHIVE.md#고정-백업)는 각각의 보관 시점과 권한이 다릅니다. 이 스냅샷은 CP3 실험을 이어가기 위한 자료입니다.
+| 순서 | 통과 기준 |
+|---|---|
+| 영수증 | 고정 리비전과 매니페스트 SHA-256 일치 · 객체 112개 · 파일 1,481개 |
+| 실행 환경 | `preflight` 결과 `missing`이 빈 배열 |
+| 개발 기록 | 학습 번들 2개 · 후보 ZIP 11개 · 실행 및 판독 18건 |
+| V8 | `5.0 False occluded` · 픽업 5점 · 첫 소매 0점 · 양손 가림 |
 
-**복원 위치에서** 영수증의 리비전과 매니페스트 해시를 확인합니다. [복원기](../../participant/initial_experiment/continuity_snapshot.py)는 원격 객체와 개별 파일 해시를 검사합니다.
+<details>
+<summary>① 영수증 · 해시 확인</summary>
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
@@ -92,7 +95,9 @@ print(r["files"], "files verified")
 PY
 ```
 
-영수증 확인 후 **새 호스트에서만** 다음 단계로 갑니다. `preflight`의 `missing`은 빈 배열이어야 합니다. `status`에 나오는 개발 판독 6건과 정식 A·B 각 0건은 12월 10일의 대기열 기록입니다. **`clean_host launch`는 실행하지 않습니다.** 구 대기열과 자동 게시 일정이 시작됩니다.
+</details>
+
+**② 새 호스트에서 런타임 준비** · [설치 스크립트](../../participant/initial_experiment/restore_runtime.sh) · 기존 호스트는 준비 상태부터 확인
 
 ```bash
 cd /home/shadeform/PhyRC_2027_phase1
@@ -101,7 +106,11 @@ bash participant/initial_experiment/restore_runtime.sh
 .venv/bin/python -m participant.initial_experiment.clean_host preflight
 ```
 
-**별도 작업 트리에서** 두 학습 번들, 후보 ZIP 11개와 진단 18건의 원본을 대조하고 V8 점수와 독립 판독을 확인합니다. 아래 검증은 시뮬레이션이나 모델 호출을 시작하지 않습니다.
+- `status`의 개발 6건·정식 A/B 각 0건은 12월 10일 기록
+- V8까지의 원본 색인은 `/data/phyrc-score/handoff-1214/index.json`
+
+<details>
+<summary>③ V9 작업 트리에서 번들·ZIP·시행·독립 판독 대조</summary>
 
 ```bash
 cd /home/shadeform/phyrc-score
@@ -142,12 +151,26 @@ print(row["points"], row["sleeve"], review["decision"]["verdict"])
 PY
 ```
 
-기대값은 `5.0 False occluded`입니다. [당시 제어 코드](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/b2c025ba6964f2236aefcad6682b3fa9df05568c/participant/score_first)의 `follow-r0`가 V8입니다. 원본·해시·판독이 다르면 원인을 확인한 뒤 재개합니다.
+</details>
 
-<details>
-<summary>새 제어기를 수정하기 전 CPU 검사 70개 다시 실행하기</summary>
+<a id="first-run"></a>
 
-`hands.py`의 SciPy 의존성이 있어 기존 런타임과 별개로 임시 Python 환경을 만듭니다. V8 기준 70개 검사가 통과했습니다. 이 검사는 GPU 시뮬레이션을 실행하지 않습니다.
+## 4. V9.01 첫 실행 준비
+
+**목표**　한쪽 밑단 들기 → 반대쪽 끝 파지 → 필요 시 회전 → V넥 아래 방향과 벌어진 두 줄 확인
+
+| 순서 | 파일 | 구현·검사 |
+|---|---|---|
+| 1 | [장면과 판정표](v9.ko.md) | 직접 조작 후반부와 공식 데모 확인. V6 두 줄 동반 통과는 실패, V8 가림은 보류 |
+| 2 | [policy.py](../../participant/score_first/policy.py) · [transfer.py](../../participant/score_first/transfer.py) | 초기 파지부터 변경. `ENTRY_MODES`에 새 모드 `v9-hem` 추가. 기존 `follow-r0`는 V8 |
+| 3 | [hands.py](../../participant/score_first/hands.py) · [진입 판독](../../participant/collection/atlas_garment_entry.py) | 밑단과 V넥 구별. 두 시점 RGB-D·유효 깊이·시간 순서·손목별 상태 추적 |
+| 4 | [기록기](../../participant/table_pickup_pilot/eval_isaac.py) | 기존 5 Hz RGB 영상 유지. 손 접근 전후에 공개 RGB-D·행동 동기 기록 추가 |
+| 5 | [package.py](../../participant/score_first/package.py) | 새 모듈 포함. `transfer.py` → `policy.py`, 기존 `policy.py` → `pickup.py` 매핑 확인 |
+| 6 | [pilot.py](../../participant/score_first/pilot.py) · [영상 등록](v9.ko.md#publish) | 종료 후 공개용 영상 생성·검증·등록 연결. 실패·중복·네트워크 중단 시험 |
+
+- **CPU 검사**　기존 V8 회귀 검사 + `tests/test_score_*.py`에 V9 뒤집기·두 줄 동반 통과·가림·이탈·유지·포장 테스트
+- **개발 기준**　배치 18207 · 새 초기화 · 1,200행동 · 20 Hz · 60초 · 후보 하나씩
+- **재시도**　실행 번호와 경로 분리. 표시명 `V9.01`, 파일명 `direct-v9-01` 형식 사용
 
 ```bash
 cd /home/shadeform/phyrc-score
@@ -158,48 +181,84 @@ uv run --no-project --isolated --python 3.12.16 \
   tests/test_hands.py tests/test_check_zip.py tests/test_astra63.py tests/test_trial63.py
 ```
 
+<details>
+<summary>V9 구현·테스트 후 첫 후보 포장 및 실행 · 현재 V8 코드로는 진행 불가</summary>
+
+- 실행 전 작업 트리에서 검증한 코드 커밋. 기존 후보·실행 원본 보존
+- 새 모드가 없거나 같은 이름의 후보가 있으면 포장 중단. 재접속 시 기존 실행 상태 확인
+
+```bash
+(
+  set -euo pipefail
+  cd /home/shadeform/phyrc-score
+  PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
+  CANDIDATE=/data/phyrc-score/candidates/direct-v9-01
+  "$PY" -m participant.score_first.package --help | grep -F 'v9-hem'
+  test ! -e "$CANDIDATE"
+  test ! -e "$CANDIDATE.zip"
+  "$PY" -m participant.score_first.package "$CANDIDATE.zip" --entry v9-hem
+  "$PY" -m zipfile -e "$CANDIDATE.zip" "$CANDIDATE"
+  "$PY" - "$CANDIDATE" <<'PY'
+from pathlib import Path
+import sys
+from participant.score_first.series import fingerprint
+path = Path(sys.argv[1])
+assert (path / "entry.txt").read_text().strip() == "v9-hem"
+print(fingerprint(path))
+PY
+  "$PY" -m participant.score_first.pilot --candidate "$CANDIDATE" --seed 18207 --steps 1200
+)
+```
+
+- `pilot` 첫 출력 경로에서 `launch.json`, `sim.log`, `quantitative.json`, `resources.json` 확인
+- 결과 위치　`/data/phyrc-cp3-secondary/output/score-first/<run-id>/`
+- 정상 종료 기준　1,200행동 · 평가 표본 1,201개 · JPG 301장 · 영상 재생 검증
+
 </details>
 
-<a id="first-run"></a>
+<a id="astra"></a>
 
-## 4. 사용자 피드백을 반영한 다음 실험
+## 5. 종료 후 판독과 다음 시행
 
-관찰한 시각과 바꿀 조건, 비교할 기준, 중단 조건을 먼저 기록합니다. 첫 소매가 목표라면 배치 18207의 V6·V8을 기준으로 삼을 수 있습니다. 오른손이 보이거나 천이 팔을 덮은 모습만으로 통과를 확정할 수 없습니다. 첫 소매 득점과 독립 영상 판독을 따로 확인합니다. 다른 개발 배치 42·26385에서 재현되는지도 구분합니다.
+1. [영상·썸네일·목록 게시](v9.ko.md#publish) → 원격 링크 확인. GPT 판독을 기다리지 않고 공개 영상부터 등록
+2. [손목별 판정](v9.ko.md#wrist) → 손 접근 전후와 반대편 이동 중 연속 관측 검토. 가림은 보류
+3. [원장](score-first-log.ko.md#v9)에 결과와 다음에 바꿀 조건 한 가지 기록
+4. V9.02 첫 손목 → V9.03 반대 손목 → V9.04 동시 유지. 성공한 후보를 42·26385에서 재현
+
+- [기존 독립 판독](../../participant/score_first/review.py)　GPT‑6.2 Sol Ultra · 5초 간격 13장. 손목 진입 확정에 단독 사용 금지
+- [GPT‑6.3 참고 구현](../../participant/score_first/trial63.py)　기존 T3 전용. V9 연속 판독은 별도 구현하고 실제 모델·관측 시각 기록
 
 <details>
-<summary>새 후보가 준비되고 실험을 요청받았을 때만 사용하는 명령</summary>
-
-[실행기](../../participant/score_first/pilot.py)는 시뮬레이터에만 시드를 전달합니다. 새 후보는 원본과 다른 이름으로 포장하고 ZIP을 푼 정책 디렉터리의 절대경로를 `CANDIDATE`로 지정합니다. 한 번에 한 시행만 실행합니다.
+<summary>기존 판독과 비교할 때만 · RUN은 실제 완료된 60초 실행의 절대경로</summary>
 
 ```bash
 cd /home/shadeform/phyrc-score
 PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
-"$PY" -m participant.score_first.pilot --candidate "${CANDIDATE:?}" --seed 18207 --steps 1200
-```
-
-완료 후 실행기가 출력한 경로를 `RUN`으로 설정합니다. [독립 판독](../../participant/score_first/review.py)은 공식 평가를 마친 60초 영상에서 5초 간격의 13시점을 읽습니다. 이 명령에만 판독용 CLI 0.166.0을 적용합니다.
-
-```bash
 PATH="/data/phyrc-initial/actor/node_modules/.bin:$PATH" \
   "$PY" -m participant.score_first.review "${RUN:?}"
 ```
 
 </details>
 
-<a id="astra"></a>
+<a id="handoff"></a>
 
-참고로 GPT‑6.3 Astra의 T3 진단은 [별도 조작기](../../participant/score_first/trial63.py)에서 완료했습니다. 기존 `--model astra`는 6.2입니다. 호스트의 대화용 Codex와 정책·영상 판독의 실행 환경은 분리합니다. [이전 π0.5·Astra 진단 절차](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/1a70e031b9778556b897b94512d168f613d99a0e/docs/initial-experiment/score-first.ko.md#first-run)
+## 6. 다음 서버에 남길 항목
+
+- **공개**　코드·테스트·검증된 영상·단계별 결과·실행 ID·점수·시간·해시
+- **비공개**　후보 ZIP과 내용물·원본·동기화된 관측·독립 판독·복원 매니페스트
+- **검증**　새 경로 포함 여부 확인 → 빈 위치에 복원 → SHA-256 대조 → 새 스냅샷·리비전·해시 기록
+- **재개**　README·AGENTS·인계서에 마지막 완료 단계·남은 판독·다음 동작 갱신. 서버 종료는 사용자 직접 진행
 
 <a id="candidate"></a>
 
-## 5. 제출 후보를 고정한 뒤의 900초 평가
-
-[정책 규격](../competition/POLICY.md#preparing-a-submission)과 [채점 규정](../competition/EVALUATION.md)을 확인합니다. [ZIP 검증기](../../participant/score_first/check_zip.py)는 공식 CP3 커밋 `2d949c3addc9c224342bf4b9cafbf164d4dcc4cb`에 후보를 풀고 원본 측정값을 다시 채점합니다. 새 후보를 개발하는 동안에는 보류 시드를 사용하지 않습니다.
-
 <details>
-<summary>검증할 ZIP과 새 경로가 정해진 뒤 단계별로 실행</summary>
+<summary>후속 제출 후보 검증 · V9 개발 중 실행 제외</summary>
 
-`ZIP`은 검토한 후보의 절대경로, `CHECK`는 아직 없는 디렉터리의 절대경로입니다. 각 단계의 로그·유효성·점수·메모리를 확인한 뒤 같은 후보와 경로로 다음 단계에 들어갑니다.
+- [공식 CP3](../competition/POLICY.md#preparing-a-submission) · [검증기](../../participant/score_first/check_zip.py) · [채점](../competition/EVALUATION.md)
+- `ZIP`은 고정한 후보의 절대경로, `CHECK`는 존재하지 않는 새 경로
+- 동일 ZIP으로 각 단계의 로그·유효성·점수·메모리 확인 후 다음 단계 진행
+
+**10초 로드 검사**
 
 ```bash
 cd /home/shadeform/phyrc-score
@@ -207,26 +266,18 @@ PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
 "$PY" -m participant.score_first.check_zip smoke --zip "${ZIP:?}" --check "${CHECK:?}"
 ```
 
-10초 실행이 유효하면 개발 시드 42로 900초를 평가합니다.
+**개발 42 · 900초**
 
 ```bash
 "$PY" -m participant.score_first.check_zip dev --check "${CHECK:?}"
 ```
 
-후보를 고정하고 검증을 진행할 때 보류 시드 80131·92821에서 각각 900초를 평가합니다.
+**후보 고정 후 보류 80131·92821 · 각 900초**
 
 ```bash
 "$PY" -m participant.score_first.check_zip validation --check "${CHECK:?}"
 ```
 
+[주최 측 일정](https://emprise.cs.cornell.edu/phyrc/challenge-2027/#schedule) · [Codabench](https://www.codabench.org/competitions/18366/) · 별도 요청 전 업로드 금지
+
 </details>
-
-개발 60초와 900초 평가를 분리하고 모든 시드의 원점수, 속도 점수, `success`, 유효성을 기록합니다. [공식 일정](https://emprise.cs.cornell.edu/phyrc/challenge-2027/#schedule)과 [Codabench](https://www.codabench.org/competitions/18366/) 공지는 실제 실행 시점에 다시 확인합니다. 사용자가 제출을 별도로 요청하기 전에는 업로드하지 않습니다.
-
-<a id="handoff"></a>
-
-## 6. 다음 인계에 남길 자료
-
-- **공개 저장소**에는 검증한 코드와 테스트, 조건·실행 ID·SHA-256·점수·판독·시간을 담은 원장, 공개 가능한 영상만 남깁니다.
-- **비공개 백업**에는 각 후보의 ZIP과 내용물, 시행 원본, 진단 기록과 독립 판독을 포함합니다. 이전 백업 스크립트의 기본 경로만으로는 새 결과가 빠질 수 있으므로 매니페스트에 실제 경로가 있는지 확인합니다.
-- 빈 경로에 복원해 원본과 다시 대조하고 스냅샷 이름·고정 리비전·매니페스트 해시를 갱신합니다. 서버 종료는 사용자가 직접 진행합니다.

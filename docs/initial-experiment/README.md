@@ -1,20 +1,18 @@
-# Initial Experiment · 테이블 위 티셔츠를 두 팔꿈치까지
+# CP3 실험
 
-[프로젝트 홈](../../README.md) / [데이터 수집](../README.md#collection) / **초기 실험**
+**[V9부터 재개](score-first.ko.md)** · [단계별 판정](v9.ko.md) · [최신 시연](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html) · [홈](../../README.md)
 
-> **[시연에서 제출까지](from-demos-to-submission.ko.md)**　A/B가 두 번 쓰인 이유, Astra 6.3의 직접 조작, 현재 RGB-D 제어와 검증 순서
->
-> **12월 14일 · V8 완료**　[개발 실험 18건의 영상·측정값](cp3-dec14/README.md#all) · [V6~V8 손목 영상 비교](cp3-dec14/README.md#follow) · [V8 실행 원장](score-first-log.ko.md#v8)
->
-> V3~V8은 12회 모두 픽업 5점, 첫 소매 0점이었습니다. [다음 실험](from-demos-to-submission.ko.md#next-trial)은 영상 검토 후 선택합니다. [클린 서버 복원](score-first.ko.md)
->
-> 아래는 12월 10일의 기록입니다. 이후 π0.5의 접근 진단을 [별도 시행](score-first-log.ko.md)으로 마쳤습니다. 정식 A/B 비교는 보류 중입니다.
-
-같은 장면에서 **π0.5, SmolVLA, GPT‑6.2 Astra Ultra**가 옷을 어디까지 입힐 수 있을까? 한 과제에 시뮬레이션 60초를 주고, 기존 시연에 실패 복구 사례를 더했을 때 달라진 동작을 비교한다.
-
-**12월 10일 서버 인계** · 개발 평가 **6/9** (Astra·SmolVLA의 T1~T3), 정식 A **0/30**, 정식 B **0/30**. 두 VLA의 학습은 끝났다. π0.5 개발 평가 3건은 미실시다.
+| 구분 | 결과·계획 |
+|---|---|
+| V9 | 밑단 개방 → 한쪽씩 진입 → 양쪽 동시 유지. 첫 실행 전 |
+| [V3–V8](from-demos-to-submission.ko.md#next) | 12회 모두 픽업 5점, 첫 소매 0점. V6는 밑단 진입 실패, V8은 가림 |
+| [12월 14일 기록](cp3-dec14/README.md#all) | 개발 실험 18건 · [실행 원장](score-first-log.ko.md) |
+| [12월 10일 기록](#새-실험-결과) | π0.5·SmolVLA 학습, 개발 진단 6건. 정식 A/B 대기열 재개 제외 |
 
 ## 새 실험 결과
+
+<details>
+<summary>12월 10일 · π0.5, SmolVLA, GPT‑6.2 Astra Ultra 영상과 측정값</summary>
 
 <!-- initial-a-results:start -->
 
@@ -102,6 +100,11 @@ GPT 판독에는 모델 이름과 점수를 가린 5초 간격의 다섯 카메�
 
 <!-- initial-a-results:end -->
 
+</details>
+
+<details>
+<summary>초기 실험 설계와 당시의 평가 기준</summary>
+
 [보류 배치 60회와 같은 출발 자세의 A/B 짝비교 영상](paired-results.md) · [12월 10일 23:05 KST · L40 한 장의 10시간 예상과 실적](checkpoint-2305.ko.md)
 
 **당시 일정과 추정치**　12월 10일에는 A 실패 분석, 시연 증강, 정식 A/B 60회 비교를 계획했다. 12:54 기준 정식 A 0/30, B 0/30이며 아래 영상은 개발 실행이다. 당시 처리율로 평가만 한 장 약 35시간, 두 장 약 18시간을 예상한다. 11–16일은 강화학습·RSI·하네스 개선에 배정했다. [한 장과 두 장의 시간 비교 · 6일 일정](plan.ko.md) · [날짜별 완료 수와 미측정 사유](round-status.json)
@@ -180,3 +183,5 @@ https://github.com/user-attachments/assets/6ee6ed8a-535e-4d27-a3bc-beaccacff9f3
 단계 성공률에는 시도 수를 함께 쓰고 첫 성공 시간·최종 유지·미도달·가림을 구분한다. 같은 출발 자세를 재현할 수 없는 단계는 미실시로 둔다. 공식 50점과 최종 착의 성공 여부는 공식 평가기에서 별도로 읽는다. [정량 집계·GPT 블라인드 판독](evaluation.ko.md) · [실제 영어 지시문](../../participant/initial_experiment/stage_instructions.json)
 
 [Astra에 주는 설명서와 6일 일정](plan.ko.md) · [학습량·시간·재현 명령](training.ko.md) · [대회 공식 채점](../competition/EVALUATION.md)
+
+</details>

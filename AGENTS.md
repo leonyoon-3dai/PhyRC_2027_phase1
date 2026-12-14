@@ -1,63 +1,50 @@
-# Codex 실행 인계
+# Codex · PhyRC 2027 작업 지침
 
-## 현재 상태 · 2026년 12월 14일 V8 완료
+## 현재 작업 · V9 양쪽 손목 안착
 
-[클린 서버 인계서](docs/initial-experiment/score-first.ko.md)와 [V8 결과](docs/initial-experiment/score-first-log.ko.md#v8)를 먼저 읽는다. 사용자가 직접 서버를 종료하고 결과를 검토한 뒤 새 서버에서 피드백과 함께 다음 실험을 시작한다. **V8 이후 자동으로 재개할 실험은 없다.**
+**[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
-1. **검토·복원만 요청받으면** 결과를 확인해 보고하고 멈춘다. 설치, 로그인, 문서 열람, 파일 복원만으로 시뮬레이션·학습·업로드를 시작하지 않는다.
-2. **복원 시** 실행 중인 프로세스·컨테이너·기록과 KST 시각을 확인한다. 별도 작업 트리를 준비하고 고정한 V8 스냅샷을 복원한다. `restore_runtime.sh`는 복원용 체크아웃의 연구 코드를 과거 버전으로 교체한다. 새 개발과 검증은 [분리한 작업 트리](docs/initial-experiment/score-first.ko.md#restore)에서 진행한다. 복원 중 바뀐 파일은 커밋하지 않는다.
-3. **다음 실험 요청 시** 사용자 분석을 반영해 바꿀 조건과 판정 기준을 기록한다. V8은 개발 배치 18207에서 픽업 5점과 첫 소매 0점으로 총 5/50점을 얻었다. 독립 영상 판독에서는 양손목이 가려졌다. 기존 π0.5 T1, Astra 6.3 T3, RGB-D 개발 진단은 재사용한다. 기존 결과와 새 실행의 경로·해시·점수를 분리한다.
-4. 구 A/B 60회 대기열, `clean_host launch`, 예약·자동 게시, BC‑001 재학습과 Atlas 수집은 과거 절차다. 보류 배치는 후보를 고정한 뒤 사용한다. **Codabench 제출은 사용자가 별도로 요청할 때만** 진행한다.
+- 2026-12-14 기준 V8까지 실행. V9 계획 확정, 첫 구현 대상은 **V9.01 밑단 개방**
+- V6 33–37초에 노란 밑단 두 줄 모두 손목 위로 이동. 진입 실패 사례로 사용
+- V8 5/50점, 첫 소매 0점, 양손 가림. 밑단 안착과 소매 득점은 별개
+- 사용자가 **실험 재개**를 요청하면 아래 순서로 진행. 문서·복원·검토만 요청한 경우 해당 범위만 수행
 
-[BC‑001 접수 기록](docs/first-submission/results.ko.md#codabench-1095281)의 첫 제출본은 `participant/first_submission/policy.py`에 보존한다. 새 후보는 독립된 디렉터리와 ZIP으로 관리한다. 아래 Studio·Atlas·Pilot 지시는 해당 수집이나 과거 재현을 요청받은 경우에 적용한다.
+## 재개 순서
 
-## GitHub에 작업 보존
+1. KST 시각, 실행 중인 프로세스·컨테이너, Git 작업 트리, 마지막 실행 ID 확인. 중복 실행 금지
+2. [V8 고정 백업 복원](docs/initial-experiment/score-first.ko.md#restore) 전 최신 코드용 작업 트리 분리. 복원본 변경은 커밋하지 않음
+3. [복원 검증](docs/initial-experiment/score-first.ko.md#verify) 후 `/home/shadeform/phyrc-score`에서 개발. 완료한 단계는 검증 후 건너뛰기
+4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. V9 후보를 별도 포장해 배치 18207에서 처음부터 60초 진단
+5. 매 시연 종료 시 [최신 영상 등록](docs/initial-experiment/v9.ko.md#publish). 실패도 기록. 독립 판독 후 한 조건씩 조정
+6. 밑단 개방 → 첫 손목 → 첫 손목 유지하며 반대쪽 진입 → 양쪽 동시 안착 0.5초. 불명·이탈 시 재확인
+7. 성공 후 42·26385에서 재현. [후속 단계](docs/initial-experiment/v9.ko.md#roadmap)는 손목 검증 결과에 맞춰 진행
 
-클라우드 호스트가 종료되어도 이어서 작업할 수 있도록 검증한 프로젝트 코드·문서·테스트를 작업 중에 커밋하고, 완료한 커밋마다 이 저장소의 `origin`에 푸시합니다. 답변 전에 원격 브랜치에 커밋이 남았는지 확인합니다. 셸에서 Git 인증을 사용할 수 없으면 연결된 GitHub 도구로 같은 변경을 게시하고 원격 커밋을 가져옵니다. 기존 원격 이력은 fast-forward로 갱신합니다.
+## 실행 범위
 
-`participant/ops/bootstrap.sh --install`은 커밋 후 푸시 훅을 준비합니다. 공개 GitHub에는 배포 가능한 코드와 선별 문서만 올립니다. 에피소드 원본, 운영 DB, `.runtime/`, 인증 파일과 비밀 키는 준비 목록에 포함하지 않습니다. 종료 원본은 비공개 Hugging Face에 저장합니다.
+- 과거 A/B 60회 대기열, `clean_host launch`, 이전 예약 게시, V6–V8 `refine`, BC‑001 재학습, Atlas 수집은 V9 시작 절차에서 제외
+- [기존 BC‑001](docs/first-submission/results.ko.md#codabench-1095281)과 V8 후보·결과·판독 원본 보존
+- 보류 배치 80131·92821은 후보 고정 후 검증 전용. **Codabench 업로드는 별도 요청 시에만 진행**
 
-## 사람 주도 수집 · Episode Studio
+## 관측과 판정
 
-새 사람 주도 수집은 [Episode Studio 운영 안내](docs/active/episode-studio.ko.md)를 따릅니다. 공식 체크포인트 3 마찰 0.5를 사용하며 사람이 카메라와 로봇 상태를 보고 방향 버튼과 숫자 입력으로 조작합니다. 버튼 입력은 공식 제어 채널로 직접 전달합니다. 에피소드마다 전이 0에서 시작하고, 저장 완료된 원본을 독립적인 비공개 HF 묶음으로 보냅니다.
+- [공식 규칙](docs/competition/RULES.md) · [행동 규격](config/policy_interface.json) · [점수](docs/competition/EVALUATION.md)
+- 조작기·판독기 입력은 공개 카메라 5대와 허용 관측만 사용. 점수·평가 파일·audit·seed·자유 시점·내부 기하는 분리
+- 화면 왼쪽 R1, 오른쪽 R0. 위 head, 아래 wrist. 원본 행동 순서는 R0, R1
+- `float32 (2,9)` · 정책 20 Hz · 제어 60 Hz · 물리 240 Hz · CP3 마찰 0.5
+- 단계 판정, 점수, `success`, 기술 QC, 학습 채택 여부 분리. 가림은 보류
+- 개발·보류 시행을 학습에 사용하지 않음. 동일 원본의 분기와 인접 구간은 같은 분할 유지
 
-## 과거 수집 · Atlas 0.35 재현
+## GitHub와 백업
 
-Atlas의 최종 수집 기록은 [350회 마감과 백업](docs/archive/atlas-collection-history.ko.md#2026년-12월-7일-복원-후-시연)입니다. 다음은 과거 12월 4일 복구 상황입니다. 12월 4일 좌측 263번은 48전이, 우측 266번은 256전이에서 종료했고 두 종료본 모두 캡처 QC를 통과했습니다. 같은 서버의 서비스 상태를 먼저 확인하고 원장과 단일 제어원을 유지합니다. 과거 1–45는 PhyRC Dressing Pilot 45에 해당합니다. [12월 4일 마감](docs/active/20261204-atlas-review.ko.md) · [백업과 재개](docs/active/atlas-recovery-20261204.md) · [관제실](docs/active/atlas-observatory.ko.md)
+- 검증한 코드·테스트·문서·공개 시연 영상만 선별. 커밋마다 `origin`에 fast-forward 푸시하고 원격 반영 확인
+- Git 인증이 없으면 연결된 GitHub 도구 사용. 자동 푸시 설정은 [bootstrap.sh](participant/ops/bootstrap.sh) 참고
+- 시행별 실행 ID·후보 해시·로그·판독·점수·실행 환경 기록. GPU 실측과 CPU 검사를 구분
+- 에피소드 원본·운영 DB·`.runtime/`·인증 파일·비밀 키 공개 금지. 종료 원본은 비공개 Hugging Face에 백업 후 [복원 검증](docs/initial-experiment/score-first.ko.md#handoff)
+- 기존 실행·백업을 덮어쓰지 않음. 서버 종료는 사용자가 직접 진행
 
-12월 4일 상태를 재현할 때에만 당시 고정 SHA에서 복원하고 증거를 검증합니다. 다음 재현 계획은 좌측 265번과 우측 268번이며 시작 자세는 각각 261번의 392전이 종료 슬롯과 264번의 160전이 저장 슬롯입니다. 사용자 실행 승인 후 복원 도구의 `resume`으로 저장된 두 계획을 시작합니다. 이미 복원된 호스트에서는 서비스와 원장 상태를 확인하고 실행 중인 시연을 중복 시작하지 않습니다.
+## 과거 작업을 따로 요청받은 경우
 
-당시 Atlas의 조작과 독립 영상 판독은 두 레인 모두 GPT‑6.2 Sol Ultra를 사용했다. 이 설정은 Atlas 재현에만 적용한다.
-
-사용자가 시작한 연속 동작은 정기 슬롯 저장과 독립 판독 뒤에도 승인된 방향으로 이어간다. 사용자 피드백은 해당 레인의 정착 전이에 적용한다. 판독이 불분명하면 현 자세에서 자동 재확인하고, 접촉·파지 상실·동작 경로 위반·기술 오류로 같은 동작을 이어갈 수 없으면 실제 원인과 정착 전이를 기록해 종료한다.
-
-첫 화면은 현재 실험 진입점과 공개 자료 중심으로 유지한다. 회차별 시행착오는 연결된 한국어 근거 문서에 기록한다.
-
-## 필요한 파일만 읽기
-
-| 지금 할 일 | 읽을 파일 |
-|---|---|
-| 12월 4일 당시 종료 전이와 사용자 지정 보존 자세 | [12월 4일 Atlas 마감과 복구](docs/active/20261204-atlas-review.ko.md) |
-| 시연 33·34 동시 실행, 브라우저 주소 전달, 성능 점검 | [동시 실행 기록](docs/active/20261127-demo33-34-plan.ko.md) |
-| 복원 확인과 수집 대기 조건 | [12월 4일 인계](docs/active/20261204-atlas-review.ko.md) · [새 서버 준비](docs/active/atlas-recovery-20261204.md) |
-| Pilot 37–45 종료 결과와 당시 다음 시연 | [시연 37–45 결과](docs/gallery/README.md#시연-분석) · [당시 다음 수집 계획](docs/gallery/20261127-demo44-45-branches/README.md#next-collection) |
-| 움직임·의미 라벨·득점 판정 선택 | [실험 계획](docs/active/experiment.md) |
-| 클립 게시, HOLD, 웹 피드백, QC·데이터 내보내기 | [수집 절차](docs/active/collection.md) |
-| 시연 25·26의 BC·RL·RSI 학습, GPU 배치, 공식 평가 준비 | [50점 착의 정책 연구](docs/active/20261126-dressing-policy-research.ko.md) |
-| 물리 변경·공식 점수 확인 | [공식 변경](docs/active/upstream.md), [정책 계약](config/policy_interface.json) |
-| 특정 슬롯, 원본, 이전 실패 또는 백업 요청 | [보관 목차](docs/ARCHIVE.md)에서 해당 항목만 연다. 보관 문서의 당시 실행 지시는 이력이다. |
-
-## Pilot 45 당시의 수집 방식
-
-- 활성 경로는 `participant.collection.codex_client`의 구간 검토 모드와 격리된 `exec` actor다. 시연 7–13 본 실행은 `gpt-6.2-sol`의 `ultra`를 사용했다. 다음 모델과 시작점은 사용자 지시를 따르고, 연결 실패는 그대로 기록한다. 한 환경에는 제어원 하나만 둔다.
-- 새 시연은 고유 run ID를 사용한다. 새 reset 또는 사용자가 지정한 근사 체크포인트의 복원·정착 후에는 0전이부터 센다. 행동 재생 분기는 종료·전수 검증된 원본의 허용 행동을 지정 전이까지 실행한다. 슬롯 복원은 로컬 연구와 훈련 초기화에 사용한다. 분기마다 실제 카메라 장면을 다시 판정하고 새 행동 범위를 명시한다. 연습 배치는 평균 수평 거리가 최소인 두 테이블 중 인덱스 2(+X 중앙)와 시드 43이다. 실제 reset에서 인덱스와 셔츠–마네킹 정적·동적 마찰 0.35를 검사한다.
-- 새 GPT 단독 실행에는 `--gpt-only --segment-review-dir output/segment-review`를 사용한다. 일반 모드의 행동 상한은 20전이다. 시연 5에서는 카메라 설명을, 시연 6에서는 카메라 설명과 `--gentle-wrist-dressing`을 사용했다. 후자는 운반·착의·복구 단계에서 최대 4전이, 준비·접근·파지·들기에서 최대 8전이 후 다시 관측한다. 종료 조건은 감독이 확인한 공식 50점 또는 사용자 피드백이다. [수집과 개입](docs/active/collection.md)
-- 시연 30부터 변경 지시가 있을 때까지, 손목 걸침과 안정된 파지, 이동 경로가 영상에서 확인되면 행동당 12–20전이를 기본으로 하여 팔꿈치와 어깨 쪽으로 적극 진행한다. 새 파지나 접촉·장력·가림이 불확실할 때는 짧게 확인하고, 조건을 다시 확인한 뒤 긴 동작을 재개한다.
-- 일상 수집에서 새로 생성되는 실행 파일은 서버의 `output/`에 쓴다. 연결이 끊기면 감독과 collector의 실제 상태를 먼저 확인하고 이미 전송한 행동을 중복 적용하지 않는다.
-
-## 관측과 기록
-
-- actor와 영상 리뷰는 지정 공개 카메라와 허용된 관측만 사용한다. 점수·평가 원본·audit·seed·자유 시점·내부 천 기하는 감독 영역에 둔다. 사용자 수정문은 화면에서 관찰한 조작 목표로 작성한다. 공식 물리·행동·평가 조건을 적용한다. [공식 규칙](docs/competition/RULES.md)
-- 표시 순서는 왼쪽 R1, 오른쪽 R0, 위 head, 아래 wrist다. 원본 데이터와 행동 행은 R0, R1이다. `float32 (2,9)`, 20 Hz 정책·60 Hz 제어·240 Hz 물리를 유지한다.
-- 단계의 성공과 점수, `success`, 기술 QC, 학습 승인에는 각각의 근거를 남긴다. 가려진 움직임은 불확실로 기록한다. 같은 실행의 인접 구간은 같은 데이터 분할에 둔다. 초기 시드가 같은 반복은 별도로 표시하고 다른 배치로 일반화한 결과와 구분한다.
-- 실제 결과를 쓰기 전 선택한 run의 평가 유효성·항목별 점수·HDF5 전수 QC를 확인한다. 종료한 원본·분기·인증정보를 덮어쓰거나 공개하지 않는다. 검토 영상과 라벨은 비공개 원본에 연결하고, GPU·모델을 실행한 범위와 CPU 검증을 명시한다.
+- [사람 주도 Episode Studio](docs/active/episode-studio.ko.md) · CP3 0.5 · 에피소드별 전이 0부터
+- [Atlas 350회 마감](docs/archive/atlas-collection-history.ko.md) · [과거 복원](docs/active/atlas-recovery-20261204.md) · [Pilot 45](docs/gallery/pilot45/README.ko.md)
+- 이전 0.35 수집 명령은 해당 시점 재현 전용. 한 환경에는 제어원 하나만 유지
+- [이전 작업별 상세 지침](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/e7f759a2160ca6fbf4cb3d0f1b1b73f05a1a6774/AGENTS.md#L18) · [보관 목차](docs/ARCHIVE.md)
