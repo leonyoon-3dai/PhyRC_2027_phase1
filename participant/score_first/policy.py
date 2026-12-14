@@ -119,16 +119,20 @@ def joints(action, target, height, reach=REACH, pitch=PITCH, yaw=0., speed=.22):
 
 
 class Pickup:
-    def __init__(self, neckline=None, outer_grip=False, inner_grip=False, upper=None):
+    def __init__(self, neckline=None, outer_grip=False, inner_grip=False, upper=None, middle=None):
         self.neckline = neckline
         if outer_grip and inner_grip:
             raise ValueError("Choose one corner adjustment")
         self.outer_grip = outer_grip
         self.inner_grip = inner_grip
         self.upper = upper
+        self.planner = middle
         self.reset()
 
     def reset(self):
+        self.middle = self.planner
+        if self.middle is not None:
+            self.middle.reset()
         if self.upper is not None:
             self.upper.reset()
         self.neck_up = None
@@ -201,6 +205,9 @@ class Pickup:
         if sequential and not self.held.any() and self.phase != 'approach':
             # Keep R0 clear at hover until R1 has visibly lifted its edge.
             active = np.array([1])
+        if (self.middle is not None and self.held[1] and not self.held[0] and
+                (self.phase == 'refine' or self.phase.startswith("middle_"))):
+            return self.middle(self, obs, a, b, jaw, err)
         if self.phase == 'approach':
             ready = True
             if np.min(jaw[active, 2]-goals[active, 2]) > .11:

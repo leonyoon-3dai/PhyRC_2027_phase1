@@ -105,6 +105,8 @@ def test_complete_run_stage_only_preserves_all_frames(tmp_path, data, monkeypatc
 
 
 @pytest.mark.parametrize("entry,member,expected", [
+    ("v9-middle", ("middle.py","diagonal.py"), True),
+    ("v9-middle", "diagonal.py", False), ("v9-middle", "middle.py", False),
     ("v9-scoop", "diagonal.py", True), ("v9-scoop", "top_grip.py", False),
     ("v9-upper", "top_grip.py", True), ("v9-diagonal", "diagonal.py", True),
     ("v9-upper", "diagonal.py", False), ("v9-hem", "top_grip.py", False),
@@ -114,8 +116,9 @@ def test_require_exact_entry_specific_module(tmp_path, data, entry, member, expe
     bundle = data / h.CANDIDATES / CANDIDATE
     archive = bundle.with_suffix(".zip")
     files = {"policy.py": b"pass", "entry.txt": entry.encode()}
-    if member:
-        files[member] = b"# demo"
+    extras = member if isinstance(member, tuple) else ((member,) if member else ())
+    for name in extras:
+        files[name] = b"# demo"
     with ZipFile(archive, "w") as z:
         for name, payload in files.items():
             (bundle / name).write_bytes(payload)
@@ -127,7 +130,8 @@ def test_require_exact_entry_specific_module(tmp_path, data, entry, member, expe
     dest = tmp_path / 'stage'
     if expected:
         h.stage(data, dest, [SPEC])
-        assert (dest / h.CANDIDATES / CANDIDATE / member).read_bytes() == files[member]
+        for name in extras:
+            assert (dest / h.CANDIDATES / CANDIDATE / name).read_bytes() == files[name]
     else:
         with pytest.raises(ValueError, match="Unexpected candidate members"):
             h.stage(data, dest, [SPEC])

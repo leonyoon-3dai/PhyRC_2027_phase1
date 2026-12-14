@@ -1,4 +1,4 @@
-"""V9.15 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.16 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -57,7 +57,7 @@ def _rim_section(p, normals):
     return mid, bounds, cross
 
 
-def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None, remove_slope=False, options=None):
+def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None, remove_slope=False, options=None, short=False):
     """Rank visible hem targets. No inference of penetration or a clear swept path.
 
     Positive x is front x UP. For incline t the garment moves toward the wrist
@@ -69,7 +69,7 @@ def slot(obs, geo, jaws, front, filtered=True, prefer_viable=False, anchor=None,
     origin = jaws.mean(0)
     ends = (jaws-origin) @ axes
     half = abs(ends[1, 0])
-    if half < .105:
+    if half < (.090 if short else .105):
         return None
     clouds = []
     for cam in (1, 2, 3, 4):
@@ -163,10 +163,10 @@ def lift_slot(obs, geo, jaws, front, anchor=None):
     return slot(obs, geo, jaws, front, prefer_viable=True, anchor=anchor)
 
 
-def scoop_slot(obs, geo, jaws, front, tips, anchor=None, lead=None):
+def scoop_slot(obs, geo, jaws, front, tips, anchor=None, lead=None, short=False):
     """Find a visible route inside the wrist reader's supported neighbourhood."""
     options = []
-    best = slot(obs, geo, jaws, front, prefer_viable=True, options=options)
+    best = slot(obs, geo, jaws, front, prefer_viable=True, options=options, short=short)
     if not options:
         return best
     # The reader follows a band connected to the anatomical-side gripper
@@ -300,6 +300,8 @@ class Guide:
         self.span_limit = None
         self.diagonal = None
         self.scoop = None
+        self.middle = self.middle_side = None
+        self.lag = self.rebases = 0
         self.eased = False
         self.level_cue = None
         self.mode = "scan"
@@ -322,7 +324,8 @@ class Guide:
         print(f"Transfer step={tick} phase={name} ticks={steps} roll={self.roll:.2f} twist={self.twist:.2f}", flush=True)
 
     def reshape(self, ctl, tick, obs=None):
-        if self.stage == len(SEARCH) or tick > 1780:
+        if (self.stage == len(SEARCH) or tick > 1780 or
+                (self.middle and self.stage == len(self.middle.POSES))):
             self.mode = "hold"
             print(f"Hem step={tick} search_complete probes={self.tries}", flush=True)
             return
@@ -345,10 +348,14 @@ class Guide:
             print(f"Hem step={tick} astra_target_mm={mm.tolist()}", flush=True)
             return
         if self.limbs is not None and (
-                (self.scoop and self.stage < len(self.scoop.SCOOP)) or
+                self.middle or (self.scoop and self.stage < len(self.scoop.SCOOP)) or
                 (self.diagonal and self.stage < 3*len(self.diagonal.CYCLES))):
             self.stage += 1
-            if self.scoop:
+            if self.middle:
+                name = "middle"
+                target, self.roll, self.twist, n = self.middle.present(
+                    self.stage, self.limbs, ctl.front, ctl.flip, self.span_limit, self.middle_side)
+            elif self.scoop:
                 name = "scoop"
                 target, self.roll, self.twist, n = self.scoop.scoop_target(
                     self.stage, self.limbs, ctl.front, ctl.flip)
@@ -431,7 +438,10 @@ class Guide:
         # A wearer-facing opening can have its far lip ABOVE its near
         # lip. Check both the direction of the opening and signed clearance.
         if self.mode == "scan":
-            candidate = self.facing.slot(obs, ctl.geo, jaws, ctl.front) if self.facing else None
+            if self.facing and self.middle:
+                candidate = self.facing.slot(obs, ctl.geo, jaws, ctl.front, short=True)
+            else:
+                candidate = self.facing.slot(obs, ctl.geo, jaws, ctl.front) if self.facing else None
             direct = viable(candidate) and clear_probe(obs, ctl.geo, candidate, ctl.front)
             if direct != self.direct:
                 self.ready = 0
@@ -440,14 +450,17 @@ class Guide:
             if direct:
                 reading = candidate
             elif self.scoop and self.limbs is not None:
-                reading = scoop_slot(obs, ctl.geo, jaws, ctl.front, self.limbs[:, 0])
+                reading = scoop_slot(obs, ctl.geo, jaws, ctl.front, self.limbs[:, 0],
+                                     short=self.middle is not None)
             else:
                 reading = tilted(obs, ctl.geo, jaws, ctl.front)
         elif self.scoop and not self.direct:
             reading = scoop_slot(obs, ctl.geo, jaws, ctl.front, self.limbs[:, 0],
-                                 self.anchor, self.lead)
+                                 self.anchor, self.lead, short=self.middle is not None)
         elif self.lift and not self.direct:
             reading = lift_slot(obs, ctl.geo, jaws, ctl.front, anchor=self.anchor)
+        elif self.direct and self.middle:
+            reading = self.facing.slot(obs, ctl.geo, jaws, ctl.front, short=True)
         else:
             detector = self.facing.slot if self.direct else tilted
             reading = detector(obs, ctl.geo, jaws, ctl.front)
@@ -492,6 +505,7 @@ class Guide:
         self.tip = tips[self.lead]
         self.start = ctl.goal.copy()
         self.tries += 1
+        self.lag = self.rebases = 0
         self.mode = "align"
         self.anchor = opening["center"]-jaws.mean(0)
         self.blocked = self.waiting = 0
@@ -509,6 +523,8 @@ class Guide:
                 self.retreat(ctl, tick)
                 return
             print(f"Hem step={tick} first={SIDES[self.lead]} direct={self.tries}", flush=True)
+            if self.middle:
+                print(f"Hem step={tick} center_grip={self.middle_side}", flush=True)
             self.move(ctl, tick, "face_tip", target, 24)
             return
         # Register laterally and lower the upward-facing mouth before
@@ -516,7 +532,9 @@ class Guide:
         self.drop = np.clip(self.tip[2]-self.limbs[self.lead, 1, 2]+.055, .080, .110)
         offset = self.tip+.115*ctl.front-self.drop*UP-opening["center"]
         stand = np.min((jaws-self.tip) @ ctl.front)
-        if self.scoop and ctl.flip:
+        # On a short grip keep the roll that produced the opening.
+        # Changing it during a correction can fold the near rim again.
+        if self.scoop and ctl.flip and not self.middle:
             # A steep opening can put its two lips at different distances
             # along the forearm. Turn it toward the arm while still outside.
             # Freeze roll again before the under-tip sweep. The geometry
@@ -541,6 +559,40 @@ class Guide:
             self.mode = "recover"
             self.move(ctl, tick, "back_away", self.start, 16)
 
+    def room(self, ctl, obs, jaws, target, tick):
+        guard = self.scoop or self.diagonal
+        if not guard.room(obs, ctl.geo, jaws, target, self.limbs):
+            return False
+        if self.middle:
+            clearance = self.middle.wrist_clearance(obs, ctl.geo, jaws, target, self.limbs)
+            if clearance < .080:
+                print(f"Hem step={tick} tool_clearance_mm={1000*clearance:.1f} veto", flush=True)
+                return False
+        return True
+
+    def check_lag(self, ctl, tick, jaws, state):
+        # Before a crossing only. At a seated wrist the retention checks
+        # govern motion. The translation gate in Opening is 55 mm.
+        if (not self.middle or self.mode not in ("align", "under", "extract", "recover")
+                or state in ("partial", "entered", "seated")):
+            self.lag = 0
+            return False
+        error = np.linalg.norm(ctl.goal-jaws,axis=1).max()
+        self.lag = self.lag+1 if error >= .030 else 0
+        if self.lag < 3 and error < .052:
+            return False
+        self.lag = 0
+        self.rebases += 1
+        ctl.goal = jaws.copy()
+        ctl.end = jaws.copy()
+        ctl.remaining, ctl.finished = 0, True
+        self.aligned = self.under = self.suspended = None
+        self.mode = "recover"
+        target = self.middle.retract(jaws,self.limbs[:,0],ctl.front,self.span_limit)
+        print(f"Hem step={tick} rebase={self.rebases} lag_mm={error*1000:.1f}", flush=True)
+        self.move(ctl,tick,"clear_lag",target,20 if self.rebases == 1 else 42)
+        return True
+
     def follow(self, ctl, obs, tick, jaws, settled):
         """Check the same mouth during motion, including the low approach."""
         if tick % 4:
@@ -558,6 +610,9 @@ class Guide:
         if not self.ready:
             if self.suspended is None:
                 self.suspended = (ctl.end.copy(), ctl.remaining)
+                if self.middle:
+                    ctl.goal = jaws.copy()
+                    ctl.end = jaws.copy()
                 ctl.remaining, ctl.finished = 0, True
                 print(f"Hem step={tick} pause={self.mode}", flush=True)
             self.blocked += 1
@@ -569,6 +624,9 @@ class Guide:
             if self.ready < 2:
                 return
             ctl.end, ctl.remaining = self.suspended
+            if self.middle:
+                length = np.max(np.linalg.norm(ctl.end-ctl.goal,axis=1))
+                ctl.remaining = max(ctl.remaining,int(np.ceil(length/.004)))
             ctl.finished = not ctl.remaining
             self.suspended = None
             return
@@ -592,13 +650,21 @@ class Guide:
                 if distance < .090:
                     self.retreat(ctl, tick)
                     return
+                target = ctl.goal+to_aim+.075*self.face_axis
+                if self.middle and not self.room(ctl, obs, jaws, target, tick):
+                    self.retreat(ctl, tick)
+                    return
                 self.mode = "under"
                 self.aligned = ctl.goal.copy()
-                self.move(ctl, tick, "face_close", ctl.goal+to_aim+.075*self.face_axis, 18)
+                self.move(ctl, tick, "face_close", target, 18)
             elif distance <= .095:
+                target = ctl.goal+to_aim-.024*self.face_axis
+                if self.middle and not self.room(ctl, obs, jaws, target, tick):
+                    self.retreat(ctl, tick)
+                    return
                 self.mode = "probe"
                 self.under = ctl.goal.copy()
-                self.move(ctl, tick, "touch_first", ctl.goal+to_aim-.024*self.face_axis, 32)
+                self.move(ctl, tick, "touch_first", target, 32)
             else:
                 self.retreat(ctl, tick)
             return
@@ -607,7 +673,7 @@ class Guide:
             # Place the mouth under the leading fingertip, far enough
             # below that its rear lip can pass under the wrist.
             shift = delta+.010*ctl.front-self.drop*UP
-            if guard and not guard.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs):
+            if guard and not self.room(ctl, obs, jaws, ctl.goal+shift, tick):
                 self.retreat(ctl, tick)
                 return
             self.mode = "under"
@@ -629,7 +695,7 @@ class Guide:
             else:
                 shift = delta-.006*ctl.front+.015*UP
             if ((ctl.goal+shift)[:, 2].max() > 1.28 or (guard
-                    and not guard.room(obs, ctl.geo, jaws, ctl.goal+shift, self.limbs))):
+                    and not self.room(ctl, obs, jaws, ctl.goal+shift, tick))):
                 self.retreat(ctl, tick)
                 return
             self.mode = "probe"
@@ -648,10 +714,27 @@ class Guide:
         if self.mode in ("probe", "thread") and state in ("miss", "withdrawn"):
             self.retreat(ctl, tick)
             return
+        if self.check_lag(ctl, tick, jaws, state):
+            return
+        if self.mode == "recheck_first":
+            if state != "seated" or states["first"] != SIDES[self.lead]:
+                self.ready = 0
+                return
+            self.ready += 1
+            if self.ready >= 3:
+                self.ready = self.age = 0
+                self.mode = "test_first"
+            return
         if self.mode in ("second", "test_second") and state != "seated":
             # Never continue pulling the other arm after losing first-hand evidence.
             ctl.remaining, ctl.finished = 0, True
-            self.mode = "hold"
+            if self.middle:
+                ctl.goal = jaws.copy()
+                ctl.end = jaws.copy()
+                self.ready = 0
+                self.mode = "recheck_first"
+            else:
+                self.mode = "hold"
             print(f"Hem step={tick} lost_first={state}", flush=True)
             return
 
@@ -716,8 +799,12 @@ class Guide:
             self.reshape(ctl, tick, obs)
         elif self.mode == "probe" and self.age >= 4:
             if state == "partial":
+                target = ctl.goal+self.limbs[self.lead, 1]-self.tip
+                if self.middle and not self.room(ctl, obs, jaws, target, tick):
+                    self.retreat(ctl, tick)
+                    return
                 self.mode = "thread"
-                self.move(ctl, tick, "first_wrist", ctl.goal+self.limbs[self.lead, 1]-self.tip, 40)
+                self.move(ctl, tick, "first_wrist", target, 40)
             elif state == "entered":
                 self.mode = "thread"
             elif self.age >= 16:
@@ -740,6 +827,14 @@ class Guide:
                 # Reach toward the opposite wrist with the first jaw fixed.
                 delta = target-end[other_jaw]
                 end[other_jaw] += delta*min(1., .16/max(1e-6, np.linalg.norm(delta)))
+                if self.middle:
+                    fixed = end[1-other_jaw]
+                    vec = end[other_jaw]-fixed
+                    end[other_jaw] = fixed+vec*min(1., self.span_limit/max(1e-6,np.linalg.norm(vec)))
+                    if not self.room(ctl, obs, jaws, end, tick):
+                        self.mode = "hold"
+                        print(f"Hem step={tick} second_path_blocked", flush=True)
+                        return
                 self.move(ctl, tick, "second_wrist", end, 80)
             elif self.age >= 20:
                 self.mode = "hold"

@@ -89,7 +89,14 @@ def evidence(obs, geo, jaws, front):
     return neck_down, None
 
 
-def targets(axes, origin, hands, flip, guided=False, span_limit=None):
+def reach_speed(action, target):
+    """Forward jaw speed from arm travel and wrist pitch at 20 Hz, yaw zero."""
+    pitch = target[3]
+    sweep = .295358*(np.cos(pitch+.275*action[6])-np.cos(pitch))
+    return 20*(.0605*action[4] + sweep)
+
+
+def targets(axes, origin, hands, flip, guided=False, span_limit=None, middle=False):
     """Continuous waypoints around the aisle centre. Distances are in metres."""
     forward, across, _ = axes.T
     center = hands.mean(0)
@@ -104,9 +111,18 @@ def targets(axes, origin, hands, flip, guided=False, span_limit=None):
     bearing = np.arctan2(forward[1], forward[0])
     splay = -side*np.pi/2 + np.arctan2(.08742, reach)
     height = .065
-    def pose(phi, pos, width, tilt):
+    slack = .010 if middle else 0.
+
+    def pose(phi, pos, width, tilt, reserve=0.):
         if span_limit is not None:
-            width = min(width, np.sqrt(span_limit**2-(2*tilt)**2))
+            span = span_limit-reserve
+            if middle:
+                # Keep room to inspect a short hem when adding the height
+                # split. Never widen to reach the preferred viewing width.
+                visible = min(.20, .97*span)
+                cap = .5*np.sqrt(span**2-visible**2)
+                tilt = np.clip(tilt, -cap, cap)
+            width = min(width, np.sqrt(span**2-(2*tilt)**2))
         line = np.cos(phi)*across-np.sin(phi)*forward
         return (pos+np.outer(side, width*.5*line+tilt*UP), bearing+phi+splay)
 
@@ -116,7 +132,7 @@ def targets(axes, origin, hands, flip, guided=False, span_limit=None):
     ready = aisle + .64*forward + height*UP
     yield 'face_in', 96 if guided else 115, *pose(0., ready, .46, 0.), reach
     pivot = ready
-    yield 'slacken', 38 if guided else 57, *pose(0., pivot, .35, .022), reach
+    yield 'slacken', 38 if guided else 57, *pose(0., pivot, .35, .022, slack), reach
     if flip:
         # A half turn about gravity swaps the supported ends. Bend the centre
         # path away from the near mast and keep the far base in the aisle.
@@ -126,7 +142,7 @@ def targets(axes, origin, hands, flip, guided=False, span_limit=None):
             # Start reshaping during the last 81 turn waypoints. The
             # turn path and the time allocated to it stay unchanged.
             phase = 'turn_roll' if guided and n >= 120 else 'turn'
-            yield phase, 1, *pose(phi, pos, .35, .022), reach
+            yield phase, 1, *pose(phi, pos, .35, .022, slack), reach
     yaw = np.arctan2(front@across, front@forward)
     phi = yaw + (np.pi if flip else 0.)
     if guided:
@@ -145,8 +161,9 @@ class Opening:
     def __init__(self, geo, pickup, hands, guide=None):
         self.geo = geo
         self.guide = guide
+        self.middle = getattr(guide, "middle", None) is not None
         self.path = iter(targets(pickup.axes, pickup.origin, hands, pickup.neck_up,
-                                 guide is not None, getattr(guide, "span_limit", None)))
+                                 guide is not None, getattr(guide, "span_limit", None), self.middle))
         self.flip = pickup.neck_up
         if self.guide and self.flip:
             # R0 +1.30 rad, R1 -1.10 rad on the two opposing axes.
@@ -203,9 +220,13 @@ class Opening:
             v = (velocity[i]+3.4*(self.goal[i]-jaws[i])) @ rot
             x, y = obs['grasp_pose_base'][i, :2]
             v[:2] += 2.86*action[i, 2]*np.array([y, -x])
-            action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
             self.geo.joints(action[i], obs['controller_target'][i], self.goal[i, 2]-base[i, 2],
                             reach=self.reach, pitch=.22, speed=.075)
+            if self.middle:
+                # Both arms retract during face_in. As their axes come to
+                # oppose each other, uncompensated travel stretches the hem.
+                v[0] -= reach_speed(action[i], obs['controller_target'][i])
+            action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
             if (self.label in ('turn_roll', 'present_hem', 'inspect', 'level_hem')
                     or (self.guide and self.guide.started)):
                 # The jaw axes oppose one another. The supported rolls in

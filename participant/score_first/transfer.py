@@ -5,7 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop")
+GUIDED_MODES = ("v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop", "v9-middle")
+HEM_MODES = ("v9-hem",) + GUIDED_MODES
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0") + HEM_MODES
 POSITION_TOLERANCE = .026
 
 
@@ -32,18 +34,59 @@ def turn_compensation(grasp, yaw_command):
     return omega*np.array([y, -x])
 
 
-def lift_span(obs, geometry):
-    """Use fingertip midpoints as a proxy for the supported fabric span."""
+def fingertip_span(obs, geometry):
     pair = [geometry.world(f.mean(0), b) for f, b in zip(
         obs['fingertip_position_base'], obs['base_pose_world'])]
-    distance = np.linalg.norm(pair[1]-pair[0])
+    return np.linalg.norm(pair[1]-pair[0])
+
+
+def lift_span(obs, geometry):
+    """Use fingertip midpoints as a proxy for the supported fabric span."""
+    distance = fingertip_span(obs, geometry)
     if not np.isfinite(distance):
         return .350
     # Leave slack for the two lips. Stay within tested robot separations.
     return float(np.clip(distance-.014, .350, .420))
 
 
-def plan(start, axes, hands, entry="both"):
+def middle_span(obs, geometry, start):
+    """Reserve a few millimetres from the shorter public 3-D measurement."""
+    span = np.linalg.norm(start[1]-start[0])
+    tips = fingertip_span(obs, geometry)
+    if np.isfinite(tips) and tips > 0:
+        span = min(span, tips)
+    return float(span - np.clip(span-.201, .003, .008))
+
+
+def middle_route(start, axes, center, aisle, limit, yaw):
+    """Keep R1 on its line while R0 straightens the oblique grip after lift."""
+    forward, lateral, up = axes.T
+    delta = start[1]-start[0]
+    delta[2] = 0.
+    high = start.copy()
+    high[:, 2] = center[2]+.135
+    high[0] = high[1] - delta*min(1., limit/np.linalg.norm(delta))
+    # Neither jaw advances into the pickup table to remove fore-aft skew.
+    clear = high.copy()
+    depth = min((high-center) @ forward)
+    clear[1] += (min(aisle, depth)-(high[1]-center) @ forward)*forward
+    clear[0] = clear[1]-limit*lateral
+    carry = center + aisle*forward + .135*up + np.outer([-.5, .5], limit*lateral)
+
+    # The R0 wrist is 87.42 mm to the right of the mast. Preserve the
+    # pickup yaw or increase it until base spacing reaches 480 mm. Using
+    # the bisector as 'front' leaves R1 straight at all three waypoints.
+    width = (high[1]-high[0]) @ lateral
+    arm = np.hypot(.60, .08742)
+    minimum = np.arctan2(.08742, .60) + np.arcsin((.48-width-.08742)/arm)
+    half = .5*max(yaw, minimum)
+    front = np.cos(half)*forward + np.sin(half)*lateral
+    return [("lift", high, front, half, .105, .14),
+            ("clear", clear, front, half, .105, .22),
+            ("carry", carry, front, half, .105, .34)]
+
+
+def plan(start, axes, hands, entry="both", span_limit=None, yaw=0.):
     """Targets are relative to the observed grippers and hand surfaces, in metres."""
     if entry not in ENTRY_MODES:
         raise ValueError("Invalid hand entry mode")
@@ -63,6 +106,10 @@ def plan(start, axes, hands, entry="both"):
     # The bases follow 0.60 m behind the jaws. Keep another 0.48 m in
     # front of the observed hands until lateral travel is complete.
     aisle = .60 + .48
+    if entry == "v9-middle":
+        if span_limit is None:
+            span_limit = np.linalg.norm(start[1]-start[0])
+        return middle_route(start, axes, shoulder_line, aisle, span_limit, yaw)
     retreat += np.minimum(0., (shoulder_line-high.mean(0)) @ axes[:, 0]+aisle)*axes[:, 0]
     half = .234
     if entry in ("v9-lift", "v9-upper", "v9-diagonal"):
@@ -79,7 +126,7 @@ def plan(start, axes, hands, entry="both"):
         ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
         ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
     ]
-    if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop"):
+    if entry in HEM_MODES:
         return route[:3]
     if entry == "both":
         return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
@@ -170,15 +217,19 @@ def retry_targets(lower, side):
 class Transfer:
     def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
-        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop") else None
-        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra", "v9-lift", "v9-upper", "v9-diagonal", "v9-scoop") else None
+        self.hem = module("hem") if entry in HEM_MODES else None
+        self.guide = module("guide") if entry in GUIDED_MODES else None
+        self.middle = module("middle") if entry == "v9-middle" else None
         if self.guide:
             self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
             self.tracker = module("wrist").WristTracker
-            upper = module("top_grip").Upper(geometry) if entry == "v9-upper" else None
-            self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=entry == "v9-wrist",
-                                          inner_grip=entry in ("v9-lift", "v9-upper"), upper=upper)
+            if self.middle:
+                self.pickup = geometry.Pickup(self.hem.neckline, middle=self.middle.Middle(geometry))
+            else:
+                upper = module("top_grip").Upper(geometry) if entry == "v9-upper" else None
+                self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=entry == "v9-wrist",
+                                              inner_grip=entry in ("v9-lift", "v9-upper"), upper=upper)
         else:
             self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
         self.estimate = estimate_hands
@@ -215,11 +266,20 @@ class Transfer:
             if (self.guide and self.pickup.phase == "support" and self.pickup.age >= 10
                     and all(self.geo.follows(obs, i) for i in range(2))):
                 settle = 10
+            elif self.middle:
+                # A timeout does not imply support. Let pickup recheck or
+                # recover the missing end until both wrists see fabric.
+                return self.pickup(obs)
             if self.pickup.phase != "support" or self.pickup.age < settle or self.hands is None:
                 return self.pickup(obs)
             start = grasp_positions(obs, self.geo)
-            limit = lift_span(obs, self.geo) if self.entry in ("v9-lift", "v9-upper", "v9-diagonal") else None
-            self.route = plan(start, self.pickup.axes, self.hands, self.entry)
+            if self.middle:
+                limit = middle_span(obs, self.geo, start)
+                self.route = plan(start, self.pickup.axes, self.hands, self.entry,
+                                  span_limit=limit, yaw=getattr(self.pickup.middle, "yaw", 0.))
+            else:
+                limit = lift_span(obs, self.geo) if self.entry in ("v9-lift", "v9-upper", "v9-diagonal") else None
+                self.route = plan(start, self.pickup.axes, self.hands, self.entry)
             if self.hem and self.route:
                 guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo), self.facing)
                          if self.guide else None)
@@ -229,9 +289,13 @@ class Transfer:
                     guide.scoop = module("diagonal")
                 if self.entry == "v9-astra" and self.pickup.neck_up:
                     guide.port = self.port
-                if self.entry in ("v9-lift", "v9-upper", "v9-diagonal"):
+                if limit is not None:
                     guide.lift = True
                     guide.span_limit = limit
+                    if self.middle:
+                        guide.middle = self.middle
+                        guide.middle_side = getattr(self.pickup.middle, "side", None)
+                        guide.scoop = module("diagonal")
                     if self.entry == "v9-diagonal":
                         guide.diagonal = module("diagonal")
                     print(f"Transfer step={self.tick} span_limit_m={limit:.4f}", flush=True)
@@ -300,14 +364,22 @@ class Transfer:
             return a
         ready = True
         pos = grasp_positions(obs, self.geo)
+        if self.middle:
+            # Independent speed clipping can straighten one end first and
+            # overextend a short diagonal. Use a common interpolation rate.
+            rate = min(2.35, speed/max(1e-6, np.linalg.norm((goal-pos)[:, :2], axis=1).max()))
         for i, base in enumerate(obs['base_pose_world']):
             turn = angle(self.geo.rot(base)[:, 0], front)+(1-2*i)*splay
             a[i, 2] = np.clip(turn*.72, -.10, .10)
             delta = (goal[i]-pos[i]) @ self.geo.rot(base)
             self.geo.joints(a[i], obs['controller_target'][i], goal[i, 2]-base[2],
                             pitch=pitch, speed=.103)
-            velocity = 2.35*delta[:2]
-            velocity *= speed/max(speed, np.linalg.norm(velocity))
+            if self.middle:
+                velocity = rate*delta[:2]
+                velocity[0] -= self.hem.reach_speed(a[i], obs['controller_target'][i])
+            else:
+                velocity = 2.35*delta[:2]
+                velocity *= speed/max(speed, np.linalg.norm(velocity))
             if splay:
                 velocity += turn_compensation(obs['grasp_pose_base'][i], a[i, 2])
             a[i, :2] = np.clip(velocity/.616, -1., 1.)

@@ -86,7 +86,7 @@ def _section(p, body):
     return Section(edges, normal, low, high, left.max(), right.min())
 
 
-def sections(obs, geo, jaws, front):
+def sections(obs, geo, jaws, front, short=False):
     """Yield each 20 mm slice, including away-facing and overlapping cases.
 
     Missing support yields None. For resolved slices high-low is signed
@@ -96,7 +96,7 @@ def sections(obs, geo, jaws, front):
     origin = jaws.mean(0)
     ends = (jaws-origin) @ axes
     half = abs(ends[1, 0])
-    if not np.isfinite(ends).all() or half < .105:
+    if not np.isfinite(ends).all() or half < (.090 if short else .105):
         return
     blue, yellow = [], []
     for cam in (1, 2, 3, 4):
@@ -119,13 +119,13 @@ def sections(obs, geo, jaws, front):
         yield _section(p[bins == i], body)
 
 
-def slot(obs, geo, jaws, front):
+def slot(obs, geo, jaws, front, short=False):
     """Select a straight 30 degree approach, subject to a separate path check.
 
     Both robots must resolve both yellow lips in every consecutive section.
     gap and tilted coincide because the entry ray is fixed. No wrist verdict.
     """
-    return select(sections(obs, geo, jaws, front), jaws, front)
+    return select(sections(obs, geo, jaws, front, short), jaws, front)
 
 
 def select(parts, jaws, front):
