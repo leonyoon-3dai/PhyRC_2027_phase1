@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[실험 계획](docs/initial-experiment/v9.ko.md)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.07](docs/initial-experiment/score-first-log.ko.md#v9-07) · 왼손 정렬 2회 · 정렬 중 입구가 좁아져 손목 진입 미확인 · 5/50점
-- **다음 실험**　V9.08 · 먼저 왼손 아래로 입구를 낮춰 맞추고 손끝으로 들어 올리기
+- **최근 결과**　[V9.08](docs/initial-experiment/score-first-log.ko.md#v9-08) · 첫 정렬 시 좌우 오차 5mm · 앞뒤 240mm · 손끝 진입 미도달 · 5/50점
+- **다음 실험**　V9.09 · 옷 회전 중 집게 비틀기 · 손목 쪽을 향한 입구 확인
 
 <a id="plan"></a>
 
