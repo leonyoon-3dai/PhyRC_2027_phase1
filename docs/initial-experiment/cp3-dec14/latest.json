@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-18-18207",
+      "run": "dev18207_369de511a126",
+      "title": "V9.18 · GPT 첫 손목 확인",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-15T00:18:37.315459+09:00",
+      "valid": true,
+      "video": "media/v9-18-18207.mp4",
+      "code": "5dcab3069bc732f3c099b7107d0511fa8b767d35",
+      "zip_sha256": "a7e69621b1870e309fde1d254de2de906d89d157a5f3b8f922c62ab24503d186",
+      "result_sha256": "7a297503a59528c1debae9d5b8b4df9805b0ea874e1ea8983b0e6a617d796d84",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "714b86ff764e382231c038f9e9eb56e2007058511be7dfe28dcbb8317a215464",
+      "poster_sha256": "0d59f86060b572668461b1c5fe47a231c413bf4bd5cfab851a8b8eefe5a6d910"
+    },
+    {
       "id": "v9-17-18207",
       "run": "dev18207_94ecaefe325b",
       "title": "V9.17 · GPT 전 구간 직접 제어",
