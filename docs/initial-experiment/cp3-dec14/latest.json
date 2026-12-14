@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-09-18207",
+      "run": "dev18207_9f52cebb643d",
+      "title": "V9.09 · 회전 중 집게 비틀기",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T17:01:19.723243+09:00",
+      "valid": true,
+      "video": "media/v9-09-18207.mp4",
+      "code": "bbcf7bf60a526b105866effd14726bd79ae9612e",
+      "zip_sha256": "8b273ee11fa16a004e441aeac73b5fe16724618bef03d65877bac64ce415385c",
+      "result_sha256": "1053802a89b629e723504b62d399475ae885e40a8df6542c6d569409d06d9785",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "0d44a2dd2600cc84aa40ed7ab0ca62ad251347059e578772f37e6c6500de108f",
+      "poster_sha256": "88c591f2b83ece1eb05c363e2158c5a76366969e46ddb1326ce0eae229606be4"
+    },
+    {
       "id": "v9-08-18207",
       "run": "dev18207_e49473b7e2ac",
       "title": "V9.08 · 왼손 아래에서 밑단 맞추기",
