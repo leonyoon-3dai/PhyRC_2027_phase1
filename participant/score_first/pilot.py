@@ -135,8 +135,14 @@ def main():
     (run/'launch.json').write_text(json.dumps(launch, indent=2))
     print(run, flush=True)
     try:
-        if guided:
-            with v9_service.actor_service(run, entry, root/'output', operator=mode == 'v9-operator'):
+        if mode == 'v9-operator':
+            from participant.score_first import sampler, performance
+            with v9_service.actor_service(run, entry, root/'output', operator=True):
+                with sampler.monitor(run, entry, root/'output'):
+                    simulate(root, run, cmd, args.image)
+            performance.save(run)
+        elif guided:
+            with v9_service.actor_service(run, entry, root/'output'):
                 simulate(root, run, cmd, args.image)
         else:
             simulate(root, run, cmd, args.image)
