@@ -1,4 +1,4 @@
-"""V9.10 RGB-D hem opening, first fingertip probe and retention tests."""
+"""V9.11 RGB-D hem opening, first fingertip probe and retention tests."""
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -217,6 +217,7 @@ class Guide:
         self.direct = False
         self.roll, self.twist = .96, 0.
         self.started = False
+        self.port = None
         self.mode = "scan"
         self.stage = self.age = self.ready = 0
         self.previous = self.angle = None
@@ -236,10 +237,28 @@ class Guide:
         self.previous = None
         print(f"Transfer step={tick} phase={name} ticks={steps} roll={self.roll:.2f} twist={self.twist:.2f}", flush=True)
 
-    def reshape(self, ctl, tick):
+    def reshape(self, ctl, tick, obs=None):
         if self.stage == len(SEARCH) or tick > 1780:
             self.mode = "hold"
             print(f"Hem step={tick} search_complete probes={self.tries}", flush=True)
+            return
+        if self.port is not None and tick <= 1650:
+            # A decision is a target pose. The local policy still checks
+            # support and generates a separate control action at every tick.
+            choice = self.port.request(obs, tick-1)
+            target, self.roll, self.twist, n = self.port.reshape(choice, self.hands, ctl.front)
+            if self.limbs is not None:
+                # Keep both jaws ahead until alignment is authorized.
+                clearance = np.min(target @ ctl.front) - np.max(self.limbs[:, 0] @ ctl.front)
+                target += max(0., .095-clearance)*ctl.front
+            current = obs["controller_target"][:, 4]
+            travel = np.abs([self.roll+self.twist, -self.roll+self.twist]-current)
+            n = max(n, int(np.ceil(np.max(travel)/(.065*.275))))
+            self.stage += 1
+            self.move(ctl, tick, f"astra_{self.stage}_{choice['method']}", target, n)
+            xyz = np.column_stack((np.cross(ctl.front, UP), ctl.front, UP))
+            mm = np.round((ctl.end-self.hands.mean(0)) @ xyz*1000, 1)
+            print(f"Hem step={tick} astra_target_mm={mm.tolist()}", flush=True)
             return
         distance, width, dz, lead, self.roll, self.twist, n = SEARCH[self.stage]
         self.stage += 1
@@ -465,7 +484,7 @@ class Guide:
             pending = (self.limbs is not None and tick <= 1650
                        and 0 < self.ready < 3 and self.age < 24)
             if self.age >= 16 and not pending:
-                self.reshape(ctl, tick)
+                self.reshape(ctl, tick, obs)
             return
         if self.mode in ("align", "under"):
             self.follow(ctl, obs, tick, jaws, settled)
@@ -481,7 +500,7 @@ class Guide:
         elif self.mode == "recover" and self.age >= 6:
             self.mode = "scan"
             self.lead = None
-            self.reshape(ctl, tick)
+            self.reshape(ctl, tick, obs)
         elif self.mode == "probe" and self.age >= 4:
             if state == "partial":
                 self.mode = "thread"

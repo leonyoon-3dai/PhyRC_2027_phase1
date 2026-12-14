@@ -77,6 +77,8 @@ def v9_launch(candidate, runs, seed, steps, title):
         raise ValueError('Expected direct-v9-NN, a V9 entry, 1200/1800/2400 steps and a short stage title')
     from participant.score_first.publish import GALLERY, ROOT
     from participant.score_first.series import fingerprint
+    if entry.read_text().strip() == "v9-astra" and steps != 1800:
+        raise ValueError("Expected a 90 second V9 development actor test")
     bundle = fingerprint(candidate)
     for path in runs.glob(f'dev{seed}_*/launch.json'):
         previous = read(path)
@@ -123,10 +125,18 @@ def main():
                   runner_sha256=digest(entry/'pilot.py'),
                   image_id=capture(root, 'docker', 'image', 'inspect', '--format', '{{.Id}}', args.image),
                   files={str(p.relative_to(bundle)):digest(p) for p in bundle.rglob('*') if p.is_file()})
+    guided = v9 and (bundle/'entry.txt').read_text().strip() == 'v9-astra'
+    if guided:
+        from participant.score_first import astra63, v9_service
+        launch.update(guide_model=astra63.MODEL, guide_effort=astra63.EFFORT)
     (run/'launch.json').write_text(json.dumps(launch, indent=2))
     print(run, flush=True)
     try:
-        simulate(root, run, cmd, args.image)
+        if guided:
+            with v9_service.actor_service(run, entry, root/'output'):
+                simulate(root, run, cmd, args.image)
+        else:
+            simulate(root, run, cmd, args.image)
     finally:
         if v9 and (run/'resources.json').exists():
             from participant.score_first.publish import publish

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist")
+ENTRY_MODES = ("both", "lead-r1", "early-r1", "center-r1", "retry-r1", "follow-r0", "v9-hem", "v9-wrist", "v9-astra")
 POSITION_TOLERANCE = .026
 
 
@@ -64,7 +64,7 @@ def plan(start, axes, hands, entry="both"):
         ("guide", at_hands+.025*front+.073*up-.035*bias, front, .39, .04, .070),
         ("draw", at_hands-.15*front-.012*up-.060*bias, front, .47, .02, .06),
     ]
-    if entry in ("v9-hem", "v9-wrist"):
+    if entry in ("v9-hem", "v9-wrist", "v9-astra"):
         return route[:3]
     if entry == "both":
         return route + [("lower", at_hands-.26*front-.15*up, front, .56, .12, .055)]
@@ -155,17 +155,18 @@ def retry_targets(lower, side):
 class Transfer:
     def __init__(self, geometry, estimate_hands, vla=None, entry="both"):
         self.geo = geometry
-        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist") else None
-        self.guide = module("guide") if entry == "v9-wrist" else None
+        self.hem = module("hem") if entry in ("v9-hem", "v9-wrist", "v9-astra") else None
+        self.guide = module("guide") if entry in ("v9-wrist", "v9-astra") else None
         if self.guide:
             self.facing = module("facing")
             self.limb_estimator = module("hands").estimate_limbs
             self.tracker = module("wrist").WristTracker
-            self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=True)
+            self.pickup = geometry.Pickup(self.hem.neckline, outer_grip=entry == "v9-wrist")
         else:
             self.pickup = geometry.Pickup(self.hem.neckline) if self.hem else geometry.Pickup()
         self.estimate = estimate_hands
         self.vla = vla
+        self.port = module("v9_port") if entry == "v9-astra" else None
         self.entry = entry
         self.reset()
 
@@ -185,6 +186,8 @@ class Transfer:
 
     def __call__(self, obs):
         self.tick += 1
+        if self.tick == 1 and self.port is not None:
+            self.port.reference(obs)
         a = np.zeros((2, 9), np.float32)
         if self.hands is None and self.tick <= 12:
             self.hands = self.estimate(obs)
@@ -202,6 +205,8 @@ class Transfer:
             if self.hem and self.route:
                 guide = (self.guide.Guide(self.hands, self.limbs, self.tracker(self.limbs, self.geo), self.facing)
                          if self.guide else None)
+                if self.entry == "v9-astra" and self.pickup.neck_up:
+                    guide.port = self.port
                 self.opening = self.hem.Opening(self.geo, self.pickup, self.hands, guide)
             print(f"Transfer step={self.tick} waypoints={len(self.route)}", flush=True)
         if self.index >= len(self.route) and self.opening is None:
