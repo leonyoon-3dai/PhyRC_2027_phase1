@@ -12,7 +12,8 @@ body{margin:0;background:#0a1016;color:#f3f6fa;font:14px/1.45 system-ui,"Apple S
 main{width:min(960px,96%);margin:auto;padding:12px 0}
 header,.bar,.tools,nav{display:flex;align-items:center;gap:10px}
 header{font-weight:700;letter-spacing:.03em}
-header a,#notice{margin-left:auto}
+header a:first-of-type,#live[hidden]+a,#notice{margin-left:auto}
+#live{color:var(--mint);font-weight:700}
 header a{font-weight:500;color:var(--sub);text-decoration:none;font-size:13px}
 .bar{margin:12px 0 10px;flex-wrap:wrap;gap:6px 10px}
 h1{font-size:clamp(17px,2.1vw,23px);letter-spacing:-.035em;margin:0}
@@ -57,7 +58,7 @@ nav button{font-size:20px;padding:0 12px;border:1px solid var(--line)}
 </head>
 <body>
 <main>
-<header>PhyRC 2027 <small>CP3</small><a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1">GitHub ↗</a></header>
+<header>PhyRC 2027 <small>CP3</small><a id="live" hidden href="https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html">최신 목록 ↗</a><a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1">GitHub ↗</a></header>
 <div class="bar">
   <span id="tag" hidden>최신</span><h1 id="title">시연 영상</h1><small id="info"></small>
   <button id="notice" hidden>새 영상 보기</button>
@@ -88,6 +89,12 @@ nav button{font-size:20px;padding:0 12px;border:1px solid var(--line)}
 'use strict';
 const $ = id => document.getElementById(id);
 const video = document.querySelector('video'), list = $('list'), seek = $('seek');
+const archived = location.hostname === 'raw.githack.com' &&
+  /^[/]leonyoon-3dai[/]PhyRC_2027_phase1[/][0-9a-f]{40}[/]/.test(location.pathname);
+if (archived) {
+  $('tag').textContent = '고정본';
+  $('live').hidden = false;
+}
 const scale = 3; // 5 simulation frames per second, encoded at 15 fps.
 let historyRows = [], rows = [], current, lastUpdate = '', loading = false;
 const label = r => r.title.replace(/^v(?=\d)/,'V').replace(/\s*\/\s*/g,' · ');
@@ -143,7 +150,7 @@ function caption() {
   const latest = rows[0];
   $('tag').hidden = current.id !== latest.id;
   $('notice').hidden = current.id === latest.id;
-  $('notice').textContent = '최신 영상 보기 · ' + label(latest).split(' · ')[0];
+  $('notice').textContent = (archived ? '이 목록의 첫 영상 · ' : '최신 영상 보기 · ') + label(latest).split(' · ')[0];
   $('title').textContent = label(current);
   const score = Number.isFinite(current.raw_points) ? current.raw_points + '/50점' : '채점 중';
   const time = current.finished_kst?.slice(5,16).replace('T',' ');
