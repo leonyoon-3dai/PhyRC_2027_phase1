@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[전체 실험 계획](docs/initial-experiment/v9.ko.md#program)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.17](docs/initial-experiment/score-first-log.ko.md#v9-17) · 오른손 끝 부분 진입 가능성 · 양손목 유지 미확인 · 5/50점
-- **다음 실험**　V9.18 · GPT 직접 제어로 첫 손목과 아래 테두리를 확인한 뒤 반대쪽 이동
+- **최근 결과**　[V9.18](docs/initial-experiment/score-first-log.ko.md#v9-18) · 왼손목 진입 근거 · 오른손은 파란 겉면에 접촉 · 5/50점
+- **다음 실험**　V9.19 · 왼손 지지를 유지하며 오른손 아래에 모서리 안쪽 입구 정렬
 
 <a id="plan"></a>
 
