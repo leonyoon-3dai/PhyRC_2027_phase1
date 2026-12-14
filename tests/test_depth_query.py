@@ -94,6 +94,8 @@ class QueryTests(unittest.TestCase):
             class Actor:
                 last_call_timing = {'process_wall_s': .1, 'completed': False}
                 def __init__(self, *args, **kwargs):
+                    if (kwargs['model'], kwargs['effort']) != ('gpt-6.3-astra', 'ultra'):
+                        raise AssertionError('unexpected model or effort')
                     self.timeout_s=kwargs['timeout_s']
                 def invoke(self, prompt, images, schema):
                     n=len(calls)
@@ -130,9 +132,13 @@ class QueryTests(unittest.TestCase):
                     usage={key:0 for key in module.USAGE_FIELDS}
                     usage.update(input_tokens=100+60*n, output_tokens=10*(n+1))
                     return {'decision':value,'session_id':'PRIVATE_SESSION_CANARY','usage':usage,
-                            'wall_s':.25,'model':'gpt-6-astra','effort':'ultra','cli_version':'CPU-fixture'}
+                            'wall_s':.25,'model':'gpt-6.3-astra','effort':'ultra','cli_version':'CPU-fixture'}
                 def close(self): pass
             argv=['client','--run-id','cpu-query','--decisions','2' if scenario=='two_queries' else '1','--model-timeout','180']
+            # Compare the frozen command, prompts and actions under the same
+            # actor profile. Exercise today's defaults on the live client.
+            if module is not client:
+                argv += ['--model', 'gpt-6.3-astra', '--effort', 'ultra']
             argv += list(extra_flags)
             if enabled:argv+=['--pixel-depth-query']
             if history or strategy != 'general':

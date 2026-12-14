@@ -16,7 +16,7 @@ class ProbeTest(unittest.TestCase):
     def test_fixed_four_slots_model_and_timeout(self):
         plan = probe.plan()
         self.assertEqual(plan['order'], ['array', 'named', 'named', 'array'])
-        self.assertEqual((plan['model'], plan['effort'], plan['timeout_s']), ('gpt-6-astra', 'ultra', 90))
+        self.assertEqual((plan['model'], plan['effort'], plan['timeout_s']), ('gpt-6.3-astra', 'ultra', 90))
         self.assertEqual(plan['maximum_invoke_attempts'], 4)
         self.assertFalse(plan['simulation_action_dispatch'])
 

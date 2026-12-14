@@ -142,7 +142,11 @@ def run_probe(run_id, report_path=None, *, named_actions=False):
     # intended three transitions. No query placeholder is sent as a fourth step.
     started = time.monotonic()
     try:
+        # The fixture has no GPT calls. Scope its identity to the fake actor
+        # so the real parser and actor never accept a second live profile.
         with mock.patch.object(codex_actor, 'Actor', side_effect=factory), \
+             mock.patch.object(codex_client, 'DEFAULT_MODEL', MODEL_ID), \
+             mock.patch.object(codex_client, 'DEFAULT_EFFORT', 'none'), \
              mock.patch.object(sys, 'argv', argv):
             codex_client.main()
         if len(instances) != 1:

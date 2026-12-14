@@ -325,7 +325,7 @@ USAGE_FIELDS = ('input_tokens', 'cached_input_tokens', 'cache_write_input_tokens
 
 
 class TokenUsageAccounting:
-    """CLI usage is cumulative within a thread, including exec resume.
+    """CLI 0.166.0 usage is cumulative within a thread, including exec resume.
 
     This client creates a fresh per-attempt CODEX_HOME: each newly encountered
     thread has a zero baseline. Importing a pre-existing thread would require
