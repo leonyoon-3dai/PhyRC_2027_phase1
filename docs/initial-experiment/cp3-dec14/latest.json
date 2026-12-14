@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-08-18207",
+      "run": "dev18207_e49473b7e2ac",
+      "title": "V9.08 · 왼손 아래에서 밑단 맞추기",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T16:25:11.187560+09:00",
+      "valid": true,
+      "video": "media/v9-08-18207.mp4",
+      "code": "bd8dea3dae331fe791053568919219157554cd96",
+      "zip_sha256": "934186869e0838bcaff174c841cbf81250d1c5cb57bad31e5fba63d89b55af70",
+      "result_sha256": "67fc196ad018378aaf19c304946de9eccbcd5042f056ba08962fb644fa5bea1d",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "a407c4518e737cd518bb87c355668dda0af62687b1d33c802eb7912d74965548",
+      "poster_sha256": "38737fa41c9d5487a42c99b527ba0047ed644b04594d0ec71c3dc7609879429d"
+    },
+    {
       "id": "v9-07-18207",
       "run": "dev18207_9ac85ce43123",
       "title": "V9.07 · 비스듬한 입구 탐색",
