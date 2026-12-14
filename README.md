@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[전체 실험 계획](docs/initial-experiment/v9.ko.md#program)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.16](docs/initial-experiment/score-first-log.ko.md#v9-16) · 중앙은 따라왔지만 두 줄이 함께 이동 · 두 번째 파지 미확인 · 5/50점
-- **다음 실험**　[V9.17 · GPT‑6.3 Astra Ultra가 0초부터 두 로봇 직접 제어](docs/initial-experiment/v9.ko.md#operator)
+- **최근 결과**　[V9.17](docs/initial-experiment/score-first-log.ko.md#v9-17) · 오른손 끝 부분 진입 가능성 · 양손목 유지 미확인 · 5/50점
+- **다음 실험**　V9.18 · GPT 직접 제어로 첫 손목과 아래 테두리를 확인한 뒤 반대쪽 이동
 
 <a id="plan"></a>
 
