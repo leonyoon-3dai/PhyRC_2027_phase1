@@ -1,0 +1,138 @@
+"""Isolated operator for all 1,800 development actions, starting at reset."""
+from contextlib import ExitStack
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+from participant.collection import codex_actor, codex_client
+from participant.initial_experiment.training_capture import check_decision_identity
+from participant.score_first import astra63, direct, operator_sensors
+from participant.score_first.v9_host import ROOT, _observation, _usage, event_evidence
+
+
+CONTEXT = Path(__file__).with_name("operator_context.md")
+WINDOW = 8
+ROW = {"type": "array", "minItems": 9, "maxItems": 9,
+       "items": {"type": "number", "minimum": -1, "maximum": 1}}
+SEGMENT = {
+    "type": "object", "additionalProperties": False, "required": ["steps", "action"],
+    "properties": {"steps": {"type": "integer", "minimum": 1, "maximum": 20},
+                   "action": {"type": "array", "minItems": 2, "maxItems": 2, "items": ROW}},
+}
+SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["stage", *direct.NOTES, "segments"],
+    "properties": {
+        "stage": {"type": "string", "enum": list(direct.STAGES)},
+        **{key: {"type": "string", "minLength": 1, "maxLength": 240} for key in direct.NOTES},
+        "segments": {"type": "array", "minItems": 1, "maxItems": 4, "items": SEGMENT},
+    },
+}
+
+
+def compact(data):
+    return json.dumps(data, separators=(",", ":"), allow_nan=False)
+
+
+def delta(before, after):
+    def change(key):
+        return np.round(np.asarray(after[key])-before[key], 1).tolist()
+    return dict(jaw_motion_T=change("jaw_T"), base_motion_T=change("base_T"),
+                spacing_change=change("finger_origin_spacing"))
+
+
+def public_packet(payload, sensed, step):
+    # Preserve all 1,280 tile medians and their order at the original mm precision.
+    state = payload["public_robot_observation"]
+    robot = {k: np.asarray(v, float).round(5).tolist() if np.asarray(v).dtype.kind == "f" else v
+             for k, v in state.items()}
+    grids = payload["depth_16x16_grid_m"]
+    return dict(step=step, ticks_left=direct.HORIZON-step, estimates=sensed, robot=robot,
+                image_and_depth_order=payload["rgb_image_order"],
+                depth_Z_mm=[[[round(z*1000) if z is not None else None for z in row]
+                             for row in grids[name]] for name in payload["rgb_image_order"]])
+
+
+class OperatorDecisions:
+    """Each new CLI window receives the same briefing and episode-local feedback."""
+
+    def __init__(self, private: Path):
+        self.private = Path(private).resolve()
+        if self.private.is_relative_to(ROOT):
+            raise ValueError("Private operator state must stay outside the checkout")
+        self._stack = ExitStack()
+        self._state = "new"
+        self._session = self._actor = self._last = None
+        self._usage, self._recent, self._landmarks = {}, [], {}
+        self._next = self.turn = 0
+        self.initial = None
+        self.brief = CONTEXT.read_text()
+
+    def __enter__(self):
+        if self._state != "new":
+            raise RuntimeError("Operator cannot be reused")
+        self.private.mkdir(mode=0o700, parents=True, exist_ok=False)
+        self._state = "ready"
+        return self
+
+    def __exit__(self, *exc):
+        self._state = "closed"
+        return self._stack.__exit__(*exc)
+
+    def _open(self, window):
+        self._stack.close()
+        binary = codex_actor.project_binary(ROOT)
+        self._sha = astra63.digest(binary)
+        adapter = astra63.adapter(self._sha)
+        self._actor = self._stack.enter_context(adapter.Actor(
+            self.private / f"actor-{window:04d}", astra63.MODEL, astra63.EFFORT, 360, binary_path=binary))
+        self._session, self._usage = None, {}
+
+    def decide(self, obs, step):
+        if self._state != "ready":
+            raise RuntimeError("Inactive or failed operator")
+        self._state = "failed"
+        if type(step) is not int or step != self._next or step >= direct.HORIZON:
+            raise ValueError("Expected the next uncommanded tick starting at zero")
+        public = _observation(obs)
+        initial = _observation(self.initial)
+        if not step and any(not np.array_equal(public[k], initial[k]) for k in public):
+            raise ValueError("Reset and first observation disagree")
+        payload, images = codex_client.prepare_observation(public, self.private / f"frame-{step:04d}")
+        sensed = operator_sensors.telemetry(public, initial)
+        packet = public_packet(payload, sensed, step)
+        window, index = divmod(self.turn, WINDOW)
+        if self._last is not None:
+            motion = delta(self._last, sensed)
+            self._recent[-1]["measured"] = motion
+            packet["since_previous_command"] = motion
+        if not index:
+            self._open(window)
+            packet.update(last_report_per_stage=self._landmarks, recent_dispatches=self._recent)
+        prompt = ((self.brief if not index else "Continue from this new observation and measured motion.")
+                  + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet))
+        result = self._actor.invoke(prompt, images, SCHEMA)
+        check_decision_identity(result)
+        session = result.get("session_id")
+        if (type(session) is not str or not session or self._session not in (None, session)
+                or result.get("prompt_sha256") != hashlib.sha256(prompt.encode()).hexdigest()):
+            raise ValueError("Mismatched operator prompt or session")
+        choice = direct.validate(result["decision"])
+        actions = direct.decode(choice, step)
+        usage = _usage(result.get("usage"), self._usage)
+        record = {k: result[k] for k in ("model", "effort", "cli_version", "cli_usage_model",
+                                         "response_model", "prompt_sha256")}
+        evidence = event_evidence(self._actor.events/f"{index:06d}.jsonl", choice, direct.validate)
+        record.update(step=step, decision=choice, usage=usage, binary_sha256=self._sha,
+                      events_sha256=evidence, window=window, index=index, ticks=len(actions),
+                      horizon_cut=sum(s["steps"] for s in choice["segments"])-len(actions),
+                      commanded_sha256=hashlib.sha256(actions.tobytes()).hexdigest())
+        self._recent.append(dict(step=step, command=choice))
+        self._recent = self._recent[-6:]
+        self._landmarks[choice["stage"]] = dict(step=step, observation=choice["observation"])
+        self._session, self._usage, self._last = session, usage.copy(), sensed
+        self._next += len(actions)
+        self.turn += 1
+        self._state = "ready"
+        return record

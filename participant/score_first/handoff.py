@@ -29,6 +29,7 @@ LANE = Path("phyrc-cp3-secondary/output/score-first")
 CANDIDATES = Path("phyrc-score/candidates")
 MODULES = {"entry.txt", "policy.py", "pickup.py", "hands.py", "hem.py", "wrist.py", "guide.py", "facing.py", "v9_port.py"}
 ENTRY_FILES = {
+    b"v9-operator": {"v9_port.py"},
     b"v9-upper": {"top_grip.py"},
     b"v9-diagonal": {"diagonal.py"},
     b"v9-scoop": {"diagonal.py"},

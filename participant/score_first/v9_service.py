@@ -15,7 +15,7 @@ import numpy as np
 from participant.initial_experiment.training_capture import check_decision_identity
 from participant.score_first.check_zip import digest
 from participant.score_first.v9_host import Decisions, _decision, RGBD_FIELDS, _usage
-from participant.score_first import astra63, hands, history, policy, transfer, v9_port
+from participant.score_first import astra63, direct, hands, history, operator_host, policy, transfer, v9_port
 
 
 def obs_hash(obs):
@@ -42,9 +42,33 @@ def read_public(path):
         return {key: data[key] for key in data.files}
 
 
-def serve(port, private, stop, records):
+def operator_manifest():
+    files = ("operator_host.py", "operator_context.md", "operator_sensors.py",
+             "direct.py", "v9_port.py", "v9_host.py", "v9_service.py")
+    return dict(signal="direct R0 R1", window=operator_host.WINDOW,
+                files={name: digest(Path(__file__).with_name(name)) for name in files})
+
+
+def validate_dispatch(item, n, expected, previous):
+    k = item["step"]
+    window, index = divmod(n, operator_host.WINDOW)
+    actions = direct.decode(item["decision"], k)
+    requested = sum(s["steps"] for s in item["decision"]["segments"])
+    if (k != expected or (item["window"], item["index"]) != (window, index)
+            or item["ticks"] != len(actions) or item["horizon_cut"] != requested-len(actions)
+            or item["commanded_sha256"] != hashlib.sha256(actions.tobytes()).hexdigest()
+            or item["binary_sha256"] not in astra63.CLI
+            or any(len(item[key]) != 64 or any(c not in "0123456789abcdef" for c in item[key])
+                   for key in ("prompt_sha256", "events_sha256"))):
+        raise ValueError("Unverified direct dispatch")
+    return actions, _usage(item["usage"], previous if index else {})
+
+
+def serve(port, private, stop, records, operator=False):
     try:
-        with Decisions(private) as actor:
+        factory = operator_host.OperatorDecisions if operator else Decisions
+        expected, usage = 0, {}
+        with factory(private) as actor:
             while not stop.wait(.1):
                 frame = next(port.glob("[0-9][0-9][0-9][0-9].npz"), None)
                 if frame is None:
@@ -55,14 +79,25 @@ def serve(port, private, stop, records):
                     initial_sha = obs_hash(actor.initial)
                 obs = read_public(frame)
                 before = monotonic()
+                if operator:
+                    print(f"Request at {step}/1800", flush=True)
                 record = actor.decide(obs, step)
                 if stop.is_set():
                     return
                 check_decision_identity(record)
-                choice = _decision(record["decision"])
+                if operator:
+                    actions, usage = validate_dispatch(record, len(records), expected, usage)
+                    expected += len(actions)
+                    choice = record["decision"]
+                else:
+                    choice = _decision(record["decision"])
                 record.update(initial_sha256=initial_sha, observation_sha256=obs_hash(obs), actor_seconds=monotonic()-before)
                 if record["step"] != step:
                     raise ValueError("Wrong response boundary")
+                if operator:
+                    atomic(private / f"record-{step:04d}.json", record)
+                    print(f"Direct [{step},{expected}) {choice['stage']} in {record['actor_seconds']:.1f}s"
+                          f" | {choice['observation']} | {choice['intent']} | {choice['check']}", flush=True)
                 records.append(record)
                 frame.unlink()
                 atomic(port/f"{step:04d}.json", dict(step=step, decision=choice))
@@ -76,7 +111,8 @@ class Replay:
 
     reshape = staticmethod(v9_port.reshape)
 
-    def __init__(self, records):
+    def __init__(self, records, operator=False):
+        self.operator = operator
         self.records = records
         self.index = 0
 
@@ -91,9 +127,11 @@ class Replay:
         if rec["step"] != step or rec["observation_sha256"] != obs_hash(obs):
             raise ValueError("Recorded decision at wrong policy boundary")
         self.index += 1
-        return _decision(rec["decision"])
+        return (direct.validate if self.operator else _decision)(rec["decision"])
 
     def controller(self):
+        if self.operator:
+            return direct.Direct(self)
         actor = transfer.Transfer(policy, hands.estimate_hands, entry="v9-astra")
         actor.port = self
         return actor
@@ -104,35 +142,41 @@ class Replay:
             raise ValueError("Controller did not request all recorded decisions")
 
 
-def verify(records, run):
+def verify(records, run, operator=False):
     """Bind each choice to its actual public observation and resulting action segment."""
     if not records:
         raise ValueError("No GPT command was requested")
     result = run/"result"
     with np.load(result/"actions.npz", allow_pickle=False) as trace, h5py.File(result/"rgbd.hdf5", "r") as f:
         actions = trace["actions"]
-        if actions.shape != (1800, 2, 9) or not np.array_equal(f["actions"][:], actions):
+        if (actions.shape != (1800, 2, 9) or actions.dtype != np.float32
+                or not np.array_equal(f["actions"][:], actions)):
             raise ValueError("Unexpected V9 actions")
-        usage = {}
+        expected, usage = 0, {}
         for n, item in enumerate(records):
             check_decision_identity(item)
-            _decision(item["decision"])
-            usage = _usage(item["usage"], usage)
             k = item["step"]
             end = records[n+1]["step"] if n+1 < len(records) else len(actions)
             if (item["binary_sha256"] not in astra63.CLI or type(k) is not int
                     or not 0 <= k < end <= len(actions)
                     or obs_hash({name: f[name][k] for name in RGBD_FIELDS}) != item["observation_sha256"]):
                 raise ValueError("GPT decision and recorded trace disagree")
-            # The local controller can interrupt for a fingertip or a lost grip.
-            # This hashes the whole interval and does not attribute each tick to GPT.
+            if operator:
+                commanded, usage = validate_dispatch(item, n, expected, usage)
+                expected += len(commanded)
+                if expected != end or actions[k:end].tobytes() != commanded.tobytes():
+                    raise ValueError("Direct operator does not cover the recorded actions")
+            else:
+                # The original guided controller can interrupt at a fingertip or a lost grip.
+                _decision(item["decision"])
+                usage = _usage(item["usage"], usage)
             item["next_boundary"] = end
             item["interval_actions_sha256"] = hashlib.sha256(actions[k:end].tobytes()).hexdigest()
-    Replay(records).verify(result)
+    Replay(records, operator).verify(result)
 
 
 @contextmanager
-def actor_service(run, entry, output):
+def actor_service(run, entry, output, operator=False):
     # Keep CLI credentials and session state outside every CP3 bind mount.
     private = Path(mkdtemp(prefix="phyrc-v9-actor-", dir="/var/tmp"))/"session"
     token = uuid4().hex
@@ -146,19 +190,25 @@ def actor_service(run, entry, output):
     stop = Event()
     records = []
     complete = False
+    manifest = operator_manifest() if operator else None
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(serve, port, private, stop, records)
+            future = executor.submit(serve, port, private, stop, records, operator)
             try:
                 yield
             finally:
                 stop.set()
                 future.result()
-        if records:
-            verify(records, run)
+        if operator:
+            launch = json.loads((run/"launch.json").read_bytes())
+            if manifest != operator_manifest() or manifest != launch["operator"]:
+                raise ValueError("Direct operator changed during dispatch")
+        if records or operator:
+            verify(records, run, operator)
             complete = True
     finally:
         atomic(run/"guide-decisions.json", dict(source="V9 development", verified=complete,
                outcome="verified" if complete else ("unverified" if records else "no_dispatch"),
-               host_sha256=digest(Path(__file__).with_name("v9_host.py")),
+               host_sha256=digest(Path(__file__).with_name("operator_host.py" if operator else "v9_host.py")),
+               operator=manifest,
                service_sha256=digest(Path(__file__)), choices=records))

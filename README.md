@@ -4,7 +4,7 @@
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
 - **최근 결과**　[V9.16](docs/initial-experiment/score-first-log.ko.md#v9-16) · 중앙은 따라왔지만 두 줄이 함께 이동 · 두 번째 파지 미확인 · 5/50점
-- **다음 실험**　V9.17 · R0 본체 방향을 바꿔 반대쪽 팔을 피하며 오른손 접근
+- **다음 실험**　[V9.17 · GPT‑6.3 Astra Ultra가 0초부터 두 로봇 직접 제어](docs/initial-experiment/v9.ko.md#operator)
 
 <a id="plan"></a>
 

@@ -12,6 +12,7 @@
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
 - 2026-12-14 기준 V9.16 완료. V9.07부터 **밑단 개방과 손목 진입 · 90초**. 실행 원장과 최신 목록에서 다음 미실행 번호 확인
+- [V9.17부터](docs/initial-experiment/v9.ko.md#operator) GPT‑6.3 Astra Ultra가 0초부터 두 로봇의 모든 명령을 선택. 이전 파지·운반·회전 동작 자동 실행 금지. 기존 경험과 관측을 제공하고 전 구간 명령 일치를 검증
 - V6 33–37초에 노란 밑단 두 줄 모두 손목 위로 이동. 진입 실패 사례로 사용
 - V8 5/50점, 첫 소매 0점, 양손 가림. 밑단 안착과 소매 득점은 별개
 - 사용자가 **실험 재개**를 요청하면 아래 순서로 진행. 문서·복원·검토만 요청한 경우 해당 범위만 수행

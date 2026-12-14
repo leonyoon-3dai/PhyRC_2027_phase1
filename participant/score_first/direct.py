@@ -1,0 +1,67 @@
+"""Unmodified, time-bounded action rows from the 90 s development operator."""
+from importlib import util
+from pathlib import Path
+
+import numpy as np
+
+
+STAGES = ("approach", "grasp", "lift", "turn", "carry", "open", "align", "thread", "retain", "recover")
+NOTES = ("observation", "intent", "check")
+HORIZON = 1800
+
+
+def validate(choice):
+    if (type(choice) is not dict or set(choice) != {"stage", *NOTES, "segments"}
+            or type(choice["stage"]) is not str or choice["stage"] not in STAGES
+            or any(type(choice[k]) is not str or not choice[k].strip() or len(choice[k]) > 240
+                   or not choice[k].isprintable() for k in NOTES)
+            or type(choice["segments"]) is not list or not 1 <= len(choice["segments"]) <= 4):
+        raise ValueError("Invalid operator decision")
+    for segment in choice["segments"]:
+        if (type(segment) is not dict or set(segment) != {"steps", "action"}
+                or type(segment["steps"]) is not int or not 1 <= segment["steps"] <= 20):
+            raise ValueError("Invalid duration or action fields")
+        rows = segment["action"]
+        if (type(rows) is not list or len(rows) != 2
+                or any(type(row) is not list or len(row) != 9 for row in rows)
+                or any(type(x) not in (int, float) or not -1 <= x <= 1 for row in rows for x in row)):
+            raise ValueError("Invalid R0/R1 action")
+    return choice
+
+
+def decode(choice, step):
+    """Validate even the suffix that falls after the last simulation tick."""
+    if type(step) is not int or not 0 <= step < HORIZON:
+        raise ValueError("Invalid action index")
+    segments = validate(choice)["segments"]
+    rows = np.asarray([s["action"] for s in segments], dtype=np.float32)
+    return np.repeat(rows, [s["steps"] for s in segments], axis=0)[:HORIZON-step]
+
+
+class Direct:
+    def __init__(self, port):
+        self.port = port
+        self.reset()
+
+    def reset(self):
+        self.tick = 0
+        self.pending = iter(())
+
+    def __call__(self, obs):
+        if self.tick >= HORIZON:
+            raise ValueError("End of operator episode")
+        if self.tick == 0:
+            self.port.reference(obs)
+        action = next(self.pending, None)
+        if action is None:
+            self.pending = iter(decode(self.port.request(obs, self.tick), self.tick))
+            action = next(self.pending)
+        self.tick += 1
+        return action.copy()
+
+
+def load_policy(checkpoint, observation_space, action_space):
+    spec = util.spec_from_file_location("v9_port", Path(__file__).with_name("v9_port.py"))
+    port = util.module_from_spec(spec)
+    spec.loader.exec_module(port)
+    return Direct(port)

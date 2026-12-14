@@ -105,7 +105,7 @@ def _usage(raw, previous):
     return dict(raw)
 
 
-def event_evidence(events, choice):
+def event_evidence(events, choice, validate=_decision):
     """The completed model message must agree with the CLI response file."""
     raw = events.read_bytes()
     final = None
@@ -117,8 +117,8 @@ def event_evidence(events, choice):
         if event["type"] == "item.completed" and item.get("type") == "agent_message":
             final = item.get("text")
     if (type(final) is not str or
-            _decision(codex_actor._json_loads(final)) != choice):
-        raise ValueError("Model event and dispatched pose differ")
+            validate(codex_actor._json_loads(final)) != choice):
+        raise ValueError("Model event and dispatched decision differ")
     return hashlib.sha256(raw).hexdigest()
 
 

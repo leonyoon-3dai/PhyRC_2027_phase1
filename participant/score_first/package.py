@@ -7,7 +7,9 @@ import shutil
 
 from participant.initial_experiment.clean_host import ROOT
 from participant.score_first.check_zip import digest
-from participant.score_first.transfer import ENTRY_MODES
+from participant.score_first.transfer import ENTRY_MODES as TRANSFER_MODES
+
+ENTRY_MODES = (*TRANSFER_MODES, 'v9-operator')
 
 SOURCE = Path(__file__).parent
 
@@ -30,6 +32,10 @@ def package(output, smol=False, entry="both"):
         files["top_grip.py"] = SOURCE/"top_grip.py"
     if entry == "v9-astra":
         files["v9_port.py"] = SOURCE/"v9_port.py"
+    if entry == "v9-operator":
+        if smol:
+            raise ValueError("Direct operation requires an exclusive action source")
+        files = {"policy.py": SOURCE/"direct.py", "v9_port.py": SOURCE/"v9_port.py"}
     if smol:
         base = ROOT/"bundle-A-smol"
         report = SOURCE.parents[1]/"docs/initial-experiment/media/A-smol-training.json"
