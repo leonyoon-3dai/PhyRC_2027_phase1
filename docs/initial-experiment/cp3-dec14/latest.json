@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-19-26385",
+      "run": "dev26385_d3c9a6baafdf",
+      "title": "V9.19 · GPT 양손목 재현",
+      "seed": 26385,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-15T04:15:36.626975+09:00",
+      "valid": true,
+      "video": "media/v9-19-26385.mp4",
+      "code": "b0fe3503d676e6548bc890aa478e78bfc36f7d6b",
+      "zip_sha256": "375e57727d132c57d32dcfee54f9b7bb134ac4d059af60ba271027c84e9772b0",
+      "result_sha256": "a715ed8782e3a3b36bbc5856ddadd722582e296c3184e10043357eb06eb78cce",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "bc34cd9ee5561eca8d010689b71b47047bd0d6a0175df199914d0d86d699cdfe",
+      "poster_sha256": "0372c74d9e2fc4a1062315edf4c9caafa6eb209f28b53e6bb7efd0c2a000f95e"
+    },
+    {
       "id": "v9-19-42",
       "run": "dev42_d77a0a4d159f",
       "title": "V9.19 · GPT 양손목 재현",
