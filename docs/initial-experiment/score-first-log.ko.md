@@ -14,6 +14,17 @@
 - **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
 
+### [V9.05 · 손목 롤 반전](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5ac0a7277ab926a8ff5040ad2370658cbd8665c7/docs/initial-experiment/cp3-dec14/latest.html#v9-05-18207)
+
+- KST 14:35:38.2–14:55:40.5 · 배치 18207 · `dev18207_d5c1e770d4d7` · [제어 코드 078dad1](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/078dad16b33c6ac86a9e7065201cbd29b13d65dd)
+- CP3 `2d949c3a` · 마찰 0.5 · L40 · 1,202.26초 · 추론 1.560초 · 최고 9,304MiB · CPU 120+10건 통과
+- 유효 · 1,200행동 · 평가 및 RGB-D 1,201경계 · JPEG 301장 · 픽업 5점 · 첫 소매 0점 · 총 5/50점 · `success=false` · 개발용, 학습 제외
+- 양쪽 파지 41.40초, 동시 리프트 40.65초. 38.20초 회전 시작, 48.25초부터 두 로봇의 손목 롤 방향을 V9.04와 반대로 조정했다. 종료 시 실측 R0 −0.973rad, R1 +0.974rad, 집게 수평 간격 32.01cm, 높이 차 13.00cm.
+- `gpt-6.3-astra` · `ultra` 독립 영상 판독에서 46.6–48.2초 V넥이 밑단 아래에서 마네킹을 향했다. R0 쪽은 작은 주머니처럼 접히고 R1 쪽은 가는 틈이 보였으나 손 앞은 파란 천이 막았다. 55.6–60초 R1 머리 화면에 두 손과 옷 사이의 배경이 계속 보였다.
+- [공개 RGB-D 간격 측정](v9.ko.md#aperture) · 54–60초 121장 모두 R0·중앙·R1 세 구간에서 폭 100mm의 두 테두리를 연속 분리하지 못했다. R1은 주로 두 선이 겹쳤고 R0는 앞뒤 순서가 불분명했다. 간격 수치는 미확인이다. 마네킹 양손 모두 밖, 좌우 손목 진입 없음, 동시 안착 0초.
+- ZIP `03ba0b287665d9e047db8b1dcec355c1d9bdf2c102d1ee0094c22c58b5f0ea74` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7` · [비공개 증분 복원 검증](score-first.ko.md#verify) 322개
+- 다음 실험은 V9.06 높이 차 재조정. 초기 확인에서 통과 폭을 확인하지 못하면 남은 관찰 시간에 한 번만 집게를 같은 높이로 맞추고 다시 측정한다. 60초, 32cm, 손목 롤 및 손과의 거리는 유지한다.
+
 ### [V9.04 · 장력 완화](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/f83e5f11eb76229c8ff45655fadad74c8804a70b/docs/initial-experiment/cp3-dec14/latest.html#v9-04-18207)
 
 - KST 14:12:13.1–14:32:13.4 · 배치 18207 · `dev18207_97a3fee38212` · [제어 코드 4c3b77f](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/4c3b77fc294a6d2188cb7381793a1734fd5151d6)

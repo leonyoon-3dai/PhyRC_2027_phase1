@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[실험 계획](docs/initial-experiment/v9.ko.md)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.04](docs/initial-experiment/score-first-log.ko.md#v9) · 32cm 집게 간격 · 손 통과 여유 미확인 · 5/50점
-- **다음 실험**　V9.05 · 손목 회전 방향 반전 · 두 테두리 높이 비교
+- **최근 결과**　[V9.05](docs/initial-experiment/score-first-log.ko.md#v9) · 손목 롤 반전 · 손 통과 여유 미확인 · 5/50점
+- **다음 실험**　V9.06 · 집게 높이 차 재조정 후 개방 재확인
 
 <a id="plan"></a>
 
