@@ -1,6 +1,8 @@
 # PhyRC 2027 · 시연 영상 보관함
 
-Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서에는 106번까지 포함됩니다. 최신 105·106번은 각각 신규 160전이에서 종료했고, 다음 시연은 운영자 검토를 기다립니다. [12월 2일 마감과 영상 링크](../active/20261202-atlas-review.ko.md) · [비공개 Atlas 종료 시연](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
+[대표 시연](README.ko.md) · [최신 CP3 개발 영상 18건](../initial-experiment/cp3-dec14/README.md#all) · [V6와 V8 비교](../initial-experiment/cp3-dec14/README.md#follow)
+
+아래는 12월 2일 기준의 기록입니다. Atlas G4는 71–78번, G5는 79번부터입니다. 12월 2일 마감 보고서에는 106번까지 포함됩니다. 최신 105·106번은 각각 신규 160전이에서 종료했고, 다음 시연은 운영자 검토를 기다립니다. [12월 2일 마감과 영상 링크](../active/20261202-atlas-review.ko.md) · [비공개 Atlas 종료 시연](https://phyrc-dressing-observatory.jovial-hero-3705.chatgpt.site/gallery/)
 
 이 페이지는 Pilot 45의 기록을 최신순으로 보여 줍니다. **전체 MP4**는 20fps·1배속으로, 첫 장면부터 마지막 전이까지 매 전이 경계의 5분할 화면을 담았습니다. 영상의 `Step` 번호로 분석과 대조할 수 있습니다. 시연 35–45는 이 페이지에서 1배속 GIF로 바로 볼 수 있습니다. 모델이 응답하는 동안의 실제 대기 시간은 영상에 포함되지 않습니다. [영상 사양과 출처](20261127-demo37-45-videos/provenance.json)
 

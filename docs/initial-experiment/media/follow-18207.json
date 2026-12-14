@@ -1,0 +1,146 @@
+{
+  "scope": "CP3 development, one fresh run at 20 Hz. No training or final validation.",
+  "code": "b2c025ba6964f2236aefcad6682b3fa9df05568c",
+  "cp3": "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb",
+  "variant": "v8",
+  "entry": "follow-r0",
+  "run": "dev18207_3fe9e0bc746f",
+  "seed": 18207,
+  "started_kst": "2026-12-14T09:51:04.331287+09:00",
+  "result_sha256": "00a7a800b0f89350068e0a72cbf03dc52a2f4fb56a6ce1370e1e667470dffbcb",
+  "zip_sha256": "9e456cfab73e6c4878cae37dacbbfc23a78669baa527952d0727fb438c195dd2",
+  "points": 5.0,
+  "success": false,
+  "status": "no_dressing_points",
+  "pickup": true,
+  "sleeve": false,
+  "hold_s": 48.85,
+  "lift_s": 48.1,
+  "phases": {
+    "lift": 344,
+    "clear": 390,
+    "carry": 409,
+    "present": 471,
+    "guide": 617,
+    "draw": 677,
+    "lead": 746,
+    "lower": 789,
+    "side": 824,
+    "right_pull": 840,
+    "right_draw": 871,
+    "left_align": 909,
+    "check_cuffs": 924
+  },
+  "min_turn_width_m": 0.43743628023627507,
+  "max_tilt_deg": 3.285472467345803,
+  "inference_s": 1.1775364710119902,
+  "wall_s": 1481.2997135569967,
+  "gpu_peak_mib": 9320,
+  "pickup_at_s": 14.9,
+  "first_sleeve_at_s": null,
+  "review_stage": 5,
+  "review_wall_s": 30.47401190399978,
+  "review_verdict": "occluded",
+  "review_timestamps_s": [
+    35.0,
+    40.0,
+    45.0,
+    60.0
+  ],
+  "terminal_neutral_s": 13.85,
+  "motion_note": "From step 924 through 1200 both robots received all-zero commands. Each net displacement is measured between gripper positions at phase start and end in R0, R1 order. This does not measure fabric travel.",
+  "post_alignment_phases": {
+    "side": {
+      "start_s": 41.15,
+      "end_s": 41.95,
+      "net_motion_mm": [
+        39.49,
+        54.02
+      ],
+      "height_change_mm": [
+        -29.15,
+        -37.68
+      ],
+      "active_commands": 16
+    },
+    "right_pull": {
+      "start_s": 41.95,
+      "end_s": 43.5,
+      "net_motion_mm": [
+        73.4,
+        21.79
+      ],
+      "height_change_mm": [
+        -40.59,
+        -2.64
+      ],
+      "active_commands": 31
+    },
+    "right_draw": {
+      "start_s": 43.5,
+      "end_s": 45.4,
+      "net_motion_mm": [
+        81.25,
+        2.3
+      ],
+      "height_change_mm": [
+        -39.94,
+        0.01
+      ],
+      "active_commands": 38
+    },
+    "left_align": {
+      "start_s": 45.4,
+      "end_s": 46.15,
+      "net_motion_mm": [
+        19.22,
+        32.31
+      ],
+      "height_change_mm": [
+        -0.09,
+        -18.54
+      ],
+      "active_commands": 15
+    },
+    "check_cuffs": {
+      "start_s": 46.15,
+      "end_s": 60.0,
+      "net_motion_mm": [
+        16.21,
+        11.39
+      ],
+      "height_change_mm": [
+        -0.17,
+        -0.75
+      ],
+      "active_commands": 0
+    }
+  },
+  "visual_cue_changes": [
+    {
+      "step": 924,
+      "R0": 0,
+      "R1": 0
+    }
+  ],
+  "comparison": {
+    "run": "dev18207_6590c6e7447c",
+    "variant": "v6",
+    "reference": "Gripper positions after command 831 in v6 vs. after command 839 in v8, in R0, R1 order. Separate runs with no action replay.",
+    "offset_mm": [
+      1.35,
+      3.93
+    ],
+    "common_phase_delays_s": {
+      "lift": 0.0,
+      "clear": 0.0,
+      "carry": 0.0,
+      "present": 0.0,
+      "guide": 0.3,
+      "draw": 0.3,
+      "lead": 0.35,
+      "lower": 0.35,
+      "side": 0.4
+    }
+  }
+}

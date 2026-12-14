@@ -1,0 +1,53 @@
+"""Build a deterministic local comparison ZIP with only the inference code and assets."""
+import argparse
+import json
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo
+import shutil
+
+from participant.initial_experiment.clean_host import ROOT
+from participant.score_first.check_zip import digest
+from participant.score_first.transfer import ENTRY_MODES
+
+SOURCE = Path(__file__).parent
+
+
+def package(output, smol=False, entry="both"):
+    if entry not in ENTRY_MODES:
+        raise ValueError("Invalid hand entry mode")
+    files = {"policy.py": SOURCE/"transfer.py", "hands.py": SOURCE/"hands.py",
+             "pickup.py": SOURCE/"policy.py"}
+    if smol:
+        base = ROOT/"bundle-A-smol"
+        report = SOURCE.parents[1]/"docs/initial-experiment/media/A-smol-training.json"
+        if digest(base.with_suffix(".zip")) != json.loads(report.read_bytes())['bundle_sha256']:
+            raise ValueError("Invalid A SmolVLA bundle")
+        manifest = json.loads((base/"SHA256.json").read_bytes())
+        with ZipFile(base.with_suffix(".zip")) as source:
+            if json.loads(source.read('SHA256.json')) != manifest:
+                raise ValueError('Changed bundle manifest')
+        for name, fingerprint in manifest.items():
+            if digest(base/name) != fingerprint:
+                raise ValueError(f"Changed bundle member {name}")
+            key = 'smol_adapter.py' if name == 'policy.py' else name
+            if key in files:
+                raise ValueError(f'Unexpected module {name}')
+            files[key] = base/name
+    with ZipFile(output, 'x') as archive:
+        if entry != "both":
+            archive.writestr(ZipInfo("entry.txt"), entry)
+        for name, path in sorted(files.items()):
+            info = ZipInfo(name)
+            info.file_size = path.stat().st_size
+            with archive.open(info, 'w') as dest, path.open('rb') as src:
+                shutil.copyfileobj(src, dest, length=4 << 20)
+    return digest(output)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--smol', action='store_true')
+    parser.add_argument('--entry', choices=ENTRY_MODES, default='both')
+    args = parser.parse_args()
+    print(package(args.output, args.smol, args.entry), args.output)

@@ -35,7 +35,7 @@ aside{border-left:3px solid var(--accent);padding:5px 0 5px 14px;line-height:1.6
 <main>
 <header><b>PhyRC 2027　/　CP3</b><a href="https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/main/docs/initial-experiment/cp3-dec14">GitHub 실험 기록 ↗</a></header>
 <h1>손목은 어느 쪽으로 빠졌을까?</h1>
-<p>개발 실험 11건 · 2026년 12월 14일 07:09 KST 기준 · v3는 세 배치 모두 픽업 5점, 첫 소매 0점</p>
+<p>개발 실험 18건 · 2026년 12월 14일 · v3~v8의 12회 모두 픽업 5점, 첫 소매 0점</p>
 <nav id="sets" class="rail" aria-label="비교 주제"></nav>
 <div id="view" class="view">
 <article><div class="mark"><b>A</b><select aria-label="영상 A"></select><button class="expand" title="영상 A 크게 보기">확대</button></div><video preload="metadata" muted playsinline aria-label="실험 A"></video><div class="comment"></div></article>
@@ -60,6 +60,13 @@ aside{border-left:3px solid var(--accent);padding:5px 0 5px 14px;line-height:1.6
 <script>
 'use strict';
 const clips={
+'v6-18207':['v6 · 중앙 당김 · 18207','5/50','45초에 오른손이 보입니다. 첫 소매는 0점입니다.',41],
+'v7-18207':['v7 · 재진입 · 18207','5/50','48초 전후에 물러난 뒤 재진입합니다. 손목은 가려집니다.',46],
+'v8-18207':['v8 · 추가 당김 · 18207','5/50','오른쪽을 두 번 당긴 뒤 왼쪽을 맞춥니다. 46.15초부터 추가 명령 없이 유지합니다.',41],
+'v4-18207':['v4 · 당긴 뒤 이동 · 18207','5/50','40초에 천이 두 손을 덮습니다. 마지막까지 손목은 가려집니다.',38],
+'v5-18207':['v5 · 정렬부터 이동 · 18207','5/50','45초에 왼팔이 소매 옆으로 나갑니다.',40],
+'v4-26385':['v4 · 당긴 뒤 이동 · 26385','5/50','40초에 두 팔 위로 셔츠가 이동합니다. 소매 통과는 불분명합니다.',36],
+'v5-26385':['v5 · 정렬부터 이동 · 26385','5/50','양쪽 파지는 유지하지만 손 정렬에 도달하지 못했습니다. 영상 판독은 파지까지만 다룹니다.',27],
 'v3-42':['v3 · 회전 보정 · 42','5/50','양쪽을 동시에 당겼습니다. 손목은 천에 가려집니다.',48],
 'v4-42':['v4 · 당긴 뒤 이동 · 42','5/50','당긴 뒤 R1을 먼저 유도했습니다. 소매 통과는 불분명합니다.',48],
 'v5-42':['v5 · 정렬부터 이동 · 42','5/50','55초경 한 손목이 소매 입구 옆으로 빠집니다.',48],
@@ -74,6 +81,9 @@ const clips={
 'astra63':['Astra 6.3 · T3 · 18207','분리 5/50','155행동을 재생한 양쪽 파지 자세에서 시작합니다. 한쪽으로 돌렸지만 V넥 방향은 불분명합니다.',43]
 };
 const presets={
+'follow':['v6와 v8 · 추가 당김','v6-18207','v8-18207',41,'배치 18207의 42~46초입니다. R0 손목 화면에서 파란 천이 오른손을 덮는 순간을 비교하세요. v6에서 손이 보이지만 두 실행 모두 첫 소매는 0점입니다.'],
+'retry':['v6와 v7 · 재진입','v6-18207','v7-18207',46,'오른쪽 영상의 48초 전후를 보세요. 물러났다가 다시 접근해도 손목이 소매를 통과했는지 확인되지 않습니다.'],
+'carry':['v4와 v5 · 운반','v4-26385','v5-26385',26,'배치 26385의 운반 경로입니다. v5는 양쪽 파지를 유지했지만 손 앞에서 정렬이 끝나지 않았습니다.'],
 'sleeves':['소매 진입','v3-42','v5-42',48,'55초에 두 영상의 R1 머리와 손목을 비교하세요. v5에서 줄무늬 팔이 파란 소매 입구 옆으로 뻗습니다. 손목과 손끝이 모두 소매 밖으로 나와야 첫 소매 5점을 받습니다.'],
 'shift':['이동 시점','v4-42','v5-42',46,'v4는 당긴 뒤, v5는 손 정렬부터 셔츠를 옆으로 옮깁니다. 50~60초에 손목이 옷단과 소매 중 어디에 있는지 확인하세요.'],
 'triple':['세 버전 한눈에','compare','',36,'각 행은 같은 시드의 별도 실행입니다. 36~60초를 같은 시뮬레이션 시각에 맞췄습니다.'],
@@ -91,24 +101,26 @@ const videos=all('video'), boxes=all('article select'), active=()=>videos.slice(
 let ids=[], start=0, stop=60, cue=0, loopStart=0, running=false, serial=0, target=0;
 const originOf=id=>id==='compare'?36:0, finishOf=id=>id==='pickup'?30:60;
 const pos=i=>videos[i].currentTime*3+originOf(ids[i]);
+// Encoded timestamps are rounded to microseconds. Seek just inside the requested frame.
+const mediaTime=(i,t)=>(t-originOf(ids[i]))/3+0.001;
 const clamp=t=>Math.max(start,Math.min(stop,t));
 function display(t){$('#seek').value=clamp(t);$('#now').textContent=clamp(t).toFixed(1)+'초'}
 function pause(){running=false;videos.forEach(v=>v.pause());$('#play').textContent='▶ 재생'}
-function seek(t){target=clamp(t);display(target);active().forEach((v,i)=>{if(v.readyState>=1)v.currentTime=(target-originOf(ids[i]))/3})}
+function seek(t){target=clamp(t);display(target);active().forEach((v,i)=>{if(v.readyState>=1)v.currentTime=mediaTime(i,target)})}
 function rate(){active().forEach(v=>v.playbackRate=Number($('#speed').value)/3)}
 function play(){
  if(running){pause();return}
- if(pos(0)>=stop-.03)seek(loopStart>=stop?start:loopStart);
+ if(!videos[0].seeking&&pos(0)>=stop-.03)seek(loopStart>=stop?start:loopStart);
  rate();running=true;$('#play').textContent='Ⅱ 정지';let thisTime=serial;
  Promise.all(active().map(v=>v.play())).catch(e=>{if(serial===thisTime&&running&&e.name!=='AbortError'){pause();$('#warning').textContent='재생할 수 없습니다. 인터넷 연결을 확인하거나 개별 MP4를 여세요.'}});
 }
 function tick(){
- if(running&&videos[0].readyState>=2){
+ if(running&&!videos[0].seeking&&videos[0].readyState>=2){
   const t=pos(0);display(t);
   if(t>=stop||videos[0].ended){
    if($('#repeat').getAttribute('aria-pressed')==='true'){pause();seek(loopStart);play()}else{pause();seek(stop)}
   }else if(ids.length===2&&!videos[1].seeking&&videos[1].readyState>=2&&Math.abs(t-pos(1))>.21){
-   videos[1].currentTime=(clamp(t)-originOf(ids[1]))/3
+   videos[1].currentTime=mediaTime(1,clamp(t))
   }
  }
  requestAnimationFrame(tick);
@@ -126,14 +138,14 @@ function show(a,b,at,note,which){
   const id=ids[i]; boxes[i].value=id;
   const parent=v.closest('article'), caption=parent.querySelector('.comment');
   caption.textContent=clips[id][2];const label=document.createElement('strong');label.textContent=clips[id][1]+'　';caption.prepend(label);
-  v.onloadedmetadata=()=>{if(ids[i]===id){v.currentTime=(target-originOf(id))/3;rate()}};
+  v.onloadedmetadata=()=>{if(ids[i]===id){v.currentTime=mediaTime(i,target);rate()}};
   v.onerror=()=>{$('#warning').textContent='영상을 불러올 수 없습니다. 저장소의 MP4 링크나 오프라인 파일을 이용하세요.'};
   v.poster=media(id+'-poster.jpg');v.src=media(id+'.mp4');v.load()
  });
  display(cue);
  if(which||!b){try{history.replaceState(null,'','#'+(which||a))}catch(e){}}
 }
-function choose(key){if(presets[key]){const p=presets[key];show(p[1],p[2],p[3],p[4],key)}else if(clips[key]){show(key,'',clips[key][3],clips[key][2])}else{choose('sleeves')}}
+function choose(key){if(presets[key]){const p=presets[key];show(p[1],p[2],p[3],p[4],key)}else if(clips[key]){show(key,'',clips[key][3],clips[key][2])}else{choose('follow')}}
 function jump(t){pause();loopStart=t>=stop?start:clamp(t);seek(t)}
 function step(n){pause();seek((Math.round(pos(0)*5)+n)/5)}
 for(const [key,p] of Object.entries(presets)){
@@ -154,7 +166,7 @@ $('#origin').onclick=()=>jump(start);$('#focus').onclick=()=>jump(cue);
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
 $('#play').onclick=play;$('#speed').onchange=rate;
 $('#repeat').onclick=e=>e.target.setAttribute('aria-pressed',String(e.target.getAttribute('aria-pressed')!=='true'));
-document.addEventListener('keydown',e=>{if(e.target.matches('input,select')||e.altKey||e.ctrlKey||e.metaKey)return;
+document.addEventListener('keydown',e=>{if(e.target.matches('input,select')||(e.target.matches('button')&&e.code==='Space')||e.altKey||e.ctrlKey||e.metaKey)return;
  if(e.code==='Space'||e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();if(e.code==='Space')play();else step(e.code==='ArrowRight'?1:-1)}});
 window.addEventListener('hashchange',()=>choose(location.hash.slice(1)));
 choose(location.hash.slice(1));requestAnimationFrame(tick);

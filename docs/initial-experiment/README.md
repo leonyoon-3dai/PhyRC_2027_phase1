@@ -4,11 +4,11 @@
 
 > **[시연에서 제출까지](from-demos-to-submission.ko.md)**　A/B가 두 번 쓰인 이유, Astra 6.3의 직접 조작, 현재 RGB-D 제어와 검증 순서
 >
-> **12월 14일 결과**　[07:09까지 개발 실험 11건의 사진·영상](cp3-dec14/README.md) · v3는 개발 배치 3개 모두 픽업 5점, 첫 소매 0점입니다. [v6·v7의 후속 실험과 손목 영상](from-demos-to-submission.ko.md#v6-v7)은 배치 18207에서 각 1건입니다.
+> **12월 14일 · V8 완료**　[개발 실험 18건의 영상·측정값](cp3-dec14/README.md#all) · [V6~V8 손목 영상 비교](cp3-dec14/README.md#follow) · [V8 실행 원장](score-first-log.ko.md#v8)
 >
-> **현재 실행 경로**　[클린 서버 시작](score-first.ko.md) / [결과 해석과 다음 실험](review-1213.ko.md)
+> V3~V8은 12회 모두 픽업 5점, 첫 소매 0점이었습니다. [다음 실험](from-demos-to-submission.ko.md#next-trial)은 영상 검토 후 선택합니다. [클린 서버 복원](score-first.ko.md)
 >
-> 아래는 12월 10일에 마감한 초기 실험이다. A/B 전체 재개는 보류한다.
+> 아래는 12월 10일의 기록입니다. 이후 π0.5의 접근 진단을 [별도 시행](score-first-log.ko.md)으로 마쳤습니다. 정식 A/B 비교는 보류 중입니다.
 
 같은 장면에서 **π0.5, SmolVLA, GPT‑6.2 Astra Ultra**가 옷을 어디까지 입힐 수 있을까? 한 과제에 시뮬레이션 60초를 주고, 기존 시연에 실패 복구 사례를 더했을 때 달라진 동작을 비교한다.
 
