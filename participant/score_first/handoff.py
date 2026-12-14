@@ -28,6 +28,7 @@ PARENT = {
 LANE = Path("phyrc-cp3-secondary/output/score-first")
 CANDIDATES = Path("phyrc-score/candidates")
 MODULES = {"entry.txt", "policy.py", "pickup.py", "hands.py", "hem.py", "wrist.py", "guide.py", "facing.py", "v9_port.py"}
+ENTRY_FILES = {b"v9-upper": "top_grip.py", b"v9-diagonal": "diagonal.py"}
 REQUIRED = {"launch.json", "resources.json", "gpu.csv", "sim.log"}
 RUN_FILES = {
     "quantitative.json", "guide-decisions.json",
@@ -83,9 +84,11 @@ def stage(data, source, runs):
             raise ValueError("Candidate archive differs from launch")
         with ZipFile(archive) as z:
             names = z.namelist()
+            entry = z.read("entry.txt") if names.count("entry.txt") == 1 else b""
+            extra = {ENTRY_FILES[entry]} if entry in ENTRY_FILES else set()
             if (len(set(names)) != len(names) or set(names) != set(launch["files"]) or
-                    not {"policy.py", "entry.txt"} <= set(names) <= MODULES or
-                    not z.read("entry.txt").startswith(b"v9-")):
+                    not ({"policy.py", "entry.txt"} | extra) <= set(names) <= (MODULES | extra) or
+                    not entry.startswith(b"v9-")):
                 raise ValueError("Unexpected candidate members")
             for member in names:
                 digest = c.local_hash(add(bundle / member))

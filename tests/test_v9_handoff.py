@@ -102,3 +102,31 @@ def test_complete_run_stage_only_preserves_all_frames(tmp_path, data, monkeypatc
     (run / "result/rgbd.hdf5").unlink()
     with pytest.raises(ValueError, match="Missing result/rgbd"):
         h.stage(data, tmp_path / "incomplete", [SPEC])
+
+
+@pytest.mark.parametrize("entry,member,expected", [
+    ("v9-upper", "top_grip.py", True), ("v9-diagonal", "diagonal.py", True),
+    ("v9-upper", "diagonal.py", False), ("v9-hem", "top_grip.py", False),
+    ("v9-diagonal", None, False), ("v9-upper", None, False),
+])
+def test_require_exact_entry_specific_module(tmp_path, data, entry, member, expected):
+    bundle = data / h.CANDIDATES / CANDIDATE
+    archive = bundle.with_suffix(".zip")
+    files = {"policy.py": b"pass", "entry.txt": entry.encode()}
+    if member:
+        files[member] = b"# demo"
+    with ZipFile(archive, "w") as z:
+        for name, payload in files.items():
+            (bundle / name).write_bytes(payload)
+            z.writestr(name, payload)
+    launch = data / h.LANE / RUN / "launch.json"
+    record = json.loads(launch.read_bytes())
+    record.update(zip_sha256=c.local_hash(archive), files={k:c.sha(v) for k,v in files.items()})
+    launch.write_bytes(c.encode(record))
+    dest = tmp_path / 'stage'
+    if expected:
+        h.stage(data, dest, [SPEC])
+        assert (dest / h.CANDIDATES / CANDIDATE / member).read_bytes() == files[member]
+    else:
+        with pytest.raises(ValueError, match="Unexpected candidate members"):
+            h.stage(data, dest, [SPEC])
