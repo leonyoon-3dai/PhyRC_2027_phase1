@@ -140,7 +140,10 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 function caption() {
-  $('tag').hidden = current.id !== rows[0].id;
+  const latest = rows[0];
+  $('tag').hidden = current.id !== latest.id;
+  $('notice').hidden = current.id === latest.id;
+  $('notice').textContent = '최신 영상 보기 · ' + label(latest).split(' · ')[0];
   $('title').textContent = label(current);
   const score = Number.isFinite(current.raw_points) ? current.raw_points + '/50점' : '채점 중';
   const time = current.finished_kst?.slice(5,16).replace('T',' ');
@@ -209,24 +212,29 @@ async function refresh() {
   loading = true;
   try {
     if (!historyRows.length) historyRows = (await read('records.json')).reverse();
-    const added = await read('latest.json').catch(() => null);
+    // A CDN can serve an obsolete empty list despite browser no-store.
+    const bucket = Math.floor(Date.now()/30000);
+    const added = await read('latest.json?t='+bucket).catch(() => read('latest.json')).catch(() => null);
     if (!added && rows.length) return;
+    if (added && added.length < rows.length-historyRows.length) return;
     const key = JSON.stringify(added || []);
     if (key === lastUpdate) return;
     lastUpdate = key;
-    const previous = rows[0];
     rows = [...(added || []).sort((a,b) => Date.parse(b.finished_kst) - Date.parse(a.finished_kst)), ...historyRows];
     render();
     if (!current) return openLink();
     current = rows.find(r => r.id === current.id) || current;
     caption();
-    if (previous.id !== rows[0].id) $('notice').hidden = (current.id === rows[0].id);
+    // Resolve a deep link which arrived before its listing. Preserve active playback.
+    if (video.paused && video.currentTime < .01 && location.hash &&
+        current.id !== location.hash.slice(1) && rows.some(r => '#'+r.id === location.hash)) openLink();
   } catch {
     $('alert').textContent = '목록을 불러오지 못했습니다. 잠시 후 다시 시도합니다.';
   } finally { loading = false; }
 }
 refresh();
 setInterval(refresh,30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 </script>
 </body>
 </html>
