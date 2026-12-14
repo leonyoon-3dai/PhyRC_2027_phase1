@@ -14,6 +14,17 @@
 - **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
 
+### [V9.03 · 집게 회전](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/fab8d722da583a68812d6a12da6e5e6ee1fea50d/docs/initial-experiment/cp3-dec14/latest.html#v9-03-18207)
+
+- KST 13:45:10.2–14:05:06.6 · 배치 18207 · `dev18207_e5910a5878fb` · [제어 코드 ebe6a40](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/ebe6a40b3b0addf698b13cdc704d43332d64dadf)
+- CP3 `2d949c3a` · 마찰 0.5 · L40 · 1,196.30초 · 추론 1.541초 · 최고 9,254MiB · CPU 102+9건 통과
+- 유효 · 1,200행동 · 평가 및 RGB-D 1,201경계 · JPEG 301장 · 픽업 5점 · 첫 소매 0점 · 총 5/50점 · `success=false` · 개발용, 학습 제외
+- 양쪽 동시 파지 41.40초, 동시 리프트 40.65초. 48.25초부터 양쪽 손목 롤을 반대 부호로 0.96rad까지 조정했다. 52.50초부터 입구를 확인했다.
+- 독립 판독은 별도 문맥의 `gpt-6.3-astra` · `ultra`로 진행했다. 46.6–48.6초 개요 화면에서 V넥이 아래로 향했다. 52.8–60초 R1 머리와 손목 영상에 삼각형으로 열린 부분이 보였고 R0 쪽은 접혔다. 54–60초 R1 머리 영상에서 안쪽이 더 깊은 영역의 지름은 26픽셀, 인접한 손은 25×19픽셀이었다. 시선과 손의 진행 방향이 달라 손 전체의 통과 여유는 미확인이다.
+- 자동 판독은 다른 로봇 두 시점에서 같은 폭을 확인하지 못했다. 영상에서 마네킹 왼손·오른손 모두 밖에 남았고 첫 손목 진입과 반대쪽 조작에 도달하지 못했다. 동시 안착 0초.
+- ZIP `6c825de5d49eb28e902b5a7ed07edea0446134b6849574ecd22dc08246892a1f` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7` · [비공개 증분 복원 검증](score-first.ko.md#verify) 321개
+- V9.04에서는 60초와 손목 회전을 유지하고 마지막 검사 때 수평 집게 간격만 38.5cm에서 32cm로 좁힌다. 장력이 줄면 접힌 쪽도 열리는지 본다.
+
 ### [V9.02 · 회전 경로](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5128ca005938728ba356ff869425e6c6dcdfa61c/docs/initial-experiment/cp3-dec14/latest.html#v9-02-18207)
 
 - KST 13:23:25.6–13:43:28.9 · 배치 18207 · `dev18207_7bd2f1e4388f` · [제어 코드 beae513](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/beae5135f0799a28430f997ab618fd24658feb8e)
