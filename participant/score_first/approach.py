@@ -1,0 +1,112 @@
+"""Compare approach timing and candidate openings using the public 20 Hz trace.
+
+This reports geometry visible before hand contact. A positive result only
+supports alignment for a short probe. See wrist.py for actual crossing evidence.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import h5py
+import numpy as np
+
+from participant.score_first import guide, hands, policy
+from participant.score_first.check_zip import digest
+from participant.table_pickup_pilot.eval_isaac import verify_rgbd
+
+KEYS = ("rgb", "depth", "depth_valid", "base_pose_world", "grasp_pose_base")
+HZ = 20
+
+
+def windows(rows):
+    """Consecutive geometrically consistent candidates, without bridging misses."""
+    spans = []
+    previous = None
+    for item in rows:
+        if not item.get("probe_ok"):
+            previous = None
+            continue
+        if (previous is None or item["step"] != previous["step"]+1
+                or np.linalg.norm(np.subtract(item["center_m"], previous["center_m"])) > .024
+                or abs(item["angle"]-previous["angle"]) > np.deg2rad(15)+1e-6):
+            spans.append([item["step"], item["step"]])
+        else:
+            spans[-1][1] = item["step"]
+        previous = item
+    return spans
+
+
+def summarize(rows):
+    close = [item for item in rows if 0 <= item["stand_off_mm"] <= 200 and item["aligned"]]
+    spans = windows(rows)
+    confirmed = [item for item in rows if item.get("probe_ok")]
+    return dict(observations=len(rows),
+                first_within_200mm_s=close[0]["step"]/HZ if close else None,
+                measured=sum("gap" in item for item in rows),
+                probe_candidates=len(confirmed),
+                longest_consistent_s=max((b-a for a, b in spans), default=0)/HZ,
+                windows_steps=spans)
+
+
+def measure(obs, geo, front, tips, k):
+    jaws = np.stack([geo.world(g[:3], pose) for g, pose in zip(
+        obs["grasp_pose_base"], obs["base_pose_world"])])
+    # Signed distance from the jaw midpoint to the fingertip plane is an
+    # approach metric, not the gap between cloth and either hand.
+    delta = jaws[1]-jaws[0]
+    result = dict(step=k, stand_off_mm=float((jaws.mean(0)-tips.mean(0)) @ front*1000),
+                  aligned=bool(abs(delta @ np.cross(front, guide.UP)) >= .27
+                               and abs(delta @ front) <= .1))
+    if result["aligned"]:
+        target = guide.slot(obs, geo, jaws, front)
+        if target is not None:
+            center = target["center"]
+            to_tips = np.linalg.norm(tips-center, axis=1)
+            result.update({key: float(target[key]) for key in ("gap", "span", "angle", "support", "tilted")})
+            result.update(center_m=center.tolist(),
+                          nearest_hand=guide.SIDES[int(to_tips.argmin())],
+                          nearest_tip_mm=float(to_tips.min()*1000),
+                          probe_ok=bool(guide.viable(target) and guide.clear_probe(obs, geo, target, front)))
+    return result
+
+
+def analyze(trace, start, stop=None):
+    with h5py.File(trace, "r") as f:
+        verify_rgbd(trace, f["actions"][:])
+        end = len(f["actions"]) if stop is None else stop
+        if not 0 <= start <= end <= len(f["actions"]):
+            raise ValueError("Invalid public observation interval")
+
+        def row(k):
+            return {name: f[name][k] for name in KEYS}
+
+        pair = limbs = None
+        for k in range(min(12, start+1)):
+            if pair is None:
+                pair = hands.estimate_hands(row(k))
+            if limbs is None:
+                limbs = hands.estimate_limbs(row(k))
+            if pair is not None and limbs is not None:
+                break
+        if pair is None or limbs is None:
+            raise ValueError("Fingertip estimates unavailable")
+        front = np.cross(pair[1]-pair[0], guide.UP)
+        front /= np.linalg.norm(front)
+        frames = [measure(row(k), policy, front, limbs[:, 0], k) for k in range(start, end+1)]
+    return dict(hz=HZ, start=start, stop=end, public_trace_sha256=digest(trace),
+                guide_sha256=digest(Path(guide.__file__)), reader_sha256=digest(Path(__file__)),
+                summary=summarize(frames), frames=frames)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trace", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--start", type=int, default=900)
+    parser.add_argument("--stop", type=int)
+    args = parser.parse_args()
+    report = analyze(args.trace, args.start, args.stop)
+    serialized = json.dumps(report, allow_nan=False)
+    with args.output.open("x") as dest:
+        dest.write(serialized + "\n")
+    print(json.dumps(report["summary"]))

@@ -31,7 +31,7 @@ MODULES = {"entry.txt", "policy.py", "pickup.py", "hands.py", "hem.py", "wrist.p
 REQUIRED = {"launch.json", "resources.json", "gpu.csv", "sim.log"}
 RUN_FILES = {
     "quantitative.json",
-    "independent.json", "wrist.json", "aperture.json", "result/actions.npz", "result/timing.json",
+    "independent.json", "wrist.json", "aperture.json", "approach.json", "result/actions.npz", "result/timing.json",
     "result/rgbd.hdf5", "publication/row.json",
 }
 FRAME = re.compile(r"result/frames/[0-9]{4}\.jpg")
