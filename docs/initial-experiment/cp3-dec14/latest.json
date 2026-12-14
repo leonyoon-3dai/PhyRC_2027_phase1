@@ -16,7 +16,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "df4937f32fc8ebc7c5fe6d3f90dcd84cd2dd4cbae4691ba33f3717caaa81ddef",
-      "poster_sha256": "fe8ec9efe87fa29c730a98a76f090cfcf53a4bf46338c078f451940345f859ee"
+      "poster_sha256": "fe8ec9efe87fa29c730a98a76f090cfcf53a4bf46338c078f451940345f859ee",
+      "review": {
+        "outcome": "왼손목을 지지한 채 오른손도 들어간 것으로 보입니다. 88.8초부터 양쪽이 함께 보이지만 오른손 아래 테두리가 가려졌고 지지 시험을 마치지 못해 동시 유지 확정은 보류했습니다.",
+        "scenes": [
+          [
+            51.6,
+            "왼손목 진입"
+          ],
+          [
+            56.0,
+            "왼팔 지지 확인"
+          ],
+          [
+            61.0,
+            "오른손 아래로 이동"
+          ],
+          [
+            88.8,
+            "양손목 최종 확인"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-19-26385",
