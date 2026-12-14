@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-11-18207",
+      "run": "dev18207_4c81882c9eda",
+      "title": "V9.11 · GPT 밑단 자세 선택",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T18:21:23.550440+09:00",
+      "valid": true,
+      "video": "media/v9-11-18207.mp4",
+      "code": "ef62145bf61755591011980e53dc322b28b01181",
+      "zip_sha256": "d505cce5135314eb99d80dbc0bd7906802ecee1c1cc85ad74a6f48919eb8974a",
+      "result_sha256": "98ef2ba77150c23a098639351825fef83a385f16602802c076579d1be3a4df60",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "637996f49465385b3f13b6e3d058787417b671008c4d3659990deca9cc8753f3",
+      "poster_sha256": "4d266086c56321519ecb5c44ae063c816a6481adc9257f2448ed9bd00e97f7f9"
+    },
+    {
       "id": "v9-10-18207",
       "run": "dev18207_69d4149fb3ee",
       "title": "V9.10 · 두 번째 모서리 파지 변경",
