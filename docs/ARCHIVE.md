@@ -36,8 +36,8 @@ M1의 실행 지시와 실제 변위는 [P10 구간 원본과 움직임 장부](
 | 12월 7일 · Episode Studio 수집 | 마찰 0.5에서 사용자 시연 3건, 4,693전이를 마감하고 HF 원본을 검증했습니다. 버튼 조작과 손목 도식을 배포했습니다. | [마감·HF 고정 리비전·클린 서버 재개](archive/episode-studio-20261207-closeout.ko.md) |
 | 12월 8일 · Episode Studio 수집 | 마찰 0.5에서 버튼으로 직접 조작한 시연 1건, 14,454전이를 저장하고 비공개 HF 백업을 검증했습니다. | [마감·HF 고정 리비전·재개](archive/episode-studio-20261208-closeout.ko.md) |
 | 12월 9일 · Episode Studio 수집 | 클린 서버에서 마찰 0.5로 독립 시연 2건, 8,486전이를 저장하고 비공개 HF 백업을 검증했습니다. | [마감·HF 고정 리비전·재개](archive/episode-studio-20261209-closeout.ko.md) |
-| 12월 9~10일 · 학습과 초기 진단 | 첫 제출 BC‑001, 파지 73초 비교, 두 모델의 학습과 개발 진단 6건까지 마쳤습니다. | [첫 제출](first-submission/results.ko.md) · [파지 실험](table-pickup-pilot/README.md) · [개발 영상](initial-experiment/README.md#새-실험-결과) |
-| 12월 13~14일 · CP3 진단 18건 | V3~V8은 12회 모두 픽업 5점, 첫 소매 0점이었습니다. V8 이후에는 영상 검토와 피드백을 기다립니다. | [영상 18건](initial-experiment/cp3-dec14/README.md#all) · [V8 결과](initial-experiment/score-first-log.ko.md#v8) · [분석과 계획](initial-experiment/from-demos-to-submission.ko.md#next-trial) |
+| 12월 9–10일 · 학습과 초기 진단 | 첫 제출 BC‑001, 파지 73초 비교, 두 모델의 학습과 개발 진단 6건까지 마쳤습니다. | [첫 제출](first-submission/results.ko.md) · [파지 실험](table-pickup-pilot/README.md) · [개발 영상](initial-experiment/README.md#새-실험-결과) |
+| 12월 13–14일 · CP3 진단 18건 | V3–V8은 12회 모두 픽업 5점, 첫 소매 0점이었습니다. V8 이후에는 영상 검토와 피드백을 기다립니다. | [영상 18건](initial-experiment/cp3-dec14/README.md#all) · [V8 결과](initial-experiment/score-first-log.ko.md#v8) · [분석과 계획](initial-experiment/from-demos-to-submission.ko.md#next-trial) |
 
 <a id="data"></a>
 

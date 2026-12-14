@@ -4,7 +4,7 @@ Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 집어 앉아
 
 [시연 수집](#data)　·　[실험 결과](#results)　·　[영상 갤러리](#videos)　·　[실패 분석과 다음 계획](#plan)　·　[클린 서버 재개](#restart)
 
-**2026년 12월 14일 · V8까지 완료**　두 로봇이 셔츠를 들어 양손까지 옮겼습니다. 세 가지 시작 배치에서 V3~V5를 각각 시험하고 한 배치에서 V6~V8을 추가로 시험했습니다. **12회 모두 픽업 5점, 첫 소매 0점**입니다. 대회 체크포인트 3(CP3)의 60초 로컬 개발 결과입니다.
+**2026년 12월 14일 · V8까지 완료**　두 로봇이 셔츠를 들어 양손까지 옮겼습니다. V3·V4·V5는 세 배치에서 각각 한 번씩, V6·V7·V8은 배치 18207에서 한 번씩 시험했습니다. **12회 모두 픽업 5점, 첫 소매 0점**입니다. 대회 체크포인트 3(CP3)의 60초 로컬 개발 결과입니다.
 
 [![V4가 셔츠를 찾고 양끝을 잡아 들어 올린 뒤 마네킹의 손 위로 옮기는 12단계 영상](docs/initial-experiment/media/v4-18207-motion.webp)](docs/initial-experiment/from-demos-to-submission.ko.md#motion)
 
@@ -40,8 +40,8 @@ Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 집어 앉아
 | [첫 제출 BC‑001](docs/first-submission/results.ko.md#seed-42) | 사람의 행동을 모방한 모델은 900초 예산의 로컬 평가에서 천을 잡지 못해 0/50점을 받았습니다. | 접근과 파지 장면만 더 집중해서 학습하면 달라질까? |
 | [같은 배치에서 73초 비교](docs/table-pickup-pilot/README.md) | CNN 두 종류와 영상·언어·행동 모델 π0.5, SmolVLA 모두 집게에 천이 붙지 않았습니다. | 테이블 찾기, 집기, 뒤집기를 나누면 어디서 막힐까? |
 | [단계별 개발 진단](docs/initial-experiment/from-demos-to-submission.ko.md#history) | 파지 직전부터 시작하면 한쪽만 잡아도 5점을 얻었습니다. 교정 시연 추가 전후의 정식 A/B 비교는 보류했습니다. | 처음부터 두 집게로 안정적으로 옮길 수 있을까? |
-| [색과 깊이로 직접 제어 · V1~V3](docs/initial-experiment/cp3-dec14/README.md) | 운반 경로를 바꾸고 회전할 때 집게가 모이는 양을 보정했습니다. V3는 세 배치 모두 5/50점입니다. | 마네킹의 손과 소매 입구를 어떻게 맞출까? |
-| [당기는 경로와 재시도 · V4~V8](docs/initial-experiment/from-demos-to-submission.ko.md#v8) | 옆으로 이동하는 시점, 후퇴 후 재진입, 오른쪽 추가 당김을 바꿨습니다. 첫 소매 점수는 오르지 않았습니다. | 손이 천에 가려지기 전에 소매 입구를 확인할 수 있을까? |
+| [색과 깊이로 직접 제어 · V1–V3](docs/initial-experiment/cp3-dec14/README.md) | 운반 경로를 바꾸고 회전할 때 집게가 모이는 양을 보정했습니다. V3는 세 배치 모두 5/50점입니다. | 마네킹의 손과 소매 입구를 어떻게 맞출까? |
+| [당기는 경로와 재시도 · V4–V8](docs/initial-experiment/from-demos-to-submission.ko.md#v8) | 옆으로 이동하는 시점, 후퇴 후 재진입, 오른쪽 추가 당김을 바꿨습니다. 첫 소매 점수는 오르지 않았습니다. | 손이 천에 가려지기 전에 소매 입구를 확인할 수 있을까? |
 
 현재 직접 제어기는 카메라의 색과 깊이(RGB-D)로 목표 위치를 계산하고 초당 20번 두 로봇의 움직임을 조정합니다. GPT‑6.3 Astra가 셔츠를 직접 돌린 [별도 진단](docs/initial-experiment/from-demos-to-submission.ko.md#astra)은 이미 양쪽을 잡은 자세에서 시작했습니다. 시작 조건과 시간이 달라 표의 점수만으로 모델 순위를 매길 수 없습니다.
 
@@ -51,11 +51,11 @@ Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 집어 앉아
 
 | 보고 싶은 장면 | 영상에서 확인할 부분 |
 | --- | --- |
-| [사람과 GPT의 대표 시연](docs/gallery/README.ko.md) · [Pilot 1~45](docs/gallery/pilot45/README.ko.md) | 집게가 닫힌 뒤 천이 실제로 따라오는지 봅니다. |
+| [사람과 GPT의 대표 시연](docs/gallery/README.ko.md) · [Pilot 1–45](docs/gallery/pilot45/README.ko.md) | 집게가 닫힌 뒤 천이 실제로 따라오는지 봅니다. |
 | [12월 10일 모델별 영상 6건](docs/initial-experiment/README.md#새-실험-결과) | 처음부터 접근할 때와 이미 셔츠 앞에 있을 때의 차이를 봅니다. |
 | [12월 14일 CP3 영상 18건과 측정값](docs/initial-experiment/cp3-dec14/README.md#all) | [운반 중 전도](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#route)와 [회전 전후의 집게 간격](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#turn)을 비교합니다. |
-| [V3·V4·V5 동시 재생](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#triple) | 50~60초에 줄무늬 팔과 파란 소매 끝이 어긋나는 지점을 찾습니다. |
-| [V6·V7 재진입](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#retry) · [V6·V8 추가 당김](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#follow) | 42~48초의 오른손과 노란 밑단을 살펴봅니다. [45초 정지 화면](docs/initial-experiment/media/v6-v8-45s.png) |
+| [V3·V4·V5 동시 재생](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#triple) | 50–60초에 줄무늬 팔과 파란 소매 끝이 어긋나는 지점을 찾습니다. |
+| [V6·V7 재진입](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#retry) · [V6·V8 추가 당김](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8a30cc574835aa1cb416200054971c6ed0b878d9/docs/initial-experiment/cp3-dec14/index.html#follow) | 42–48초의 오른손과 노란 밑단을 살펴봅니다. [45초 정지 화면](docs/initial-experiment/media/v6-v8-45s.png) |
 
 비교 화면은 외부 미리보기에서 **Open the page**를 누르면 열립니다. 좌우 방향키로 0.2초씩 이동할 수 있습니다. [MP4 파일 목록](docs/initial-experiment/cp3-dec14/README.md#all)에서도 각 영상을 내려받을 수 있습니다. [오프라인 비교 화면 만들기](docs/initial-experiment/cp3-dec14/README.md#offline)
 
@@ -67,7 +67,7 @@ Isaac Sim에서 두 대의 Stretch 4가 테이블 위 티셔츠를 집어 앉아
 
 **위 V6 · 아래 V8**　같은 배치에서 각각 한 번씩 실행했습니다. V6의 45초 화면에 오른손이 보입니다. 첫 소매 5점을 얻으려면 손목과 손끝이 해당 소매 끝을 모두 통과해야 합니다. V8은 오른쪽을 두 번 더 당겼고, 46.15초부터 양손 통과를 확인하지 못해 남은 13.85초 동안 자세를 유지했습니다. 독립 영상 판독에서도 두 손목이 가려졌습니다.
 
-1. **영상 검토**　40~42초에 두 실행에서 손끝과 밑단, 소매 끝이 어디에 있는지 비교합니다.
+1. **영상 검토**　40–42초에 두 실행에서 손끝과 밑단, 소매 끝이 어디에 있는지 비교합니다.
 2. **다음 실험**　검토 의견을 반영해 바꿀 동작 하나를 정합니다. 목표는 픽업을 유지하면서 첫 소매까지 **10/50점**을 얻고 다른 개발 배치에서 재현하는 것입니다.
 3. **후보 검증**　후보를 고정한 뒤 동일한 정책 ZIP으로 로드 검사와 900초 평가를 진행합니다. 새 후보의 평가와 대회 업로드는 아직 진행하지 않았습니다.
 
