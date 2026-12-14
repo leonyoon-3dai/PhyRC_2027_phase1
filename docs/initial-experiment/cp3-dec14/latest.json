@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-21-18207",
+      "run": "dev18207_7c64d85cbad8",
+      "title": "V9.21 · GPT 선회와 손목 지지",
+      "seed": 18207,
+      "sim_s": 120.0,
+      "finished_kst": "2026-12-15T07:30:25.076888+09:00",
+      "valid": true,
+      "video": "media/v9-21-18207.mp4",
+      "code": "400b08afdda31b64c94d27c4be67deefd491917a",
+      "zip_sha256": "de8d57c64aecd760cf77beebe3fe6d296c2c053ec9f47506f9fcef263b91a7df",
+      "result_sha256": "de4c7c07602999f4bbbee76ab71c4d1c7c574105f22aba9f8637e853c2426a3e",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "a1a55ab16d4ae66c458d8774c3ab7e7b3e85d35479863965f1e1526d6519c2e4",
+      "poster_sha256": "4a1a8b79e9251de9e9f493907d6f5500d903d9e8753cb8cc72003ab60f6837b9"
+    },
+    {
       "id": "v9-20-18207",
       "run": "dev18207_ffad7aaca736",
       "title": "V9.20 · GPT 아래에서 정렬",
