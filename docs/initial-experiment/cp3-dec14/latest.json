@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-07-18207",
+      "run": "dev18207_9ac85ce43123",
+      "title": "V9.07 · 비스듬한 입구 탐색",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T15:51:19.736323+09:00",
+      "valid": true,
+      "video": "media/v9-07-18207.mp4",
+      "code": "0310ff22585bbe8bca1e1dfe8fe2e8875b51a164",
+      "zip_sha256": "f6ceb066db0916eb2b134d51b5e83945465f7766de841d27dd6afdf58c09056a",
+      "result_sha256": "d046ca39e4410aa988d091739ecd2def483e300b2c9cb2e404e66e38547ad3fb",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "b2c1b267d851a1476d6d2461d1047ea9634f4eb413163bf55b3d8eb4cb962081",
+      "poster_sha256": "78331e9b002dca03704f39de3c9b4d85735c3b3770c4a5f5eec5df8d62f10e99"
+    },
+    {
       "id": "v9-06-18207",
       "run": "dev18207_7370da4abd59",
       "title": "V9.06 · 밑단 개방 · 높이 조정",
