@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-15-18207",
+      "run": "dev18207_63e6d3b46cab",
+      "title": "V9.15 · 높이 반전과 오른손 접근",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "finished_kst": "2026-12-14T20:47:20.684709+09:00",
+      "valid": true,
+      "video": "media/v9-15-18207.mp4",
+      "code": "6e140acc5961d5e2eae57cb25f831d7f7778af69",
+      "zip_sha256": "06e4edc6356afaf8073d5c356f6e2a082438f22ddfd3593027227f97621670bf",
+      "result_sha256": "575a49ae5af520c795103eab1ac17308deefda4be5aa3d6ed87e39a669f3fdcf",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "41e29393caa7ea498a29da94e89689cc1adbb05a74183fe0fcb856878f85af22",
+      "poster_sha256": "749da5ca850def57362a0314f72a1d04cb3ea10992ee5c82608822cded89e53c"
+    },
+    {
       "id": "v9-14-18207",
       "run": "dev18207_78814facea53",
       "title": "V9.14 · 옆 회전과 20cm 높이차",
