@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[실험 계획](docs/initial-experiment/v9.ko.md)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　[V9.09](docs/initial-experiment/score-first-log.ko.md#v9-09) · 왼손·오른손 쪽에서 개방 시도 · 손끝 정렬 미도달 · 5/50점
-- **다음 실험**　V9.10 · 두 번째 파지점을 바깥으로 20mm 이동 · 왼손 아래에서 넓게 벌리기
+- **최근 결과**　[V9.10](docs/initial-experiment/score-first-log.ko.md#v9-10) · 바깥쪽 20mm에서 양끝 파지 · 손끝 정렬 미도달 · 5/50점
+- **다음 실험**　V9.11 · 기존 파지점 복원 · 손 앞에서 GPT‑6.3 Astra Ultra가 개방 자세 선택
 
 <a id="plan"></a>
 
