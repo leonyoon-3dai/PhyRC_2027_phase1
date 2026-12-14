@@ -70,6 +70,8 @@ def test_sequential_pickup_and_turn(monkeypatch, flip):
     assert ((jaws[1]-jaws[0]) @ (hands[1]-hands[0]) < 0) == flip
     assert np.linalg.norm(jaws.mean(0)-hands.mean(0)) > .3
     assert agent.opening.seen == 0
+    # Opposing local roll commands have the same direction in the hand frame.
+    np.testing.assert_allclose(target[:, 4], np.array([.96, -.96])*(1 if flip else -1), atol=.005)
     agent.reset()
     assert agent.opening is None and agent.pickup.neck_up is None
 

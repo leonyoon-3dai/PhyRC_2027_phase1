@@ -14,6 +14,16 @@
 - **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
 
+### [V9.02 · 회전 경로](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5128ca005938728ba356ff869425e6c6dcdfa61c/docs/initial-experiment/cp3-dec14/latest.html#v9-02-18207)
+
+- KST 13:23:25.6–13:43:28.9 · 배치 18207 · `dev18207_7bd2f1e4388f` · [제어 코드 beae513](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/beae5135f0799a28430f997ab618fd24658feb8e)
+- CP3 `2d949c3a` · 마찰 0.5 · L40 · 1,203.24초 · 추론 1.530초 · 최고 9,304MiB · CPU 102+9건 통과
+- 유효 · 1,200행동 · 평가 및 RGB-D 1,201경계 · JPEG 301장 · 픽업 5점 · 첫 소매 0점 · 총 5/50점 · `success=false` · 개발용, 학습 제외
+- 마주 돌며 먼저 물러났다. 35.3초 장력 완화, 38.15초 회전 시작, 48.2초 양끝 교환 후 입구 정렬. 두 집게 동시 파지 41.40초, 동시 리프트 40.65초.
+- 별도 문맥의 GPT-6 Codex 판독에서 46.8–47.4초 개요 화면에 V넥이 밑단 아래로 확인된다. 자동 판독은 마지막 두 시점에서 옷깃과 통과 폭을 함께 확인하지 못했다. 양손은 입구 밖, 좌우 손목 진입 미확인, 동시 안착 0초.
+- ZIP `9c18b76200775e335ec321940e49d30961f7f7c1f284bd08cbbaf8ca12485b87` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7`. V9.01과 채점 결과 해시는 같지만 행동 기록과 시연 영상 해시는 다르다.
+- 다음 변경은 두 집게의 롤 각도. V9.03에서 마주 보는 손목을 서로 반대 부호로 0.96rad 회전해 두 테두리의 높이 차이를 시험한다.
+
 ### [V9.01 · 순차 파지](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/dca6ce251d3c66e9d39b3c0cbb655937e335f70c/docs/initial-experiment/cp3-dec14/latest.html#v9-01-18207)
 
 - KST 12:59:54.9–13:21:18.6 · 배치 18207 · `dev18207_47fe6e47ab33` · [제어 코드 1c2024c](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/1c2024c0b442356c21e757e66ca8ae453ebd1afb)

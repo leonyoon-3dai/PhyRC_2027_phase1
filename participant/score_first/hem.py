@@ -178,6 +178,11 @@ class Opening:
             action[i, :2] = np.clip(v[:2]/.616, -1., 1.)
             self.geo.joints(action[i], obs['controller_target'][i], self.goal[i, 2]-base[i, 2],
                             reach=self.reach, pitch=.22, speed=.075)
+            if self.label in ('present_hem', 'inspect'):
+                # Roll about the two opposed grasp axes. Lift the far lip
+                # while lowering the near lip toward the approaching hands.
+                roll = (1-2*i) * (1. if self.flip else -1.) * .96
+                action[i, 7] = np.clip((roll-obs['controller_target'][i, 4])/.275, -.04, .04)
         if self.finished:
             self.age += 1
             # Measured ordering is necessary, but does not by itself establish

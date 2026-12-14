@@ -4,7 +4,7 @@
 
 **V8 복원 → 다음 후보 구현·검사 → 18207에서 60초 → 영상 등록 → 한쪽씩 손목 진입**
 
-- V9.01 완료. 제어 모드와 자동 게시 구현. 아래 V9.01 명령은 첫 시행 기록이며 재실행 금지
+- V9.02 완료. 제어 모드와 자동 게시 구현. 아래 V9.01 명령은 첫 시행 기록이며 재실행 금지
 - 재접속 시 실행 중인 작업과 원장 확인. 완료한 단계·게시된 실행 ID 중복 금지
 - 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 시 [원장](score-first-log.ko.md#v9)의 다음 미실행 후보부터 진행
 - 구 A/B 대기열과 `clean_host launch` 사용 금지. 학습·보류 배치·Codabench 제출은 이번 실험에서 제외
@@ -152,6 +152,23 @@ PY
 ```
 
 </details>
+
+
+### V9 증분 복원
+
+V8 고정본 검증 후 아래의 각 증분을 서로 다른 빈 경로에 복원한다. 전체 복원 포인터는 변경하지 않는다. 표의 리비전과 매니페스트 SHA-256, 파일 수를 영수증과 대조하고 기존 실행과 후보 경로를 덮어쓰지 않는다.
+
+```bash
+cd /home/shadeform/phyrc-score
+PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
+"$PY" -m participant.initial_experiment.continuity restore \
+  --repo leonayoon/phyrc-2027-phase1-private-backup --snapshot "${TAG:?}" --revision "${REV:?}" \
+  --dest "/var/tmp/$TAG/files" --receipt "/var/tmp/$TAG/receipt.json"
+```
+
+| 스냅샷 | 리비전 | 매니페스트 SHA-256 | 파일 수 |
+|---|---|---|---:|
+| `20261214-CP3-v9-01` | `0d6d3dfcade4aac33907478ede8987f13bf21959` | `d46ecce686278209544e482817a2a924b32e3d3ced90d88942432b8f8ba2c726` | 321 |
 
 <a id="first-run"></a>
 
