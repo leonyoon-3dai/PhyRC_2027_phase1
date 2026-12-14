@@ -43,6 +43,14 @@ nav button{font-size:20px;padding:0 12px;border:1px solid var(--line)}
 .tile small{font-size:12px}
 #alert{color:#ffd694;padding:8px 0}
 #alert:empty{display:none}
+#review{margin-top:9px}
+#review p{margin:5px 0;color:#d2dce4;font-size:13px}
+#review div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#review a{margin-left:auto;color:var(--mint);font-size:13px;text-underline-offset:3px}
+#scenes{display:contents}
+#scenes button{font-size:13px;background:#192833;padding:5px 9px}
+#scenes button:hover{background:#263d4e}
+#scenes time{color:var(--mint);padding-right:6px}
 @media(max-width:660px){
  main{width:95%}
  .tools{flex-wrap:wrap;justify-content:space-between;padding:6px;gap:2px}
@@ -79,6 +87,10 @@ nav button{font-size:20px;padding:0 12px;border:1px solid var(--line)}
   </div>
 </section>
 <div id="alert" role="status"></div>
+<section id="review" aria-label="판독과 주요 장면" hidden>
+  <div><span id="scenes"></span><a id="ledger" target="_blank" rel="noopener">판단 기록 ↗</a></div>
+  <p id="outcome"></p>
+</section>
 <nav aria-label="목록 이동"><b>시연 목록 <small id="count"></small></b>
   <button id="newer" aria-label="더 최근 영상">‹</button>
   <button id="older" aria-label="더 이전 영상">›</button>
@@ -146,7 +158,29 @@ document.addEventListener('keydown', e => {
   else return;
   e.preventDefault();
 });
+function assessment(row) {
+  const id = row.id.match(/^(v9-[0-9]{2,})-[0-9]+$/);
+  $('review').hidden = !id;
+  if (!id) return;
+  const data = row.review;
+  $('outcome').textContent = data?.outcome || '영상 판독 중입니다.';
+  $('ledger').hidden = !data;
+  $('ledger').href = 'https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/initial-experiment/score-first-log.ko.md#' + id[1];
+  $('scenes').replaceChildren(...(data?.scenes || []).map(([seconds, name]) => {
+    const button = document.createElement('button'), mark = document.createElement('time');
+    mark.textContent = seconds.toFixed(1) + '초';
+    button.append(mark, document.createTextNode(name));
+    button.onclick = () => {
+      if (video.readyState) jump(seconds);
+      else video.addEventListener('loadeddata', () => {
+        if (row.id === current.id) jump(seconds);
+      }, {once:true});
+    };
+    return button;
+  }));
+}
 function caption() {
+  assessment(current);
   const latest = rows[0];
   $('tag').hidden = current.id !== latest.id;
   $('notice').hidden = current.id === latest.id;

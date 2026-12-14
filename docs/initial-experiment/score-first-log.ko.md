@@ -29,6 +29,8 @@
 - 자동 판독 양손 동시 안착 0초 · 두 집게 동시 파지 41.40초 · 동시 리프트 40.65초
 - ZIP `1a9060c73340cfd9ed9238571d9cd91966733551c5db24269c341bbf0c00a951` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7` · [비공개 증분 복원 검증](score-first.ko.md#verify) 322개
 
+<a id="v9-05"></a>
+
 ### [V9.05 · 손목 롤 반전](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5ac0a7277ab926a8ff5040ad2370658cbd8665c7/docs/initial-experiment/cp3-dec14/latest.html#v9-05-18207)
 
 - KST 14:35:38.2–14:55:40.5 · 배치 18207 · `dev18207_d5c1e770d4d7` · [제어 코드 078dad1](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/078dad16b33c6ac86a9e7065201cbd29b13d65dd)
@@ -39,6 +41,8 @@
 - [공개 RGB-D 간격 측정](v9.ko.md#aperture) · 54–60초 121장 모두 R0·중앙·R1 세 구간에서 폭 100mm의 두 테두리를 연속 분리하지 못했다. R1은 주로 두 선이 겹쳤고 R0는 앞뒤 순서가 불분명했다. 간격 수치는 미확인이다. 마네킹 양손 모두 밖, 좌우 손목 진입 없음, 동시 안착 0초.
 - ZIP `03ba0b287665d9e047db8b1dcec355c1d9bdf2c102d1ee0094c22c58b5f0ea74` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7` · [비공개 증분 복원 검증](score-first.ko.md#verify) 322개
 - 다음 실험은 V9.06 높이 차 재조정. 초기 확인에서 통과 폭을 확인하지 못하면 남은 관찰 시간에 한 번만 집게를 같은 높이로 맞추고 다시 측정한다. 60초, 32cm, 손목 롤 및 손과의 거리는 유지한다.
+
+<a id="v9-04"></a>
 
 ### [V9.04 · 장력 완화](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/f83e5f11eb76229c8ff45655fadad74c8804a70b/docs/initial-experiment/cp3-dec14/latest.html#v9-04-18207)
 
@@ -52,6 +56,8 @@
 - ZIP `352819807b9d4ba0b638764f302c9ec4da157bde95f7890ac42d2c981a2bec29` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7` · [비공개 증분 복원 검증](score-first.ko.md#verify) 322개
 - 다음 조건은 V9.05 손목 롤 방향 반전. 32cm, 0.96rad 크기, 60초를 유지하고 손 쪽과 먼 쪽 테두리의 높이 순서를 비교한다.
 
+<a id="v9-03"></a>
+
 ### [V9.03 · 집게 회전](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/fab8d722da583a68812d6a12da6e5e6ee1fea50d/docs/initial-experiment/cp3-dec14/latest.html#v9-03-18207)
 
 - KST 13:45:10.2–14:05:06.6 · 배치 18207 · `dev18207_e5910a5878fb` · [제어 코드 ebe6a40](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/ebe6a40b3b0addf698b13cdc704d43332d64dadf)
@@ -63,6 +69,8 @@
 - ZIP `6c825de5d49eb28e902b5a7ed07edea0446134b6849574ecd22dc08246892a1f` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7` · [비공개 증분 복원 검증](score-first.ko.md#verify) 321개
 - V9.04에서는 60초와 손목 회전을 유지하고 마지막 검사 때 수평 집게 간격만 38.5cm에서 32cm로 좁힌다. 장력이 줄면 접힌 쪽도 열리는지 본다.
 
+<a id="v9-02"></a>
+
 ### [V9.02 · 회전 경로](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5128ca005938728ba356ff869425e6c6dcdfa61c/docs/initial-experiment/cp3-dec14/latest.html#v9-02-18207)
 
 - KST 13:23:25.6–13:43:28.9 · 배치 18207 · `dev18207_7bd2f1e4388f` · [제어 코드 beae513](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/beae5135f0799a28430f997ab618fd24658feb8e)
@@ -72,6 +80,8 @@
 - 별도 문맥의 GPT-6 Codex 판독에서 46.8–47.4초 개요 화면에 V넥이 밑단 아래로 확인된다. 자동 판독은 마지막 두 시점에서 옷깃과 통과 폭을 함께 확인하지 못했다. 양손은 입구 밖, 좌우 손목 진입 미확인, 동시 안착 0초.
 - ZIP `9c18b76200775e335ec321940e49d30961f7f7c1f284bd08cbbaf8ca12485b87` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7`. V9.01과 채점 결과 해시는 같지만 행동 기록과 시연 영상 해시는 다르다.
 - 다음 변경은 두 집게의 롤 각도. V9.03에서 마주 보는 손목을 서로 반대 부호로 0.96rad 회전해 두 테두리의 높이 차이를 시험한다.
+
+<a id="v9-01"></a>
 
 ### [V9.01 · 순차 파지](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/dca6ce251d3c66e9d39b3c0cbb655937e335f70c/docs/initial-experiment/cp3-dec14/latest.html#v9-01-18207)
 

@@ -16,7 +16,24 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "b84abb96ecc0e498cff1f119737a93037ec2dd91f77f5e0c6540459dc25af9ce",
-      "poster_sha256": "e2a72e7273139ce2a56d524c0c4120cc5d20b264d5d8cd8381ec6d75bf948d2d"
+      "poster_sha256": "e2a72e7273139ce2a56d524c0c4120cc5d20b264d5d8cd8381ec6d75bf948d2d",
+      "review": {
+        "outcome": "집게 높이 차를 13cm에서 0.5mm로 줄였지만 손이 들어갈 틈은 확인되지 않았습니다.",
+        "scenes": [
+          [
+            46.6,
+            "V넥 확인"
+          ],
+          [
+            55.6,
+            "높이 조정"
+          ],
+          [
+            58.2,
+            "조정 후 확인"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-05-18207",
@@ -34,7 +51,24 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "66d594f9090aae994bad33d8d0a1e5603effcbd2741318fd9c9d3f45b714c136",
-      "poster_sha256": "c093643b0a843255d81151187098581bac4311a92b42342d6d865f9d50d206e5"
+      "poster_sha256": "c093643b0a843255d81151187098581bac4311a92b42342d6d865f9d50d206e5",
+      "review": {
+        "outcome": "집게 회전 방향을 바꿨습니다. 얇은 틈이 보이지만 손 앞이 천으로 막혀 있습니다.",
+        "scenes": [
+          [
+            46.6,
+            "V넥 확인"
+          ],
+          [
+            48.2,
+            "역회전"
+          ],
+          [
+            55.6,
+            "양손 위치"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-04-18207",
@@ -52,7 +86,24 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "bb9a838ad4a06ca480d555a3a48b6d42ae6a67da0a1e2c33fdeab45925e1ee96",
-      "poster_sha256": "7b0737893269f3d0db30e51d4c31d24d3226c8283415be13f8ac7516468d1f34"
+      "poster_sha256": "7b0737893269f3d0db30e51d4c31d24d3226c8283415be13f8ac7516468d1f34",
+      "review": {
+        "outcome": "집게 간격을 32cm로 좁혔습니다. 중앙에서는 두 테두리가 겹쳐 보입니다.",
+        "scenes": [
+          [
+            48.2,
+            "입구 정렬"
+          ],
+          [
+            52.4,
+            "간격 축소"
+          ],
+          [
+            55.0,
+            "중앙 확인"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-03-18207",
@@ -70,7 +121,24 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "f9fa47bb69a23fe8491c349b127a6c66aaeec84c8090bad58d9e04965441c1af",
-      "poster_sha256": "29a27f5004ade22a4fead9b7a21c3cd77c14764b7dc1d633cddb8d874f3565b7"
+      "poster_sha256": "29a27f5004ade22a4fead9b7a21c3cd77c14764b7dc1d633cddb8d874f3565b7",
+      "review": {
+        "outcome": "R1 쪽에 삼각형 틈이 보입니다. 손이 통과할 여유는 확인되지 않았습니다.",
+        "scenes": [
+          [
+            46.6,
+            "V넥 확인"
+          ],
+          [
+            48.2,
+            "집게 회전"
+          ],
+          [
+            52.8,
+            "삼각형 틈"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-02-18207",
@@ -88,7 +156,24 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "618d6e79033667fbc0eaec6e5bc2c38b3974ac947d0167d7ef6ab6ae79ae2589",
-      "poster_sha256": "dc639944b94c30677094f919856841bf2275a02e995e27dbf322933b6dc18ff9"
+      "poster_sha256": "dc639944b94c30677094f919856841bf2275a02e995e27dbf322933b6dc18ff9",
+      "review": {
+        "outcome": "양끝을 바꿔 V넥을 아래로 돌렸습니다. 양손은 옷 밖에 있습니다.",
+        "scenes": [
+          [
+            35.2,
+            "장력 완화"
+          ],
+          [
+            38.2,
+            "회전"
+          ],
+          [
+            46.8,
+            "V넥 확인"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-01-18207",
@@ -106,7 +191,24 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "993f4859fe343c0e25ceed0d29dc5d1d0064eea0fb4ff83fea15aab8a03641bf",
-      "poster_sha256": "3c4e377d6c43620fdb71ca7c2bdabe5fa0b09ac8c4d6ff6773987ec20bc1b950"
+      "poster_sha256": "3c4e377d6c43620fdb71ca7c2bdabe5fa0b09ac8c4d6ff6773987ec20bc1b950",
+      "review": {
+        "outcome": "양끝은 잡았지만 테이블을 벗어나는 도중 이동이 멈췄습니다.",
+        "scenes": [
+          [
+            9.6,
+            "첫 파지"
+          ],
+          [
+            21.0,
+            "양끝 지지"
+          ],
+          [
+            34.4,
+            "이동 정체"
+          ]
+        ]
+      }
     }
   ]
 }
