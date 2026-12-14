@@ -109,16 +109,18 @@ def targets(axes, origin, hands, flip):
         return (pos+np.outer(side, width*.5*line+tilt*UP), bearing+phi+splay)
 
     # Open the two base headings before narrowing the grip spacing.
-    ready = aisle + 1.02*forward + height*UP
+    # Retreat while turning inward. Otherwise the bases swing beyond
+    # the jaws into the near table edges before clearing the corners.
+    ready = aisle + .64*forward + height*UP
     yield 'face_in', 115, *pose(0., ready, .46, 0.), reach
-    pivot = aisle + .69*forward + height*UP
+    pivot = ready
     yield 'slacken', 57, *pose(0., pivot, .35, .022), reach
     if flip:
         # A half turn about gravity swaps the supported ends. Bend the centre
         # path away from the near mast and keep the far base in the aisle.
         for n in range(1, 201):
             phi = np.pi*n/200
-            pos = pivot + .32*np.sin(phi)**6*forward - .235*np.sin(2*phi)*across
+            pos = pivot + .36*np.sin(phi)**6*forward + .45*np.sin(2*phi)*across
             yield 'turn', 1, *pose(phi, pos, .35, .022), reach
     yaw = np.arctan2(front@across, front@forward)
     phi = yaw + (np.pi if flip else 0.)

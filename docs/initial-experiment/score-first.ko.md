@@ -2,11 +2,11 @@
 
 [홈](../../README.md#restart) · [V9 계획](v9.ko.md) · [최신 시연](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html) · [실행 원장](score-first-log.ko.md#v9)
 
-**V8 복원 → V9.01 구현·검사 → 18207에서 60초 → 영상 등록 → 한쪽씩 손목 진입**
+**V8 복원 → 다음 후보 구현·검사 → 18207에서 60초 → 영상 등록 → 한쪽씩 손목 진입**
 
-- V8까지 완료. V9 제어 모드·시연 종료 후 자동 게시 기능은 **새 서버에서 구현**
+- V9.01 완료. 제어 모드와 자동 게시 구현. 아래 V9.01 명령은 첫 시행 기록이며 재실행 금지
 - 재접속 시 실행 중인 작업과 원장 확인. 완료한 단계·게시된 실행 ID 중복 금지
-- 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 요청이면 [V9.01](#first-run)까지 진행
+- 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 시 [원장](score-first-log.ko.md#v9)의 다음 미실행 후보부터 진행
 - 구 A/B 대기열과 `clean_host launch` 사용 금지. 학습·보류 배치·Codabench 제출은 이번 실험에서 제외
 
 ## 1. 준비
@@ -182,7 +182,7 @@ uv run --no-project --isolated --python 3.12.16 \
 ```
 
 <details>
-<summary>V9 구현·테스트 후 첫 후보 포장 및 실행 · 현재 V8 코드로는 진행 불가</summary>
+<summary>V9.01 당시 후보 포장 및 실행 · 이미 실행한 번호 사용 금지</summary>
 
 - 실행 전 작업 트리에서 검증한 코드 커밋. 기존 후보·실행 원본 보존
 - 새 모드가 없거나 같은 이름의 후보가 있으면 포장 중단. 재접속 시 기존 실행 상태 확인

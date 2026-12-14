@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[실험 계획](docs/initial-experiment/v9.ko.md)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태 유지
-- **최근 결과**　V8까지 완료 · CP3 개발 실험 18건 · V3–V8 총 12회 모두 픽업 5점, 첫 소매 0점
-- **다음 실험**　V9.01 · V넥 방향 확인과 밑단 개방 · 아직 실행 전
+- **최근 결과**　[V9.01](docs/initial-experiment/score-first-log.ko.md#v9) · 순차 파지 성공 · 반 바퀴 회전 전 정체 · 5/50점
+- **다음 실험**　V9.02 · 밑단 개방 재시도 · 회전 경로 조정
 
 <a id="plan"></a>
 
@@ -28,7 +28,7 @@
 ```text
 https://github.com/leonyoon-3dai/PhyRC_2027_phase1
 AGENTS.md와 docs/initial-experiment/score-first.ko.md를 읽고 V9부터 재개해 주세요.
-V8 백업 검증 후 V9.01 밑단 개방부터 구현·테스트하고 개발 배치 18207에서 실행해 주세요.
+V8 백업 검증 후 원장에서 미실행인 다음 후보를 구현·테스트하고 개발 배치 18207에서 실행해 주세요.
 한쪽씩 손목에 끼워 양쪽 동시 유지를 확인하고, 매 시연 종료 후 영상과 기록을 갱신해 주세요.
 기존 실험 중복 실행과 Codabench 제출은 제외합니다.
 ```

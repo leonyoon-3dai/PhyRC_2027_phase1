@@ -1,18 +1,28 @@
 # CP3 득점 실험 기록
 
-[최근 결과 · v8](#v8) · [시연에서 제출까지](from-demos-to-submission.ko.md) · [실험 기준](score-first.ko.md) · [12월 13일 분기 기준](review-1213.ko.md#strategy) · [GenPHRI 적용 범위](#genphri)
+[최근 결과 · V9](#v9) · [시연에서 제출까지](from-demos-to-submission.ko.md) · [실험 기준](score-first.ko.md) · [12월 13일 분기 기준](review-1213.ko.md#strategy) · [GenPHRI 적용 범위](#genphri)
 
 개발 진단과 제출 전 검증을 구분한다. 기존 A/B 원장을 바꾸지 않는다. 시각은 한국시간이며, 시간과 메모리는 별도 표기가 없으면 L40 한 장을 사용하는 호스트에서 측정한다. 아래 명령은 당시 별도 작업 트리에서 실행한 내역이다. 새 서버에서는 [재개 절차](score-first.ko.md)를 먼저 확인한다.
 
 <a id="v9"></a>
 
-## 12월 14일 · V9 인계
+## 12월 14일 · V9 밑단 개방
 
 - **V6 재판독**　배치 18207 · [33–37초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#v6-18207) · 노란 밑단 두 줄이 모두 손목 위로 이동 → **진입 실패**
 - **기존 판독 보존**　45·60초 오른손 노출에 대한 `partial`은 당시 기록. 소매 0점, 총 5/50점 그대로 유지
 - **V8**　양손 가림 → 진입 보류. [원본 기록](#v8)
-- **V9.01**　계획 확정 · 미실행 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
+- **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
+
+### [V9.01 · 순차 파지](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/dca6ce251d3c66e9d39b3c0cbb655937e335f70c/docs/initial-experiment/cp3-dec14/latest.html#v9-01-18207)
+
+- KST 12:59:54.9–13:21:18.6 · 배치 18207 · `dev18207_47fe6e47ab33` · [제어 코드 1c2024c](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/1c2024c0b442356c21e757e66ca8ae453ebd1afb)
+- CP3 `2d949c3a` · 마찰 0.5 · L40 · 실측 1,283.65초 · 추론 0.839초 · 최고 9,512MiB · CPU 검사 101+9건 통과
+- 유효 · 1,200행동 · 평가 및 RGB-D 1,201경계 · JPEG 301장 · 픽업 5점 · 첫 소매 0점 · 총 5/50점 · `success=false` · 개발용, 학습 제외
+- 9.75초 R1부터 파지한 뒤 R0가 반대쪽을 들어 21.1초 양끝 지지. 두 집게 동시 파지 41.40초, 동시 리프트 40.65초. 약 34.5초부터 이동 명령에도 위치 변화가 작았다. 테이블 가장자리와 가까웠으나 접촉 원인은 미확정이다.
+- GPT-6 Codex 별도 문맥에서 공개 관측 0–60초 검토. 양끝 교환 실패, V넥 아래 방향과 유효 폭은 미확인. 양손은 입구 밖, 연속 RGB-D 판독은 접근 증거 부족으로 좌우 보류. 동시 안착 0초.
+- ZIP `974bae489bcd789c57c282df9ee223629f3e57a318a0fb56ed6dab9fc905337c` · 결과 `d0662a83b176d5dc23b902ae40d8db1c5da6ae036f003b71b5be1983ac970dc7`
+- 다음 변경은 회전 경로 한 가지. V9.02에서도 개방 단계를 유지하고 마주 돌 때 먼저 후퇴해 바깥쪽 로봇이 통로 안에서 움직이게 한다.
 
 ## 12월 13일 복원과 확인
 

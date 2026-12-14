@@ -108,3 +108,23 @@ def test_cross_check_neck_and_opening_on_different_robots():
     assert hem.evidence({1: full, 3: full}, Views(), jaws, front) == (False, None)
     assert hem.evidence({1: lips, 4: lips}, Views(), jaws, front)[0] is False
     assert hem.evidence({1: full, 4: full}, Views(), jaws, front) == (True, pytest.approx(.12))
+
+
+def test_turn_clears_synthetic_aisle():
+    # Model two opposing rectangular tabletops. Check the *bases*, not
+    # just the jaws, including the approach to the turn.
+    origin = np.zeros((2, 3))
+    for advance in (-.10, 0., .10):
+        hands = np.array([[advance, -.19, 1.14], [advance, .19, 1.14]])
+        bases = []
+        for label, _, jaws, yaw, reach in hem.targets(np.eye(3), origin, hands, True):
+            if label not in ('face_in', 'slacken', 'turn'):
+                continue
+            offset = np.column_stack((reach*np.cos(yaw)+.08742*np.sin(yaw),
+                                      reach*np.sin(yaw)-.08742*np.cos(yaw)))
+            bases.append(jaws[:, :2]-offset)
+        bases = np.array(bases)
+        distances = np.maximum([1.12, .60]-abs(bases), 0.)
+        assert np.min(np.linalg.norm(distances, axis=2)) > .26
+        speed = np.linalg.norm(20*np.diff(bases[1:], axis=0), axis=2)
+        assert speed.max() < .55
