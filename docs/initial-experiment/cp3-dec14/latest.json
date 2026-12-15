@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-23-18207",
+      "run": "dev18207_0f4225297ce6",
+      "title": "V9.23 · GPT 당김 완화",
+      "seed": 18207,
+      "sim_s": 120.0,
+      "finished_kst": "2026-12-15T09:35:41.963298+09:00",
+      "valid": true,
+      "video": "media/v9-23-18207.mp4",
+      "code": "78975c9f43619b25216a08468780d8df1e3fcebb",
+      "zip_sha256": "9ac800ab5675ccb03e07b10add1dc77cbe05b6b917bd93d9d834d68cbaf14e55",
+      "result_sha256": "5fda8da7df4e7099d330f7fe039f5ac1625c02cd9590eddb532ccc846e80ee28",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "5aff23bb101747c4f357b85a9e76f4e4bbf4714b0b56a3c3580c854ba008ee8d",
+      "poster_sha256": "1aa4a3806a6d4968ec63f85d4968a617825dd15ee7e9d67d0fbdea9780be0da6"
+    },
+    {
       "id": "v9-22-18207",
       "run": "dev18207_563138e31ef3",
       "title": "V9.22 · GPT 첫 틈 유지",
