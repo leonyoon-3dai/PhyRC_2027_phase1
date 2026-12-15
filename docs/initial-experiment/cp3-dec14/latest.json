@@ -16,7 +16,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "a8589108bb04bacba6a55c35671b5c5ef4fc0f69b4acac1a1afa613f05cfe053",
-      "poster_sha256": "920a0aee17262dea54026750d4eab226237f9419815a67c1ae89ceda7198c22f"
+      "poster_sha256": "920a0aee17262dea54026750d4eab226237f9419815a67c1ae89ceda7198c22f",
+      "review": {
+        "outcome": "오른주먹이 밑단에 얕게 걸렸습니다. 왼주먹은 높은 모서리 위에 남아 양손목 지지를 확인하지 못했습니다.",
+        "scenes": [
+          [
+            61,
+            "오른손 아래로 접근"
+          ],
+          [
+            68.6,
+            "오른쪽 첫 시험"
+          ],
+          [
+            106.8,
+            "왼주먹이 위로 노출"
+          ],
+          [
+            142.2,
+            "오른쪽 재확인"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-25-26385",
