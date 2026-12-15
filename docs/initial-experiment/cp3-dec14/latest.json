@@ -16,7 +16,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "2cf82ff04d9d4854f2e81c9d1fc4886b05e1de4cbf354efe8af146c446dc10bc",
-      "poster_sha256": "9cf3626ca208d3e54a47ee32a8c71e9bc7aa9f5af4b3c21b2b49ba8b6dbe5105"
+      "poster_sha256": "9cf3626ca208d3e54a47ee32a8c71e9bc7aa9f5af4b3c21b2b49ba8b6dbe5105",
+      "review": {
+        "outcome": "왼손목은 반대편 집게가 7.52mm 움직인 뒤에도 지지됐습니다. 오른손 아래로 옮겼지만 마지막에 두 줄이 손의 진입 방향으로 겹쳤습니다. 오른손목 진입과 양쪽 동시 지지는 확인되지 않았습니다.",
+        "scenes": [
+          [
+            46.0,
+            "왼손끝 진입"
+          ],
+          [
+            96.8,
+            "왼손목 지지 시험 직후"
+          ],
+          [
+            101.4,
+            "오른손 아래로 이동"
+          ],
+          [
+            119.6,
+            "두 띠와 오른손끝 위치"
+          ]
+        ]
+      }
     },
     {
       "id": "v9-21-18207",
