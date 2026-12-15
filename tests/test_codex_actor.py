@@ -159,6 +159,24 @@ class ActorBoundaryTest(unittest.TestCase):
                 with self.subTest(address=address), self.assertRaises(ValueError):
                     _proxy_destination("chatgpt.com:443")
 
+    def test_priority_is_explicit_on_first_call_and_resume(self):
+        actor = object.__new__(Actor)
+        actor.model, actor.effort = "gpt-6.3-astra", "ultra"
+        for session in (None, self.session):
+            actor.session_id = session
+            actor.service_tier = None
+            standard = actor._cli("schema", "reply", [])
+            self.assertFalse(any(s.startswith("service_tier=") for s in standard))
+            actor.service_tier = "priority"
+            fast = actor._cli("schema", "reply", [])
+            self.assertEqual(fast.count('service_tier="priority"'), 1)
+            i = fast.index('service_tier="priority"')
+            self.assertEqual(fast[i - 1], "-c")
+            self.assertEqual(fast[:i - 1] + fast[i + 1:], standard)
+            actor.service_tier = "other"
+            with self.assertRaises(ValueError):
+                actor._cli("schema", "reply", [])
+
     def test_resume_keeps_parent_options_and_exact_session(self):
         actor = object.__new__(Actor)
         actor.model, actor.effort = "gpt-6.3-astra", "ultra"

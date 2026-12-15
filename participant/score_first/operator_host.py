@@ -171,7 +171,8 @@ class OperatorDecisions:
         self._sha = astra63.digest(binary)
         adapter = astra63.adapter(self._sha)
         self._actor = self._stack.enter_context(adapter.Actor(
-            self.private / f"actor-{window:04d}", astra63.MODEL, astra63.EFFORT, 360, binary_path=binary))
+            self.private / f"actor-{window:04d}", astra63.MODEL, astra63.EFFORT, 360,
+            binary_path=binary, service_tier="priority"))
         self._session, self._usage = None, {}
 
     def decide(self, obs, step):
@@ -216,6 +217,8 @@ class OperatorDecisions:
         schema = schema_for(self.retention)
         result = self._actor.invoke(prompt, images, schema)
         check_decision_identity(result)
+        if result.get("requested_service_tier") != "priority":
+            raise ValueError("Missing Fast request on direct operator turn")
         session = result.get("session_id")
         if (type(session) is not str or not session or self._session not in (None, session)
                 or result.get("prompt_sha256") != hashlib.sha256(prompt.encode()).hexdigest()):
@@ -226,7 +229,7 @@ class OperatorDecisions:
         actions = direct.decode(choice, step, self.horizon)
         usage = _usage(result.get("usage"), self._usage)
         record = {k: result[k] for k in ("model", "effort", "cli_version", "cli_usage_model",
-                                         "response_model", "prompt_sha256")}
+                                         "response_model", "prompt_sha256", "requested_service_tier")}
         evidence = event_evidence(self._actor.events/f"{index:06d}.jsonl", choice, direct.validate_live)
         record.update(step=step, decision=choice, usage=usage, binary_sha256=self._sha,
                       events_sha256=evidence, window=window, index=index, ticks=len(actions),

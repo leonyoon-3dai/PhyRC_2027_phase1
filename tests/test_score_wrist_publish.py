@@ -120,6 +120,7 @@ def test_rejected_restore_has_one_frame_and_no_success(tmp_path, labels):
 @pytest.mark.parametrize("variant, label", [
     ("alternate", "교대"), ("unload", "장력 완화"), ("cuff", "한쪽 소매 탐색"),
     ("cuff-align", "소매 정렬"), ("cuff-release", "소매 장력 완화"), ("cuff-diagonal", "소매 대각 정렬"),
+    ("cuff-balance", "좌우 독립 전진"),
 ])
 def test_recheck_time_is_separate_from_90_seconds(tmp_path, variant, label):
     row = export._row(branch(tmp_path, "complete", 1823, 23, variant))

@@ -12,7 +12,7 @@ from .v9_host import _observation
 CAPTURE=3000
 TEST=400
 ADVANCE=1800
-RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal")
+RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal", "cuff-balance")
 CUFF_VARIANTS = ("cuff", *RESPONSE_VARIANTS)
 VARIANTS = ("alternate", "unload", *CUFF_VARIANTS)
 
@@ -39,6 +39,9 @@ def configure_advance(progress, variant):
         reference = progress.reference
         if variant == "cuff":
             progress.dressing_factory = lambda: CuffDressing(reference)
+        elif variant == "cuff-balance":
+            from .balance_dressing import BalanceDressing
+            progress.dressing_factory = lambda: BalanceDressing(progress)
         else:
             progress.dressing_factory = lambda: ResponseDressing(reference, variant)
 
@@ -67,6 +70,9 @@ def briefing(stage,lead,variant):
                 "Keep the slower upper hem moving first. Shorten the leading draw and unload the opposite edge.")
     if variant == "cuff":
         from .cuff_search import BRIEF
+        strategy = BRIEF
+    elif variant == "cuff-balance":
+        from .balance_dressing import BRIEF
         strategy = BRIEF
     elif variant in RESPONSE_VARIANTS:
         from .cuff_search import response_brief

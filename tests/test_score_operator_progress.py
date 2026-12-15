@@ -294,7 +294,7 @@ def test_context_turnover_retains_active_evidence(tmp_path, monkeypatch, plan):
                 assert (response_brief(plan) in prompt) == (len(prompts) in (1, host.WINDOW))
             prompts.append(json.loads(prompt.split("Public observation\n")[-1]))
             count = (len(prompts)-1) % host.WINDOW+1
-            return dict(**ACTOR_CONFIG, decision=choice("review", report(**both)) if active else choice("elbow"),
+            return dict(**ACTOR_CONFIG, requested_service_tier="priority", decision=choice("review", report(**both)) if active else choice("elbow"),
                         session_id="test",
                         response_model=None, cli_usage_model=ACTOR_CONFIG["model"],
                         usage=dict(input_tokens=22*count, output_tokens=3*count),

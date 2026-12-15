@@ -277,10 +277,15 @@ class Actor:
     instead of silently retrying with ambiguous action history.
     """
 
+    service_tier = None
+
     def __init__(self, root: Path, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
                  timeout_s: float = 600, *, auth_path: Path | None = None,
-                 binary_path: Path | None = None):
+                 binary_path: Path | None = None, service_tier: str | None = None):
         require_model(model, effort)
+        if service_tier not in (None, "priority"):
+            raise ValueError("Unsupported actor service tier")
+        self.service_tier = service_tier
         if not math.isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("timeout_s must be finite and positive")
         self.root = Path(root).resolve()
@@ -381,6 +386,11 @@ class Actor:
             "suppress_unstable_features_warning": True,
             "developer_instructions": "Use only the supplied public observations. Return the requested JSON decision without invoking any tools.",
         }
+        # --ignore-user-config keeps the tier local to this actor, including resume.
+        if self.service_tier is not None:
+            if self.service_tier != "priority":
+                raise ValueError("Unsupported actor service tier")
+            config["service_tier"] = self.service_tier
         for name, value in config.items():
             command.extend(["-c", name + "=" + json.dumps(value)])
         for feature in DISABLED_FEATURES:
@@ -495,6 +505,7 @@ class Actor:
             self.calls += 1
             return {"decision": decision, "session_id": session,
                     "wall_s": time.perf_counter() - started, "usage": usage,
+                    **({"requested_service_tier": self.service_tier} if self.service_tier else {}),
                     "phase_wall_s": dict(self.last_call_timing),
                     "model": self.model, "effort": self.effort,
                     "response_model": reported, "cli_usage_model": usage_model,
