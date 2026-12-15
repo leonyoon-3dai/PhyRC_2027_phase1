@@ -157,6 +157,213 @@
       "video_sha256": "cfee78b2600fdc26e1e8b1eddc57c927c1a3d5185191233f0312efe56fc3af0b",
       "poster_sha256": "3fb2da8f27551d664bdc432fbed849a105413e6253f8a12278f1b64f4bd61853",
       "scored": false
+    },
+    {
+      "id": "offline-14-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-14-18207.mp4",
+      "video_sha256": "e8b6ee95176831bcedb880940942f88393b96a2e5c027488721862163ce8d205",
+      "poster_sha256": "8d417c84a452feb68772c32d30b1b0490dd81e7d57290b55851cbda2a2a324e7"
+    },
+    {
+      "id": "approach-45504ed5194d",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-45504ed5194d.mp4",
+      "video_sha256": "a9ed7275c2e0d9cc9fac6d758aaa8e74b4aa771cc499e28e624e341006c32100",
+      "poster_sha256": "304d1d41aa9195764955e7b272989b222dc81001a376e209a64a216f835ee5e4",
+      "scored": false
+    },
+    {
+      "id": "offline-15-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-15-18207.mp4",
+      "video_sha256": "58f3c27054ab8e5124909964c366a13500081726d4a5dda302ded9f6f462330f",
+      "poster_sha256": "544adfea9fbd72458ceabcca273c6a0e35317e1aa8f42a866ece7ca23895d3f1"
+    },
+    {
+      "id": "approach-b54499f3c684",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-b54499f3c684.mp4",
+      "video_sha256": "b27798011f354a68135c43b82296e38bac1b79e42a0e61cce3b6ca9027dbe29e",
+      "poster_sha256": "257d5231997341a60a68c924fca0c958caf4441281dbe7b70402ce07e9ba51d2",
+      "scored": false
+    },
+    {
+      "id": "approach-7a037db3d366",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-7a037db3d366.mp4",
+      "video_sha256": "365d296ae839da1bdc842c8e47fc726f48c130d7e7b7a7041880219859957f53",
+      "poster_sha256": "de8d4986eb8ce574a48b2edfbf0124be281433b4d53004e9430ccc1c12067400",
+      "scored": false
+    },
+    {
+      "id": "offline-16-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-16-18207.mp4",
+      "video_sha256": "e8c21acf31f0243e899f289c23bac652c80a76eda65bd588e1123a70d9d0c761",
+      "poster_sha256": "c731dab4bda95879e64cd87045d35c8ba80a7dee3cc78fd01ece3ed241b28cd2"
+    },
+    {
+      "id": "approach-cb1e5d811d9a",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-cb1e5d811d9a.mp4",
+      "video_sha256": "069376ab48b052693aa26b73251f2bef46c085969bb45c37a375c344a1a59360",
+      "poster_sha256": "55496088bc32dfeb6988ce3b1b402795c70bd1c199f49df429931689854ea8d7",
+      "scored": false
+    },
+    {
+      "id": "approach-3adf8dfb5dbf",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-3adf8dfb5dbf.mp4",
+      "video_sha256": "770766ebd55ea24b6560c6859c917ab824e123ee8ab44df8e54498c57a80b606",
+      "poster_sha256": "6253aa425d447ab1a78aeeafa4dd8f2f695954f208cc188d2de5aa182feef4dd",
+      "scored": false
+    },
+    {
+      "id": "offline-17-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-17-18207.mp4",
+      "video_sha256": "ab9f9c5762773e2b675084e579f0668d5c0736ed064075e98dde7995e444fddb",
+      "poster_sha256": "93acf47c1b5f96a07bb974ae991f9e35364c6653d29222a0e33ae76234521f21"
+    },
+    {
+      "id": "offline-18-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-18-18207.mp4",
+      "video_sha256": "6c9e2f8da61cccae599feaa0de948d68539371df7cc54204b40f35959e29ba1b",
+      "poster_sha256": "f2c5a40320b91533f5fc350c2c86b1c0e4ebeb9133598fdbe713adca2bc26ff4"
+    },
+    {
+      "id": "approach-d92dfc088fa7",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-d92dfc088fa7.mp4",
+      "video_sha256": "0a50619d1cdb657317454072298a293cbb77a5329a38cdfc83849ad47205d7e2",
+      "poster_sha256": "bfb60d82957431c52d1b6b8b2fce9f009a3cb61a08f0d00dcd3b1d01aebd5833",
+      "scored": false
+    },
+    {
+      "id": "approach-4577f386a020",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-4577f386a020.mp4",
+      "video_sha256": "5e70e279f7922bff2e4c17af9285b13351e9eda76d0982a493788b0fa923ffaf",
+      "poster_sha256": "e6d4e22ecb66cf00136db08b85bf1e2e01b6c4108b241cb0c42f10c76de529fc",
+      "scored": false
+    },
+    {
+      "id": "offline-19-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-19-18207.mp4",
+      "video_sha256": "209d36bde3837ac6516b150a9815575eef0207bfdd6364e55743f98b40c6d18d",
+      "poster_sha256": "e680cf7361e39ddf35b7a0e9b2060662256b3334b80ced11ff456505a44fe7c0"
+    },
+    {
+      "id": "approach-2ac528f66b91",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-2ac528f66b91.mp4",
+      "video_sha256": "24e9ee19481b09aad3629a5a2c727159b373674d4492a86be93b7a6014b02fe0",
+      "poster_sha256": "737ec55796fba414b9ffdaf486c21d88e4ab9c7fdb45af47c3768ad34f436d25",
+      "scored": false
+    },
+    {
+      "id": "approach-5d1fe936767f",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-5d1fe936767f.mp4",
+      "video_sha256": "5ac358d953844e2be7116afbd514c909595a4ebfc8d7a53c78f36fd3ec7b738d",
+      "poster_sha256": "2cb569707522a7245df80fbf8a1fca2733415724fa84556dca7442d00f0c97eb",
+      "scored": false
+    },
+    {
+      "id": "offline-20-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-20-18207.mp4",
+      "video_sha256": "987637d78d3f4d4a4f94e6dc83e9bc64a63fdfccbe9cc57679344ea4e49342b9",
+      "poster_sha256": "f20f7e22cfe37e2f0bb1635b80af080d98be80806fc990a8dc9ffe8dd1249494"
+    },
+    {
+      "id": "approach-8a8f51011c1a",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-8a8f51011c1a.mp4",
+      "video_sha256": "1d0178cca275e60f0ff3f763ab92116d447ac73164646f74082a597ee9f87719",
+      "poster_sha256": "967b7e33f2d1a57f7da14be31010201ecb40221808ab8574d24bf97678ee7326",
+      "scored": false
+    },
+    {
+      "id": "approach-ce3982af1bb9",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-ce3982af1bb9.mp4",
+      "video_sha256": "ad10873100774adb0299a33006dfbb9e208b8ebeaa3d2fd26fd0c2bccfb7382a",
+      "poster_sha256": "3332373e0105c53cc44dc72f21f9de50da9407930e8ccfcf1d8e1fc687164318",
+      "scored": false
+    },
+    {
+      "id": "offline-21-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-21-18207.mp4",
+      "video_sha256": "df0478a0630070ae871fe2b44ec7cf46db13ce1d42accac4b13513975c7a5416",
+      "poster_sha256": "d304126a45d08223a95ee72eac3733a91de80e631611345e0c343380bbb76b7f"
+    },
+    {
+      "id": "approach-75f6f4961f66",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-75f6f4961f66.mp4",
+      "video_sha256": "0a70699e29c31a6d8e7fd915de7d3071d759ecfae7d71b606e9431c8cf786a8e",
+      "poster_sha256": "f180768f1546ee4b93081e9003ea2ecd9c4e855ece41e29084acea3e40c612cd",
+      "scored": false
+    },
+    {
+      "id": "approach-a13be2bb9f2b",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-a13be2bb9f2b.mp4",
+      "video_sha256": "1b8995ac62fec56ccbd1f8f2e398ab51e63b816cf65f38d3d99de9491506a3ef",
+      "poster_sha256": "9a38bacb71a55079c77da583ae9658a935e414d5c821c5567d0eaa111b688c57",
+      "scored": false
+    },
+    {
+      "id": "offline-22-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-22-18207.mp4",
+      "video_sha256": "1a9601d66c0d100e5fcf0d14d974588734cc92619505d22d06432943114589aa",
+      "poster_sha256": "c7d5ca7f07cea23800b6a33921b00a25f9c83f5e0571b47dcf37720961a581b9"
+    },
+    {
+      "id": "approach-1fb4800bb35b",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-1fb4800bb35b.mp4",
+      "video_sha256": "a7bbfc984846164bcca9d41e52c9fb6ba93cd280912115c93c1e95932224ffab",
+      "poster_sha256": "c689101ec29224b7ef4662cf40e242ec1903ebfe8ff65aca8182724287e7c94e",
+      "scored": false
+    },
+    {
+      "id": "approach-85ab880ff3a2",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-85ab880ff3a2.mp4",
+      "video_sha256": "0b46dc12bf64b8f19c387da45cf5b34019f727ee1e18008064ff735cf23e31bf",
+      "poster_sha256": "f6b226b840bb46ba2ecc01f91e752e120a87ee358b7be7194d7df57cc1d8ef8a",
+      "scored": false
     }
   ]
 }
