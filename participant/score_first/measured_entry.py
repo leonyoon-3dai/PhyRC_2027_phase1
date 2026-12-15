@@ -17,7 +17,8 @@ from .presentation_entry import PresentationEntry
 
 # Rise, roll change in degrees, outward displacement per observed segment.
 PROFILES = {"measured": (.020, 0, 0.), "measured-low": (.015, 0, 0.),
-            "measured-roll": (.020, 5, 0.), "measured-wide": (.020, 0, .004)}
+            "measured-roll": (.020, 5, 0.), "measured-wide": (.020, 0, .004),
+            "bridge": (.020, 0, 0.), "bridge-soft": (.015, 0, 0.)}
 ALIGN = ("trajectory_under", "trajectory_pocket", "align")
 RISE = ("trajectory_rise", "lift", "measured_lift")
 DRAW = ("trajectory_draw", "capture", "follow")
@@ -366,6 +367,10 @@ class MeasuredPolicy(WristPolicy):
         return action
 
     def entry_factory(self, *args):
-        entry = MeasuredEntry(*args, variant=self.variant, model=self.model, predictor=self.predictor)
+        factory = MeasuredEntry
+        if self.variant in ("bridge", "bridge-soft"):
+            from .entry_stages import StagedEntry
+            factory = StagedEntry
+        entry = factory(*args, variant=self.variant, model=self.model, predictor=self.predictor)
         entry.evidence = self.evidence
         return entry

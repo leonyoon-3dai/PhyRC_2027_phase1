@@ -1,5 +1,7 @@
 """Unscored CP3 practice from a verified development slot, with public RGB-D only."""
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -11,7 +13,9 @@ import numpy as np
 
 LIMIT = 1800
 FIXED = 1200
-MEASURED = ("measured", "measured-low", "measured-roll", "measured-wide")
+BRIDGES = ("bridge", "bridge-soft")
+MEASURED = ("measured", "measured-low", "measured-roll", "measured-wide", *BRIDGES)
+MILESTONES = ("wrists", "elbows")
 REVIEWS = (600, 900, 1200, 1500)
 RETENTION = ("retain", "retain-low")
 VARIANTS = ("nominal", "lower", "wide", "slower", "alternate", *RETENTION)
@@ -120,6 +124,162 @@ def finish(trace, step, limit=LIMIT):
     trace.attrs.update(complete=True, capacity=limit, branch=True)
 
 
+def milestone_parent(run_name, name):
+    """A distinct CP3-compatible slot alias, never an independent development run."""
+    if not re.fullmatch("approach-[0-9a-f]{12}", run_name) or name not in MILESTONES:
+        raise ValueError("Invalid practice milestone identity")
+    key = f"cp3-bridge-v1/{run_name}/{name}".encode()
+    return "dev18207_" + hashlib.sha256(key).hexdigest()[:12]
+
+
+def _proof(name, step, proof, wrists):
+    fields = {"step", "tests", "hold_intervals"}
+    if name == "elbows":
+        fields.update(("elbow_started", "hem_mm", "blue_mm", "observations"))
+    if (type(step) is not int or not isinstance(proof, dict) or set(proof) != fields or type(proof["step"]) is not int
+            or not 0 < proof["step"] == step < FIXED or type(proof["hold_intervals"]) is not int
+            or not isinstance(proof["tests"], dict) or set(proof["tests"]) != {"left", "right"}):
+        raise ValueError("Invalid public milestone evidence")
+    bound = step
+    if name == "elbows":
+        bound, count = proof["elbow_started"], proof["observations"]
+        if (type(wrists) is not int or type(bound) is not int or not wrists <= bound < step
+                or type(count) is not int or count < 4 or 4*count > step-bound or (step-bound) % 4):
+            raise ValueError("Missing fresh elbow observation window")
+        for key, threshold in (("hem_mm", -90), ("blue_mm", -130)):
+            values = proof[key]
+            if (not isinstance(values, (tuple, list)) or len(values) != 2
+                    or any(type(v) not in (float, int) or not math.isfinite(v) or v < threshold for v in values)):
+                raise ValueError("Invalid bilateral elbow measurements")
+    tests = list(proof["tests"].values())
+    for test in tests:
+        if (not isinstance(test, dict) or set(test) != {"start", "end", "jaw", "inward_mm"}
+                or type(test["start"]) is not int or type(test["end"]) is not int
+                or not 0 <= test["start"] < test["end"] <= bound-10
+                or test["jaw"] not in ("R0", "R1")
+                or type(test["inward_mm"]) not in (int, float) or not 5 <= test["inward_mm"] <= 10):
+            raise ValueError("Missing completed pre-elbow test")
+    first, second = sorted(tests, key=lambda t: t["start"])
+    if (not 10 <= proof["hold_intervals"] <= bound-second["end"] or first["end"] > second["start"]
+            or {first["jaw"], second["jaw"]} != {"R0", "R1"}):
+        raise ValueError("Expected two sequential jaw tests and a fresh hold")
+    return first["start"]
+
+
+def _manifest(run, folder, name, variant, proof, slot, pilot):
+    launch = json.loads((run/"launch.json").read_bytes())
+    alias = milestone_parent(run.name, name)
+    receipt = slot.verify_slot(folder/"slot_wrist.npz", parent=alias)
+    if (launch["run"] != run.name or launch["cp3"] != slot.CP3 or launch["variant"] != variant
+            or variant not in BRIDGES or launch["kind"] != "before-entry"
+            or launch["purpose"] != "development-approach" or launch["steps"] != FIXED
+            or launch["parent"] == alias or receipt["step"] != proof["step"]
+            or pilot.sha256(folder/"reference.npz") != launch["reference_sha256"]):
+        raise ValueError("Mismatched milestone launch, calibration or slot")
+    return dict(schema="cp3-bridge-v1", run=run.name, variant=variant, name=name, slot_parent=alias,
+                source_parent=launch["parent"], source_step=launch["parent_step"],
+                source_receipt_sha256=launch["receipt_sha256"], launch_sha256=pilot.sha256(run/"launch.json"),
+                step=receipt["step"], simulation_time_s=receipt["simulation_time_s"],
+                observation_sha256=receipt["observation_sha256"], receipt_sha256=pilot.sha256(folder/"receipt.json"),
+                reference_sha256=launch["reference_sha256"], boundary_sha256=pilot.sha256(folder/"boundary.npz"),
+                proof=proof)
+
+
+def _write(path, write):
+    with path.open("xb") as out:
+        os.fchmod(out.fileno(), 0o640)
+        write(out)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def _encoded(record):
+    return (json.dumps(record, allow_nan=False, sort_keys=True, separators=(",", ":"))+"\n").encode()
+
+
+def _capture(env, run, slot, pilot, variant, trace, step, obs, proofs, saved):
+    """Save between a public decision and the action, with no return path to the policy."""
+    if not isinstance(proofs, dict) or not proofs.keys() <= set(MILESTONES):
+        raise ValueError("Invalid milestone request")
+    for name, proof in proofs.items():
+        if name in saved:
+            raise ValueError("Repeated milestone request")
+        start = _proof(name, step, proof, saved.get("wrists"))
+        boundary = {key: trace[key][step] for key in pilot.RGBD_FIELDS}
+        digest = slot.obs_hash(boundary)
+        if digest != slot.obs_hash(obs) or not trace["gripper_close_command"][start:step+1].all():
+            raise ValueError("Milestone boundary changed or grip opened")
+        folder = run/"milestones"/name
+        slot.save_slot(env, folder, step=step, parent=milestone_parent(run.name, name), observation_sha256=digest)
+        # The initial reference carries the original calibration clock. The
+        # fresh boundary belongs to the restored episode's independent clock.
+        _write(folder/"reference.npz", lambda out: out.write((run/"reference.npz").read_bytes()))
+        _write(folder/"boundary.npz", lambda out: np.savez_compressed(out, **boundary))
+        manifest = _manifest(run, folder, name, variant, proof, slot, pilot)
+        path = folder/"manifest.json"
+        _write(path, lambda out: out.write(_encoded(manifest)))
+        saved[name] = step
+        notice = dict(name=name, step=step, manifest_sha256=pilot.sha256(path))
+        print("BridgeMilestone "+json.dumps(notice, allow_nan=False), flush=True)
+
+
+def verify_milestones(run, slot, pilot):
+    """Verify opaque slots and public evidence against the closed run and its pinned log."""
+    import h5py
+
+    run = Path(run).absolute()
+    launch = json.loads((run/"launch.json").read_bytes())
+    if launch["variant"] not in BRIDGES:
+        raise ValueError("Not a bridge practice")
+    records = {}
+    with (run/"sim.log").open("rb") as log:
+        for line in log:
+            if line.startswith(b"BridgeMilestone "):
+                notice = json.loads(line.split(b" ", 1)[1])
+                name = notice["name"]
+                if name not in MILESTONES or name in records:
+                    raise ValueError("Unknown or repeated milestone log")
+                records[name] = notice
+    root = run/"milestones"
+    if not records and not root.exists() and not root.is_symlink():
+        return {}
+    if (not records or root.resolve() != root or not root.is_dir()
+            or {p.name for p in root.iterdir()} != records.keys()):
+        raise ValueError("Milestone inventory differs from log")
+    expected = {"receipt.json", "slot_wrist.npz", "manifest.json", "reference.npz", "boundary.npz"}
+    result = {}
+    with h5py.File(run/"result/rgbd.hdf5", "r") as trace:
+        if not trace.attrs["complete"] or trace.attrs["n_actions"] != FIXED or trace.attrs["n_obs"] != FIXED+1:
+            raise ValueError("Incomplete milestone trace")
+        for name, notice in records.items():
+            folder = root/name
+            if (folder.is_symlink() or not folder.is_dir() or {p.name for p in folder.iterdir()} != expected
+                    or any(p.is_symlink() or not p.is_file() or p.stat().st_nlink != 1 for p in folder.iterdir())):
+                raise ValueError("Unsafe or incomplete milestone folder")
+            path = folder/"manifest.json"
+            raw = path.read_bytes()
+            proof = json.loads(raw)["proof"]
+            step = notice["step"]
+            start = _proof(name, step, proof, records.get("wrists", {}).get("step"))
+            manifest = _manifest(run, folder, name, launch["variant"], proof, slot, pilot)
+            result[name] = hashlib.sha256(raw).hexdigest()
+            if (raw != _encoded(manifest) or notice != dict(name=name, step=step, manifest_sha256=result[name])
+                    or not trace["gripper_close_command"][start:step+1].all()):
+                raise ValueError("Changed milestone evidence")
+            with np.load(folder/"boundary.npz", allow_pickle=False) as data:
+                if sorted(data.files) != sorted(pilot.RGBD_FIELDS):
+                    raise ValueError("Unexpected public milestone fields")
+                frame = dict(data)
+            for key, (dtype, shape) in pilot.RGBD_FIELDS.items():
+                if (frame[key].dtype != dtype or frame[key].shape != shape
+                        or not np.array_equal(frame[key], trace[key][step])):
+                    raise ValueError("Milestone differs from public trace")
+            if (slot.obs_hash(frame) != manifest["observation_sha256"]
+                    or abs(float(frame["simulation_time_s"])-manifest["simulation_time_s"]) > 1e-9):
+                raise ValueError("Milestone receipt differs from public boundary")
+    return result
+
+
 def run_trial(env, result, agent, slot, pilot):
     from PIL import Image
 
@@ -130,6 +290,7 @@ def run_trial(env, result, agent, slot, pilot):
     variant = getattr(agent, "variant", "nominal")
     boundaries = review_steps(variant, getattr(agent, "kind", "before-entry"))
     reviews = []
+    saved = {}
     limit = horizon(variant)
     actions = np.empty((limit, 2, 9), np.float32)
     inference = np.empty(limit, np.float64)
@@ -177,6 +338,8 @@ def run_trial(env, result, agent, slot, pilot):
             if (action.dtype != np.float32 or action.shape != (2, 9)
                     or not np.isfinite(action).all() or np.any(abs(action) > 1)):
                 raise ValueError("Invalid practice action")
+            if variant in BRIDGES:
+                _capture(env, result.parent, slot, pilot, variant, trace, step, obs, agent.milestones(), saved)
             actions[step] = action
             obs, _, done, truncated, _ = env.step(action)
             if done or truncated:

@@ -162,7 +162,10 @@ def verify(run, candidate, comparison):
         approach_publish._row(run)
     else:
         offline_publish.check_run(run, launch)
-    return dict(run=run.name, ordinal=comparison.ordinal, model=comparison.model, variant=comparison.variant,
+    extra = {}
+    if practice and comparison.variant in measured_package.BRIDGE:
+        extra["milestones"] = approach_sim.verify_milestones(run, approach_host.wrist_slot, approach_host.pilot)
+    return dict(**extra, run=run.name, ordinal=comparison.ordinal, model=comparison.model, variant=comparison.variant,
                 steps=launch["steps"], zip_sha256=sha, practice=practice, verified=True,
                 **activity(run/"sim.log", comparison.model, launch["steps"]))
 
@@ -192,7 +195,8 @@ def main(argv=None):
     if ((primary/"output").samefile(secondary/"output")
             or any(key.startswith(check_zip.OVERRIDES) for key in os.environ)):
         raise ValueError("Expected independent official trees and no simulator overrides")
-    root = primary if args.mode == "full" else secondary
+    local_parent = args.mode == "r13" and args.variant in measured_package.BRIDGE
+    root = primary if args.mode == "full" or local_parent else secondary
     check_zip.check_source(root)
     with (root/"output/score-first.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -203,7 +207,8 @@ def main(argv=None):
         else:
             parent = primary/"output/score-first"/PARENTS[args.mode]["parent"]
             run = approach_host.reserve(root, parent, "before-entry", plan.variant, args.zip, plan.code,
-                                        comparison=plan)
+                                        comparison=plan,
+                                        reservation_peer=secondary if local_parent else None)
             print(run, flush=True)
             report = approach_host.execute(root, run)
             print(json.dumps(dict(status=report["status"], steps=report["steps"])), flush=True)

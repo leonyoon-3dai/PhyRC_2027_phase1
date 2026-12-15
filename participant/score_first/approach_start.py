@@ -98,7 +98,7 @@ class Practice:
     def __init__(self, reference, variant, kind, *, entry_factory=None):
         variants = {"nominal", "alternate", "lower", "wide", "slower", "retain", "retain-low"}
         if entry_factory is not None:
-            variants = {"measured", "measured-low", "measured-roll", "measured-wide"}
+            variants = {"measured", "measured-low", "measured-roll", "measured-wide", "bridge", "bridge-soft"}
         self.entry_factory = entry_factory
         if (variant not in variants
                 or kind not in {"before-entry", "after-turn"}):
@@ -177,6 +177,10 @@ class Practice:
         self.window.append(pilot._wrist_sample(self, self.support.closed))
         self.tick += 1
         return np.asarray(a, np.float32)
+
+    def milestones(self):
+        """New public evidence only. The runner owns all simulator state."""
+        return self.entry.checkpoints if self.variant in ("bridge", "bridge-soft") else {}
 
     def extend(self):
         # The established review uses its last 100 observations only. Record

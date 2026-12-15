@@ -98,7 +98,7 @@ def _install_comparison(entry, candidate, comparison):
     return sha
 
 
-def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None):
+def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None, reservation_peer=None):
     """Check both ledgers under their shared lock order and commit a fresh launch."""
     root = root.resolve(strict=True)
     approach_sim.review_steps(variant, kind)
@@ -112,6 +112,13 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
         raise ValueError("Expected a development approach, variant and code revision")
     parent_dir = parent_dir.absolute()
     peer = parent_dir.parents[2]
+    if reservation_peer is not None:
+        # Both independent lanes can now run practice. When the parent is
+        # local, include the *other* ledger under exactly the same two locks.
+        if (root != peer or comparison is None or variant not in ("bridge", "bridge-soft")
+                or comparison.model != "mlp" or comparison.ordinal < 29):
+            raise ValueError("Unexpected local practice parent")
+        peer = reservation_peer.resolve(strict=True)
     if (root/"output").samefile(peer/"output"):
         raise ValueError("Practice requires an independent CP3 checkout")
     parent_hash = digest(parent_dir/"launch.json")

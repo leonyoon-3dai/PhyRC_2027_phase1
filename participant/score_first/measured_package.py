@@ -7,7 +7,9 @@ from .wrist_mlp import WristMLP
 
 
 MODELS = ("geometry", "mlp", "act", "smol")
-VARIANTS = ("measured", "measured-low", "measured-roll", "measured-wide")
+BRIDGE = ("bridge", "bridge-soft")
+BRIDGE_MODULES = ("entry_bridge", "entry_stages")
+VARIANTS = ("measured", "measured-low", "measured-roll", "measured-wide", *BRIDGE)
 MODULES = (*offline_package.MODULES, *hold_package.EXTRA, "measured_entry")
 ENTRY = '''"""Same autonomous wrist controller for full and restored public observations."""
 from pathlib import Path
@@ -25,7 +27,7 @@ def load_policy(checkpoint, observation_space, action_space):
 
 def sources(model):
     """Installed inputs required to reproduce a release without running its ZIP."""
-    names = (*MODULES, "offline_package", "hold_package", "trajectory_package",
+    names = (*MODULES, *BRIDGE_MODULES, "offline_package", "hold_package", "trajectory_package",
              "measured_package", "chunk_package", "advised_package", "wrist_mlp")
     files = {offline_package.SOURCE / (name+".py") for name in names}
     if model in ("act", "smol"):
@@ -50,7 +52,9 @@ def build(dest, model, checkpoint=None, variant="measured"):
         imports = ("    from wrist_control.advisor_weights import PARAMS\n"
                    "    from wrist_control.wrist_mlp import WristMLP\n")
         args = ", model=WristMLP(*PARAMS)"
-    for name in MODULES:
+    if variant in BRIDGE and model != "mlp":
+        raise ValueError("The paired wrist campaign uses the frozen MLP")
+    for name in MODULES + (BRIDGE_MODULES if variant in BRIDGE else ()):
         contents[f"wrist_control/{name}.py"] = offline_package.module(name)
     contents["policy.py"] = ENTRY.format(imports=imports, args=args, variant=variant)
     compile(contents["policy.py"], "policy.py", "exec")
