@@ -554,6 +554,15 @@
       "scored": false
     },
     {
+      "id": "offline-28-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-28-18207.mp4",
+      "video_sha256": "a9ffbef2705c75fb7d42e3e680fa85b849f18efa8cc41b7b6e3d2c1af8c50ae3",
+      "poster_sha256": "f008af8933cbc11b752747bd0879779e77517d81730156e2a72a91edcdeb7d5f",
+      "finished_kst": "2026-12-16T08:24:30.375729+09:00"
+    },
+    {
       "id": "approach-4c169a4eadca",
       "seed": 18207,
       "sim_s": 60.0,
@@ -561,6 +570,16 @@
       "video_sha256": "482cff61c2238bfea7336016327eee377237486e63aea3762bceffd4875d5ff0",
       "poster_sha256": "87f4681126d303f754a59461f1c2e884502d5e827585a2715bde7b77b8c42b33",
       "finished_kst": "2026-12-16T08:04:35.896867+09:00",
+      "scored": false
+    },
+    {
+      "id": "approach-ebb035578b9c",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-ebb035578b9c.mp4",
+      "video_sha256": "a778a7cc04e95898437fe5bc5f2c7a761f9bae8064377002defe313237c43190",
+      "poster_sha256": "039b4d753bf799435d061fbd1d6f6bea1f3b7dd88c344b47ab2a6af9c4f53c56",
+      "finished_kst": "2026-12-16T08:25:00.077925+09:00",
       "scored": false
     }
   ]
