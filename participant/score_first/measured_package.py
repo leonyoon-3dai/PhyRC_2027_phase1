@@ -3,13 +3,13 @@ import argparse
 from pathlib import Path
 
 from . import advised_package, chunk_package, hold_package, offline_package
+from .bridge_profiles import ADAPTIVE, BRIDGES as BRIDGE, MEASURED as VARIANTS
 from .wrist_mlp import WristMLP
 
 
 MODELS = ("geometry", "mlp", "act", "smol")
-BRIDGE = ("bridge", "bridge-soft")
 BRIDGE_MODULES = ("entry_bridge", "entry_stages")
-VARIANTS = ("measured", "measured-low", "measured-roll", "measured-wide", *BRIDGE)
+ADAPTIVE_MODULES = ("bridge_profiles", "entry_adaptive")
 MODULES = (*offline_package.MODULES, *hold_package.EXTRA, "measured_entry")
 ENTRY = '''"""Same autonomous wrist controller for full and restored public observations."""
 from pathlib import Path
@@ -20,14 +20,14 @@ def load_policy(checkpoint, observation_space, action_space):
     folder = Path(__file__).resolve().parent
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
-    from wrist_control.measured_entry import MeasuredPolicy
-{imports}    return MeasuredPolicy(variant={variant!r}{args})
+    from wrist_control.{module} import {policy}
+{imports}    return {policy}(variant={variant!r}{args})
 '''
 
 
 def sources(model):
     """Installed inputs required to reproduce a release without running its ZIP."""
-    names = (*MODULES, *BRIDGE_MODULES, "offline_package", "hold_package", "trajectory_package",
+    names = (*MODULES, *BRIDGE_MODULES, *ADAPTIVE_MODULES, "offline_package", "hold_package", "trajectory_package",
              "measured_package", "chunk_package", "advised_package", "wrist_mlp")
     files = {offline_package.SOURCE / (name+".py") for name in names}
     if model in ("act", "smol"):
@@ -54,9 +54,15 @@ def build(dest, model, checkpoint=None, variant="measured"):
         args = ", model=WristMLP(*PARAMS)"
     if variant in BRIDGE and model != "mlp":
         raise ValueError("The paired wrist campaign uses the frozen MLP")
-    for name in MODULES + (BRIDGE_MODULES if variant in BRIDGE else ()):
+    modules = MODULES + (BRIDGE_MODULES if variant in BRIDGE else ())
+    module, policy = "measured_entry", "MeasuredPolicy"
+    if variant in ADAPTIVE:
+        modules += ADAPTIVE_MODULES
+        module, policy = "entry_adaptive", "AdaptivePolicy"
+    for name in modules:
         contents[f"wrist_control/{name}.py"] = offline_package.module(name)
-    contents["policy.py"] = ENTRY.format(imports=imports, args=args, variant=variant)
+    contents["policy.py"] = ENTRY.format(imports=imports, args=args, variant=variant,
+                                         module=module, policy=policy)
     compile(contents["policy.py"], "policy.py", "exec")
     return chunk_package.write_archive(dest, contents)
 

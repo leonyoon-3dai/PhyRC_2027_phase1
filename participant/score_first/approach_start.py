@@ -10,12 +10,14 @@ import numpy as np
 if __package__:
     from participant.table_pickup_pilot import eval_isaac as pilot
     from . import hands, policy, transfer
+    from .bridge_profiles import ADAPTIVE, BRIDGES, MEASURED
     from .offline_policy import Depth
     from .presentation_entry import PresentationEntry
     from .retention import Retention
     from .hold_entry import HoldMotion
 else:  # Standalone runner and frozen R12 bundle on the official development tree.
     import pilot
+    from bridge_profiles import ADAPTIVE, BRIDGES, MEASURED
     from wrist_control import hands, policy, transfer
     from wrist_control.offline_policy import Depth
     from wrist_control.presentation_entry import PresentationEntry
@@ -98,7 +100,7 @@ class Practice:
     def __init__(self, reference, variant, kind, *, entry_factory=None):
         variants = {"nominal", "alternate", "lower", "wide", "slower", "retain", "retain-low"}
         if entry_factory is not None:
-            variants = {"measured", "measured-low", "measured-roll", "measured-wide", "bridge", "bridge-soft"}
+            variants = MEASURED
         self.entry_factory = entry_factory
         if (variant not in variants
                 or kind not in {"before-entry", "after-turn"}):
@@ -153,7 +155,9 @@ class Practice:
             self.entry.variant = self.variant
         else:
             entry = self.entry_factory(pair, limbs, front, policy)
-            if entry.profile != self.variant:
+            base_profile = "bridge" if self.variant in ADAPTIVE else self.variant
+            if (entry.profile != base_profile
+                    or getattr(entry, "bridge_variant", entry.profile) != self.variant):
                 raise ValueError("Practice setting and loaded controller differ")
             self.entry = entry
         self.entry.preparing = self.kind == "after-turn"
@@ -180,7 +184,7 @@ class Practice:
 
     def milestones(self):
         """New public evidence only. The runner owns all simulator state."""
-        return self.entry.checkpoints if self.variant in ("bridge", "bridge-soft") else {}
+        return self.entry.checkpoints if self.variant in BRIDGES else {}
 
     def extend(self):
         # The established review uses its last 100 observations only. Record

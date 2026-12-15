@@ -10,11 +10,14 @@ import time
 
 import numpy as np
 
+if __package__:
+    from .bridge_profiles import BRIDGES, MEASURED
+else:
+    from bridge_profiles import BRIDGES, MEASURED
+
 
 LIMIT = 1800
 FIXED = 1200
-BRIDGES = ("bridge", "bridge-soft")
-MEASURED = ("measured", "measured-low", "measured-roll", "measured-wide", *BRIDGES)
 MILESTONES = ("wrists", "elbows")
 REVIEWS = (600, 900, 1200, 1500)
 RETENTION = ("retain", "retain-low")

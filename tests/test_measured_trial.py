@@ -89,17 +89,19 @@ assert getattr(agent.predictor, 'kind', None) == (kind if kind in ('act','smol')
 """, model], cwd=root/"participant"/branch.name/"bundle", check=True)
 
 
-def test_fixed_practice_verifies_without_parent_or_slot(case, tmp_path, monkeypatch):
+@pytest.mark.parametrize("profile,model,version", [("measured", "geometry", 14), ("bridge-left0", "mlp", 33)])
+def test_fixed_practice_verifies_without_parent_or_slot(case, tmp_path, monkeypatch, profile, model, version):
     root, parent, kind, _, _, code = case
     candidate = tmp_path/"fresh.zip"
-    measured_package.build(candidate, "geometry")
+    checkpoint = model_input(tmp_path, model)
+    measured_package.build(candidate, model, checkpoint, profile)
     monkeypatch.setitem(trial.PARENTS, "r12", dict(parent=parent.name, parent_step=90,
         parent_launch_sha256=digest(parent/"launch.json"), receipt_sha256=digest(parent/kind/"receipt.json"),
         reference_sha256=digest(parent/(kind+".npz"))))
     env = FakeEnv()
 
     class Practice:
-        variant, kind = "measured", "before-entry"
+        variant, kind = profile, "before-entry"
         window = deque(maxlen=100)
 
         def check(self, obs):
@@ -112,6 +114,9 @@ def test_fixed_practice_verifies_without_parent_or_slot(case, tmp_path, monkeypa
         def summary(self):
             return dict(steps=len(env.actions), reviews=[])
 
+        def milestones(self):
+            return {}
+
     system_run = subprocess.run
 
     def simulate(command, **kwargs):
@@ -122,7 +127,10 @@ def test_fixed_practice_verifies_without_parent_or_slot(case, tmp_path, monkeypa
         approach_sim.run_trial(env, run/"result", Practice(), wrist_slot, pilot)
         print('WristEvidence {"steps":1200,"event":"boundary"}', file=kwargs["stdout"], flush=True)
 
-    argv = ["--zip", str(candidate), "--model", "geometry", "--code", code, "--version", "14"]
+    argv = ["--zip", str(candidate), "--model", model, "--code", code, "--version", str(version),
+            "--variant", profile]
+    if checkpoint:
+        argv.extend(["--checkpoint", str(checkpoint)])
     monkeypatch.setattr(approach_host.sampler, "monitor", lambda *args: nullcontext())
     monkeypatch.setattr(approach_host.subprocess, "run", simulate)
     trial.main(["r12", "--official", str(parent.parents[2]), "--peer-official", str(root), *argv])

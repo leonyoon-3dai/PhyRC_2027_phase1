@@ -71,12 +71,12 @@ def test_gates(fault):
         assert not q.pending and not q.ready
 
 
-@pytest.mark.parametrize("variant", ["bridge", "bridge-soft"])
+@pytest.mark.parametrize("variant", ["bridge", "bridge-soft", "bridge-left7"])
 def test_same_mlp_two_start_ledgers(case, tmp_path, monkeypatch, variant):
     other, parent, kind, _, _, code = case
     primary = parent.parents[2]
     cp = model_input(tmp_path, "mlp")
-    plan = trial.Comparison(29, "mlp", variant, code, cp)
+    plan = trial.Comparison(33 if variant in measured_package.ADAPTIVE else 29, "mlp", variant, code, cp)
     zipfile = tmp_path/"bridge.zip"
     measured_package.build(zipfile, "mlp", cp, variant)
     with ZipFile(zipfile) as z:

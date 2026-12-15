@@ -33,6 +33,7 @@ KINDS = ("before-entry", "after-turn")
 VARIANTS = approach_sim.VARIANTS
 RUNNERS = {"pilot.py": offline_trial.RUNNER, "wrist_slot.py": offline_trial.SLOT_HELPER,
            "hold_entry.py": HERE/"hold_entry.py",
+           "bridge_profiles.py": HERE/"bridge_profiles.py",
            "approach_sim.py": HERE/"approach_sim.py", "approach_start.py": HERE/"approach_start.py"}
 KST = ZoneInfo("Asia/Seoul")
 
@@ -115,7 +116,7 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
     if reservation_peer is not None:
         # Both independent lanes can now run practice. When the parent is
         # local, include the *other* ledger under exactly the same two locks.
-        if (root != peer or comparison is None or variant not in ("bridge", "bridge-soft")
+        if (root != peer or comparison is None or variant not in approach_sim.BRIDGES
                 or comparison.model != "mlp" or comparison.ordinal < 29):
             raise ValueError("Unexpected local practice parent")
         peer = reservation_peer.resolve(strict=True)
