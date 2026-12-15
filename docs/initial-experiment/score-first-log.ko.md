@@ -206,6 +206,17 @@
 - **다음 결정**　남은 54.95초 동안 팔꿈치 접근을 진행했으나 양쪽 팔꿈치 통과와 소매 밖 손 노출은 확인되지 않았다. 같은 후보로 26385 재현을 진행한다. 개발 18207의 복원 연습에서는 정체 시 소매를 먼저 찾는 방식과 비교한다.
 - ZIP `b788bf47149faa328cad827f8f6b9f016ef302c8ea05c5d8eeca8bb25ff4a901` · 결과 `a82c913bc020c436ee260d55b5475e26927bd3673914b00e3e15a3f4d8003e38` · [비공개 복원 대조](score-first.ko.md#verify) 775개
 
+<a id="wrist-advance-58a8e35f0fc6"></a>
+
+### [V10 · 개발 18207 · 손목 복원 후 한쪽 소매 탐색 B](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-58a8e35f0fc6)
+
+- KST 12/15 18:28:25–12/15 20:22:34 · `wrist-advance-58a8e35f0fc6` · [실행 코드 805462c](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/805462ce3b4e0e96167a965c62c7570228216128) · [V9.25 재구성](#wrist-capture-79ec4d983d7b) · 개발 연습 · 채점 없음
+- **다시 확인한 상태**　원래 자세와 집게 위치 차이는 4.63mm와 5.18mm였다. 반대 집게가 안쪽으로 각각 7.59mm, 6.31mm 움직이는 시험과 동시 지지 10구간을 통과했다. 복원 후 1.20초에 90초 연습을 시작했다.
+- **실행**　GPT‑6.3 Astra Ultra가 193회 판단했다. 총 1,824행동, 실제 6849.2초, GPT 판단 합계 4931.0초. 연습 37.15초부터 오른쪽 소매를 네 차례 탐색했다. 마지막 판단에서 팔꿈치까지 남은 거리는 왼쪽 약 87mm, 오른쪽 약 23mm로 추정했다. 중앙 테두리가 일부 가려졌다.
+- **독립 영상 판독**　공개 JPEG 457장에서 아래팔 일부가 몸판에 들어간 듯 보인다. 팔꿈치를 넘거나 손이 소매 밖으로 나온 장면은 확인하지 못했다.
+- **다음 결정**　[같은 저장점의 A](v9.ko.md#cuff-first)를 새로 복원하고 두 손목 시험을 반복한다. 팔꿈치를 먼저 넘기는 동작과 B의 유지 시간, 전진 거리, 손 노출을 비교한다.
+- [비공개 복원 대조](score-first.ko.md#verify) 661개 · 실제 물리 상태를 복원해 수행하는 개발 연습에는 제출 점수를 부여하지 않는다.
+
 <a id="v9-26"></a>
 
 ### [V9.26 · 왼손부터 양손목 지지 후 팔꿈치 접근 54.35초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8d38def253cb0c2c3e1a72f781ca0ed1e6b6b04d/docs/initial-experiment/cp3-dec14/latest.html#v9-26-18207)
