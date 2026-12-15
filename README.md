@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[전체 실험 계획](docs/initial-experiment/v9.ko.md#program)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태를 유지한 채 팔꿈치까지 접근
-- **최근 결과**　[V9.25 · 42](docs/initial-experiment/score-first-log.ko.md#v9-25-42) · 18207 양손목 지지 후 V10 시작 · 42 왼손끝 진입, 오른손 진입 미확인 · 5/50점
-- **다음 실험**　같은 후보로 병렬 실행한 26385의 양손목 지지와 팔꿈치 접근 확인
+- **최근 결과**　[V9.25 · 26385](docs/initial-experiment/score-first-log.ko.md#v9-25-26385) · 18207 양손목 지지 후 V10 시작 · 42 오른손 진입 미확인 · 26385 양손 진입 유력, 양손목 지지 미확인 · 5/50점
+- **다음 실험**　오른손을 감싼 뒤 왼쪽 윗줄을 손목 너머로 옮기고 두 손목의 지지를 각각 확인
 
 <a id="plan"></a>
 
