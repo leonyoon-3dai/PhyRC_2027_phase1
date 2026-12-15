@@ -34,6 +34,7 @@ class Depth(live.ForearmLive):
 
 class WristPolicy:
     """One policy call per 20 Hz observation, starting at reset."""
+    entry_factory = Entry
 
     def __init__(self):
         self.reset()
@@ -68,7 +69,7 @@ class WristPolicy:
                     turn.remaining = max(turn.remaining, int(np.ceil(dist/.006)))
                     self.waiting = 0
                 return turn(obs, self.tick+1, jaws)
-            self.entry = Entry(a.hands, self.limbs, turn.front, policy)
+            self.entry = self.entry_factory(a.hands, self.limbs, turn.front, policy)
             axis = np.cross(turn.front, hem.UP)
             right = int(np.argmax(jaws @ axis))
             self.support.depth.cameras = tuple((i+1, i+3) for i in (right, 1-right))

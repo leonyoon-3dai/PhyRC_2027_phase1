@@ -8,7 +8,7 @@
 - 재접속 시 실행 중인 작업과 원장 확인. 완료한 단계·게시된 실행 ID 중복 금지
 - 사용자 추가 피드백 전까지 [GPT 직접 제어](v9.ko.md#operator)를 유지한다. 현재 서버에서 [독립 두 시연](v9.ko.md#parallel)을 병렬 실행한다. 문제가 없고 처리량 이득이 있으면 유지한다. 매 종료마다 분석과 영상·기록 갱신을 마치고 다음 실험을 결정해 이어간다.
 - 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 시 [원장](score-first-log.ko.md#v9)의 다음 미실행 후보·배치 조합부터 진행
-- 구 A/B 대기열과 `clean_host launch` 사용 금지. GPT 개발 시연은 학습·보류 배치·Codabench 제출에서 분리한다. 두 번째 서버의 [독립 실행 정책 계획](v9.ko.md#offline-candidate) 참고
+- 구 A/B 대기열과 `clean_host launch` 사용 금지. 별도 손목 학습 실험은 검수한 18207 기록만 사용한다. 보류 배치와 Codabench 접수는 분리한다. 두 번째 서버의 [독립 실행 정책 계획](v9.ko.md#offline-candidate) 참고
 
 ## GPT 사용 기준
 
