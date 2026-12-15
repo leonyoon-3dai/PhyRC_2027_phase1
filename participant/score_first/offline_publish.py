@@ -3,6 +3,7 @@
 Use the candidate ZIP and a participant tar from git archive at --revision.
 For offline-02 pass the private model NPZ, or the matching checkpoint directory
 for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
+The model-free offline-05 release requires only the ZIP and release sources.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -21,6 +22,8 @@ from zipfile import ZipFile
 
 from participant.score_first import check_zip, offline_package, offline_trial, pilot, publish
 from participant.score_first.check_zip import digest, read
+
+LOW_ENTRY = "wrist_control/low_entry.py"
 
 
 def _match_zip(expected, rebuilt, candidate, launch):
@@ -73,6 +76,9 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
 
         expected = Path(tmp) / "expected.zip"
         kind = launch.get("chunk")
+        low = LOW_ENTRY in launch["files"]
+        if low and (kind is not None or checkpoint is not None):
+            raise ValueError("The low entry release has no model")
         if kind is not None:
             if kind not in offline_trial.CHUNKS.values():
                 raise ValueError("Unknown chunk policy")
@@ -90,9 +96,16 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         package = runpy.run_path(str(builder))
         sources = SimpleNamespace(MODULES=package["MODULES"], module=package["module"])
         extra = () if checkpoint is None else ("advised_entry", "wrist_mlp")
+        if low:
+            from participant.score_first import low_package
+            if source("score_first/low_package.py") != Path(low_package.__file__).read_bytes():
+                raise ValueError("Use the matching low entry packager revision")
+            extra = low_package.EXTRA
         for name in (*sources.MODULES, *extra):
             (folder / f"{name}.py").write_bytes(source(f"score_first/{name}.py"))
-        if checkpoint is None:
+        if low:
+            rebuilt = low_package.build(expected, sources=sources)
+        elif checkpoint is None:
             rebuilt = package["build"](expected)
         else:
             from participant.score_first import advised_package, wrist_mlp
@@ -201,6 +214,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
     launch = read(run / "launch.json")
     if launch.get("chunk") != kind:
         raise ValueError("Release and chunk kind disagree")
+    if (version == "offline-05") != (LOW_ENTRY in launch["files"]):
+        raise ValueError("Release and low entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
     seed, steps = launch["seed"], launch["steps"]
@@ -217,6 +232,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
     elif checkpoint is not None:
         row["title"] = "오프라인 02 · MLP 보조 손목 진입 시험"
         row.update(mlp_activity(run / "sim.log", steps))
+    elif version == "offline-05":
+        row["title"] = "오프라인 05 · 밑단을 낮춰 손목 재진입"
     out = run / "publication"
     video, poster = out / row["video"], out / f"media/{key}-poster.jpg"
     count = steps // publish.FRAME_STRIDE + 1
