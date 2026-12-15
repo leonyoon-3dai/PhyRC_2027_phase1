@@ -9,7 +9,7 @@ import h5py
 import numpy as np
 import pytest
 
-from participant.score_first import feed_package, offline_package, roll_package, tracked_package
+from participant.score_first import feed_package, offline_package, roll_package, settled_package, tracked_package
 from participant.score_first import offline_publish as publication, offline_trial as trial
 from participant.score_first.check_zip import CP3, digest, read
 from participant.table_pickup_pilot.eval_isaac import rgbd_file, wrist_review
@@ -102,14 +102,15 @@ def case(tmp_path, setup, monkeypatch):
         run, = (root/"output/score-first").iterdir()
         return dict(run=run, revision=revision, candidate=archive, source_archive=source,
                     version={roll_package: "offline-07", feed_package: "offline-08",
-                             tracked_package: "offline-09"}[package])
+                             tracked_package: "offline-09", settled_package: "offline-10"}[package])
 
     return make
 
 
 @pytest.mark.parametrize("maximum, extend, package", [(1800, None, roll_package), (3000, None, feed_package),
                                                       (3000, False, roll_package), (3000, True, feed_package),
-                                                      (3000, False, tracked_package), (3000, True, tracked_package)])
+                                                      (3000, False, tracked_package), (3000, True, tracked_package),
+                                                      (3000, False, settled_package), (3000, True, settled_package)])
 def test_effective_horizon_reaches_evidence_video_and_telemetry(case, maximum, extend, package):
     release = case(maximum, extend, package)
     run = release["run"]

@@ -1,14 +1,15 @@
-"""Exercise the offline-08 and offline-09 adapters in a separate CPU interpreter."""
+"""Exercise the offline-08 through offline-10 adapters in a separate CPU interpreter."""
 import subprocess
 import sys
 from zipfile import ZipFile
 
 import pytest
 
-from participant.score_first import check_zip, feed_package, offline_package, tracked_package
+from participant.score_first import check_zip, feed_package, offline_package, settled_package, tracked_package
 
 
-@pytest.mark.parametrize("package, entry", [(feed_package, "FeedEntry"), (tracked_package, "TrackedFeedEntry")])
+@pytest.mark.parametrize("package, entry", [(feed_package, "FeedEntry"), (tracked_package, "TrackedFeedEntry"),
+                                            (settled_package, "SettledFeedEntry")])
 def test_isolated_repeatable_feed_package(tmp_path, package, entry):
     target = tmp_path / "feed.zip"
     first = package.build(target)
@@ -20,8 +21,10 @@ def test_isolated_repeatable_feed_package(tmp_path, package, entry):
         expected = {"policy.py", "wrist_control/__init__.py"}
         expected.update(f"wrist_control/{name}.py"
                         for name in (*offline_package.MODULES, "upper_entry", "feed_entry"))
-        if package is tracked_package:
+        if package in (tracked_package, settled_package):
             expected.add("wrist_control/tracked_entry.py")
+        if package is settled_package:
+            expected.add("wrist_control/settled_entry.py")
         assert archive.namelist() == sorted(expected)
     folder = tmp_path / "unpacked"
     check_zip.extract(target, folder)
@@ -36,12 +39,15 @@ spec.loader.exec_module(adapter)
 p = adapter.load_policy(None, None, None)
 from wrist_control.feed_entry import FeedEntry
 from wrist_control.upper_entry import UpperEntry
-if sys.argv[1] == "TrackedFeedEntry":
+expected = FeedEntry
+if sys.argv[1] in ("TrackedFeedEntry", "SettledFeedEntry"):
     from wrist_control.tracked_entry import TrackedFeedEntry
     assert issubclass(TrackedFeedEntry, FeedEntry)
     expected = TrackedFeedEntry
-else:
-    expected = FeedEntry
+if sys.argv[1] == "SettledFeedEntry":
+    from wrist_control.settled_entry import SettledFeedEntry
+    assert issubclass(SettledFeedEntry, TrackedFeedEntry)
+    expected = SettledFeedEntry
 for _ in range(2):
     p.reset()
     assert p.entry is None and p.entry_factory is expected

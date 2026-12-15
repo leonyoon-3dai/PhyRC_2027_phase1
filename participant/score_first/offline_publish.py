@@ -3,7 +3,7 @@
 Use the candidate ZIP and a participant tar from git archive at --revision.
 For offline-02 pass the private model NPZ, or the matching checkpoint directory
 for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
-The model-free offline-05 through offline-09 releases use only the ZIP and release sources.
+The model-free offline-05 through offline-10 releases use only the ZIP and release sources.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -28,6 +28,7 @@ CENTER_ENTRY = "wrist_control/center_entry.py"
 ROLL_ENTRY = "wrist_control/roll_entry.py"
 FEED_ENTRY = "wrist_control/feed_entry.py"
 TRACKED_ENTRY = "wrist_control/tracked_entry.py"
+SETTLED_ENTRY = "wrist_control/settled_entry.py"
 
 
 def _match_zip(expected, rebuilt, candidate, launch):
@@ -85,9 +86,10 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         center = CENTER_ENTRY in launch["files"]
         roll = ROLL_ENTRY in launch["files"]
         feed = FEED_ENTRY in launch["files"]
-        # R09 subclasses R08 and bundles both modules.
+        # R09 and R10 bundle the preceding feed entries they subclass.
         tracked = TRACKED_ENTRY in launch["files"]
-        if (tracked and not feed) or sum((low, center, roll, feed)) > 1:
+        settled = SETTLED_ENTRY in launch["files"]
+        if (settled and not tracked) or (tracked and not feed) or sum((low, center, roll, feed)) > 1:
             raise ValueError("Conflicting geometry policies")
         if (low or center or roll or feed) and (kind is not None or checkpoint is not None):
             raise ValueError("The geometry releases have no model")
@@ -115,6 +117,8 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
                 from participant.score_first import center_package as geometry
             elif roll:
                 from participant.score_first import roll_package as geometry
+            elif settled:
+                from participant.score_first import settled_package as geometry
             elif tracked:
                 from participant.score_first import tracked_package as geometry
             else:
@@ -246,10 +250,12 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         raise ValueError("Release and center entry policy disagree")
     if (version == "offline-07") != (ROLL_ENTRY in launch["files"]):
         raise ValueError("Release and roll entry policy disagree")
-    if (version in ("offline-08", "offline-09")) != (FEED_ENTRY in launch["files"]):
+    if (version in ("offline-08", "offline-09", "offline-10")) != (FEED_ENTRY in launch["files"]):
         raise ValueError("Release and feed entry policy disagree")
-    if (version == "offline-09") != (TRACKED_ENTRY in launch["files"]):
+    if (version in ("offline-09", "offline-10")) != (TRACKED_ENTRY in launch["files"]):
         raise ValueError("Release and tracked entry policy disagree")
+    if (version == "offline-10") != (SETTLED_ENTRY in launch["files"]):
+        raise ValueError("Release and settled entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
     seed = launch["seed"]
@@ -279,6 +285,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         row["title"] = "오프라인 08 · 입구 폭을 지키며 두 집게를 옆으로 이동"
     elif version == "offline-09":
         row["title"] = "오프라인 09 · 관측한 높이 차이에 맞춰 밑단 높이 조정"
+    elif version == "offline-10":
+        row["title"] = "오프라인 10 · 양쪽 집게가 멈춘 뒤 높이 보정"
     out = run / "publication"
     video, poster = out / row["video"], out / f"media/{key}-poster.jpg"
     count = steps // publish.FRAME_STRIDE + 1

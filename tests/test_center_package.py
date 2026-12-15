@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import pytest
 
 from participant.score_first import center_package, check_zip, feed_package, low_package, offline_package
-from participant.score_first import roll_package, tracked_package
+from participant.score_first import roll_package, settled_package, tracked_package
 from participant.score_first import offline_publish as publication
 from participant.score_first import offline_trial as trial
 from participant.score_first.check_zip import digest, read
@@ -53,7 +53,7 @@ assert not {"torch", "transformers", "h5py"} & sys.modules.keys()
 
 
 GEOMETRY = {"offline-06": center_package, "offline-07": roll_package,
-            "offline-08": feed_package, "offline-09": tracked_package}
+            "offline-08": feed_package, "offline-09": tracked_package, "offline-10": settled_package}
 
 
 @pytest.fixture(params=GEOMETRY)
@@ -95,7 +95,7 @@ def test_archived_publication_excludes_models_and_low_policy(release, monkeypatc
     row, movie, poster = publication.prepare(**release)
     version = release["version"]
     label = {"offline-06": "중앙 정렬", "offline-07": "집게 회전", "offline-08": "입구 폭",
-             "offline-09": "높이 차이"}[version]
+             "offline-09": "높이 차이", "offline-10": "양쪽 집게가 멈춘 뒤 높이 보정"}[version]
     assert row["id"] == version + "-18207" and label in row["title"]
     assert not any(k.startswith(("chunk", "mlp")) for k in row)
     assert movie.name == version + "-18207.mp4" and poster.name == version + "-18207-poster.jpg"
