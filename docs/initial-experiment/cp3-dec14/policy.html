@@ -8,67 +8,88 @@
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-:root{--accent:#77eed4;--dim:#adbfce;--line:#263a48}
-body{margin:0;background:#091018;color:#eff6fd;font:15px/1.45 system-ui,"Apple SD Gothic Neo",sans-serif;font-variant-numeric:tabular-nums}
-main{width:min(100% - 28px,920px);margin:auto;padding:18px 0}
-header,nav,.tools,.choice,label{display:flex;align-items:center;gap:10px}
-header,nav{justify-content:space-between}
-h1{font-size:17px;letter-spacing:-.03em;font-weight:650;margin:0}
-h1 span{color:var(--accent);font-size:13px;letter-spacing:.07em;margin-right:10px}
-label{color:var(--dim);font-size:13px;gap:6px;cursor:pointer}
-input{margin:0;accent-color:var(--accent);cursor:pointer}
+:root{--mint:#74eed2;--line:#28353e;--sub:#a6b5c0}
+body{margin:0;background:#0a1016;color:#f3f6fa;font:14px/1.45 system-ui,"Apple SD Gothic Neo",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(960px,96%);margin:auto;padding:12px 0}
+header,.bar,.tools,nav,label,.sequence{display:flex;align-items:center;gap:10px}
+header{font-weight:700;letter-spacing:.03em}
+header label{margin-left:auto;gap:6px;color:var(--sub);font-size:13px;font-weight:500;cursor:pointer}
+input{margin:0;accent-color:var(--mint);cursor:pointer}
 input[type=checkbox]{width:16px;height:16px}
-button,select{font:inherit;color:inherit;background:#182837;border:none;border-radius:8px;min-height:40px;padding:6px 12px;cursor:pointer}
-button:hover:enabled,select:hover{background:#233b4d}
-button:disabled{color:#607687;background:#101c27;cursor:default}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-nav{margin:14px 0;gap:4px}
-nav button{display:flex;align-items:center;gap:4px;font-size:14px}
+.bar{margin:12px 0 10px;flex-wrap:wrap;gap:6px 10px}
+h1{font-size:clamp(17px,2.1vw,23px);letter-spacing:-.035em;margin:0}
+small{color:var(--sub);font-size:13px}
+#tag,#preview{color:var(--mint);font-weight:700;font-size:12px}
+button,select{font:inherit;border:0;border-radius:6px;background:transparent;color:inherit;padding:6px 10px;min-height:34px;cursor:pointer}
+select,option,button:hover:enabled,.tile:hover{background:#223240}
+button:disabled{color:#607687;cursor:default}
+:focus-visible{outline:2px solid var(--mint);outline-offset:1px}
+.sequence{gap:4px;margin-left:auto}
+.sequence button{display:flex;align-items:center;gap:4px}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.choice{justify-content:center;gap:6px;flex-wrap:wrap}
-#clips{background:transparent;font-weight:650;max-width:100%;padding:4px}
-#clips option{background:#172537}
-#preview{color:var(--accent);font-size:12px}
-#stage{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:#101d29}
-video{display:block;width:100%;height:min(100svh - 222px,745px);min-height:min(70vw,310px);max-height:81vw;background:#050b11;object-fit:contain;cursor:pointer}
-#stage:fullscreen{display:flex;flex-direction:column;border-radius:0;border:0}
+#update,#play{color:#042e2b;background:var(--mint);font-weight:700}
+#stage{background:#111b24;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+video{display:block;width:100%;height:clamp(320px,100vh - 320px,740px);height:clamp(320px,100svh - 320px,740px);max-height:77vw;object-fit:contain;background:#060b11;cursor:pointer}
+#stage:fullscreen{display:flex;flex-direction:column;border:0;border-radius:0}
 #stage:fullscreen video{flex:1;min-height:0;max-height:none}
-.tools{padding:10px}
-.tools button,.tools select{font-size:14px}
-#play{background:var(--accent);color:#062c25;font-weight:700;min-width:74px}
-#seek{flex:1;min-width:20px}
-output{font-size:13px;white-space:nowrap;color:#dfe8ef}
+.tools{padding:9px;gap:6px}
+#seek{flex:1;width:100%;min-width:30px}
+#play{min-width:70px}
+#time{font-size:13px;white-space:nowrap}
 #full{display:grid;place-items:center}
-#status{color:var(--dim);text-align:center;font-size:14px;padding:12px 0}
+#status{color:#ffd694;padding:8px 0}
 #status:empty{display:none}
-#update{display:block;margin:12px auto 0;color:var(--accent)}
-@media(max-width:570px){
- main{width:calc(100% - 16px);padding-top:12px}
- h1{font-size:15px}h1 span{font-size:11px;margin-right:7px}
- .tools{gap:5px;flex-wrap:wrap;justify-content:space-between;padding:8px}
- #seek{flex-basis:100%;order:-1;margin:4px 0 7px}
- #play{min-width:61px}
- button,select{padding:6px 9px}
- .choice{flex-direction:column;gap:0;font-size:14px}
- #clips{min-height:32px}
- output{font-size:12px}
+nav{margin:12px 0 4px}
+nav b{margin-right:auto}
+nav button{font-size:20px;padding:0 12px;border:1px solid var(--line)}
+#list{display:flex;gap:10px;overflow-x:auto;padding:3px 3px 8px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.tile{flex:0 0 142px;min-width:0;text-align:left;padding:4px;border:2px solid transparent;border-radius:9px;background:#131e29}
+.tile[aria-current]{border-color:var(--mint);color:var(--mint)}
+.tile img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:#0a1016}
+.tile span{display:flex;justify-content:space-between;align-items:baseline;padding:4px 3px 0;gap:4px}
+.tile b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.tile small{font-size:12px;white-space:nowrap}
+.tile time{display:block;color:var(--sub);font-size:12px;padding:1px 3px 0;white-space:nowrap}
+@media(max-width:660px){
+ main{width:95%}
+ .tools{flex-wrap:wrap;justify-content:space-between;padding:6px;gap:2px}
+ #seek{flex:0 0 100%;order:-1;margin:3px 0 7px}
+ #time{font-size:11px}
+ .tools button,.tools select{font-size:12px;padding:5px}
+ #play{min-width:50px}
+ .tile{flex-basis:118px}
+ .tile span{flex-wrap:wrap}
+ .tile b{font-size:12px}
+ .tile small{font-size:11px}
+ .bar small{order:1;width:100%}
+ .sequence button{padding:5px 7px;font-size:13px}
 }
-@media(max-width:380px){nav button span{display:none}}
+@media(max-width:380px){
+ .sequence button span{display:none}
+ nav{gap:5px}
+ header small{font-size:12px}
+}
 </style>
 </head>
 <body>
 <main>
-<header><h1><span>PhyRC 2027</span>정책 실험 영상</h1>
+<header>PhyRC 2027 <small>CP3 · 정책 실험 영상</small>
 <label><input id="auto" type="checkbox" checked>이어보기</label></header>
-<nav hidden aria-label="실험 순서" id="nav">
-  <button id="prev" aria-label="이전 영상"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l-6 6 6 6"/></svg><span>이전</span></button>
-  <div class="choice"><select id="clips" aria-label="실험 선택"></select><span id="preview" hidden>진행 중</span></div>
-  <button id="next" aria-label="다음 영상"><span>다음</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6"/></svg></button>
-</nav>
+<div class="bar" hidden id="nav">
+  <span id="tag" hidden>최신</span><h1 id="title"></h1><span id="preview" hidden>진행 중</span>
+  <small id="info"></small>
+  <button hidden id="update"></button>
+  <div class="sequence" role="group" aria-label="실험 순서">
+    <button id="prev" aria-label="이전 영상"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l-6 6 6 6"/></svg><span>이전</span></button>
+    <button id="next" aria-label="다음 영상"><span>다음</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6"/></svg></button>
+  </div>
+</div>
 <section id="stage" aria-label="실험 영상" hidden>
   <video playsinline muted preload="metadata" aria-label="로봇 착의 실험"></video>
   <div class="tools">
     <button id="play">재생</button>
+    <button id="back" aria-label="이전 프레임">−0.2</button>
+    <button id="forward" aria-label="다음 프레임">+0.2</button>
     <input id="seek" type="range" min="0" max="150" value="0" step="0.2" aria-label="시뮬레이션 시간">
     <output id="time" aria-live="off"></output>
     <select id="speed" aria-label="재생 속도"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select>
@@ -76,18 +97,27 @@ output{font-size:13px;white-space:nowrap;color:#dfe8ef}
   </div>
 </section>
 <div id="status" role="status">영상 목록을 불러오는 중입니다.</div>
-<button hidden id="update"></button>
+<nav id="gallery" hidden aria-label="목록 이동">
+  <b>실험 목록 <small id="count"></small></b>
+  <small id="position" aria-label="보이는 영상 순서"></small>
+  <button id="newer" aria-label="최근 영상 쪽으로 스크롤" aria-controls="list">‹</button>
+  <button id="older" aria-label="이전 영상 쪽으로 스크롤" aria-controls="list">›</button>
+</nav>
+<div id="list" role="group" aria-label="최신순 정책 실험 영상" hidden></div>
 </main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const video = document.querySelector('video'), clips = $('clips'), seek = $('seek');
+const video = document.querySelector('video'), list = $('list'), seek = $('seek');
 const scale = 3; // The source has five camera samples per simulated second encoded at 15 fps.
-let rows = [], active, busy = false, animation;
+let rows = [], newest, active, busy = false, animation;
 const index = () => rows.findIndex(r => r.id === active?.id);
 const practice = r => /^approach-[0-9a-f]{12}$/.test(r.id);
 const title = r => practice(r) ? '연습 ' + r.id.slice(-6) + ' · ' + r.sim_s + '초 · 채점 없음'
                                : '실험 ' + r.id.split('-')[1] + ' · 배치 ' + r.seed;
+const nameOf = r => title(r).split(' · ')[0];
+const poster = r => r.video.replace(/\.mp4$/, '-poster.jpg');
+const stamp = r => typeof r.finished_kst === 'string' ? r.finished_kst.slice(5,16).replace('T',' ') : '';
 const speed = () => { video.defaultPlaybackRate = video.playbackRate = Number($('speed').value)/scale; };
 function clock() {
   cancelAnimationFrame(animation);
@@ -103,7 +133,15 @@ function play() {
 }
 function draw() {
   const i = index();
-  clips.value = active.id;
+  const when = stamp(active);
+  $('title').textContent = nameOf(active);
+  $('tag').hidden = active.id !== newest.id;
+  $('info').textContent = (when ? when+' KST · ' : '') + '배치 ' + active.seed +
+    (practice(active) ? ' · '+active.sim_s+'초 · 채점 없음' : '');
+  for (const tile of list.children) {
+    if (tile.dataset.id === active.id) tile.setAttribute('aria-current','true');
+    else tile.removeAttribute('aria-current');
+  }
   $('prev').disabled = i <= 0;
   $('next').disabled = i < 0 || i+1 >= rows.length;
   $('preview').hidden = !active.preview;
@@ -119,22 +157,30 @@ function select(row, autoplay=false, link=true) {
   $('stage').hidden = $('nav').hidden = false;
   $('play').textContent = '재생';
   seek.max = row.sim_s;
-  video.poster = row.video.replace(/\.mp4$/, '-poster.jpg');
+  video.poster = poster(row);
   video.src = row.video;
   video.load();
-  speed(); clock(); draw();
+  speed(); clock(); draw(); reveal();
   if (link) {
     try { history.replaceState(null,'','#'+row.id); } catch {}
   }
   if (autoplay) play();
 }
 function openLink() {
-  select(rows.find(r => '#'+r.id === location.hash) || rows[0],false,false);
+  select(rows.find(r => '#'+r.id === location.hash) || newest,false,false);
 }
 $('prev').onclick = () => select(rows[index()-1],true);
 $('next').onclick = () => select(rows[index()+1],true);
 $('update').onclick = () => select(rows[index()],true);
-clips.onchange = () => select(rows[clips.selectedIndex],true);
+function step(n) {
+  if (!video.readyState) return;
+  video.pause();
+  const frame = Math.max(0, Math.min(Number(seek.max)*5, Math.round(video.currentTime*15)+n));
+  video.currentTime = frame/15+.001;
+  clock();
+}
+$('back').onclick = () => step(-1);
+$('forward').onclick = () => step(1);
 $('speed').onchange = speed;
 $('play').onclick = video.onclick = () => video.paused ? play() : video.pause();
 video.onplay = () => { $('play').textContent = '정지'; $('status').textContent = ''; clock(); };
@@ -152,12 +198,89 @@ document.addEventListener('keydown', e => {
   if (!active || e.target.matches('select,input,button') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Space') $('play').click();
   else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-    video.pause();
-    video.currentTime = Math.max(0,Math.round(video.currentTime*15)+(e.code==='ArrowLeft'?-1:1))/15+.001;
-    clock();
+    step(e.code==='ArrowLeft'?-1:1);
   } else return;
   e.preventDefault();
 });
+function position() {
+  const bounds = list.getBoundingClientRect();
+  let first, last;
+  for (let i = 0; i < list.children.length; i++) {
+    const rect = list.children[i].getBoundingClientRect();
+    if (rect.left >= bounds.right) break;
+    if (rect.right > bounds.left) {
+      if (!first) first = i+1;
+      last = i+1;
+    }
+  }
+  $('position').textContent = first ? (first === last ? first : first+'–'+last) + ' / ' + list.children.length : '';
+  $('newer').disabled = list.scrollLeft <= 1;
+  $('older').disabled = list.scrollLeft+list.clientWidth >= list.scrollWidth-1;
+}
+function reveal(tile = list.querySelector('[aria-current]')) {
+  if (!tile) return;
+  list.scrollLeft += tile.getBoundingClientRect().left - list.getBoundingClientRect().left -
+    (list.clientWidth - tile.offsetWidth)/2;
+  position();
+}
+function scrollCards(direction) {
+  list.scrollBy({left:direction*list.clientWidth*.8,
+                 behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+}
+$('newer').onclick = () => scrollCards(-1);
+$('older').onclick = () => scrollCards(1);
+list.addEventListener('scroll',position,{passive:true});
+list.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  const next = {ArrowLeft:tile.previousElementSibling, ArrowRight:tile.nextElementSibling,
+                Home:list.firstElementChild, End:list.lastElementChild}[e.key];
+  if (!next) return;
+  e.preventDefault();
+  next.focus({preventScroll:true});
+  reveal(next);
+});
+window.addEventListener('resize',() => reveal());
+document.addEventListener('fullscreenchange',() => reveal());
+function render() {
+  // Playback follows the manifest's chronological order. Only the gallery is reversed.
+  const cards = rows.slice().reverse();
+  if (cards.every(r => Number.isFinite(Date.parse(r.finished_kst)))) {
+    cards.sort((a,b) => Date.parse(b.finished_kst)-Date.parse(a.finished_kst));
+  }
+  newest = cards[0];
+  const left = list.getBoundingClientRect().left;
+  const anchor = [...list.children].find(t => t.getBoundingClientRect().right > left);
+  const offset = anchor?.getBoundingClientRect().left;
+  const focus = list.contains(document.activeElement) && document.activeElement.dataset.id;
+  list.hidden = $('gallery').hidden = false;
+  $('count').textContent = cards.length+'개';
+  list.replaceChildren(...cards.map(row => {
+    const tile = document.createElement('button'), when = stamp(row);
+    tile.className = 'tile';
+    tile.dataset.id = row.id;
+    tile.title = title(row)+(when ? ' · '+when+' KST' : '')+(row.preview ? ' · 진행 중' : '');
+    tile.setAttribute('aria-label',tile.title);
+    tile.innerHTML = '<img alt="" loading="lazy"><span><b></b><small></small></span>';
+    tile.querySelector('img').src = poster(row);
+    tile.querySelector('b').textContent = nameOf(row);
+    tile.querySelector('small').textContent = row.preview ? '진행 중' : practice(row) ? row.sim_s+'초' : row.seed;
+    if (when) {
+      const time = document.createElement('time');
+      time.dateTime = row.finished_kst;
+      time.textContent = when+' KST';
+      tile.append(time);
+    }
+    tile.onclick = () => select(row,true);
+    return tile;
+  }));
+  // Keep the visible card in place when new entries arrive during playback.
+  const find = id => [...list.children].find(t => t.dataset.id === id);
+  if (anchor) list.scrollLeft += find(anchor.dataset.id).getBoundingClientRect().left-offset;
+  if (focus) find(focus)?.focus({preventScroll:true});
+  position();
+}
 async function read(url) {
   const reply = await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});
   if (!reply.ok) throw Error();
@@ -191,10 +314,13 @@ async function refresh() {
     if (!incoming.length) { $('status').textContent = '첫 실험 영상이 올라오면 여기에 표시됩니다.'; return; }
     if (JSON.stringify(rows) === JSON.stringify(incoming)) return;
     rows = incoming;
-    clips.replaceChildren(...rows.map(row => new Option(title(row),row.id)));
+    render();
     if (!active || (video.paused && video.currentTime === 0 && location.hash && location.hash !== '#'+active.id)) openLink();
     else if (video.paused && (video.currentTime === 0 || video.ended) && rows[index()].video !== active.video) select(rows[index()]);
-    else draw();
+    else {
+      if (rows[index()].video === active.video) active = rows[index()];
+      draw();
+    }
   } catch {
     if (!active) $('status').textContent = '목록을 다시 불러오는 중입니다.';
   } finally { busy = false; }
