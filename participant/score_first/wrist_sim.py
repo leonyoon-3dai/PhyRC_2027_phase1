@@ -38,7 +38,7 @@ def validate(reply, step, limit, mode, minimum=1800):
     return a
 
 
-def run_trial(env, meta, result, port, slot, recorder):
+def run_trial(env, meta, result, port, slot, recorder, *, session=None):
     from PIL import Image
     path=result/'rgbd.hdf5'
     limit=meta['limit']
@@ -50,6 +50,12 @@ def run_trial(env, meta, result, port, slot, recorder):
     step=0
     try:
         obs,_=env.reset(seed=18207)
+        if session is not None:
+            # Keep the official measurements inside the simulator. The port
+            # transmits the same public observations as in an unscored run.
+            context = {k: meta[k] for k in ("variant", "capture", "parent", "resume", "prefix_steps")}
+            session.start(dict(context, run=result.parent.name, source_commit=slot.CP3,
+                               purpose="restored_sleeve_diagnostic", leaderboard_eligible=False))
         while True:
             recorder.record_boundary(trace,step,obs,before)
             if step%4==0:
@@ -70,6 +76,8 @@ def run_trial(env, meta, result, port, slot, recorder):
             before=block[i]
             obs,_,done,truncated,_=env.step(before)
             step+=1
+            if session is not None and not session.active:
+                raise RuntimeError("Sleeve measurement failed")
             if done or truncated:
                 raise RuntimeError("Unexpected branch termination")
             if step%100==0:
@@ -84,11 +92,19 @@ def run_trial(env, meta, result, port, slot, recorder):
                 data=trace[key][:size]
                 del trace[key]
                 trace.create_dataset(key,data=data)
+        if session is not None:
+            report = session.finish(reason="development_sleeve_"+reply["stop"])
+            if not report["valid"] and not (step == 0 and reply["stop"] == "rejected"):
+                raise ValueError("Incomplete diagnostic")
         trace.attrs.update(complete=True,capacity=limit,branch=True)
         report=dict(status=reply['stop'],steps=step,sim_s=step/20,elapsed_s=time.monotonic()-started,
                     observation_sha256=slot.obs_hash(obs))
     finally:
-        trace.close()
+        try:
+            if session is not None and session.active:
+                session.finish(reason="development_sleeve_aborted", valid=False, take_final=False)
+        finally:
+            trace.close()
     with (result/'completion.json').open('x') as f:
         json.dump(report,f,allow_nan=False)
 
@@ -127,7 +143,11 @@ def main():
             return v9_port.exchange(v9_port.directory(),obs,step)
     env=DressingEnv(profile='actor_rgbd',initial_slot=path,max_episode_steps=meta['limit']+1)
     try:
-        run_trial(env,meta,run/'result',Port,slot,pilot)
+        session = None
+        if meta.get("focus_steps") == 1200:
+            from Policy.evaluation_live import EvaluationSession
+            session = EvaluationSession.for_policy(env, run/"result"/"episodes")
+        run_trial(env,meta,run/'result',Port,slot,pilot,session=session)
     finally:
         env.close()
 

@@ -20,7 +20,9 @@ def _side(variant):
 def briefing(variant):
     side = _side(variant)
     other = SIDES[1-SIDES.index(side)]
-    return f"""This 60 s (1200 tick) single-sleeve exercise takes precedence over pocket,
+    return f"""This 60 s (1200 tick) single-sleeve exercise may gain up to two 30 s extensions
+for measurable progress. Use resume.remaining_s. Do not wait for extra time.
+This exercise takes precedence over pocket,
 alternating pulls, local_probe and later dressing instructions. Work ONLY on the
 wearer's {side} fist through its OWN blue sleeve. R0 serves wearer left, R1 right.
 Keep the original tested hand as lead, even when working on the other arm.
@@ -37,7 +39,9 @@ depths while exposing it. If the actual rim aligns and follows, guide it over th
 fist in 5–10 mm increments toward the elbow. Recheck both arms after each.
 Check response.since_decision and last_probe in mm. Positive hem change is toward
 the elbow and positive blue x is wearer right. A blue patch can be a fold.
-If stalled, change the fold or motion axis promptly. Avoid repeated pivots, idle
+If the gripper moves but cloth stalls, unload the taut corner first, then try
+a different axis or roll to open a fold. If blue follows but misses the fist,
+recenter laterally before advancing again. Avoid repeated pivots, idle
 holds and forceful pulls. If unclear use review. Recover loss before continuing.
 Require two distinct cited views showing fingertips AND wrist outside this same
 sleeve with fabric continuing along that arm. Repeat at a new decision. A hand

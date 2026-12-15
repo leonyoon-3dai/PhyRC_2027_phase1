@@ -87,11 +87,11 @@ def _row(run):
         if (type(replayed) is not int or type(planned) is not int or not 0 <= replayed <= planned
                 or not re.fullmatch("wrist-capture-[0-9a-f]{12}", meta["capture"])
                 or not re.fullmatch("wrist-advance-[0-9a-f]{12}", meta["resume"])
-                or meta["limit"] != planned+TEST+FOCUS_STEPS):
+                or meta["limit"] != planned+TEST+horizon(variant)):
             raise ValueError("Invalid sleeve preparation")
         if (status == "complete" and type(at) is int and replayed <= at <= replayed+TEST
-                and steps-at == FOCUS_STEPS):
-            outcome = "60초 연습"
+                and steps-at in (FOCUS_STEPS, 1800, 2400)):
+            outcome = f"{(steps-at)//20}초 연습"
         elif status == "rejected" and at is None and (steps == replayed+TEST or steps == replayed == 0):
             outcome = "시작 자세 미확인 · 연습 미실시"
         else:

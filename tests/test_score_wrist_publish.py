@@ -193,7 +193,7 @@ def test_unapproved_intermediate_duration(tmp_path):
 def test_sleeve_advance_excludes_preparation_clock(tmp_path, variant, expected):
     run = branch(tmp_path, 'complete', 1240, 40, variant)
     info = read(run/'launch.json')
-    info['meta'].update(limit=1632, resume='wrist-advance-abcdef012345', prefix_steps=32)
+    info['meta'].update(limit=2832, resume='wrist-advance-abcdef012345', prefix_steps=32)
     write(run/'launch.json', **info)
     qc = read(run/'verified.json')
     qc.update(launch_sha256=digest(run/'launch.json'), replay_steps=32)

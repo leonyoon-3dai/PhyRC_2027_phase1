@@ -16,7 +16,7 @@ def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant
     def setup(port, private, stop, run, inputs, meta):
         m = 32
         meta.update(resume="wrist-advance-012345abcdef", prefix_steps=m,
-                    capture="synthetic", receipt_sha256="0"*64, limit=m+400+1200)
+                    capture="synthetic", receipt_sha256="0"*64, limit=m+400+2400)
         prefix = np.zeros((m, 2, 9), np.float32)
         prefix[0,1,0] = -.7
         prefix[1,0,0] = .7
@@ -51,7 +51,7 @@ def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant
 
 
 def test_no_handoff_from_history_alone():
-    m=dict(prefix_steps=32, variant='exit-left', mode='advance', limit=1632)
+    m=dict(prefix_steps=32, variant='exit-left', mode='advance', limit=2832)
     r=elbow_resume.ElbowResume(m,dict(prefix=np.zeros(32),first_elbow=12))
     p=SimpleNamespace(closed=True,tests=dict(left=1,right=1))
     state,_,stop=r.visit(p,dict(elbow_allowed=True),None,32)
@@ -60,7 +60,7 @@ def test_no_handoff_from_history_alone():
 
 
 def test_divergence_does_not_consume_practice_clock(monkeypatch):
-    m=dict(prefix_steps=32,variant='exit-right',mode='advance',limit=1632)
+    m=dict(prefix_steps=32,variant='exit-right',mode='advance',limit=2832)
     i=dict(first_elbow=12,prefix=np.zeros(32),reference=lambda t:None)
     r=elbow_resume.ElbowResume(m,i)
     monkeypatch.setattr(w,'source_step',lambda *args:None)

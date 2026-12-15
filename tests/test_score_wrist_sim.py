@@ -139,7 +139,7 @@ def harness(monkeypatch, tmp_path):
                     variant=variant, limit=capacity if capture else wrist_stream.TEST+wrist_stream.horizon(variant))
 
         if variant in wrist_stream.FOCUS:
-            meta.update(focus_steps=1200, limit=1632)
+            meta.update(focus_steps=1200, limit=2832)
 
         def calibrate(progress, anchor, references):
             assert not capture and anchor is initial
@@ -288,7 +288,7 @@ def test_public_prefix_stops_at_jaw_divergence_or_grip_loss():
         assert wrist_stream.source_step(20, prefix, current, obs) is None
 
 
-@pytest.mark.parametrize("case", ["capture", "advance", "receipt", "slot", "parent"])
+@pytest.mark.parametrize("case", ["capture", "advance", "focus", "receipt", "slot", "parent"])
 def test_runner_loader_and_port_layout(monkeypatch, tmp_path, case):
     """Exercise the runner's standalone imports and setup before a fake constructor."""
     branches = tmp_path/"wrist-branches"
@@ -317,6 +317,8 @@ def test_runner_loader_and_port_layout(monkeypatch, tmp_path, case):
                                     observation_sha256=wrist_slot.obs_hash(obs))
         meta.update(mode="advance", capture="saved", limit=2200,
                     receipt_sha256=pilot.sha256(path.with_name("receipt.json")))
+        if case == "focus":
+            meta.update(variant="exit-right", resume="prior", prefix_steps=32, focus_steps=1200, limit=2832)
         if case == "receipt":
             meta["receipt_sha256"] = "f"*64
         elif case == "slot":
@@ -331,18 +333,27 @@ def test_runner_loader_and_port_layout(monkeypatch, tmp_path, case):
         calls.append(options)
         return env
 
-    def execute(current, config, result, port, slot, recorder):
+    scorer = object()
+
+    def for_policy(current, output):
+        assert current is env and output == branches/entry.name/"result/episodes"
+        return scorer
+
+    def execute(current, config, result, port, slot, recorder, *, session):
+        assert session is (scorer if case == "focus" else None)
         assert current is env and config == meta and result == branches/entry.name/"result"
         assert sys.modules["v9_port"].directory() == Path("/output")/("v9port-"+token)
         assert port.sample is sys.modules["v9_port"].sample
         assert slot.CP3 == wrist_slot.CP3 and recorder.RGBD_FIELDS == pilot.RGBD_FIELDS
 
+    monkeypatch.setitem(sys.modules, "Policy.evaluation_live",
+                        SimpleNamespace(EvaluationSession=SimpleNamespace(for_policy=for_policy)))
     monkeypatch.setitem(sys.modules, "Policy.environment", SimpleNamespace(DressingEnv=constructor))
     monkeypatch.setitem(sys.modules, "Env_Config.Randomization",
                         SimpleNamespace(spawn_randomization_enabled=lambda: True))
     monkeypatch.setitem(sys.modules, "policy_cli", SimpleNamespace(install_failure_handler=lambda: None))
     monkeypatch.setattr(wrist_sim, "run_trial", execute)
-    if case in {"capture", "advance"}:
+    if case in {"capture", "advance", "focus"}:
         wrist_sim.main()
         assert calls == [dict(profile="actor_rgbd", initial_slot=path, max_episode_steps=meta["limit"]+1)]
         assert env._closed
@@ -350,3 +361,59 @@ def test_runner_loader_and_port_layout(monkeypatch, tmp_path, case):
         with pytest.raises(ValueError):
             wrist_sim.main()
         assert not calls
+
+
+@pytest.mark.parametrize("case", ["rejected", "zero", "measurement_error", "interrupted"])
+def test_restored_diagnostic_is_simulator_local(harness, tmp_path, case):
+    env = FakeEnv()
+    meta = dict(mode="advance", parent=PARENT, capture="synthetic", resume="prior",
+                variant="exit-left", focus_steps=1200, prefix_steps=32, limit=2832)
+    result = tmp_path/"result"
+    calls = []
+
+    class Session:
+        active = False
+
+        def start(self, context):
+            assert not env.actions
+            calls.append(context)
+            self.active = True
+
+        def finish(self, **kw):
+            assert self.active
+            self.active = False
+            calls.append(kw)
+            return dict(valid=case != "zero")
+
+    session = Session()
+
+    def request(obs, step):
+        assert session.active and not any("score" in k for k in obs)
+        if case == "interrupted":
+            raise RuntimeError("interrupted")
+        if case == "measurement_error":
+            session.active = False
+        if step or case == "zero":
+            return dict(step=step, stop="rejected")
+        return dict(step=step, rows=np.zeros((1, 2, 9)).tolist())
+
+    def run():
+        wrist_sim.run_trial(env, meta, result, SimpleNamespace(request=request),
+                            wrist_slot, pilot, session=session)
+
+    if case in ("interrupted", "measurement_error"):
+        with pytest.raises(RuntimeError, match="interrupted|measurement failed"):
+            run()
+        assert not (result/"completion.json").exists()
+        if case == "interrupted":
+            assert calls[-1] == dict(valid=False, take_final=False, reason="development_sleeve_aborted")
+        else:
+            assert len(calls) == 1
+    else:
+        run()
+        assert calls[-1] == dict(reason="development_sleeve_rejected")
+        assert "score" not in (result/"completion.json").read_text()
+    assert not session.active
+    assert calls[0] == dict(parent=PARENT, capture="synthetic", resume="prior", variant="exit-left",
+                            prefix_steps=32, purpose="restored_sleeve_diagnostic", run=tmp_path.name,
+                            source_commit=wrist_slot.CP3, leaderboard_eligible=False)

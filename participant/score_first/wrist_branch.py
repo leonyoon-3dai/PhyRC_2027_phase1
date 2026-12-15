@@ -26,7 +26,7 @@ from .v9_service import atomic, obs_hash
 from .wrist_recheck import supported_start
 
 HERE = Path(__file__).resolve().parent
-LOCAL = ("elbow_source.py", "elbow_resume.py", "exit_focus.py",
+LOCAL = ("sleeve_score.py", "sleeve_time.py", "elbow_source.py", "elbow_resume.py", "exit_focus.py",
          "advance_time.py", "side_balance.py", "balance_dressing.py", "cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
          "wrist_branch.py", "wrist_slot.py", "wrist_sim.py", "wrist_stream.py", "wrist_verify.py",
          "wrist_recheck.py", "operator_identity.py", "sampler.py", "transfer.py", "check_zip.py")
@@ -154,7 +154,8 @@ def reserve(roots, meta, proof, code, image):
         (entry/dest).chmod(0o640)
     setup = {k: meta[k] for k in ("mode", "parent", "limit", "capture", "receipt_sha256") if k in meta}
     if meta["variant"] in wrist_stream.FOCUS:
-        setup["focus_steps"] = wrist_stream.FOCUS_STEPS
+        setup.update(focus_steps=wrist_stream.FOCUS_STEPS, variant=meta["variant"],
+                     resume=meta["resume"], prefix_steps=meta["prefix_steps"])
     atomic(entry/"setup.json", setup)
     files = {file: digest(entry/file) for file in (*BUNDLE, "setup.json")}
     command = ["./run.sh", "python", f"/project/participant/{name}/wrist_sim.py"]
@@ -211,6 +212,9 @@ def verify(run, entry, launch, inputs):
         qc["receipt_sha256"] = digest(run/"slot/receipt.json")
         qc["boundary_sha256"] = digest(run/"events"/f"{qc['steps']:04d}.json")
     atomic(run/"verified.json", qc)
+    if launch["meta"]["variant"] in wrist_stream.FOCUS:
+        from .sleeve_score import audit
+        atomic(run/"sleeve-score.json", audit(run))
     return qc
 
 

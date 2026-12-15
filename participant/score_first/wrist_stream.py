@@ -22,6 +22,8 @@ VARIANTS = ("alternate", "unload", *CUFF_VARIANTS, *FOCUS)
 
 def horizon(variant):
     """Maximum continuation. The initial proof is on a separate clock."""
+    if variant in FOCUS:
+        return 2400
     return 3000 if variant == "cuff-balance" else ADVANCE
 
 

@@ -109,7 +109,7 @@ def extend(run, steps, meta, inputs, proof):
             raise ValueError("Outside verified elbow prefix")
         return {key: value[step].copy() for key, value in arrays.items()}
 
-    return (dict(meta, resume=run.name, prefix_steps=steps, limit=steps+400+1200),
+    return (dict(meta, resume=run.name, prefix_steps=steps, limit=steps+400+2400),
             dict(inputs, prefix=prefix, reference=reference, recheck_choices=choices, first_elbow=first),
             dict(proof, resume_verified_sha256=digest(run/"verified.json"),
                  resume_prefix_sha256=hashlib.sha256(prefix.tobytes()).hexdigest()))

@@ -1,5 +1,6 @@
-"""Public-action preconditioning and a fixed 60 s sleeve trial, shared by live use and replay."""
+"""Public-action preconditioning and a time-bounded sleeve trial, shared by live use and replay."""
 
+from .sleeve_time import SleeveTime
 from .wrist_recheck import supported_start
 
 
@@ -7,15 +8,16 @@ class ElbowResume:
     """Replay the approach up to a selected boundary, never import its sleeve reports."""
 
     def __init__(self, meta, inputs):
-        from .wrist_stream import FOCUS, FOCUS_STEPS, TEST
+        from .wrist_stream import FOCUS, horizon, TEST
         n = meta["prefix_steps"]
         if (meta["variant"] not in FOCUS or meta["mode"] != "advance" or type(n) is not int
                 or not 0 < inputs["first_elbow"] < n == len(inputs["prefix"])
-                or meta["limit"] != n + TEST + FOCUS_STEPS):
+                or meta["limit"] != n + TEST + horizon(meta["variant"])):
             raise ValueError("Invalid sleeve continuation length")
         self.inputs, self.count = inputs, n
         self.side = meta["variant"].split("-")[1]
-        self.recheck, self.duration = TEST, FOCUS_STEPS
+        self.recheck = TEST
+        self.clock = SleeveTime(self.side)
         self.replayed = self.start = None
         self.why = None
         self.until = n
@@ -62,7 +64,11 @@ class ElbowResume:
                 and "sleeve" in dressing["allowed"] and progress.closed
                 and set(progress.tests) == {"left", "right"}):
             self.start = step
-            self.until = step + self.duration
+        if self.start is not None:
+            review = self.clock.observe(step-self.start, state)
+            self.until = self.start + self.clock.until
+            if review is not None:
+                state = dict(state, time_review=review)
         if step > self.until:
             raise ValueError("Missed continuation boundary")
         info = dict(target=self.side, replay_steps=self.replayed, reason=self.why,

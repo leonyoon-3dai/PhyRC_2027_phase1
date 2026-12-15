@@ -90,7 +90,7 @@ def saved(tmp_path, monkeypatch):
 def test_only_pre_elbow_intents_and_public_grasp_reference(saved):
     run, old, initial, before = saved
     meta, inputs, proof = source.extend(run, 36, old, initial, before)
-    assert meta == dict(old, resume=run.name, prefix_steps=36, limit=1636)
+    assert meta == dict(old, resume=run.name, prefix_steps=36, limit=2836)
     assert inputs.keys()-initial.keys() == {"prefix", "reference", "recheck_choices", "first_elbow"}
     assert inputs["first_elbow"] == 12 and list(inputs["recheck_choices"]) == [0, 12]
     assert all("dressing" not in cmd for cmd in inputs["recheck_choices"].values())
