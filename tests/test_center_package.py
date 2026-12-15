@@ -1,4 +1,4 @@
-"""Check a standalone offline-06 ZIP, source binding and publication on CPU."""
+"""Check standalone geometry releases, source binding and publication on CPU."""
 from pathlib import Path
 import subprocess
 import sys
@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from participant.score_first import center_package, check_zip, low_package, offline_package
+from participant.score_first import center_package, check_zip, low_package, offline_package, roll_package
 from participant.score_first import offline_publish as publication
 from participant.score_first import offline_trial as trial
 from participant.score_first.check_zip import digest, read
@@ -51,19 +51,21 @@ assert not {"torch", "transformers", "h5py"} & sys.modules.keys()
     subprocess.run([sys.executable, "-I", "-B", "-c", script], cwd=folder, check=True)
 
 
-@pytest.fixture
-def release(setup, tmp_path):
+@pytest.fixture(params=["offline-06", "offline-07"])
+def release(setup, tmp_path, request):
+    version = request.param
+    packager = {"offline-06": center_package, "offline-07": roll_package}[version]
     root, peer, _ = setup
-    candidate = tmp_path / "center.zip"
-    center_package.build(candidate)
+    candidate = tmp_path / "geometry.zip"
+    packager.build(candidate)
     run, _ = trial.reserve(root, peer, candidate, 18207)
     source, revision = tmp_path / "source.tar", "c" * 40
-    files = [Path(center_package.__file__), Path(offline_package.__file__), Path(trial.__file__), trial.RUNNER,
-             *(offline_package.SOURCE / (name + ".py") for name in (*offline_package.MODULES, *center_package.EXTRA))]
+    files = [Path(packager.__file__), Path(offline_package.__file__), Path(trial.__file__), trial.RUNNER,
+             *(offline_package.SOURCE / (name + ".py") for name in (*offline_package.MODULES, *packager.EXTRA))]
     with tarfile.open(source, "w", format=tarfile.PAX_FORMAT, pax_headers={"comment": revision}) as archive:
         for path in files:
             archive.add(path, arcname=path.relative_to(offline_package.SOURCE.parents[1]))
-    return dict(run=run, revision=revision, source_archive=source, candidate=candidate, version="offline-06")
+    return dict(run=run, revision=revision, source_archive=source, candidate=candidate, version=version)
 
 
 def test_archived_publication_excludes_models_and_low_policy(release, monkeypatch):
@@ -86,18 +88,22 @@ def test_archived_publication_excludes_models_and_low_policy(release, monkeypatc
         video_sha256=digest(movie), poster_sha256=digest(cover)))
     monkeypatch.setattr(offline_package, "SOURCE", run / "not-the-release")
     row, movie, poster = publication.prepare(**release)
-    assert row["id"] == "offline-06-18207" and "중앙 정렬" in row["title"]
+    version = release["version"]
+    label = {"offline-06": "중앙 정렬", "offline-07": "집게 회전"}[version]
+    assert row["id"] == version + "-18207" and label in row["title"]
     assert not any(k.startswith(("chunk", "mlp")) for k in row)
-    assert movie.name == "offline-06-18207.mp4" and poster.name == "offline-06-18207-poster.jpg"
-    for version in ("offline-01", "offline-05"):
+    assert movie.name == version + "-18207.mp4" and poster.name == version + "-18207-poster.jpg"
+    for version in {"offline-01", "offline-05", "offline-06", "offline-07"} - {release["version"]}:
         with pytest.raises(ValueError, match="policy disagree"):
             publication.prepare(**dict(release, version=version))
     with pytest.raises(ValueError, match="checkpoint"):
         publication.prepare(**dict(release, checkpoint=run))
 
 
-@pytest.mark.parametrize("name", ["center_package", "center_entry", "upper_entry"])
+@pytest.mark.parametrize("name", ["package", "entry", "upper_entry"])
 def test_altered_source_rejected_without_running_it(release, tmp_path, name):
+    if name != "upper_entry":
+        name = ("center_" if release["version"] == "offline-06" else "roll_") + name
     changed = tmp_path / "changed.py"
     changed.write_text("raise AssertionError('archived code must not run')\n")
     with tarfile.open(release["source_archive"], "a") as archive:

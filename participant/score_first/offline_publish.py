@@ -3,7 +3,7 @@
 Use the candidate ZIP and a participant tar from git archive at --revision.
 For offline-02 pass the private model NPZ, or the matching checkpoint directory
 for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
-The model-free offline-05 and offline-06 releases use only the ZIP and release sources.
+The model-free offline-05 through offline-07 releases use only the ZIP and release sources.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -25,6 +25,7 @@ from participant.score_first.check_zip import digest, read
 
 LOW_ENTRY = "wrist_control/low_entry.py"
 CENTER_ENTRY = "wrist_control/center_entry.py"
+ROLL_ENTRY = "wrist_control/roll_entry.py"
 
 
 def _match_zip(expected, rebuilt, candidate, launch):
@@ -79,9 +80,10 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         kind = launch.get("chunk")
         low = LOW_ENTRY in launch["files"]
         center = CENTER_ENTRY in launch["files"]
-        if low and center:
+        roll = ROLL_ENTRY in launch["files"]
+        if sum((low, center, roll)) > 1:
             raise ValueError("Conflicting geometry policies")
-        if (low or center) and (kind is not None or checkpoint is not None):
+        if (low or center or roll) and (kind is not None or checkpoint is not None):
             raise ValueError("The geometry releases have no model")
         if kind is not None:
             if kind not in offline_trial.CHUNKS.values():
@@ -100,18 +102,20 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         package = runpy.run_path(str(builder))
         sources = SimpleNamespace(MODULES=package["MODULES"], module=package["module"])
         extra = () if checkpoint is None else ("advised_entry", "wrist_mlp")
-        if low or center:
+        if low or center or roll:
             if low:
                 from participant.score_first import low_package as geometry
-            else:
+            elif center:
                 from participant.score_first import center_package as geometry
+            else:
+                from participant.score_first import roll_package as geometry
             installed = Path(geometry.__file__)
             if source("score_first/" + installed.name) != installed.read_bytes():
                 raise ValueError("Use the matching geometry packager revision")
             extra = geometry.EXTRA
         for name in (*sources.MODULES, *extra):
             (folder / f"{name}.py").write_bytes(source(f"score_first/{name}.py"))
-        if low or center:
+        if low or center or roll:
             rebuilt = geometry.build(expected, sources=sources)
         elif checkpoint is None:
             rebuilt = package["build"](expected)
@@ -226,6 +230,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         raise ValueError("Release and low entry policy disagree")
     if (version == "offline-06") != (CENTER_ENTRY in launch["files"]):
         raise ValueError("Release and center entry policy disagree")
+    if (version == "offline-07") != (ROLL_ENTRY in launch["files"]):
+        raise ValueError("Release and roll entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
     seed, steps = launch["seed"], launch["steps"]
@@ -246,6 +252,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         row["title"] = "오프라인 05 · 밑단을 낮춰 손목 재진입"
     elif version == "offline-06":
         row["title"] = "오프라인 06 · 밑단 중앙 정렬과 양쪽 동시 상승 시험"
+    elif version == "offline-07":
+        row["title"] = "오프라인 07 · 첫 상승 전 왼쪽 집게 회전 시험"
     out = run / "publication"
     video, poster = out / row["video"], out / f"media/{key}-poster.jpg"
     count = steps // publish.FRAME_STRIDE + 1
