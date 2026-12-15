@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from participant.table_pickup_pilot import eval_isaac as pilot
 from . import publish, wrist_publish, wrist_slot, wrist_verify
-from .approach_sim import LIMIT, verify_reviews
+from .approach_sim import MEASURED, horizon, verify_reviews
 from .check_zip import digest
 from .v9_host import _observation
 
@@ -40,7 +40,7 @@ def _finished(run, launch, end, hashes):
     trial = wrist_verify._read(path)
     finished = datetime.fromisoformat(trial["finished_kst"])
     if (launch["purpose"] != "development-approach" or launch["cp3"] != wrist_slot.CP3
-            or launch["steps"] != LIMIT or trial["complete"] is not True
+            or launch["steps"] != horizon(launch["variant"]) or trial["complete"] is not True
             or any(trial.get(k) != value for k, value in hashes.items())
             or wrist_verify._canonical({k: trial[k] for k in end}) != wrist_verify._canonical(end)
             or finished.utcoffset() != timedelta(hours=9) or finished < started
@@ -61,16 +61,24 @@ def _row(run):
             or any(not re.fullmatch("[0-9a-f]{64}", launch[key])
                    for key in ("receipt_sha256", "reference_sha256", "zip_sha256"))):
         raise ValueError("Invalid policy practice launch")
+    extra = {}
+    if variant in MEASURED or "ordinal" in launch:
+        from .measured_trial import LABELS, validate
+        comparison = validate(launch, practice=True)
+        title = f"R{comparison.ordinal} · {LABELS[comparison.model]} · 손목 진입 연습"
+        extra = dict(ordinal=comparison.ordinal, model=comparison.model)
+    else:
+        title = f"정책 연습 · {START[kind]}부터 {end['steps']//20}초"
     steps = end["steps"]
     if (end["status"] != "complete" or end["check"]["accepted"] is not True
-            or type(steps) is not int or not 0 < steps <= LIMIT
+            or type(steps) is not int or not 0 < steps <= horizon(variant)
             or end["sim_s"] != steps/20 or not isinstance(end["summary"], dict)):
         raise ValueError("Expected a completed, accepted policy practice")
     trace = wrist_publish._file(run/"result/rgbd.hdf5")
     hashes = dict(launch_sha256=digest(launch_path), completion_sha256=digest(end_path), trace_sha256=digest(trace))
     finished = _finished(run, launch, end, hashes)
     with h5py.File(trace, "r") as file:
-        fields, _ = wrist_verify._trace(file, steps, LIMIT)
+        fields, _ = wrist_verify._trace(file, steps, horizon(variant))
         verify_reviews(pilot, launch, end, fields["gripper_close_command"])
         for i in range(steps+1):
             obs = _observation({key: field[i] for key, field in fields.items()})
@@ -78,7 +86,7 @@ def _row(run):
             raise ValueError("Final public observation differs")
 
     # Keep the restore diagnostics and policy telemetry private.
-    return dict(id=run.name, run=run.name, seed=18207, title=f"정책 연습 · {START[kind]}부터 {steps//20}초",
+    return dict(id=run.name, run=run.name, seed=18207, title=title, **extra,
                 video=f"media/{run.name}.mp4", verified=True, scored=False, valid=None,
                 raw_points=None, first_sleeve_points=None, success=None, result_sha256=None,
                 branch="approach", branch_status="complete", kind=kind, variant=variant,

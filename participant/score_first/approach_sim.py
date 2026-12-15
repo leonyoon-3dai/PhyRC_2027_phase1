@@ -10,12 +10,20 @@ import numpy as np
 
 
 LIMIT = 1800
+FIXED = 1200
+MEASURED = ("measured", "measured-low", "measured-roll", "measured-wide")
 REVIEWS = (600, 900, 1200, 1500)
 RETENTION = ("retain", "retain-low")
 VARIANTS = ("nominal", "lower", "wide", "slower", "alternate", *RETENTION)
 
 
+def horizon(variant):
+    return FIXED if variant in MEASURED else LIMIT
+
+
 def review_steps(variant, kind):
+    if variant in MEASURED and kind == "before-entry":
+        return ()  # One final diagnostic window, never an extension decision.
     if (variant not in VARIANTS or kind not in ("before-entry", "after-turn")
             or variant in RETENTION and kind != "before-entry"):
         raise ValueError("Invalid practice setting")
@@ -32,9 +40,12 @@ def verify_reviews(pilot, launch, report, grips):
     """Require the exact local review sequence and reproduce each new decision."""
     variant, steps = launch["variant"], report["steps"]
     boundaries = review_steps(variant, launch["kind"])
-    if steps not in (*boundaries, LIMIT):
+    measured = variant in MEASURED
+    if steps not in (*boundaries, horizon(variant)):
         raise ValueError("Invalid practice duration")
-    if variant not in RETENTION:
+    if measured:
+        boundaries = (FIXED,)
+    elif variant not in RETENTION:
         return  # Older runs did not store the 100-sample windows.
     summary = report["summary"]
     reviews = summary.get("reviews")
@@ -47,7 +58,7 @@ def verify_reviews(pilot, launch, report, grips):
         closed = grips[step-100:step+1].reshape(101, -1).all(axis=1)
         expected = _review(pilot, step, samples, bool(closed[-1]))
         if (review != expected or type(review["step"]) is not int
-                or review["extend"] is not (step < steps)
+                or not measured and review["extend"] is not (step < steps)
                 or review["boundary_closed"] is not expected["boundary_closed"]
                 or [row[0] for row in samples] != closed[:-1].tolist()):
             raise ValueError("Inconsistent practice review")
@@ -93,11 +104,11 @@ def inputs(here, run, slot, pilot):
     return path, reference, meta["variant"], meta["kind"]
 
 
-def finish(trace, step):
+def finish(trace, step, limit=LIMIT):
     """Keep every boundary through the terminal image, even for a rejected reset."""
     if trace.attrs["n_actions"] != step or trace.attrs["n_obs"] != step+1:
         raise ValueError("Incomplete practice trace")
-    if step < LIMIT:
+    if step < limit:
         for key in list(trace):
             size = step if key == "actions" else step+1
             if trace[key].chunks:
@@ -106,7 +117,7 @@ def finish(trace, step):
                 data = trace[key][:size]
                 del trace[key]
                 trace.create_dataset(key, data=data)
-    trace.attrs.update(complete=True, capacity=LIMIT, branch=True)
+    trace.attrs.update(complete=True, capacity=limit, branch=True)
 
 
 def run_trial(env, result, agent, slot, pilot):
@@ -119,13 +130,15 @@ def run_trial(env, result, agent, slot, pilot):
     variant = getattr(agent, "variant", "nominal")
     boundaries = review_steps(variant, getattr(agent, "kind", "before-entry"))
     reviews = []
-    actions = np.empty((LIMIT, 2, 9), np.float32)
-    with pilot.rgbd_file(result / "rgbd.hdf5", LIMIT) as trace:
+    limit = horizon(variant)
+    actions = np.empty((limit, 2, 9), np.float32)
+    inference = np.empty(limit, np.float64)
+    with pilot.rgbd_file(result / "rgbd.hdf5", limit) as trace:
         obs, _ = env.reset(seed=18207)
         slot._held(env, 0, slot.obs_hash(obs))
         if np.any(obs["previous_action"]):
             raise ValueError("Stale reset action")
-        for step in range(LIMIT+1):
+        for step in range(limit+1):
             if obs.keys() != pilot.RGBD_FIELDS.keys():
                 raise ValueError("Unexpected public observation fields")
             pilot.record_boundary(trace, step, obs, actions[step-1] if step else None)
@@ -140,7 +153,9 @@ def run_trial(env, result, agent, slot, pilot):
                     raise ValueError("Malformed restore decision")
                 if not check["accepted"]:
                     break
-            if step == LIMIT:
+            if step == limit:
+                if variant in MEASURED:
+                    reviews.append(_review(pilot, step, list(agent.window), bool(obs["gripper_close_command"].all())))
                 break
             if step in boundaries:
                 if variant in RETENTION:
@@ -156,7 +171,9 @@ def run_trial(env, result, agent, slot, pilot):
                 print("Approach review", step, "extend", extend, flush=True)
                 if not extend:
                     break
+            start = time.perf_counter()
             action = np.asarray(agent(obs))
+            inference[step] = time.perf_counter()-start
             if (action.dtype != np.float32 or action.shape != (2, 9)
                     or not np.isfinite(action).all() or np.any(abs(action) > 1)):
                 raise ValueError("Invalid practice action")
@@ -171,12 +188,13 @@ def run_trial(env, result, agent, slot, pilot):
                       observation_sha256=digest, check=check, summary=agent.summary())
         if not isinstance(report["summary"], dict):
             raise ValueError("Malformed practice summary")
-        if variant in RETENTION:
+        if variant in (*RETENTION, *MEASURED):
             report["summary"]["reviews"] = reviews
         payload = json.dumps(report, allow_nan=False)
-        finish(trace, step)
+        finish(trace, step, limit)
     with (result / "actions.npz").open("xb") as stream:
-        np.savez_compressed(stream, actions=actions[:step])
+        extra = dict(inference_s=inference[:step]) if variant in MEASURED else {}
+        np.savez_compressed(stream, actions=actions[:step], **extra)
     with (result / "completion.json").open("x") as stream:
         stream.write(payload + "\n")
     print("Approach", status, "steps", step, flush=True)
@@ -199,12 +217,29 @@ def main():
     run = Path("/output/approach-practice") / here.name
     path, reference, variant, kind = inputs(here, run, slot, pilot)
     from approach_start import Practice
-    agent = Practice(reference, variant, kind)
-    env = DressingEnv(profile="actor_rgbd", initial_slot=path, max_episode_steps=LIMIT+1)
+    controller = None
     try:
-        run_trial(env, run / "result", agent, slot, pilot)
+        options = {}
+        if variant in MEASURED:
+            # The host rebuilt this exact bundle for both arms of the comparison.
+            # Only its public entry factory crosses into the restore adapter.
+            from importlib.util import spec_from_file_location, module_from_spec
+            spec = spec_from_file_location("phyrc_pilot_policy", here / "bundle/policy.py")
+            module = module_from_spec(spec)
+            spec.loader.exec_module(module)
+            controller = module.load_policy(None, None, None)
+            controller.reset()
+            options["entry_factory"] = controller.entry_factory
+        agent = Practice(reference, variant, kind, **options)
+        env = DressingEnv(profile="actor_rgbd", initial_slot=path, max_episode_steps=horizon(variant)+1)
+        try:
+            run_trial(env, run / "result", agent, slot, pilot)
+        finally:
+            env.close()
     finally:
-        env.close()
+        predictor = getattr(controller, "predictor", None)
+        if predictor is not None:
+            predictor.close()
 
 
 if __name__ == "__main__":

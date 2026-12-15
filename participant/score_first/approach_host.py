@@ -84,10 +84,27 @@ def _manifest(entry):
     return files
 
 
-def reserve(root, parent_dir, kind, variant, candidate, code):
+def _install_comparison(entry, candidate, comparison):
+    entry.mkdir(mode=0o750)
+    entry.chmod(0o750)
+    with TemporaryDirectory(dir=entry.parent) as tmp:
+        rebuilt = Path(tmp)/"comparison.zip"
+        sha = comparison.rebuild(rebuilt, candidate)
+        check_zip.extract(rebuilt, entry/"bundle")
+    for path in (entry/"bundle").rglob("*"):
+        path.chmod(0o750 if path.is_dir() else 0o440)
+    for name, source in RUNNERS.items():
+        _copy(source, entry/name)
+    return sha
+
+
+def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None):
     """Check both ledgers under their shared lock order and commit a fresh launch."""
     root = root.resolve(strict=True)
     approach_sim.review_steps(variant, kind)
+    if ((comparison is not None) != (variant in approach_sim.MEASURED)
+            or comparison and (comparison.variant, comparison.code) != (variant, code)):
+        raise ValueError("Practice and comparison release disagree")
     if (not re.fullmatch("[0-9a-f]{40}", code)
             or parent_dir.resolve(strict=True) != parent_dir.absolute() or parent_dir.parent.name != "score-first"
             or parent_dir.parent.parent.name != "output"
@@ -100,7 +117,7 @@ def reserve(root, parent_dir, kind, variant, candidate, code):
     parent_hash = digest(parent_dir/"launch.json")
     parent = wrist_verify._read(parent_dir/"launch.json")
     offline_trial.validate_launch(parent_dir, parent)
-    if ("--save-approach" not in parent["command"] or parent["zip_sha256"] != digest(candidate)
+    if ("--save-approach" not in parent["command"] or not comparison and parent["zip_sha256"] != digest(candidate)
             or parent["runner_sha256"] != digest(offline_trial.RUNNER) or not parent["image_id"]):
         raise ValueError("Expected the parent R12 ZIP and capture runner")
     slot = parent_dir/kind
@@ -113,6 +130,16 @@ def reserve(root, parent_dir, kind, variant, candidate, code):
                  receipt_sha256=digest(slot/"receipt.json"), reference_sha256=digest(reference),
                  parent_step=receipt["step"], zip_sha256=parent["zip_sha256"],
                  started_kst=datetime.now(KST).isoformat())
+    image, image_id = parent["image"], parent["image_id"]
+    if comparison:
+        from .measured_trial import PARENTS
+        identity = dict(**setup, parent_launch_sha256=parent_hash)
+        if not any(all(identity[k] == v for k, v in row.items()) for row in PARENTS.values()):
+            raise ValueError("Practice parent, receipt or public calibration mismatch")
+        setup.update(comparison.metadata(), zip_sha256=digest(candidate))
+        if comparison.chunk:
+            image = comparison.image
+            image_id = check_zip.capture(root, "docker", "image", "inspect", "--format", "{{.Id}}", image)
     # CP3's container shares the host group, including under a private host umask.
     for folder in (root/"participant", root/RUNS):
         folder.mkdir(exist_ok=True, mode=0o750)
@@ -124,16 +151,23 @@ def reserve(root, parent_dir, kind, variant, candidate, code):
         for tree in trees:
             guard = stack.enter_context((tree/"output/score-first-reserve.lock").open("a"))
             fcntl.flock(guard, fcntl.LOCK_EX)
-        for tree in trees:
-            for path in (tree/RUNS).glob("approach-*/launch.json"):
-                old = wrist_verify._read(path)
-                if all(old[k] == setup[k] for k in ("receipt_sha256", "variant")):
-                    raise FileExistsError(f"Already reserved {path.parent.name}")
+        if comparison:
+            comparison.check_ledgers(trees, setup["zip_sha256"], parent_dir.name)
+        else:
+            for tree in trees:
+                for path in (tree/RUNS).glob("approach-*/launch.json"):
+                    old = wrist_verify._read(path)
+                    if all(old[k] == setup[k] for k in ("receipt_sha256", "variant")):
+                        raise FileExistsError(f"Already reserved {path.parent.name}")
 
         # Stage privately. A bad reference must not consume the slot/variant pair.
         entry = Path(stack.enter_context(TemporaryDirectory(dir=root/"participant")))/name
         run = Path(stack.enter_context(TemporaryDirectory(dir=root/RUNS)))/name
-        _install(entry, candidate, parent)
+        if comparison:
+            if _install_comparison(entry, candidate, comparison) != setup["zip_sha256"]:
+                raise ValueError("Candidate changed during practice reservation")
+        else:
+            _install(entry, candidate, parent)
         offline_trial.write(entry/"setup.json", setup)
         (entry/"setup.json").chmod(0o440)
         run.mkdir()
@@ -147,8 +181,11 @@ def reserve(root, parent_dir, kind, variant, candidate, code):
         if parent_hash != digest(parent_dir/"launch.json"):
             raise ValueError("Parent launch changed")
         launch = dict(**setup, purpose="development-approach", cp3=wrist_slot.CP3, command=_command(name),
-                      steps=approach_sim.LIMIT, image=parent["image"], image_id=parent["image_id"],
+                      steps=approach_sim.horizon(variant), image=image, image_id=image_id,
                       parent_launch_sha256=parent_hash, launcher_sha256=digest(Path(__file__)), files=_manifest(entry))
+        if comparison:
+            from .measured_trial import validate
+            validate(launch, practice=True)
         offline_trial.write(run/"launch.json", launch)
         (run/"launch.json").chmod(0o440)
         entry.rename(root/"participant"/name)
@@ -158,12 +195,17 @@ def reserve(root, parent_dir, kind, variant, candidate, code):
 def _verify_inputs(root, run, launch):
     entry = root/"participant"/run.name
     setup = wrist_verify._read(entry/"setup.json")
+    if launch["variant"] in approach_sim.MEASURED or "ordinal" in launch:
+        from .measured_trial import validate
+        validate(launch, practice=True)
+    elif launch["image"] != check_zip.BASE:
+        raise ValueError("Unexpected CP3 image")
     if (launch["run"] != run.name or launch["cp3"] != wrist_slot.CP3 or launch["purpose"] != "development-approach"
-            or launch["command"] != _command(run.name) or launch["image"] != check_zip.BASE
-            or launch["steps"] != approach_sim.LIMIT or launch != wrist_verify._read(run/"launch.json")
+            or launch["command"] != _command(run.name)
+            or launch["steps"] != approach_sim.horizon(launch["variant"]) or launch != wrist_verify._read(run/"launch.json")
             or any(launch[k] != value for k, value in setup.items()) or _manifest(entry) != launch["files"]):
         raise ValueError("Practice launch or frozen files changed")
-    image = check_zip.capture(root, "docker", "image", "inspect", "--format", "{{.Id}}", check_zip.BASE)
+    image = check_zip.capture(root, "docker", "image", "inspect", "--format", "{{.Id}}", launch["image"])
     if image != launch["image_id"]:
         raise ValueError("CP3 image differs from the parent")
     approach_sim.inputs(entry, run, wrist_slot, pilot)
@@ -176,15 +218,21 @@ def _completion(run):
     if set(report) != {"status", "steps", "sim_s", "elapsed_s", "check", "summary", "observation_sha256"}:
         raise ValueError("Unexpected practice completion fields")
     steps, check = report["steps"], report["check"]
+    limit = approach_sim.horizon(launch["variant"])
     accepted = report["status"] == "complete"
     if (report["status"] not in ("complete", "rejected") or type(steps) is not int
-            or not 0 <= steps <= approach_sim.LIMIT or (steps > 0) != accepted or not isinstance(check, dict)
+            or not 0 <= steps <= limit or (steps > 0) != accepted or not isinstance(check, dict)
             or wrist_verify._seconds(report["sim_s"]) != steps/20 or check["accepted"] is not accepted
             or not isinstance(check["reasons"], list) or not isinstance(report["summary"], dict)):
         raise ValueError("Inconsistent practice completion")
     wrist_verify._seconds(report["elapsed_s"])
     with h5py.File(result/"rgbd.hdf5", "r") as trace, np.load(result/"actions.npz", allow_pickle=False) as data:
-        fields, actions = wrist_verify._trace(trace, steps, approach_sim.LIMIT)
+        fields, actions = wrist_verify._trace(trace, steps, limit)
+        if launch["variant"] in approach_sim.MEASURED:
+            timing = data["inference_s"]
+            if (timing.shape != (steps,) or timing.dtype != np.float64
+                    or not np.isfinite(timing).all() or np.any(timing < 0)):
+                raise ValueError("Invalid practice inference timing")
         if accepted:
             approach_sim.verify_reviews(pilot, launch, report, fields["gripper_close_command"])
         terminal = wrist_slot.obs_hash({k: value[steps] for k, value in fields.items()})
@@ -216,10 +264,13 @@ def execute(root, run):
                 (scratch/"port.txt").write_text(token)
                 (scratch/("v9port-"+token)).mkdir()
                 with sampler.monitor(run, scratch, scratch):
-                    subprocess.run(_command(run.name), cwd=root, env=dict(os.environ, PHYRC_IMAGE=check_zip.BASE),
+                    subprocess.run(_command(run.name), cwd=root, env=dict(os.environ, PHYRC_IMAGE=launch["image"]),
                                    stdout=log, stderr=subprocess.STDOUT, check=True)
             _verify_inputs(root, run, launch)
             report = _completion(run)
+            if "ordinal" in launch:
+                from .measured_trial import evidence
+                status.update(evidence(run))
             status.update(complete=True, **report, completion_sha256=digest(run/"result/completion.json"),
                           trace_sha256=digest(run/"result/rgbd.hdf5"))
             return report
@@ -232,7 +283,7 @@ def execute(root, run):
                 samples = [json.loads(line) for line in (run/"performance-samples.jsonl").read_bytes().splitlines()]
                 with (run/"performance-gpu.csv").open() as gpu:
                     metrics = performance.summarize(samples, performance.gpu_rows(gpu),
-                                                    status.get("steps", approach_sim.LIMIT))
+                                                    status.get("steps", launch["steps"]))
                 offline_trial.write(run/"performance.json", metrics)
             except Exception as exc:
                 status["telemetry_error"] = type(exc).__name__

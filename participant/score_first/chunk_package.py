@@ -56,7 +56,7 @@ def inference(path):
     return source
 
 
-def build(dest, kind, folder):
+def contents_for(kind, folder):
     extra = sources(kind)
     contents = {"policy.py": ENTRY.format(kind=kind), "wrist_control/__init__.py": ""}
     for name in offline_package.MODULES:
@@ -75,6 +75,10 @@ def build(dest, kind, folder):
         if path.resolve(strict=True) != path or not path.is_file() or not path.stat().st_size:
             raise ValueError("Invalid wrist checkpoint file")
         contents["weights/"+name] = path
+    return contents
+
+
+def write_archive(dest, contents):
     with ZipFile(dest, "x") as z:
         for name, src in sorted(contents.items()):
             info = ZipInfo(name)
@@ -87,6 +91,10 @@ def build(dest, kind, folder):
                 z.writestr(info, src.encode())
     with Path(dest).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def build(dest, kind, folder):
+    return write_archive(dest, contents_for(kind, folder))
 
 
 if __name__ == "__main__":

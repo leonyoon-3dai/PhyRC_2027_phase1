@@ -3,7 +3,8 @@
 Use the candidate ZIP and a participant tar from git archive at --revision.
 For offline-02 pass the private model NPZ, or the matching checkpoint directory
 for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
-The model-free offline-05 through offline-12 releases use only the ZIP and release sources.
+The model-free offline-05 through offline-13 releases use only the ZIP and release sources.
+Use --checkpoint for the learned fixed comparisons as well.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -86,6 +87,15 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
 
         expected = Path(tmp) / "expected.zip"
         kind = launch.get("chunk")
+        if "ordinal" in launch or "wrist_control/measured_entry.py" in launch["files"]:
+            from . import measured_package, measured_trial
+            comparison = measured_trial.validate(launch, practice=False)
+            root = Path(offline_package.__file__).resolve().parents[1]
+            for path in (*measured_package.sources(comparison.model), Path(measured_trial.__file__)):
+                if source(path.relative_to(root).as_posix()) != path.read_bytes():
+                    raise ValueError(f"Comparison source differs from release: {path.name}")
+            rebuilt = measured_package.build(expected, comparison.model, checkpoint, comparison.variant)
+            return _match_zip(expected, rebuilt, candidate, launch)
         low = LOW_ENTRY in launch["files"]
         center = CENTER_ENTRY in launch["files"]
         roll = ROLL_ENTRY in launch["files"]
@@ -265,10 +275,22 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
     """Return a public row, video and poster. Never update the shared gallery."""
     if not re.fullmatch("offline-[0-9]{2,}", version):
         raise ValueError("Expected an offline-NN release")
-    kind = offline_trial.CHUNKS.get(version)
-    if (version == "offline-02" or kind is not None) != (checkpoint is not None):
-        raise ValueError("Expected --checkpoint for offline-02, offline-03 and offline-04 only")
     launch = read(run / "launch.json")
+    measured = "ordinal" in launch or "wrist_control/measured_entry.py" in launch["files"]
+    if measured:
+        from .measured_trial import LABELS, validate
+        comparison = validate(launch, practice=False)
+        if version != f"offline-{comparison.ordinal}":
+            raise ValueError("Release and fixed comparison disagree")
+        kind = comparison.chunk
+        learned = comparison.model != "geometry"
+    else:
+        kind = offline_trial.CHUNKS.get(version)
+        learned = version == "offline-02" or kind is not None
+        if int(version[8:]) >= 14:
+            raise ValueError("Expected a fixed comparison release")
+    if learned != (checkpoint is not None):
+        raise ValueError("Expected --checkpoint only for learned policies")
     if launch.get("chunk") != kind:
         raise ValueError("Release and chunk kind disagree")
     if (version == "offline-05") != (LOW_ENTRY in launch["files"]):
@@ -283,11 +305,11 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         raise ValueError("Release and tracked entry policy disagree")
     if (version == "offline-10") != (SETTLED_ENTRY in launch["files"]):
         raise ValueError("Release and settled entry policy disagree")
-    if (version == "offline-13") != (HOLD_ENTRY in launch["files"]):
+    if (measured or version == "offline-13") != (HOLD_ENTRY in launch["files"]):
         raise ValueError("Release and wrist retention policy disagree")
-    if (version in ("offline-12", "offline-13")) != (PRESENTATION_ENTRY in launch["files"]):
+    if (measured or version in ("offline-12", "offline-13")) != (PRESENTATION_ENTRY in launch["files"]):
         raise ValueError("Release and presentation policy disagree")
-    if (version in ("offline-11", "offline-12", "offline-13")) != (TRAJECTORY_ENTRY in launch["files"]):
+    if (measured or version in ("offline-11", "offline-12", "offline-13")) != (TRAJECTORY_ENTRY in launch["files"]):
         raise ValueError("Release and trajectory entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
@@ -301,7 +323,10 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
                first_sleeve_points=report["score_items"]["first_sleeve"]["points"])
     if launch.get("review_wrists"):
         row["wrist_review"] = report["wrist_review"]
-    if kind is not None:
+    if measured:
+        row.update(title=f"오프라인 {comparison.ordinal} · {LABELS[comparison.model]} 손목 진입 시험",
+                   ordinal=comparison.ordinal, model=comparison.model, variant=comparison.variant)
+    elif kind is not None:
         label = "ACT" if kind == "act" else "SmolVLA"
         row.update(title=f"오프라인 {version[8:]} · {label} 손목 진입 시험", chunk_kind=kind)
         row.update(chunk_activity(run / "sim.log", steps, kind))
@@ -352,7 +377,7 @@ def main(argv=None):
     parser.add_argument("--revision", required=True, help="Full Git commit ID of the staged release")
     parser.add_argument("--source-archive", required=True, type=Path)
     parser.add_argument("--zip", required=True, type=Path, dest="candidate")
-    parser.add_argument("--checkpoint", type=Path, help="Private model NPZ for 02, checkpoint folder for 03/04")
+    parser.add_argument("--checkpoint", type=Path, help="Private MLP NPZ or ACT/SmolVLA checkpoint folder")
     parser.add_argument("--version", required=True, help="Release ID such as offline-01")
     row, _, _ = prepare(**vars(parser.parse_args(argv)))
     print(json.dumps(row, ensure_ascii=False, allow_nan=False))

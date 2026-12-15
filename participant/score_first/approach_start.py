@@ -95,8 +95,12 @@ class PracticeEntry(HoldMotion, PresentationEntry):
 
 
 class Practice:
-    def __init__(self, reference, variant, kind):
-        if (variant not in {"nominal", "alternate", "lower", "wide", "slower", "retain", "retain-low"}
+    def __init__(self, reference, variant, kind, *, entry_factory=None):
+        variants = {"nominal", "alternate", "lower", "wide", "slower", "retain", "retain-low"}
+        if entry_factory is not None:
+            variants = {"measured", "measured-low", "measured-roll", "measured-wide"}
+        self.entry_factory = entry_factory
+        if (variant not in variants
                 or kind not in {"before-entry", "after-turn"}):
             raise ValueError("Unknown practice setting")
         self.variant, self.kind = variant, kind
@@ -144,8 +148,14 @@ class Practice:
             result["reasons"].append("missing hand axes")
             result["accepted"] = False
             return result
-        self.entry = PracticeEntry(pair, limbs, front, policy)
-        self.entry.variant = self.variant
+        if self.entry_factory is None:
+            self.entry = PracticeEntry(pair, limbs, front, policy)
+            self.entry.variant = self.variant
+        else:
+            entry = self.entry_factory(pair, limbs, front, policy)
+            if entry.profile != self.variant:
+                raise ValueError("Practice setting and loaded controller differ")
+            self.entry = entry
         self.entry.preparing = self.kind == "after-turn"
         self.frames.clear()
         return result
