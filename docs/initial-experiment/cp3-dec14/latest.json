@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-24-18207",
+      "run": "dev18207_92f092cf8f20",
+      "title": "V9.24 · GPT 지지 확인",
+      "seed": 18207,
+      "sim_s": 120.0,
+      "finished_kst": "2026-12-15T11:42:20.436021+09:00",
+      "valid": true,
+      "video": "media/v9-24-18207.mp4",
+      "code": "64e101b77683c6de9e5319990c210406e399aaad",
+      "zip_sha256": "386b89af33290b40f5eb7ae5a97f676a8a50c914a6dc941600692d9a65d8d48b",
+      "result_sha256": "daf8d4b4a2b7399180aeb70fc383983797b0e2b7800015e0d28b1c267af968c2",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "fe9cdd6d1e3319af2527fda6d9037614844eeb826379bd38adaca36b213f2554",
+      "poster_sha256": "2fe90939fb26e577943ac2476db3427daad50f74c674ca8e3f4c8e1bf6181223"
+    },
+    {
       "id": "v9-23-18207",
       "run": "dev18207_0f4225297ce6",
       "title": "V9.23 · GPT 당김 완화",
