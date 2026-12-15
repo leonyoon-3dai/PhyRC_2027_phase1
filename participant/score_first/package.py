@@ -39,7 +39,7 @@ def package(output, smol=False, entry="both", *, operator_steps=None, operator_p
             raise ValueError("Direct operation requires an exclusive action source")
         from participant.score_first import direct, operator_identity
         steps = direct.HORIZON if operator_steps is None else operator_steps
-        data, _ = operator_identity.bundle(operator_identity.source_hashes(operator_plan), steps)
+        data, _ = operator_identity.bundle(operator_identity.source_hashes(operator_plan), steps, operator_plan)
         with open(output, "xb") as archive:
             archive.write(data)
         return digest(output)
@@ -72,13 +72,14 @@ def package(output, smol=False, entry="both", *, operator_steps=None, operator_p
 
 if __name__ == '__main__':
     from participant.score_first.direct import HORIZONS
+    from participant.score_first.operator_identity import PLANS
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--smol', action='store_true')
     parser.add_argument('--entry', choices=ENTRY_MODES, default='both')
     parser.add_argument('--operator-steps', type=int, choices=HORIZONS)
-    parser.add_argument('--operator-plan', choices=("pocket", "slack"), default="pocket")
+    parser.add_argument('--operator-plan', choices=PLANS, default="pocket")
     args = parser.parse_args()
     print(package(args.output, args.smol, args.entry, operator_steps=args.operator_steps,
                   operator_plan=args.operator_plan), args.output)

@@ -202,7 +202,8 @@ def verify_branch(run: Path, meta: dict, inputs: dict) -> dict:
                    and prefix.shape == (len(prefix), 2, 9) and np.isfinite(prefix).all()
                    and np.all(abs(prefix) <= 1), "Invalid public preconditioning prefix")
         else:
-            _check(meta["mode"] == "advance" and limit == wrist_stream.TEST+wrist_stream.ADVANCE
+            _check(meta["mode"] == "advance" and meta["variant"] in wrist_stream.VARIANTS
+                   and limit == wrist_stream.TEST+wrist_stream.ADVANCE
                    and re.fullmatch("[0-9a-f]{64}", meta["receipt_sha256"])
                    and re.fullmatch("[a-zA-Z0-9_-]+", meta["capture"]), "Invalid restore launch")
         with h5py.File(path, "r") as trace:

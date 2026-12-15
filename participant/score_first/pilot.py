@@ -109,7 +109,8 @@ def v9_launch(candidate, runs, seed, steps, title, *peer_runs):
     if mode == "v9-operator":
         from participant.score_first import operator_identity, v9_service
         launch["operator"] = v9_service.identify_operator(bundle, steps)
-        operator_identity.check_bundle(launch["operator"]["files"], bundle, steps)
+        operator_identity.check_bundle(launch["operator"]["files"], bundle, steps,
+                                       launch["operator"].get("plan", "pocket"))
     return launch
 
 

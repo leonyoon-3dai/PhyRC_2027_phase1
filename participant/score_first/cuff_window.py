@@ -32,7 +32,7 @@ def _arms(reference):
     return arms
 
 
-def _measure(obs, arms):
+def _measure(obs, arms, *, response=False):
     """Use the two-view agreement tests from UpperEntry in world coordinates."""
     views = []
     for cam in (1, 2, 3, 4):
@@ -42,9 +42,14 @@ def _measure(obs, arms):
     for i, (tip, basis, length, wrist) in enumerate(arms):
         jaw = policy.world(obs["grasp_pose_base"][i, :3], obs["base_pose_world"][i])
         band = _bands(views, tip, basis, jaw, length, wrist)
-        if band["rim"] is None or band["blue"] is None:
-            return None
-        rows.append([band["rim"]-length, band["blue"]-length, band["flank"]])
+        if response:
+            # Preserve a visible hem even if the other side or fist disappears.
+            # Arm coordinates share a fixed origin and basis across decisions.
+            rows.append([band["rim"], band["flank"], *((jaw-tip) @ basis)])
+        else:
+            if band["rim"] is None or band["blue"] is None:
+                return None
+            rows.append([band["rim"]-length, band["blue"]-length, band["flank"]])
     return np.asarray(rows, float)*1000  # Missing fist blue becomes NaN internally.
 
 
@@ -55,7 +60,8 @@ def _mm(value):
 class CuffWindow:
     def __init__(self, reference):
         self._arms = _arms(reference)
-        self._step = self._sample = None
+        self._step = self._sample = self._valid = None
+        self.sampled_hem = None
         self._rows = deque(maxlen=SAMPLES)
         self._reset("collecting" if self._arms else "missing arm reference")
 
@@ -66,6 +72,7 @@ class CuffWindow:
 
     def observe(self, obs, step):
         """Check both close signals at 20 Hz, sampling the four RGB-D views at 5 Hz."""
+        self.sampled_hem = self._valid = None
         if not self._arms:
             return
         if self._step is not None and step != self._step+1:
@@ -86,6 +93,7 @@ class CuffWindow:
                 or any(np.shape(obs.get(k)) != (5, 256, 256, 1) for k in ("depth", "depth_valid"))):
             self._reset("missing RGB-D")
             return
+        self._valid = step
         if self._sample is not None and step-self._sample < 4:
             return
         self._sample = step
@@ -93,8 +101,15 @@ class CuffWindow:
         if rows is None or not np.isfinite(rows[:, :2]).all():
             self._reset("unresolved hem or blue")
             return
+        self.sampled_hem = rows[:, 0] + np.array([arm[2]*1000 for arm in self._arms])
         self._rows.append(rows)
         self._report = self._summarize(np.asarray(self._rows))
+
+    def boundary(self, obs, step):
+        """Exact decision-time hem, fist blue x and jaw xyz in mm. No eligibility update."""
+        if self._valid is None or self._valid != step:
+            return np.full((2, 5), np.nan)
+        return _measure(obs, self._arms, response=True)
 
     def _summarize(self, rows):
         report = dict(side=None, samples=len(rows), reason="collecting")

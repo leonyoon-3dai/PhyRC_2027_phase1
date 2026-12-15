@@ -1,6 +1,7 @@
 """Offline ZIP and launch checks. No model, simulator or recorded run needed."""
 import hashlib
 import json
+import shutil
 from zipfile import ZipFile
 
 import pytest
@@ -124,3 +125,50 @@ def test_changed_host_during_dispatch_is_unverified(candidate, tmp_path, monkeyp
     evidence = json.loads((tmp_path/"guide-decisions.json").read_bytes())
     assert not evidence["verified"]
     assert evidence["operator"] == record["operator"]
+
+
+def test_cuff_variants_pin_plan_sources_and_horizon(candidate, tmp_path, monkeypatch):
+    hashes = set()
+    for number, plan in enumerate(("cuff-align", "cuff-release", "cuff-diagonal"), 28):
+        directory = tmp_path/f"direct-v9-{number}"
+        archive = directory.with_suffix(".zip")
+        with pytest.raises(ValueError, match="duration"):
+            package.package(archive, entry="v9-operator", operator_steps=2400, operator_plan=plan)
+        sha = package.package(archive, entry="v9-operator", operator_steps=3000, operator_plan=plan)
+        assert package.package(tmp_path/f"{plan}.zip", entry="v9-operator",
+                               operator_steps=3000, operator_plan=plan) == sha
+        hashes.add(sha)
+        with ZipFile(archive) as z:
+            z.extractall(directory)
+        launch = pilot.v9_launch(directory, tmp_path/"runs", 18207, 3000, "소매 탐색")
+        assert launch["operator"] == v9_service.operator_manifest(3000, plan)
+        assert launch == pilot.v9_launch(directory, tmp_path/"runs", 42, 3000, "소매 탐색")
+        assert {"cuff_search.py", "cuff_window.py", "upper_entry.py", "offline_entry.py",
+                "operator_identity.py", "wrist_recheck.py", "history.py", "operator_context.md",
+                "operator_progress.py", "retention.py"} <= launch["operator"]["files"].keys()
+        runner = package.SOURCE.parent/"table_pickup_pilot/eval_isaac.py"
+        record = launch | series.fingerprint(directory) | dict(
+            steps=3000, guide_model="gpt-6.3-astra", guide_effort="ultra",
+            runner_sha256=operator_identity.digest(runner))
+        entry = tmp_path/plan
+        entry.mkdir()
+        shutil.copyfile(runner, entry/"pilot.py")
+        directory.rename(entry/"bundle")
+        path = tmp_path/"launch.json"
+        path.write_text(json.dumps(record))
+        assert v9_service.check_operator_launch(tmp_path, entry) == (3000, launch["operator"])
+        for field in ("guide_model", "guide_effort", "runner_sha256"):
+            path.write_text(json.dumps(record | {field: "changed"}))
+            with pytest.raises(ValueError, match="model or simulator runner"):
+                v9_service.check_operator_launch(tmp_path, entry)
+        other = "cuff-align" if number != 28 else "cuff-release"
+        record["operator"] = v9_service.operator_manifest(3000, other)
+        path.write_text(json.dumps(record))
+        with pytest.raises(ValueError, match="bundle"):
+            v9_service.check_operator_launch(tmp_path, entry)
+        path.write_text(json.dumps(record | dict(operator=launch["operator"])))
+    assert len(hashes) == 3
+    original = operator_identity.digest
+    monkeypatch.setattr(operator_identity, "digest", lambda p: "0"*64 if p.name == "cuff_search.py" else original(p))
+    with pytest.raises(ValueError, match="changed during dispatch"):
+        v9_service.check_operator_launch(tmp_path, entry, launch["operator"])

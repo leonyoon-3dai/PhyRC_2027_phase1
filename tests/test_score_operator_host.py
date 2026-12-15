@@ -134,7 +134,10 @@ def test_full_trace(tmp_path, fake, steps, windows, last_ticks):
     obs = sample()
     records = []
     actions = np.empty((steps, 2, 9), np.float32)
-    with host.OperatorDecisions(tmp_path/"private", horizon=steps) as op:
+    plan = "cuff-align" if steps == 3000 else "pocket"
+    op = host.OperatorDecisions(tmp_path/"private", horizon=steps)
+    op.set_plan(plan)
+    with op:
         op.initial = sample()
         for k in range(0, steps, 80):
             obs["simulation_time_s"] = np.array(.05*k)
@@ -157,7 +160,25 @@ def test_full_trace(tmp_path, fake, steps, windows, last_ticks):
         f["actions"] = actions
         f["previous_action"][1:] = actions
         f["simulation_time_s"][:] = np.arange(steps+1)*.05
-    service.verify(records, tmp_path, operator=True, horizon=steps)
+    if steps == 3000:
+        # No pickup in these synthetic images. The cuff plan still requires
+        # public evidence through the last dispatch, starting at reset.
+        tracker = service.Samples(plan).support
+        batch = hashlib.sha256()
+        obs = sample()
+        for k in range(records[-1]["step"]+1):
+            obs["simulation_time_s"] = np.array(.05*k)
+            if k:
+                obs["previous_action"] = actions[k-1]
+            tracker.observe(obs, k)
+            if k % 80:
+                batch.update(bytes.fromhex(service.obs_hash(obs)))
+                continue
+            rec = records[k//80]
+            rec.update(support_20hz=tracker.report(), sample_sha256=batch.hexdigest())
+            tracker.command(rec["decision"], rec["support_20hz"])
+            batch = hashlib.sha256()
+    service.verify(records, tmp_path, operator=True, horizon=steps, plan=plan)
     assert all(r["commanded_sha256"] == r["interval_actions_sha256"] for r in records)
     assert fake.closed == windows and len(records) == sum(windows)
     assert records[-1]["next_boundary"] == steps

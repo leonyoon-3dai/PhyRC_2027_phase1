@@ -12,6 +12,9 @@ from .v9_host import _observation
 CAPTURE=3000
 TEST=400
 ADVANCE=1800
+RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal")
+CUFF_VARIANTS = ("cuff", *RESPONSE_VARIANTS)
+VARIANTS = ("alternate", "unload", *CUFF_VARIANTS)
 
 
 def source_step(step, cuts, current, reference):
@@ -30,11 +33,14 @@ def source_step(step, cuts, current, reference):
 def configure_advance(progress, variant):
     # Applied to an accepted restore in both live service and trace validation.
     # The tracker itself starts only after renewed bilateral wrist evidence.
-    if variant == "cuff":
-        from .cuff_search import CuffDressing, guard_entry
+    if variant in CUFF_VARIANTS:
+        from .cuff_search import CuffDressing, ResponseDressing, guard_entry
         progress.entry_guard = guard_entry
         reference = progress.reference
-        progress.dressing_factory = lambda: CuffDressing(reference)
+        if variant == "cuff":
+            progress.dressing_factory = lambda: CuffDressing(reference)
+        else:
+            progress.dressing_factory = lambda: ResponseDressing(reference, variant)
 
 
 def briefing(stage,lead,variant):
@@ -42,7 +48,7 @@ def briefing(stage,lead,variant):
             "Use bare-hand and limb estimates calibrated before contact in this same scene. "
             "Never infer retention from elapsed time or a previous exercise. "
             "Do not repeat the table approach if the shirt is already lifted. ")
-    if variant == "cuff":
+    if variant in CUFF_VARIANTS:
         text += ("Keep both jaws closed throughout recheck and entry. Report both hands retained "
                  "for the first elbow command only after fresh bilateral proof. ")
     if stage in ('capture','recheck'):
@@ -62,6 +68,9 @@ def briefing(stage,lead,variant):
     if variant == "cuff":
         from .cuff_search import BRIEF
         strategy = BRIEF
+    elif variant in RESPONSE_VARIANTS:
+        from .cuff_search import response_brief
+        strategy = response_brief(variant)
     return text+(
         f"Both fresh tests and the 0.5 second wrist check have just qualified. Keep lead={lead} "
         "until a real loss. Begin the first elbow draw when support_20hz permits. "

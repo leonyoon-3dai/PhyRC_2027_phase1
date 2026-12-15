@@ -116,3 +116,54 @@ def test_reset_on_discontinuity_or_missing_evidence(scene, loss):
 def test_missing_reference_never_selects_a_side():
     window = cuff.CuffWindow(None)
     assert feed(window, {}, range(60))["side"] is None
+
+
+@pytest.mark.parametrize("side,jaw,blue", [("left", 9, 3), ("right", 11, 4), ("right", 9, 8)])
+def test_decision_response_tracks_real_fist_and_transient_opposite_loss(scene, side, jaw, blue):
+    from participant.score_first.cuff_search import ResponseDressing
+    from test_score_operator_progress import choice, report, views
+
+    _, obs, arm = scene
+    arm(side)
+    d = ResponseDressing(obs)
+    i = cuff.SIDES.index(side)
+    other = cuff.SIDES[1-i]
+    for k in range(45):
+        assert d.observe(obs, k)
+    start = d.packet(views())
+    assert start["cuff_search"]["target"] == side and "sleeve" in start["allowed"]
+    initial = choice("sleeve", report(right_elbow="short", left_elbow="short"))
+    d.command(initial, obs, 44, views())
+    # Deliberately supply motion absent from the commanded zero rows. The
+    # opposite hem retreats at a 5 Hz sample then recovers before dispatch.
+    arm(other, hem=186, blue=190)
+    for k in range(45, 49):
+        assert d.observe(obs, k)
+    arm(other, hem=238, blue=190)
+    sign = 1 if side == "right" else -1
+    obs["grasp_pose_base"][i, 0] += sign*jaw*.001
+    for cam in (1+i, 3+i):
+        obs[cam]["blue"][-16:, 0] += sign*blue*.001
+    assert d.observe(obs, 49)
+    packet = d.packet(views())
+    assert packet == d.packet(views()) == json.loads(json.dumps(packet, allow_nan=False))
+    data = packet["cuff_search"]["response"]
+    assert data["fist_blue_x_mm"][side] == sign*(20-blue)
+    probe = data["last_probe"]
+    assert probe == dict(side=side, start=44, end=49, jaw_mm=jaw, jaw_dx_mm=-sign*jaw,
+                         other_jaw_mm=0, blue_dx_mm=-sign*blue, centering_mm=blue,
+                         hem_mm=0, other_hem_mm=-2, low_mm=0, other_low_mm=-54, weak_blue=blue < 5)
+    assert not packet["release_options"] and "shoulder" not in packet["allowed"]
+    # A review cannot overwrite the last attempted probe or masquerade as a new one.
+    d.command(choice("review", report(right_elbow="short", left_elbow="short")), obs, 49, views())
+    arm(side, fist_views=1)
+    for k in range(50, 53):
+        assert d.observe(obs, k)
+    after = d.packet(views())
+    assert "sleeve" not in after["allowed"] and not after["release_options"]
+    data = after["cuff_search"]["response"]
+    assert data["last_probe"] == probe
+    assert data["since_decision"][side]["weak_blue"] is None
+    assert data["since_decision"][side]["blue_dx_mm"] is None
+    assert data["since_decision"][side]["other_low_mm"] == 0
+    assert after == json.loads(json.dumps(after, allow_nan=False))

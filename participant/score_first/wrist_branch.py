@@ -32,7 +32,7 @@ LOCAL = ("cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py
 BUNDLE = {"wrist_sim.py": HERE/"wrist_sim.py", "wrist_slot.py": HERE/"wrist_slot.py",
           "pilot.py": HERE.parent/"table_pickup_pilot/eval_isaac.py", "bundle/v9_port.py": HERE/"v9_port.py"}
 GRASP = ("grasp_pose_base", "base_pose_world", "gripper_close_command")
-VARIANTS = ("alternate", "unload", "cuff")
+VARIANTS = wrist_stream.VARIANTS
 
 
 def source_hashes():

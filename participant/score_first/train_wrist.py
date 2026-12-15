@@ -78,7 +78,7 @@ def command(name, seed):
 
 def reserve(root, peer, seed, diagnosis, plan, image_id):
     """Allocate one immutable training lineage, including on interrupted attempts."""
-    if plan not in operator_identity.PLANS:
+    if plan not in operator_identity.WRIST_PLANS:
         raise ValueError("Unreviewed operator plan")
     # Stage 5 identifies the wrist task. The operator gets its pinned V9 briefing
     # from observation zero. Neither the A/B stage prompt nor a prefix is used.
@@ -172,7 +172,7 @@ def _check_origin(run, launch):
             or launch["condition"] != "B" or launch["steps"] != STEPS
             or launch["cp3"] != check_zip.CP3 or launch["command"] != command(name, seed)
             or launch["guide_model"] != astra63.MODEL or launch["guide_effort"] != astra63.EFFORT
-            or launch["operator"].get("plan", "pocket") not in operator_identity.PLANS
+            or launch["operator"].get("plan", "pocket") not in operator_identity.WRIST_PLANS
             or launch["operator"]["steps"] != STEPS
             or any(k not in origin or origin[k] != v for k, v in expected.items())
             or any(launch[k] != v for k, v in origin.items())):
@@ -302,7 +302,7 @@ def main(argv=None):
     cli.add_argument("--peer-official", type=Path, required=True)
     cli.add_argument("--seed", type=int, required=True)
     cli.add_argument("--diagnosis", type=Path, required=True)
-    cli.add_argument("--plan", choices=operator_identity.PLANS, required=True)
+    cli.add_argument("--plan", choices=operator_identity.WRIST_PLANS, required=True)
     args = cli.parse_args(argv)
     root, peer = (p.resolve(strict=True) for p in (args.official, args.peer_official))
     if (root/"output").samefile(peer/"output") or any(k.startswith(check_zip.OVERRIDES) for k in os.environ):

@@ -269,7 +269,9 @@ def test_occluded_anchor_requires_two_new_confirmations_before_release():
     assert not d.releases(views())
 
 
-def test_context_turnover_retains_active_evidence(tmp_path, monkeypatch):
+@pytest.mark.parametrize("plan", ["pocket", *operator_identity.CUFF_PLANS])
+def test_context_turnover_retains_active_evidence(tmp_path, monkeypatch, plan):
+    from participant.score_first.cuff_search import response_brief
     from participant.initial_experiment.training_capture import ACTOR_CONFIG
     host = operator_host
     d, both = prepared("left")
@@ -283,10 +285,17 @@ def test_context_turnover_retains_active_evidence(tmp_path, monkeypatch):
         events = tmp_path
 
         def invoke(self, prompt, images, schema):
-            assert schema["properties"]["dressing"]["properties"]["release"]["enum"] == ["none", "R0", "R1"]
+            active = bool(prompts)
+            if active:
+                assert schema["properties"]["dressing"]["properties"]["release"]["enum"] == ["none", "R0", "R1"]
+            else:
+                assert "dressing" not in schema["properties"]
+            if plan in operator_identity.CUFF_PLANS:
+                assert (response_brief(plan) in prompt) == (len(prompts) in (1, host.WINDOW))
             prompts.append(json.loads(prompt.split("Public observation\n")[-1]))
             count = (len(prompts)-1) % host.WINDOW+1
-            return dict(**ACTOR_CONFIG, decision=choice("review", report(**both)), session_id="test",
+            return dict(**ACTOR_CONFIG, decision=choice("review", report(**both)) if active else choice("elbow"),
+                        session_id="test",
                         response_model=None, cli_usage_model=ACTOR_CONFIG["model"],
                         usage=dict(input_tokens=22*count, output_tokens=3*count),
                         prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest())
@@ -295,21 +304,30 @@ def test_context_turnover_retains_active_evidence(tmp_path, monkeypatch):
         self._actor, self._session, self._usage, self._sha = Actor(), None, {}, "a"*64
 
     monkeypatch.setattr(host.OperatorDecisions, "_open", open_window)
-    with host.OperatorDecisions(tmp_path/"private", horizon=3000) as op:
+    op = host.OperatorDecisions(tmp_path/"private", horizon=3000)
+    original = op.brief
+    op.set_plan(plan)
+    assert op.brief == original and "## LEFT FIRST trial" in original
+    with op:
         op.initial = observation()
         for i in range(host.WINDOW+1):
-            op.retention = dict(elbow_allowed=True, dressing=d.packet(views()))
+            op.retention = dict(elbow_allowed=True)
+            if i:
+                op.retention["dressing"] = d.packet(views())
             op.decide(op.initial, i)
     assert "recent_dispatches" in prompts[-1]
     assert prompts[-1]["support_20hz"]["dressing"] == d.packet(views())
     assert len(prompts[-1]["recent_dispatches"]) == 6
 
 
-def test_replay_reconstructs_public_reports_across_elbow_transition(monkeypatch):
+@pytest.mark.parametrize("plan", ["pocket", *operator_identity.CUFF_PLANS])
+def test_replay_reconstructs_public_reports_across_elbow_transition(monkeypatch, plan):
     monkeypatch.setattr(progress.hands, "estimate_hands", lambda _: np.array([[.15, 0., 1.], [-.15, 0., 1.]]))
     monkeypatch.setattr(progress, "visible", lambda *_: views())
-    source = service.Samples().support
-    monkeypatch.setattr(type(source.depth), "update", lambda *_: dict(sustained=True))
+    source = service.Samples(plan).support
+    limbs = np.asarray([[[x, y, 1.] for y in [0., .08, .3]] for x in [.15, -.15]])
+    monkeypatch.setattr(progress.hands, "estimate_limbs", lambda _: limbs)
+    monkeypatch.setattr(type(source.depth), "_measure", lambda *_: ("tracking", True, True))
     decisions = {
         0: choice("retain", first_hand="testing", second_hand="outside"),
         1: choice("retain", second_hand="testing"),
@@ -336,12 +354,32 @@ def test_replay_reconstructs_public_reports_across_elbow_transition(monkeypatch)
             sha.update(bytes.fromhex(service.obs_hash(obs)))
             continue
         support = source.report()
+        if k == 12 and plan in operator_identity.CUFF_PLANS:
+            for premature in (choice("elbow", grip=(-1, 0)), choice("elbow", second_hand="unknown"),
+                              choice("sleeve", report())):
+                with pytest.raises(ValueError):
+                    source.command(premature, support)
         source.command(decisions[k], support)
         entries.append(dict(step=k, decision=decisions[k], support_20hz=support,
                             initial_sha256=service.obs_hash(frame(0)),
                             sample_sha256=sha.hexdigest(), observation_sha256=service.obs_hash(obs)))
         sha = hashlib.sha256()
     assert "sleeve" in entries[-1]["support_20hz"]["dressing"]["allowed"]
-    replay = service.Replay(json.loads(json.dumps(entries)), operator=True, horizon=3000).controller()
-    for k in range(16):
-        np.testing.assert_array_equal(replay(frame(k)), np.zeros((2, 9), np.float32))
+    def replay(records, strategy):
+        controller = service.Replay(json.loads(json.dumps(records)), operator=True,
+                                    horizon=3000, plan=strategy).controller()
+        for k in range(16):
+            np.testing.assert_array_equal(controller(frame(k)), np.zeros((2, 9), np.float32))
+
+    replay(entries, plan)
+    if plan in operator_identity.CUFF_PLANS:
+        assert all("dressing" not in r["support_20hz"] for r in entries if r["step"] <= 12)
+        assert "cuff_search" in entries[-1]["support_20hz"]["dressing"]
+        with pytest.raises(ValueError, match="evidence differs"):
+            replay(entries, "cuff-align" if plan != "cuff-align" else "cuff-release")
+        # No dressing decisions yet. Replay still checks the very first public evidence.
+        first = entries[0] | dict(support_20hz={})
+        with pytest.raises(ValueError, match="evidence differs"):
+            replay([first], plan)
+        with pytest.raises(ValueError, match="Missing intervening"):
+            replay([dict(decision=choice("approach"))], plan)

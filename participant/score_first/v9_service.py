@@ -50,6 +50,7 @@ def _actor_horizon(operator, steps):
 
 
 def operator_manifest(horizon=direct.HORIZON, plan="pocket"):
+    operator_identity.check_plan(plan, horizon)
     manifest = dict(signal="direct R0 R1", window=operator_host.WINDOW,
                     files=operator_identity.source_hashes(plan))
     if plan != "pocket":
@@ -61,9 +62,10 @@ def operator_manifest(horizon=direct.HORIZON, plan="pocket"):
 
 def identify_operator(candidate, horizon):
     """Select a reviewed briefing by the exact packaged bytes, independent of the seed."""
-    for plan in operator_identity.PLANS:
+    plans = operator_identity.PLANS if horizon == 3000 else operator_identity.WRIST_PLANS
+    for plan in plans:
         manifest = operator_manifest(horizon, plan)
-        _, expected = operator_identity.bundle(manifest["files"], horizon)
+        _, expected = operator_identity.bundle(manifest["files"], horizon, plan)
         if candidate.get("files") == expected:
             return manifest
     raise ValueError("Operator bundle does not match current host sources")
@@ -80,7 +82,13 @@ def check_operator_launch(run, entry, manifest=None):
     if (launch.get("operator") != current
             or type(launch["operator"].get("steps", direct.HORIZON)) is not int):
         raise ValueError("Direct operator differs from launch")
-    operator_identity.check_bundle(current["files"], launch, horizon)
+    plan = current.get("plan", "pocket")
+    operator_identity.check_bundle(current["files"], launch, horizon, plan)
+    if plan in operator_identity.CUFF_PLANS:
+        runner = current["files"]["participant/table_pickup_pilot/eval_isaac.py"]
+        if (launch.get("guide_model") != astra63.MODEL or launch.get("guide_effort") != astra63.EFFORT
+                or launch.get("runner_sha256") != runner or digest(entry/"pilot.py") != runner):
+            raise ValueError("Operator model or simulator runner differs from launch")
     bundle = entry/"bundle"
     copied = {str(p.relative_to(bundle)): digest(p) for p in bundle.rglob("*")
               if p.is_file() and "__pycache__" not in p.parts}
@@ -106,9 +114,22 @@ def validate_dispatch(item, n, expected, previous, horizon=direct.HORIZON):
 
 class Samples:
     """Consume each intervening frame exactly once. The simulator never waits for a sample reply."""
-    def __init__(self):
+    def __init__(self, plan="pocket"):
         from participant.score_first.operator_progress import OperatorProgress
+        if plan not in operator_identity.PLANS:
+            raise ValueError("Unknown operator plan")
         self.support = OperatorProgress()
+        if plan in operator_identity.CUFF_PLANS:
+            from participant.score_first.cuff_search import ResponseDressing, guard_entry
+
+            def check_elbow(choice, evidence):
+                # Pickup requires open jaws. Enforce the closed-grip gate on
+                # the first elbow dispatch, including after a loss and retest.
+                if choice["stage"] == "elbow":
+                    guard_entry(choice, evidence)
+
+            self.support.entry_guard = check_elbow
+            self.support.dressing_factory = lambda: ResponseDressing(self.support.reference, strategy=plan)
 
     def receive(self, port, obs, step):
         start = self.support.step+1
@@ -129,7 +150,7 @@ def serve(port, private, stop, records, operator=False, horizon=direct.HORIZON, 
     try:
         _actor_horizon(operator, horizon)
         session = operator_host.OperatorDecisions(private, horizon) if operator else Decisions(private)
-        samples = Samples() if operator else None
+        samples = Samples(plan) if operator else None
         if operator:
             session.set_plan(plan)
         expected, usage = 0, {}
@@ -180,7 +201,8 @@ class Replay:
 
     reshape = staticmethod(v9_port.reshape)
 
-    def __init__(self, records, operator=False, horizon=direct.HORIZON):
+    def __init__(self, records, operator=False, horizon=direct.HORIZON, plan="pocket"):
+        operator_identity.check_plan(plan, horizon)
         self.operator = operator
         self.horizon = _actor_horizon(operator, horizon)
         self.records = records
@@ -188,11 +210,13 @@ class Replay:
         self.samples = hashlib.sha256()
         self.live = operator and any("sample_sha256" in item for item in records)
         self.support = None
-        if operator and any("dressing" in item["decision"] for item in records):
+        # The new plans verify public evidence from tick zero even when
+        # support is never attained or the final command begins at the gate.
+        if operator and (plan in operator_identity.CUFF_PLANS
+                         or any("dressing" in item["decision"] for item in records)):
             if not self.live:
                 raise ValueError("Missing intervening observations for dressing")
-            from participant.score_first.operator_progress import OperatorProgress
-            self.support = OperatorProgress()
+            self.support = Samples(plan).support
 
     def sample(self, obs, step):
         self.samples.update(bytes.fromhex(obs_hash(obs)))
@@ -235,7 +259,7 @@ class Replay:
             raise ValueError("Controller did not request all recorded decisions")
 
 
-def verify(records, run, operator=False, horizon=direct.HORIZON):
+def verify(records, run, operator=False, horizon=direct.HORIZON, plan="pocket"):
     """Bind each choice to its actual public observation and resulting action segment."""
     _actor_horizon(operator, horizon)
     if not records:
@@ -266,7 +290,7 @@ def verify(records, run, operator=False, horizon=direct.HORIZON):
                 usage = _usage(item["usage"], usage)
             item["next_boundary"] = end
             item["interval_actions_sha256"] = hashlib.sha256(actions[k:end].tobytes()).hexdigest()
-    Replay(records, operator, horizon).verify(result)
+    Replay(records, operator, horizon, plan).verify(result)
 
 
 @contextmanager
@@ -299,7 +323,7 @@ def actor_service(run, entry, output, operator=False):
         if operator:
             check_operator_launch(run, entry, manifest)
         if records or operator:
-            verify(records, run, operator, horizon)
+            verify(records, run, operator, horizon, plan)
             complete = True
     finally:
         atomic(run/"guide-decisions.json", dict(source="V9 development", verified=complete,

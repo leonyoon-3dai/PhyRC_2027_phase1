@@ -64,7 +64,7 @@ def test_rejected_trial_cannot_allow_elbow(delta):
 
 def test_original_and_slack_plans_are_bound_to_different_bundles(tmp_path):
     identities = []
-    for plan in operator_identity.PLANS:
+    for plan in operator_identity.WRIST_PLANS:
         p = tmp_path/plan
         path = p.with_suffix(".zip")
         identities.append(package.package(path, entry="v9-operator", operator_steps=2400, operator_plan=plan))

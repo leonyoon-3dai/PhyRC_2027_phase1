@@ -23,7 +23,8 @@ from . import astra63, publish
 from .check_zip import CP3, digest, read
 from .wrist_stream import ADVANCE, CAPTURE, TEST
 
-STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 소매 탐색"}
+STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 소매 탐색",
+              "cuff-align": "소매 정렬", "cuff-release": "소매 장력 완화", "cuff-diagonal": "소매 대각 정렬"}
 
 
 def _file(path):

@@ -8,7 +8,7 @@ import numpy as np
 
 from participant.collection import codex_actor, codex_client
 from participant.initial_experiment.training_capture import check_decision_identity
-from participant.score_first import astra63, direct, operator_sensors
+from participant.score_first import astra63, direct, operator_identity, operator_sensors
 from participant.score_first.v9_host import ROOT, _observation, _usage, event_evidence
 
 
@@ -131,11 +131,18 @@ class OperatorDecisions:
         self.bare_reference = None
         self.retention = None
         self.brief = self._brief("pocket")
+        self._cuff_brief = None
+        self._in_dressing = False
 
     def set_plan(self, plan):
-        if self._state != "new" or plan not in ("pocket", "slack"):
+        operator_identity.check_plan(plan, self.horizon)
+        if self._state != "new":
             raise ValueError("Unexpected operator plan")
         self.brief = self._brief(plan)
+        self._cuff_brief = None
+        if plan in operator_identity.CUFF_PLANS:
+            from participant.score_first.cuff_search import response_brief
+            self._cuff_brief = response_brief(plan)
 
     def _brief(self, plan):
         source = CONTEXT.read_text()
@@ -198,8 +205,14 @@ class OperatorDecisions:
             self._open(window)
             packet.update(last_report_per_stage=self._landmarks, recent_dispatches=self._recent,
                           hand_reports=self._hand_changes)
-        prompt = ((self.brief if not index else "Continue from this new observation and measured motion.")
-                  + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet))
+        brief = self.brief if not index else "Continue from this new observation and measured motion."
+        # Leave the pocket briefing unchanged from reset through both wrist
+        # tests. Introduce the variant at handover and at fresh CLI windows.
+        dressing = self.retention is not None and "dressing" in self.retention
+        if self._cuff_brief and dressing and (not index or not self._in_dressing):
+            brief += "\n\n" + self._cuff_brief
+        self._in_dressing = dressing
+        prompt = brief + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet)
         schema = schema_for(self.retention)
         result = self._actor.invoke(prompt, images, schema)
         check_decision_identity(result)

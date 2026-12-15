@@ -1,14 +1,20 @@
-"""The new permission is scoped to restored, verified B trials."""
+"""The new permission is scoped to verified wrist support."""
+import numpy as np
 import pytest
 
 from participant.score_first import cuff_search, operator_host, operator_progress, wrist_branch, wrist_stream
 from test_score_operator_progress import choice, observation, report, views
 
 
-@pytest.fixture
-def trial(monkeypatch):
+@pytest.fixture(params=wrist_stream.CUFF_VARIANTS)
+def trial(monkeypatch, request):
     class Window:
         side = "right"
+        sampled_hem = None
+
+        def boundary(self, obs, step):
+            return np.full((2, 5), np.nan)
+
         def __init__(self, ref):
             assert ref is anchor
 
@@ -21,7 +27,7 @@ def trial(monkeypatch):
     anchor = observation()
     p = operator_progress.OperatorProgress()
     p.reference = anchor
-    wrist_stream.configure_advance(p, "cuff")
+    wrist_stream.configure_advance(p, request.param)
     d = p.dressing_factory()
     assert d.observe(anchor, 1)
     return d
@@ -36,7 +42,7 @@ def command(d, stage, step, *, hand_views=2, grips=(0, 0), **changes):
     d.command(choice(stage, result, grip=grips), obs, step, cams)
 
 
-def test_cue_allows_search_only_in_B(trial):
+def test_cue_allows_early_search_only_in_cuff_variants(trial):
     assert "cuff" in wrist_branch.VARIANTS
     sources = wrist_branch.source_hashes()
     assert {"cuff_window.py", "upper_entry.py", "offline_entry.py", "cuff_search.py"} <= sources.keys()
@@ -90,9 +96,10 @@ def test_expired_cue_and_occlusion_cannot_force_motion_or_exit(trial):
     assert not trial.observe(obs, 45)
 
 
-def test_cuff_recheck_keeps_grips_and_requires_both_fresh_tests():
+@pytest.mark.parametrize("variant", wrist_stream.CUFF_VARIANTS)
+def test_cuff_recheck_keeps_grips_and_requires_both_fresh_tests(variant):
     p = operator_progress.OperatorProgress()
-    wrist_stream.configure_advance(p, "cuff")
+    wrist_stream.configure_advance(p, variant)
     bad = choice("retain")
     bad["segments"] += choice("retain", grip=(0, -1))["segments"]
     with pytest.raises(ValueError, match="Opening"):
@@ -101,3 +108,22 @@ def test_cuff_recheck_keeps_grips_and_requires_both_fresh_tests():
         p.command(choice("elbow", second_hand="unknown"), {"elbow_allowed": True})
     with pytest.raises(ValueError, match="retention"):
         p.command(choice("elbow"), {"elbow_allowed": True, "tests": {}})
+
+
+def test_practice_strategies_share_evidence_and_keep_distinct_guidance():
+    prompts = set()
+    for variant in ("cuff-align", "cuff-release", "cuff-diagonal"):
+        assert variant in wrist_branch.VARIANTS
+        progress = operator_progress.OperatorProgress()
+        wrist_stream.configure_advance(progress, variant)
+        d = progress.dressing_factory()
+        assert isinstance(d, cuff_search.ResponseDressing)
+        assert d.packet(views())["cuff_search"]["response"]["strategy"] == variant
+        assert set(d.allowed()) == {"review", "recover", "elbow"}
+        assert "cuff_search" not in wrist_stream.briefing("recheck", "right", variant)
+        text = wrist_stream.briefing("advance", "right", variant)
+        assert cuff_search.response_brief(variant) in text and "last_probe" in text
+        prompts.add(text)
+    assert len(prompts) == 3
+    with pytest.raises(ValueError, match="Unknown cuff"):
+        cuff_search.response_brief("unknown")
