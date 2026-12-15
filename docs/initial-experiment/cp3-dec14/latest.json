@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-22-18207",
+      "run": "dev18207_563138e31ef3",
+      "title": "V9.22 · GPT 첫 틈 유지",
+      "seed": 18207,
+      "sim_s": 120.0,
+      "finished_kst": "2026-12-15T09:23:47.586144+09:00",
+      "valid": true,
+      "video": "media/v9-22-18207.mp4",
+      "code": "78975c9f43619b25216a08468780d8df1e3fcebb",
+      "zip_sha256": "ffd63fc902ea97374d581e6ae41ad05c50bf24ce94b5dc4da89dd30e6a6afbec",
+      "result_sha256": "a20fcfe292d951e9a04687d70a0fe9345e90af4c6ce444419d68e39971f4c6e5",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "2cf82ff04d9d4854f2e81c9d1fc4886b05e1de4cbf354efe8af146c446dc10bc",
+      "poster_sha256": "9cf3626ca208d3e54a47ee32a8c71e9bc7aa9f5af4b3c21b2b49ba8b6dbe5105"
+    },
+    {
       "id": "v9-21-18207",
       "run": "dev18207_7c64d85cbad8",
       "title": "V9.21 · GPT 선회와 손목 지지",
