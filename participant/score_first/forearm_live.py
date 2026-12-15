@@ -43,12 +43,39 @@ def _supported(side, cameras):
     return review._window_samples(dict(side, patches=patches), cameras)
 
 
+def _probe_pair(side):
+    """Visible upper and lower patches for a diagnostic move only, in mm.
+
+    The upper patch may be at the FINGERTIP. This cannot qualify as wrist
+    support. The lower patch may be seen by just one camera. Keep the two
+    measurements separate from _supported and the elbow decision.
+    """
+    wrist = side["wrist"]
+    for upper in side["patches"]:
+        yu, zu = upper["yz"]
+        if (yu < 0 or zu < 18 or not upper["overlap"]
+                or upper["x"][0] > -10 or upper["x"][1] < 10):
+            continue
+        for lower in side["patches"]:
+            yl, zl = lower["yz"]
+            if yl < max(70, wrist, yu) or zl > -18:
+                continue
+            if any(max(0, y-wrist)**2 + z**2 >= 150**2 for y, z in ((yu, zu), (yl, zl))):
+                continue
+            if any(len(c) >= 5 and c[4] >= 6 and c[0] <= 8 and c[1] >= -8
+                   for c in lower["cameras"].values()):
+                return [yu, yl, wrist]
+    return None
+
+
 class ForearmLive:
     def __init__(self):
         self._axes = self._profiles = None
         self._samples = deque(maxlen=8)
         self._reference_steps = []
         self._step = self._clock = self._since = None
+        self._probe = None
+        self._probe_count = 0
 
     def _measure(self, obs, step):
         if self._axes is None and step < 12:
@@ -83,9 +110,10 @@ class ForearmLive:
             self._reference_steps = [k for k, _ in self._samples]
             self._samples.clear()
         views = dict(review._views(obs))
-        sides = [_supported(review._side(views, a, p), cameras)
-                 for a, p, cameras in zip(self._axes, self._profiles, CAMERAS)]
-        return "tracking", *sides
+        sides = [review._side(views, a, p) for a, p in zip(self._axes, self._profiles)]
+        if np.all(obs.get("gripper_close_command", False)):
+            self._probe = _probe_pair(sides[1])
+        return "tracking", *[_supported(s, c) for s, c in zip(sides, CAMERAS)]
 
     def update(self, obs, step):
         """Read each public boundary once. A gap breaks the run, even on a retry."""
@@ -97,13 +125,17 @@ class ForearmLive:
         if self._step is not None and (
                 step != self._step+1 or abs(clock-self._clock-.05) > 1e-7):
             self._since = None
+            self._probe_count = 0
         self._step, self._clock = step, clock
+        self._probe = None
         status, right, left = self._measure(obs, step)
+        self._probe_count = self._probe_count+1 if self._probe is not None else 0
         if not (right and left):
             self._since = None
         elif self._since is None:
             self._since = step
         intervals = 0 if self._since is None else step-self._since
         return dict(status=status, reference_steps=self._reference_steps.copy(),
+                    left_probe_mm=self._probe if self._probe_count >= 5 else None,
                     right=right, left=left, both_since=self._since,
                     intervals=intervals, sustained=intervals >= 10)

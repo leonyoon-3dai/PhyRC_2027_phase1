@@ -91,3 +91,37 @@ def test_no_reset_reference_is_unresolved():
         tracker.update(_public(1), True)
     with pytest.raises(ValueError):
         tracker.update({"simulation_time_s": np.nan}, 1)
+
+
+def test_diagnostic_is_not_support():
+    side = _side()
+    upper, lower = side["patches"]
+    upper["yz"] = [5, 23]
+    lower.update(yz=[130, -38], cameras={1: [-10, -8, 130, -38, 6]}, overlap=[])
+    assert live._probe_pair(side) == [5, 130, 71]
+    assert not live._supported(side, (1, 3))
+    for y, z in ((69, -38), (120, -17), (120, 36), (260, -38)):
+        lower["yz"] = [y, z]
+        assert live._probe_pair(side) is None
+    lower["yz"] = [130, -38]
+    for sample in ([-15, -9, 130, -38, 15], [0, 11, 130, -38, 5]):
+        lower["cameras"] = {1: sample}
+        assert live._probe_pair(side) is None
+
+
+def test_diagnostic_needs_continuous_closed_observations(monkeypatch):
+    tracker = live.ForearmLive()
+    tracker._axes = [(np.zeros(3), np.eye(3), 71)]*2
+    tracker._profiles = (None, None)
+    monkeypatch.setattr(live.review, "_views", lambda obs: {})
+    side = _side()
+    side["patches"][0]["yz"] = [32, 29]
+    side["patches"][1]["cameras"] = {3: [-6, 7, 151, -42, 14]}
+    monkeypatch.setattr(live.review, "_side", lambda *args: side)
+    obs = dict(_obs(.15), gripper_close_command=[True, True])
+    for k in [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12]:
+        obs["gripper_close_command"][1] = k != 5
+        row = tracker.update(dict(obs, **_public(k)), k)
+        assert bool(row["left_probe_mm"]) == (k in (4, 12))
+        assert not row["left"] and not row["sustained"]
+    assert tracker.update(dict(obs, **_public(14)), 13)["left_probe_mm"] is None

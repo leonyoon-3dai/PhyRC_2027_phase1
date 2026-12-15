@@ -110,3 +110,22 @@ def test_intervening_frames_are_public_ordered_and_hash_bound(tmp_path):
     replay = service.Replay([data], True)
     with pytest.raises(ValueError, match="Intervening"):
         replay.request(obs, 2)
+
+
+def test_diagnostic_travel_is_separate_from_a_later_wrist_test():
+    t = tracking()
+    t.current.update(left_probe_mm=[6, 145, 71], sustained=False)
+    t.command(choice("unknown", "outside", "thread"), t.report())
+    t.step += 10
+    t.xy[1] -= 7
+    packet = t.report()
+    assert packet["tests"] == packet["testing_mm"] == {}
+    assert not packet["elbow_allowed"]
+    t.command(choice("testing", "outside"), packet)
+    t.step += 10
+    t.xy[1] -= 2
+    assert t.report()["tests"] == {}
+    t.step += 10
+    t.xy[1] -= 4
+    assert t.report()["tests"]["left"] == dict(start=110, end=130, jaw="R1", inward_mm=6)
+    assert not t.report()["elbow_allowed"]
