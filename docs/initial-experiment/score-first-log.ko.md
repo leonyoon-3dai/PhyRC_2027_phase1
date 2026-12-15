@@ -406,6 +406,14 @@
 
 - [R27 RGB-D · measured-low · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-421e76dc2e15) · `approach-421e76dc2e15` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.55초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 6.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 2회, 모델 호출·반영·명령 변경 0·0·0회. 실제 20.6분, 추론 합계 56.89초. 비공개 백업 316개 파일 복원 일치.
 
+<a id="offline-27-18207"></a>
+
+- [R27 RGB-D · measured-low · 18207 처음부터 90초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#offline-27-18207) · `dev18207_33c5b751d9ee` · 5/50점 · 첫 소매 0점. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초 / 90초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 0·0·0회. 실제 40.1분, 추론 합계 40.45초. 비공개 백업 468개 파일 복원 일치.
+
+<a id="approach-59d393d63c7b"></a>
+
+- [R27 RGB-D · measured-low · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-59d393d63c7b) · `approach-59d393d63c7b` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 0·0·0회. 실제 18.3분, 추론 합계 52.39초. 비공개 백업 316개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
@@ -491,6 +499,14 @@
 - KST 2026-12-16 05:45:36 종료 · `wrist-capture-bd2c5da485eb` · [실행 코드 0395190](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/0395190833756bb4394fa6f97e5c1de178e1993f) · 개발 연습 · 채점 없음
 - 기록된 명령을 81.8초간 재생하고 새 명령 3회로 1.2초간 조정했다. 제어기가 두 손목의 지지를 확인한 83초에 저장했다. 독립 영상에서 양손목 동시 지지와 소매 통과는 확인되지 않았다. 이 준비 과정은 통계에서 별도 처리한다.
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 512개 파일 일치
+
+<a id="wrist-advance-fb68021b968b"></a>
+
+### [V10 B 오른쪽 소매 준비 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-fb68021b968b)
+
+- KST 2026-12-16 08:01:37 종료 · `wrist-advance-fb68021b968b` · 실행 코드 `caab4ee` · 개발 연습
+- V9.25 저장점에서 1.2초를 재생하고 20초간 자세를 보정했다. 영상에서는 두 손목이 함께 지지되는 모습이 보였으나 양쪽 팔꿈치 접근 자세를 재확인하지 못했다. 소매 연습은 시작하지 않았다.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 170개 파일 일치
 
 <a id="wrist-advance-ac44e6e43bc9"></a>
 
