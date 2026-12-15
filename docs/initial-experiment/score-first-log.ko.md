@@ -366,6 +366,34 @@
 
 - [R23 RGB-D + ACT · measured-roll · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-bf80e3024292) · `approach-bf80e3024292` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 158·452·452회. 실제 18.4분, 추론 합계 55.69초. 비공개 백업 316개 파일 복원 일치.
 
+<a id="offline-24-18207"></a>
+
+- [R24 RGB-D + MLP · measured-wide · 18207 처음부터 90초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#offline-24-18207) · `dev18207_e1d60b0ec16d` · 5/50점 · 첫 소매 0점. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초 / 90초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 347·175·175회. 실제 40.4분, 추론 합계 55.30초. 비공개 백업 468개 파일 복원 일치.
+
+<a id="approach-c5cbeefd1fe9"></a>
+
+- [R24 RGB-D + MLP · measured-wide · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-c5cbeefd1fe9) · `approach-c5cbeefd1fe9` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.45초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 13.25·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 195·56·56회. 실제 21.9분, 추론 합계 77.49초. 비공개 백업 316개 파일 복원 일치.
+
+<a id="approach-c2080437ab7b"></a>
+
+- [R24 RGB-D + MLP · measured-wide · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-c2080437ab7b) · `approach-c2080437ab7b` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 449·285·285회. 실제 18.5분, 추론 합계 71.91초. 비공개 백업 316개 파일 복원 일치.
+
+<a id="offline-25-18207"></a>
+
+- [R25 RGB-D + ACT · measured-wide · 18207 처음부터 90초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#offline-25-18207) · `dev18207_53d71655e568` · 5/50점 · 첫 소매 0점. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초 / 90초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 119·335·335회. 실제 40.8분, 추론 합계 44.04초. 비공개 백업 468개 파일 복원 일치.
+
+<a id="approach-4b611a42d649"></a>
+
+- [R25 RGB-D + ACT · measured-wide · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-4b611a42d649) · `approach-4b611a42d649` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.95초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 7.65·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 85·245·245회. 실제 21.5분, 추론 합계 59.97초. 비공개 백업 316개 파일 복원 일치.
+
+<a id="approach-58682dd64602"></a>
+
+- [R25 RGB-D + ACT · measured-wide · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-58682dd64602) · `approach-58682dd64602` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 162·453·453회. 실제 18.5분, 추론 합계 57.38초. 비공개 백업 316개 파일 복원 일치.
+
+<a id="approach-2d9468555b3c"></a>
+
+- [R26 RGB-D + MLP · measured-low · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-2d9468555b3c) · `approach-2d9468555b3c` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 25.60·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 203·51·51회. 실제 21.2분, 추론 합계 74.71초. 비공개 백업 316개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
@@ -427,6 +455,30 @@
 - KST 2026-12-16 02:43:08 종료 · `wrist-advance-c58fd81340da` · [실행 코드 97fe3c8](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/97fe3c83d1946965f3bd516383ec1cbd0f4c874d) · 개발 연습 · 채점 없음
 - 복원 1.30초에 양손목 시험을 재확인하고 90초간 진행했다. 독립 영상에서는 오른팔과 집게가 겹쳐 양쪽 동시 유지와 소매 통과를 확인하지 못했다. 다음에는 두 집게의 높이와 회전을 바꿔 대각선으로 정렬한다.
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 694개 파일 일치
+
+<a id="wrist-advance-a45ed1ea277e"></a>
+
+### [V10 복원 후 소매 대각 정렬 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-a45ed1ea277e)
+
+- KST 2026-12-16 04:47:39 종료 · `wrist-advance-a45ed1ea277e` · [실행 코드 97fe3c8](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/97fe3c83d1946965f3bd516383ec1cbd0f4c874d) · 개발 연습 · 채점 없음
+- 복원 후 3.35초에 두 손목을 재확인하고 90초간 진행했다. 독립 판독에서 양손목 지지를 관찰했다. 소매 통과는 확인되지 않았다.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 671개 파일 일치
+
+<a id="v9-29-18207"></a>
+
+### [V9.29 소매 장력 완화 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#v9-29-18207)
+
+- KST 2026-12-16 05:10:16 종료 · `dev18207_80961e1e82b6` · [실행 코드 97fe3c8](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/97fe3c83d1946965f3bd516383ec1cbd0f4c874d) · 총 5/50점 · 첫 소매 0점
+- 0초부터 150초간 진행했다. 94.15초에 팔꿈치 단계로 진입했다. 독립 판독에서 양손목 지지를 관찰했다. 첫 소매 점수는 0점이었다. 이후 두 실험 모두 손목 지지 자세에서 진행하기로 해 V9.30을 보류했다.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 772개 파일 일치
+
+<a id="wrist-capture-bd2c5da485eb"></a>
+
+### [V9.28 두 번째 손목 지지 자세 재구성 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-capture-bd2c5da485eb)
+
+- KST 2026-12-16 05:45:36 종료 · `wrist-capture-bd2c5da485eb` · [실행 코드 0395190](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/0395190833756bb4394fa6f97e5c1de178e1993f) · 개발 연습 · 채점 없음
+- 기록된 명령을 81.8초간 재생하고 새 명령 3회로 1.2초간 조정했다. 제어기가 두 손목의 지지를 확인한 83초에 저장했다. 독립 영상에서 양손목 동시 지지와 소매 통과는 확인되지 않았다. 이 준비 과정은 통계에서 별도 처리한다.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 512개 파일 일치
 
 <a id="v9-26-42"></a>
 
