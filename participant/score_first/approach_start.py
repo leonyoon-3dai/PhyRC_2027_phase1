@@ -13,12 +13,14 @@ if __package__:
     from .offline_policy import Depth
     from .presentation_entry import PresentationEntry
     from .retention import Retention
+    from .hold_entry import HoldMotion
 else:  # Standalone runner and frozen R12 bundle on the official development tree.
     import pilot
     from wrist_control import hands, policy, transfer
     from wrist_control.offline_policy import Depth
     from wrist_control.presentation_entry import PresentationEntry
     from wrist_control.retention import Retention
+    from hold_entry import HoldMotion
 
 
 def rim(obs, jaws):
@@ -68,7 +70,7 @@ def reset_check(before, obs):
                 base_angle_deg=yaw.tolist(), cloth_views=views, rim_delta_mm=delta)
 
 
-class PracticeEntry(PresentationEntry):
+class PracticeEntry(HoldMotion, PresentationEntry):
     """One bounded intervention per practice. Existing support tests stay in force."""
 
     def _begin(self, name):
@@ -94,7 +96,7 @@ class PracticeEntry(PresentationEntry):
 
 class Practice:
     def __init__(self, reference, variant, kind):
-        if (variant not in {"nominal", "alternate", "lower", "wide", "slower"}
+        if (variant not in {"nominal", "alternate", "lower", "wide", "slower", "retain", "retain-low"}
                 or kind not in {"before-entry", "after-turn"}):
             raise ValueError("Unknown practice setting")
         self.variant, self.kind = variant, kind

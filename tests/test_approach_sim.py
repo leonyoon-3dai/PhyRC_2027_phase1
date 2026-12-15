@@ -1,5 +1,6 @@
 """CPU-only practice from an opaque test slot, with real HDF5 boundaries."""
 import json
+from collections import deque
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -46,9 +47,13 @@ def practice(tmp_path, monkeypatch):
     return here, run, data, meta, prepare
 
 
-@pytest.mark.parametrize("n", [0, 600, 1800])
-def test_practice_main(practice, monkeypatch, n):
+@pytest.mark.parametrize("setting,n", [
+    ("lower", 0), ("lower", 600), ("lower", 1800),
+    ("retain", 1200), ("retain-low", 1500), ("retain", 1800),
+])
+def test_practice_main(practice, monkeypatch, setting, n):
     here, run, data, meta, prepare = practice
+    meta["variant"] = setting
     prepare()
     env = FakeEnv()
     reviews = []
@@ -60,8 +65,10 @@ def test_practice_main(practice, monkeypatch, n):
 
     class Practice:
         def __init__(self, reference, variant, kind):
-            assert (variant, kind) == ("lower", "before-entry")
+            assert (variant, kind) == (setting, "before-entry")
             assert reference.keys() == data.keys()
+            self.variant, self.kind = variant, kind
+            self.window = deque(maxlen=100)
 
         def check(self, obs):
             assert not env.actions and obs.keys() == pilot.RGBD_FIELDS.keys()
@@ -69,6 +76,7 @@ def test_practice_main(practice, monkeypatch, n):
 
         def __call__(self, obs):
             assert obs.keys() == pilot.RGBD_FIELDS.keys() and len(env.actions) < n
+            self.window.append([True, len(env.actions) < n-100, False, "unknown", "unknown", "none", "none"])
             return np.full((2, 9), .25, np.float32)
 
         def extend(self):
@@ -76,7 +84,7 @@ def test_practice_main(practice, monkeypatch, n):
             return len(env.actions) < n
 
         def summary(self):
-            return dict(reviews=reviews)
+            return dict(steps=len(env.actions), reviews=reviews)
 
     monkeypatch.setattr(sys, "path", sys.path.copy())
     monkeypatch.setattr(sim, "__file__", str(here / "approach_sim.py"))
@@ -97,7 +105,12 @@ def test_practice_main(practice, monkeypatch, n):
     assert report["steps"] == len(env.actions) == n and env._closed
     assert report["sim_s"] == n/20 and report["check"]["accepted"] == bool(n)
     assert report["status"] == ("complete" if n else "rejected")
-    assert report["summary"]["reviews"] == [s for s in (600, 900, 1200, 1500) if s <= n]
+    if setting == "lower":
+        assert report["summary"]["reviews"] == [s for s in (600, 900, 1200, 1500) if s <= n]
+    else:
+        actual = [(r["step"], r["extend"]) for r in report["summary"]["reviews"]]
+        assert actual == [(s, s < n) for s in (1200, 1500) if s <= n]
+        assert not reviews
     assert report["observation_sha256"] == wrist_slot.obs_hash(env._last_observation)
     assert len(list((result / "frames").glob("*.jpg"))) == n//4+1
     with np.load(result / "actions.npz", allow_pickle=False) as recorded:
@@ -106,6 +119,35 @@ def test_practice_main(practice, monkeypatch, n):
         pilot.verify_rgbd(result / "rgbd.hdf5", recorded["actions"])
     with h5py.File(result / "rgbd.hdf5") as trace:
         assert trace.attrs["branch"] and trace.attrs["capacity"] == 1800
+        if n:
+            sim.verify_reviews(pilot, meta, report, trace["gripper_close_command"])
+
+
+@pytest.mark.parametrize("fault", ["short", "missing", "early", "stop", "samples", "grip", "turn"])
+def test_retain_review_rejects_skipped_or_unsupported_progress(fault):
+    launch = dict(variant="retain-low", kind="before-entry")
+    grips = np.ones((1801, 2, 1), bool)
+    reviews = [sim._review(pilot, step, [[True, True, False, "unknown", "unknown", "none", "none"]
+                                         for _ in range(100)], True) for step in (1200, 1500)]
+    report = dict(steps=1800, summary=dict(steps=1800, reviews=reviews))
+    if fault == "short":
+        report["steps"] = report["summary"]["steps"] = 600
+        reviews.clear()
+    elif fault == "missing":
+        reviews.pop()
+    elif fault == "early":
+        reviews[0]["step"] = 600
+    elif fault == "stop":
+        reviews[0]["extend"] = False
+    elif fault == "samples":
+        for sample in reviews[0]["samples"]:
+            sample[1] = False
+    elif fault == "grip":
+        grips[1200, 1] = False
+    else:
+        launch["kind"] = "after-turn"
+    with pytest.raises(ValueError):
+        sim.verify_reviews(pilot, launch, report, grips)
 
 
 @pytest.mark.parametrize("fault", ["receipt_sha256", "reference_sha256", "parent_step", "clock", "frame", "seed"])

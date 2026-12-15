@@ -30,6 +30,7 @@ FEED_ENTRY = "wrist_control/feed_entry.py"
 TRACKED_ENTRY = "wrist_control/tracked_entry.py"
 SETTLED_ENTRY = "wrist_control/settled_entry.py"
 TRAJECTORY_ENTRY = "wrist_control/trajectory_entry.py"
+HOLD_ENTRY = "wrist_control/hold_entry.py"
 PRESENTATION_ENTRY = "wrist_control/presentation_entry.py"
 TRAJECTORY_REFS = "wrist_control/trajectory_refs.py"
 
@@ -94,6 +95,9 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         settled = SETTLED_ENTRY in launch["files"]
         trajectory = TRAJECTORY_ENTRY in launch["files"]
         presentation = PRESENTATION_ENTRY in launch["files"]
+        hold = HOLD_ENTRY in launch["files"]
+        if hold and not presentation:
+            raise ValueError("Hold entry requires the presentation controller")
         if presentation and not trajectory:
             raise ValueError("Presentation requires the wrist trajectory controller")
         if "slot_helper_sha256" in launch:
@@ -131,7 +135,10 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
             elif roll:
                 from participant.score_first import roll_package as geometry
             elif presentation:
-                from participant.score_first import presentation_package as geometry
+                if hold:
+                    from participant.score_first import hold_package as geometry
+                else:
+                    from participant.score_first import presentation_package as geometry
                 from participant.score_first import trajectory_package
                 if source("score_first/trajectory_package.py") != Path(trajectory_package.__file__).read_bytes():
                     raise ValueError("Use the matching trajectory packager revision")
@@ -276,9 +283,11 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         raise ValueError("Release and tracked entry policy disagree")
     if (version == "offline-10") != (SETTLED_ENTRY in launch["files"]):
         raise ValueError("Release and settled entry policy disagree")
-    if (version == "offline-12") != (PRESENTATION_ENTRY in launch["files"]):
+    if (version == "offline-13") != (HOLD_ENTRY in launch["files"]):
+        raise ValueError("Release and wrist retention policy disagree")
+    if (version in ("offline-12", "offline-13")) != (PRESENTATION_ENTRY in launch["files"]):
         raise ValueError("Release and presentation policy disagree")
-    if (version in ("offline-11", "offline-12")) != (TRAJECTORY_ENTRY in launch["files"]):
+    if (version in ("offline-11", "offline-12", "offline-13")) != (TRAJECTORY_ENTRY in launch["files"]):
         raise ValueError("Release and trajectory entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
@@ -311,6 +320,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         row["title"] = "오프라인 09 · 관측한 높이 차이에 맞춰 밑단 높이 조정"
     elif version == "offline-10":
         row["title"] = "오프라인 10 · 양쪽 집게가 멈춘 뒤 높이 보정"
+    elif version == "offline-13":
+        row["title"] = "오프라인 13 · R11 경로로 첫 손목을 감싸고 반대 손 진입"
     elif version == "offline-12":
         row["title"] = "오프라인 12 · 회전 후 양쪽 집게를 함께 기울여 접근"
     elif version == "offline-11":

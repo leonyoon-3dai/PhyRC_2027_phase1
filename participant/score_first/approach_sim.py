@@ -11,6 +11,46 @@ import numpy as np
 
 LIMIT = 1800
 REVIEWS = (600, 900, 1200, 1500)
+RETENTION = ("retain", "retain-low")
+VARIANTS = ("nominal", "lower", "wide", "slower", "alternate", *RETENTION)
+
+
+def review_steps(variant, kind):
+    if (variant not in VARIANTS or kind not in ("before-entry", "after-turn")
+            or variant in RETENTION and kind != "before-entry"):
+        raise ValueError("Invalid practice setting")
+    return (1200, 1500) if variant in RETENTION else REVIEWS
+
+
+def _review(pilot, step, samples, boundary_closed):
+    decision = pilot.wrist_review(samples, boundary_closed)
+    return dict(step=step, samples=samples, boundary_closed=boundary_closed,
+                rule=decision["rule"], sides=decision["sides"], extend=decision["extend"])
+
+
+def verify_reviews(pilot, launch, report, grips):
+    """Require the exact local review sequence and reproduce each new decision."""
+    variant, steps = launch["variant"], report["steps"]
+    boundaries = review_steps(variant, launch["kind"])
+    if steps not in (*boundaries, LIMIT):
+        raise ValueError("Invalid practice duration")
+    if variant not in RETENTION:
+        return  # Older runs did not store the 100-sample windows.
+    summary = report["summary"]
+    reviews = summary.get("reviews")
+    due = [step for step in boundaries if step <= steps]
+    if (type(summary.get("steps")) is not int or summary["steps"] != steps
+            or not isinstance(reviews, list) or len(reviews) != len(due)):
+        raise ValueError("Missing practice review")
+    for step, review in zip(due, reviews):
+        samples = review.get("samples") if isinstance(review, dict) else None
+        closed = grips[step-100:step+1].reshape(101, -1).all(axis=1)
+        expected = _review(pilot, step, samples, bool(closed[-1]))
+        if (review != expected or type(review["step"]) is not int
+                or review["extend"] is not (step < steps)
+                or review["boundary_closed"] is not expected["boundary_closed"]
+                or [row[0] for row in samples] != closed[:-1].tolist()):
+            raise ValueError("Inconsistent practice review")
 
 
 def inputs(here, run, slot, pilot):
@@ -24,8 +64,8 @@ def inputs(here, run, slot, pilot):
         if file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o222:
             raise ValueError(f"Expected read-only {file.name}")
     meta = json.loads(setup.read_bytes())
-    if (meta.get("run") != here.name or meta.get("kind") not in ("after-turn", "before-entry")
-            or meta.get("variant") not in ("nominal", "lower", "wide", "slower", "alternate")
+    review_steps(meta.get("variant"), meta.get("kind"))
+    if (meta.get("run") != here.name
             or type(meta.get("parent_step")) is not int or not 80 < meta["parent_step"] <= 3000):
         raise ValueError("Invalid practice setup")
     receipt = slot.verify_slot(path, parent=meta["parent"])
@@ -76,6 +116,9 @@ def run_trial(env, result, agent, slot, pilot):
     frames = result / "frames"
     frames.mkdir()
     started = time.monotonic()
+    variant = getattr(agent, "variant", "nominal")
+    boundaries = review_steps(variant, getattr(agent, "kind", "before-entry"))
+    reviews = []
     actions = np.empty((LIMIT, 2, 9), np.float32)
     with pilot.rgbd_file(result / "rgbd.hdf5", LIMIT) as trace:
         obs, _ = env.reset(seed=18207)
@@ -99,8 +142,15 @@ def run_trial(env, result, agent, slot, pilot):
                     break
             if step == LIMIT:
                 break
-            if step in REVIEWS:
-                extend = agent.extend()
+            if step in boundaries:
+                if variant in RETENTION:
+                    # The agent has consumed through step-1. Check the actual
+                    # boundary grips without requesting an additional action.
+                    review = _review(pilot, step, list(agent.window), bool(obs["gripper_close_command"].all()))
+                    reviews.append(review)
+                    extend = review["extend"]
+                else:
+                    extend = agent.extend()
                 if type(extend) is not bool:
                     raise ValueError("Malformed extension decision")
                 print("Approach review", step, "extend", extend, flush=True)
@@ -121,6 +171,8 @@ def run_trial(env, result, agent, slot, pilot):
                       observation_sha256=digest, check=check, summary=agent.summary())
         if not isinstance(report["summary"], dict):
             raise ValueError("Malformed practice summary")
+        if variant in RETENTION:
+            report["summary"]["reviews"] = reviews
         payload = json.dumps(report, allow_nan=False)
         finish(trace, step)
     with (result / "actions.npz").open("xb") as stream:

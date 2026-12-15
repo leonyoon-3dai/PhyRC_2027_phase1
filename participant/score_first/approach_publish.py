@@ -17,8 +17,9 @@ from tempfile import TemporaryDirectory
 import h5py
 from PIL import Image, ImageDraw, ImageFont
 
+from participant.table_pickup_pilot import eval_isaac as pilot
 from . import publish, wrist_publish, wrist_slot, wrist_verify
-from .approach_sim import LIMIT, REVIEWS
+from .approach_sim import LIMIT, verify_reviews
 from .check_zip import digest
 from .v9_host import _observation
 
@@ -62,7 +63,7 @@ def _row(run):
         raise ValueError("Invalid policy practice launch")
     steps = end["steps"]
     if (end["status"] != "complete" or end["check"]["accepted"] is not True
-            or type(steps) is not int or steps not in (*REVIEWS, LIMIT)
+            or type(steps) is not int or not 0 < steps <= LIMIT
             or end["sim_s"] != steps/20 or not isinstance(end["summary"], dict)):
         raise ValueError("Expected a completed, accepted policy practice")
     trace = wrist_publish._file(run/"result/rgbd.hdf5")
@@ -70,6 +71,7 @@ def _row(run):
     finished = _finished(run, launch, end, hashes)
     with h5py.File(trace, "r") as file:
         fields, _ = wrist_verify._trace(file, steps, LIMIT)
+        verify_reviews(pilot, launch, end, fields["gripper_close_command"])
         for i in range(steps+1):
             obs = _observation({key: field[i] for key, field in fields.items()})
         if wrist_slot.obs_hash(obs) != end["observation_sha256"]:

@@ -114,6 +114,7 @@ def test_extended_practice_from_after_turn(tmp_path):
     ("launch.json", {"parent": "dev42_ee22446688aa"}),
     ("launch.json", {"run": "approach-fedcba987654"}),
     ("launch.json", {"kind": "capture"}),
+    ("launch.json", {"variant": "retain"}),
     ("launch.json", {"receipt_sha256": "wrong"}),
     ("launch.json", {"parent_step": True}),
     ("launch.json", {"started_kst": "2026-12-15T00:00:00Z"}),

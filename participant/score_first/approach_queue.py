@@ -18,7 +18,7 @@ import time
 
 import numpy as np
 
-from . import approach_host, check_zip, offline_trial, policy, transfer, wrist_slot
+from . import approach_host, approach_sim, check_zip, offline_trial, policy, transfer, wrist_slot
 from .approach_start import rim
 
 
@@ -32,7 +32,7 @@ def geometry(data):
             None if band is None else round(float(band[2])/.030))
 
 
-def choose(pool, history, rng):
+def choose(pool, history, rng, *, retain=False):
     """Prefer untried origins and underrepresented geometries. Exclude bad resets."""
     used = {(r["receipt"], r["variant"]) for r in history}
     rejected = {r["receipt"] for r in history if r["status"] == "rejected"}
@@ -41,27 +41,32 @@ def choose(pool, history, rng):
     by_slot = Counter(r["receipt"] for r in history)
     choices = []
     for s in pool:
-        if s["receipt"] in rejected:
+        if s["receipt"] in rejected or retain and s["kind"] != "before-entry":
             continue
         # The first trial at a new pre-entry state changes the approach path,
         # not merely a speed. Other variations isolate height, width and rise.
-        variants = (["alternate", "lower", "wide", "slower"] if s["kind"] == "before-entry"
-                    else ["alternate", "wide"])
+        if retain:
+            variants = approach_sim.RETENTION
+        else:
+            variants = (["alternate", "lower", "wide", "slower"] if s["kind"] == "before-entry"
+                        else ["alternate", "wide"])
         new = [v for v in variants if (s["receipt"], v) not in used]
         if not new:
             continue
         score = (s["kind"] != "before-entry", counts[s["parent"]],
                  groups[tuple(s["geometry"])], by_slot[s["receipt"]])
+        if retain:
+            score = (variants.index(new[0]), *score)
         choices.append((score, s, new))
     if not choices:
         return None
     best = min(c[0] for c in choices)
     _, source, variants = rng.choice([c for c in choices if c[0] == best])
-    variant = "alternate" if "alternate" in variants else rng.choice(variants)
+    variant = variants[0] if retain or "alternate" in variants else rng.choice(variants)
     return dict(source, variant=variant)
 
 
-def discover(primary, manifest, cache):
+def discover(primary, manifest, cache, *, retain=False):
     sources = []
     waiting = False
     for row in manifest:
@@ -81,7 +86,7 @@ def discover(primary, manifest, cache):
         if not (folder/"before-entry.npz").is_file() and not complete:
             waiting = True
             continue
-        for kind in approach_host.KINDS:
+        for kind in (("before-entry",) if retain else approach_host.KINDS):
             path = folder/(kind+".npz")
             if not path.is_file():
                 continue
@@ -124,6 +129,8 @@ def main():
     parser.add_argument("--secondary", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--code", required=True)
+    parser.add_argument("--retain", action="store_true",
+                        help="Only 60–90 s retention practices from before-entry captures")
     args = parser.parse_args()
     if any(k.startswith(check_zip.OVERRIDES) for k in os.environ):
         raise ValueError("Simulator overrides must be absent")
@@ -136,9 +143,9 @@ def main():
     with locked(second/"output/approach-queue.lock"):
         print("Watching public approach captures", flush=True)
         while not args.manifest.with_suffix(".pause").exists():
-            pool, waiting = discover(first, check_zip.read(args.manifest), cache)
+            pool, waiting = discover(first, check_zip.read(args.manifest), cache, retain=args.retain)
             rng = random.SystemRandom()
-            choice = choose(pool, ledger(second), rng)
+            choice = choose(pool, ledger(first) + ledger(second), rng, retain=args.retain)
             if choice is None:
                 if not waiting:
                     print("No remaining unique conditions", flush=True)

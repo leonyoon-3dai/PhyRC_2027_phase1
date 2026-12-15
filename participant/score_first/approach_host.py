@@ -30,8 +30,9 @@ from .check_zip import digest
 HERE = Path(__file__).resolve().parent
 RUNS = Path("output/approach-practice")
 KINDS = ("before-entry", "after-turn")
-VARIANTS = ("nominal", "lower", "wide", "slower", "alternate")
+VARIANTS = approach_sim.VARIANTS
 RUNNERS = {"pilot.py": offline_trial.RUNNER, "wrist_slot.py": offline_trial.SLOT_HELPER,
+           "hold_entry.py": HERE/"hold_entry.py",
            "approach_sim.py": HERE/"approach_sim.py", "approach_start.py": HERE/"approach_start.py"}
 KST = ZoneInfo("Asia/Seoul")
 
@@ -86,7 +87,8 @@ def _manifest(entry):
 def reserve(root, parent_dir, kind, variant, candidate, code):
     """Check both ledgers under their shared lock order and commit a fresh launch."""
     root = root.resolve(strict=True)
-    if (kind not in KINDS or variant not in VARIANTS or not re.fullmatch("[0-9a-f]{40}", code)
+    approach_sim.review_steps(variant, kind)
+    if (not re.fullmatch("[0-9a-f]{40}", code)
             or parent_dir.resolve(strict=True) != parent_dir.absolute() or parent_dir.parent.name != "score-first"
             or parent_dir.parent.parent.name != "output"
             or not re.fullmatch("dev18207_[a-f0-9]{12}", parent_dir.name)):
@@ -125,7 +127,7 @@ def reserve(root, parent_dir, kind, variant, candidate, code):
         for tree in trees:
             for path in (tree/RUNS).glob("approach-*/launch.json"):
                 old = wrist_verify._read(path)
-                if all(old[k] == setup[k] for k in ("receipt_sha256", "variant", "zip_sha256")):
+                if all(old[k] == setup[k] for k in ("receipt_sha256", "variant")):
                     raise FileExistsError(f"Already reserved {path.parent.name}")
 
         # Stage privately. A bad reference must not consume the slot/variant pair.
@@ -169,20 +171,22 @@ def _verify_inputs(root, run, launch):
 
 def _completion(run):
     result = run/"result"
+    launch = wrist_verify._read(run/"launch.json")
     report = wrist_verify._read(result/"completion.json")
     if set(report) != {"status", "steps", "sim_s", "elapsed_s", "check", "summary", "observation_sha256"}:
         raise ValueError("Unexpected practice completion fields")
     steps, check = report["steps"], report["check"]
     accepted = report["status"] == "complete"
-    boundaries = (*approach_sim.REVIEWS, approach_sim.LIMIT) if accepted else (0,)
     if (report["status"] not in ("complete", "rejected") or type(steps) is not int
-            or steps not in boundaries or not isinstance(check, dict)
+            or not 0 <= steps <= approach_sim.LIMIT or (steps > 0) != accepted or not isinstance(check, dict)
             or wrist_verify._seconds(report["sim_s"]) != steps/20 or check["accepted"] is not accepted
             or not isinstance(check["reasons"], list) or not isinstance(report["summary"], dict)):
         raise ValueError("Inconsistent practice completion")
     wrist_verify._seconds(report["elapsed_s"])
     with h5py.File(result/"rgbd.hdf5", "r") as trace, np.load(result/"actions.npz", allow_pickle=False) as data:
         fields, actions = wrist_verify._trace(trace, steps, approach_sim.LIMIT)
+        if accepted:
+            approach_sim.verify_reviews(pilot, launch, report, fields["gripper_close_command"])
         terminal = wrist_slot.obs_hash({k: value[steps] for k, value in fields.items()})
         dispatched = data["actions"]
         if (terminal != report["observation_sha256"] or dispatched.dtype != np.float32

@@ -64,6 +64,7 @@ def test_frozen_practice_with_live_parent_and_duplicate_guard(case):
     assert (run/"slot/slot_wrist.npz").read_bytes() == b"opaque synthetic slot"
     assert not (run/"slot/slot_wrist.npz").samefile(parent/kind/"slot_wrist.npz")
     assert not (entry/"bundle/policy.py").exists()
+    assert digest(entry/"hold_entry.py") == digest(host.HERE/"hold_entry.py")
     for path, sha in read(parent/"launch.json")["files"].items():
         if path.startswith("wrist_control/"):
             assert digest(entry/"bundle"/path) == sha
@@ -129,10 +130,13 @@ def evidence(run, steps):
         observation_sha256=final, summary={}, check=dict(accepted=bool(steps), reasons=[] if steps else ["grip"])))
 
 
-@pytest.mark.parametrize("steps", [0, 600, 900, 1800])
-def test_blocking_execution_and_telemetry(case, monkeypatch, steps):
-    root = case[0]
-    run = host.reserve(*case)
+@pytest.mark.parametrize("variant,steps", [
+    ("lower", 0), ("lower", 600), ("lower", 900), ("lower", 1800),
+    ("retain", 0), ("retain-low", 1200),
+])
+def test_blocking_execution_and_telemetry(case, monkeypatch, variant, steps):
+    root, parent, kind, _, archive, code = case
+    run = host.reserve(root, parent, kind, variant, archive, code)
     events = []
 
     @contextmanager
@@ -152,6 +156,14 @@ def test_blocking_execution_and_telemetry(case, monkeypatch, steps):
         print("sim", file=stdout)
         events.append("ran")
         evidence(run, steps)
+        if steps == 1200:
+            with pytest.raises(ValueError, match="Missing practice review"):
+                host._completion(run)
+            path = run/"result/completion.json"
+            samples = [[False, False, False, "unknown", "unknown", "none", "none"] for _ in range(100)]
+            review = host.approach_sim._review(pilot, steps, samples, False)
+            summary = dict(steps=steps, reviews=[review])
+            path.write_text(json.dumps(dict(read(path), summary=summary)))
 
     monkeypatch.setattr(host.sampler, "monitor", monitor)
     monkeypatch.setattr(host.performance, "summarize", lambda samples, gpu, n: dict(steps=n))
@@ -162,9 +174,10 @@ def test_blocking_execution_and_telemetry(case, monkeypatch, steps):
     assert report["status"] == ("complete" if steps else "rejected")
     assert read(run/"trial.json")["steps"] == read(run/"performance.json")["steps"] == steps
     assert read(run/"trial.json")["trace_sha256"] == digest(run/"result/rgbd.hdf5")
-    if steps == 600:
+    if steps in (600, 1200):
         row = approach_publish._row(run)
-        assert row["verified"] and row["scored"] is False and row["sim_s"] == 30
+        assert row["verified"] and row["scored"] is False and row["sim_s"] == steps/20
+        assert "samples" not in json.dumps(row)
     assert (run/"sim.log").read_text() == "sim\n"
     with pytest.raises(FileExistsError):
         host.execute(root, run)
