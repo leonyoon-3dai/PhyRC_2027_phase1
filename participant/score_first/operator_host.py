@@ -25,12 +25,35 @@ SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["stage", *direct.REPORT, *direct.NOTES, "segments"],
     "properties": {
-        "stage": {"type": "string", "enum": list(direct.STAGES)},
+        "stage": {"type": "string", "enum": list(direct.EARLY)},
         **{k: {"type": "string", "enum": list(values)} for k, values in direct.REPORT.items()},
         **{key: {"type": "string", "minLength": 1, "maxLength": 240} for key in direct.NOTES},
         "segments": {"type": "array", "minItems": 1, "maxItems": 4, "items": SEGMENT},
     },
 }
+DRESSING = {
+    "type": "object", "additionalProperties": False, "required": [*direct.DRESSING, *direct.VIEWS],
+    "properties": {
+        **{k: {"type": "string", "enum": list(values)} for k, values in direct.DRESSING.items()},
+        **{k: {"type": "array", "maxItems": 5,
+               "items": {"type": "integer", "minimum": 0, "maximum": 4}} for k in direct.VIEWS},
+    },
+}
+
+
+def schema_for(support):
+    if support is None:
+        return SCHEMA
+    if "dressing" in support:
+        stages = support["dressing"]["allowed"]
+        release = dict(type="string", enum=["none", *support["dressing"]["release_options"]])
+        report = dict(DRESSING, properties=dict(DRESSING["properties"], release=release))
+        properties = dict(SCHEMA["properties"], stage=dict(type="string", enum=stages), dressing=report)
+        return dict(SCHEMA, properties=properties, required=[*SCHEMA["required"], "dressing"])
+    if support["elbow_allowed"]:
+        return SCHEMA
+    stages = [v for v in direct.EARLY if v != "elbow"]
+    return dict(SCHEMA, properties=dict(SCHEMA["properties"], stage=dict(type="string", enum=stages)))
 
 
 def compact(data):
@@ -105,6 +128,7 @@ class OperatorDecisions:
         self._edges = []
         self._next = self.turn = 0
         self.initial = None
+        self.bare_reference = None
         self.retention = None
         self.brief = self._brief("pocket")
 
@@ -154,7 +178,8 @@ class OperatorDecisions:
         if not step and any(not np.array_equal(public[k], initial[k]) for k in public):
             raise ValueError("Reset and first observation disagree")
         payload, images = codex_client.prepare_observation(public, self.private / f"frame-{step:04d}")
-        sensed = operator_sensors.telemetry(public, initial)
+        anchor = initial if self.bare_reference is None else _observation(self.bare_reference)
+        sensed = operator_sensors.telemetry(public, anchor)
         packet = public_packet(payload, sensed, step, self.horizon)
         edges = edge_sample(sensed, step)
         if edges is None:
@@ -175,11 +200,7 @@ class OperatorDecisions:
                           hand_reports=self._hand_changes)
         prompt = ((self.brief if not index else "Continue from this new observation and measured motion.")
                   + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet))
-        schema = SCHEMA
-        if self.retention is not None and not self.retention["elbow_allowed"]:
-            # All motions still come directly from the operator.
-            stages = [v for v in direct.STAGES if v != "elbow"]
-            schema = dict(SCHEMA, properties=dict(SCHEMA["properties"], stage=dict(type="string", enum=stages)))
+        schema = schema_for(self.retention)
         result = self._actor.invoke(prompt, images, schema)
         check_decision_identity(result)
         session = result.get("session_id")
@@ -187,6 +208,8 @@ class OperatorDecisions:
                 or result.get("prompt_sha256") != hashlib.sha256(prompt.encode()).hexdigest()):
             raise ValueError("Mismatched operator prompt or session")
         choice = direct.validate_live(result["decision"])
+        if set(choice) != set(schema["required"]) or choice["stage"] not in schema["properties"]["stage"]["enum"]:
+            raise ValueError("Operator report or stage outside current public evidence")
         actions = direct.decode(choice, step, self.horizon)
         usage = _usage(result.get("usage"), self._usage)
         record = {k: result[k] for k in ("model", "effort", "cli_version", "cli_usage_model",

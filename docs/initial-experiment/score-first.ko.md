@@ -309,6 +309,17 @@ PATH="$PWD/.runtime/codex-0.177.4/node_modules/.bin:$PATH" \
 
 <a id="handoff"></a>
 
+### 손목 자세 재구성과 재검사
+
+[개발 18207의 손목 연습](v9.ko.md#history)은 일반 V9 시연과 다른 실행이다. 아래 명령은 종료된 원본 또는 같은 트리의 검증된 저장점을 읽어 입력만 확인한다. 실제 시작 전에는 두 트리의 기존 실행과 예약을 먼저 대조한다. 한 원본의 재구성은 한 번, 저장점별 각 전략도 한 번만 허용한다.
+
+```bash
+python -m participant.score_first.wrist_branch --official "$LANE" --peer-official "$PEER" --source "$CLOSED_18207" --check-only
+python -m participant.score_first.wrist_branch --official "$LANE" --peer-official "$PEER" --capture "$VERIFIED_START" --variant alternate --check-only
+```
+
+실행은 입력 검사 후 `--check-only`를 뺀 명령으로 시작한다. 저장점이 없거나 복원이 불안정하면 다른 원본을 검토한다. 종료 후 `python -m participant.score_first.wrist_publish "$BRANCH_RUN"`으로 채점 없는 영상을 준비한다. 저장점 파일은 해당 장비에서만 보관하고 원본 동작과 공개 관측, 판정 기록으로 재구성 경로를 남긴다.
+
 ## 6. 다음 서버에 남길 항목
 
 - **공개**　코드·테스트·검증된 영상·단계별 결과·실행 ID·점수·시간·해시

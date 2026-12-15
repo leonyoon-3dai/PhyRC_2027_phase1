@@ -25,7 +25,8 @@ def _notice(message, error=None):
 
 
 def _container(name):
-    target = f"/project/participant/{name}/pilot.py".encode()
+    runner = "wrist_sim.py" if name.startswith("wrist-") else "pilot.py"
+    target = f"/project/participant/{name}/{runner}".encode()
     for proc in PROC.glob("[0-9]*"):
         try:
             if (proc/"comm").read_bytes().strip() != b"python.sh":

@@ -1,0 +1,156 @@
+"""Host-side public control for a training reset. No simulator imports or slot data."""
+from contextlib import ExitStack
+from pathlib import Path
+import hashlib
+import time
+
+import numpy as np
+
+from . import operator_host, policy, transfer, v9_service
+from .v9_host import _observation
+
+CAPTURE=3000
+TEST=400
+ADVANCE=1800
+
+
+def source_step(step, cuts, current, reference):
+    """Stop open-loop preconditioning on divergent jaw motion or loss of a grip."""
+    if step >= len(cuts):
+        return None
+    if step:
+        err = np.linalg.norm(transfer.grasp_positions(current, policy)
+                             -transfer.grasp_positions(reference, policy),axis=1)
+        if (not np.all(np.isfinite(err)) or max(err)>.030
+                or not np.array_equal(current['gripper_close_command'],reference['gripper_close_command'])):
+            return None
+    return cuts[step:step+20]
+
+
+def briefing(stage,lead,variant):
+    text = ("This is a separate training exercise starting from the current public views. "
+            "Use bare-hand and limb estimates calibrated before contact in this same scene. "
+            "Never infer retention from elapsed time or a previous exercise. "
+            "Do not repeat the table approach if the shirt is already lifted. ")
+    if stage in ('capture','recheck'):
+        return text+(
+            "Build a stable two-wrist starting pose. Inspect the actual lips, forearms and hands. "
+            "If supported, perform two NEW sequential opposite jaw tests for this attempt. "
+            "Use small measured inward motion, brake and keep the current support while testing. "
+            "After both tests seek 10 consecutive support intervals. Do not pull to elbows yet. "
+            "If the hands are outside, use the actual geometry to recover a pocket and insert them. "
+            "If a held hand is hidden pivot the housing without moving the jaw. "
+            "The supervisor changes stages automatically on fresh confirmation. "
+            + ("This recheck has at most 20 s. " if stage=='recheck' else "")
+            +f"Prefer {lead} first if visible evidence supports that order.")
+    strategy = ("Alternate small advances. Ease the opposite corner whenever the upper hem stalls."
+                if variant=='alternate' else
+                "Keep the slower upper hem moving first. Shorten the leading draw and unload the opposite edge.")
+    return text+(
+        f"Both fresh tests and the 0.5 second wrist check have just qualified. Keep lead={lead} "
+        "until a real loss. Begin the first elbow draw when support_20hz permits. "
+        "The next 90 seconds are for elbows and continuing through separate sleeves, shoulder and neck "
+        "as soon as visible evidence permits. Never infer a cuff exit from a hidden fist. "+strategy)
+
+
+class Segment:
+    """Separate verified actor histories for reseating, verification and the 90 s continuation."""
+    def __init__(self,stack,folder,stage,first,reference,lead,variant,at):
+        self.at=at
+        self.phase=stage
+        self.count=0
+        self.usage={}
+        self.horizon=CAPTURE if stage=='capture' else ADVANCE
+        actor=operator_host.OperatorDecisions(folder/stage,self.horizon)
+        actor.initial=first
+        actor.bare_reference=reference
+        actor.brief+='\n\n## Current exercise (takes precedence over the initial approach)\n'+briefing(stage,lead,variant)
+        self.actor=stack.enter_context(actor)
+
+    def call(self,step,obs,state):
+        self.actor.retention=state
+        start=time.monotonic()
+        record=self.actor.decide(obs,step-self.at)
+        v9_service.check_decision_identity(record)
+        command,self.usage=v9_service.validate_dispatch(record,self.count,step-self.at,self.usage,self.horizon)
+        self.count+=1
+        record.update(absolute_step=step,phase=self.phase,actor_seconds=time.monotonic()-start,
+                      observation_sha256=v9_service.obs_hash(obs),support_20hz=state)
+        choice=record['decision']
+        print(f"Branch {self.phase} {step} {choice['stage']} {len(command)} | {choice['observation']}",flush=True)
+        return command,record
+
+
+def serve(port,private,stop,run,inputs,meta):
+    from .wrist_recheck import restored_progress, supported_start
+    capture=meta['mode']=='capture'
+    samples=v9_service.Samples()
+    until=meta['limit']
+    replay=capture
+    step=0
+    lead=meta['lead']
+    actor=None
+    events=run/'events'
+    events.mkdir(mode=0o700)
+    with ExitStack() as stack:
+        while not stop.wait(.04):
+            frame=port/f'{step:04d}.npz'
+            if not frame.is_file():
+                continue
+            obs=_observation(v9_service.read_public(frame))
+            digest=v9_service.obs_hash(obs)
+            if step==0:
+                if capture:
+                    anchor=obs
+                else:
+                    anchor=inputs['initial']
+                    samples.support,diag=restored_progress(anchor,inputs['refs'],inputs['before'],obs)
+                    v9_service.atomic(run/'restore-check.json',diag)
+                    if not diag['accepted']:
+                        v9_service.atomic(port/f'{step:04d}.json',dict(step=step,decision=dict(step=step,stop='rejected')))
+                        return
+            state,sha=samples.receive(port,obs,step)
+            proof=supported_start(state)
+            if capture and proof:
+                reason='save'
+            elif step==until:
+                reason=('miss' if capture else
+                        'complete' if actor and actor.phase=='advance' and step-actor.at==ADVANCE else 'rejected')
+            elif not capture and step>=TEST and (actor is None or actor.phase!='advance') and not proof:
+                reason='rejected'
+            else:
+                reason=None
+            if reason:
+                record=dict(absolute_step=step,stop=reason,observation_sha256=digest,support_20hz=state,
+                            lead=samples.support.lead,sample_sha256=sha)
+                v9_service.atomic(events/f'{step:04d}.json',record)
+                v9_service.atomic(port/f'{step:04d}.json',dict(step=step,decision=dict(step=step,stop=reason)))
+                return
+            chunk=None
+            if replay:
+                obs_ref=inputs['reference'](step)
+                chunk=source_step(step,inputs['prefix'],obs,obs_ref)
+                if chunk is None:
+                    replay=False
+                    print('Public replay ended. Fresh actor starts at',step,flush=True)
+                else:
+                    record=dict(phase='prefix',absolute_step=step,observation_sha256=digest,
+                                ticks=len(chunk),commanded_sha256=hashlib.sha256(chunk.tobytes()).hexdigest())
+            if chunk is None:
+                if actor is None or (actor.phase=='recheck' and proof):
+                    stage='capture' if capture else ('advance' if proof else 'recheck')
+                    actor=Segment(stack,private,stage,obs,anchor,samples.support.lead or lead,meta['variant'],step)
+                    if stage=='advance':
+                        until=step+ADVANCE
+                chunk,record=actor.call(step,obs,state)
+                samples.support.command(record['decision'],state)
+            boundary=min(until,TEST if actor and actor.phase=='recheck' else until)
+            rows=chunk[:boundary-step]
+            if not len(rows):
+                raise ValueError("Branch exhausted")
+            record.update(sample_sha256=sha,executed=len(rows))
+            v9_service.atomic(events/f'{step:04d}.json',record)
+            frame.unlink()
+            v9_service.atomic(port/f'{step:04d}.json',dict(step=step,decision=dict(step=step,rows=rows.tolist())))
+            step+=len(rows)
+    raise RuntimeError("Simulator stopped before the branch boundary")

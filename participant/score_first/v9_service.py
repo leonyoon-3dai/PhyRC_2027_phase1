@@ -107,8 +107,8 @@ def validate_dispatch(item, n, expected, previous, horizon=direct.HORIZON):
 class Samples:
     """Consume each intervening frame exactly once. The simulator never waits for a sample reply."""
     def __init__(self):
-        from participant.score_first.retention import Retention
-        self.support = Retention()
+        from participant.score_first.operator_progress import OperatorProgress
+        self.support = OperatorProgress()
 
     def receive(self, port, obs, step):
         start = self.support.step+1
@@ -187,9 +187,17 @@ class Replay:
         self.index = 0
         self.samples = hashlib.sha256()
         self.live = operator and any("sample_sha256" in item for item in records)
+        self.support = None
+        if operator and any("dressing" in item["decision"] for item in records):
+            if not self.live:
+                raise ValueError("Missing intervening observations for dressing")
+            from participant.score_first.operator_progress import OperatorProgress
+            self.support = OperatorProgress()
 
     def sample(self, obs, step):
         self.samples.update(bytes.fromhex(obs_hash(obs)))
+        if self.support is not None:
+            self.support.observe(obs, step)
 
     def reference(self, obs):
         if any(rec.get("initial_sha256") != obs_hash(obs) for rec in self.records):
@@ -205,6 +213,12 @@ class Replay:
             if rec.get("sample_sha256") != self.samples.hexdigest():
                 raise ValueError("Intervening observations differ from public recording")
             self.samples = hashlib.sha256()
+        if self.support is not None:
+            self.support.observe(obs, step)
+            evidence = self.support.report()
+            if evidence != rec.get("support_20hz"):
+                raise ValueError("Dressing evidence differs from public recording")
+            self.support.command(direct.validate_live(rec["decision"]), evidence)
         self.index += 1
         return (direct.validate if self.operator else _decision)(rec["decision"])
 
