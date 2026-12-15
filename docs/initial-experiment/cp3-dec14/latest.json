@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-27-18207",
+      "run": "dev18207_248f75978645",
+      "title": "V9.27 · GPT 오른손 먼저",
+      "seed": 18207,
+      "sim_s": 150.0,
+      "finished_kst": "2026-12-15T16:51:25.708943+09:00",
+      "valid": true,
+      "video": "media/v9-27-18207.mp4",
+      "code": "11043eacfbe886f061301d242445216db82f0bc3",
+      "zip_sha256": "b6394c6c56fda15e07a0a23c2193a0294cc4fd172dec24c8a98bde60ab13a732",
+      "result_sha256": "fbec95f75f7ca1552a0ee458f02ecccaaba6454f61110fab9440c937463314f0",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "a8589108bb04bacba6a55c35671b5c5ef4fc0f69b4acac1a1afa613f05cfe053",
+      "poster_sha256": "920a0aee17262dea54026750d4eab226237f9419815a67c1ae89ceda7198c22f"
+    },
+    {
       "id": "v9-25-26385",
       "run": "dev26385_1c65ebdd9757",
       "title": "V9.25 · GPT 틈 정렬",
