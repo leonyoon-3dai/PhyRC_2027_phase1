@@ -30,6 +30,7 @@ from participant.score_first.check_zip import digest, read
 STEPS = 3000
 REVIEW = 1800
 RUNNER = Path(__file__).resolve().parents[1] / "table_pickup_pilot/eval_isaac.py"
+SLOT_HELPER = Path(__file__).with_name("wrist_slot.py")
 CHUNK_IMAGE = "phyrc-initial-smol:cp3"
 CHUNKS = {"offline-03": "act", "offline-04": "smol"}
 
@@ -54,13 +55,14 @@ def rebuild_chunk(dest, kind, checkpoint):
 def _wrist_policy(files, *, installed=False):
     """Recognize only the model-free WristPolicy adapters, without loading candidate code."""
     from participant.score_first import center_package, feed_package, low_package, offline_package
-    from participant.score_first import roll_package, settled_package, tracked_package, trajectory_package
+    from participant.score_first import presentation_package, roll_package, settled_package, tracked_package, trajectory_package
 
     def sha(text):
         return hashlib.sha256(text.encode()).hexdigest()
 
     for package in (offline_package, low_package, center_package, roll_package,
-                    feed_package, tracked_package, settled_package, trajectory_package):
+                    feed_package, tracked_package, settled_package, trajectory_package,
+                    presentation_package):
         if files.get("policy.py") != sha(package.ENTRY):
             continue
         modules = (*offline_package.MODULES, *getattr(package, "EXTRA", ()))
@@ -88,6 +90,13 @@ def validate_launch(run, launch):
     if review:
         _wrist_policy(launch["files"])
         command.append("--review-wrists")
+    capture = review and seed == 18207 and "wrist_control/presentation_entry.py" in launch["files"]
+    if capture:
+        if launch.get("slot_helper_sha256") != digest(SLOT_HELPER):
+            raise ValueError("Unexpected presentation capture helper")
+        command.append("--save-approach")
+    elif "slot_helper_sha256" in launch:
+        raise ValueError("Unexpected slot capture")
     image = CHUNK_IMAGE if kind is not None else check_zip.BASE
     if (launch.get("version") != "offline" or launch.get("purpose") != "development"
             or launch.get("run") != run.name or not re.fullmatch(f"dev{seed}_[a-f0-9]{{12}}", run.name)
@@ -217,6 +226,12 @@ def reserve(root, peer, archive, seed, *, chunk=None, checkpoint=None, steps=STE
             launch["chunk"] = chunk
         if review_wrists:
             launch["review_wrists"] = True
+        if review_wrists and seed == 18207 and "wrist_control/presentation_entry.py" in files:
+            command.append("--save-approach")
+            helper = entry / "wrist_slot.py"
+            shutil.copyfile(SLOT_HELPER, helper)
+            helper.chmod(0o640)
+            launch["slot_helper_sha256"] = digest(helper)
         pending = run / "launch.json.tmp"
         write(pending, launch)
         pending.rename(run / "launch.json")

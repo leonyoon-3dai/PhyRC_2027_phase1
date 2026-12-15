@@ -61,3 +61,17 @@ if __name__ == "__main__":
     ap.add_argument("folder", type=Path)
     args = ap.parse_args()
     print(build({i: json.loads((args.folder/f"{i}.json").read_text()) for i in (25, 26)}), end="")
+
+
+def presentation(source):
+    """R12 pre-entry landmarks. The last pose is LEFT[0], selected above."""
+    if source["template"] != 26 or source["order"] != [0, 1]:
+        raise ValueError("Expected the approved main approach")
+    rows = {r["tick"]: r for r in source["rows"]}
+    poses = []
+    for t in (36.4, 36.8, 37.6, 38.4, 39.2):
+        r = rows[round(t*20)]
+        if not 350 < r["span"] < 400 or min(p[1] for p in r["jaws"]) < 180:
+            raise ValueError("Check the clear approach and units")
+        poses.append(tuple(tuple(map(round, p)) for p in (*r["jaws"], r["yaw"], r["roll"])))
+    return tuple(poses)

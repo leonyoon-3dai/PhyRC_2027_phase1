@@ -228,6 +228,31 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def save_approach(helper, env, root, obs, step, phase, captured, trace):
+    """Save opaque development states between steps. Nothing is returned to the agent."""
+    name = {"presentation": "after-turn", "trajectory_present": "before-entry"}.get(phase)
+    if not name or name in captured or not obs["gripper_close_command"].all():
+        return
+    helper.save_slot(env, root / name, step=step, parent=root.name,
+                     observation_sha256=helper.obs_hash(obs))
+    # Publish a complete public calibration window atomically. The other
+    # simulator never opens this process's in-progress HDF5 trace.
+    import numpy as np
+    if step <= 80:
+        raise ValueError("Missing pre-entry calibration window")
+    at = np.r_[0, np.arange(step-80, step+1, 10, dtype=np.int64)]
+    frames = {k: np.stack([trace[k][i] for i in at]) for k in RGBD_FIELDS}
+    if helper.obs_hash({k: a[-1] for k, a in frames.items()}) != helper.obs_hash(obs):
+        raise ValueError("Capture boundary differs from recorded public observation")
+    temporary = root / (name+".npz.tmp")
+    with temporary.open("xb") as out:
+        np.savez(out, steps=at, **frames)
+    temporary.chmod(0o440)
+    temporary.rename(root / (name+".npz"))
+    captured.add(name)
+    print(f"Saved approach {name} step={step}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
@@ -242,7 +267,11 @@ def main():
     parser.add_argument("--record-rgbd", action="store_true", help="Private lossless 20 Hz development trace")
     parser.add_argument("--review-wrists", action="store_true",
                         help="Autonomous development only. Review public wrist evidence at 90 s.")
+    parser.add_argument("--save-approach", action="store_true",
+                        help="Save two private development reset points during the 18207 wrist study")
     args = parser.parse_args()
+    if args.save_approach and (not args.review_wrists or args.seed != 18207):
+        parser.error("Approach capture is limited to the development wrist review on 18207")
     if args.review_wrists and (args.steps != 3000 or not args.record_rgbd or args.prefix is not None
                                or args.stage is not None or args.instruction is not None
                                or args.training_origin is not None or args.checkpoint is not None):
@@ -282,6 +311,12 @@ def main():
     if os.environ["PHYRC_SOURCE_COMMIT"] != "2d949c3addc9c224342bf4b9cafbf164d4dcc4cb":
         raise ValueError("Unexpected official source commit")
 
+    if args.save_approach:
+        # Load only the simulator-side helper adjacent to the frozen runner.
+        helper = importlib.util.spec_from_file_location("wrist_slot", Path(__file__).with_name("wrist_slot.py"))
+        slots = importlib.util.module_from_spec(helper)
+        helper.loader.exec_module(slots)
+        captured = set()
     prefix = np.load(args.prefix, allow_pickle=False) if args.prefix else np.empty((0, 2, 9), np.float32)
     if (prefix.ndim != 3 or prefix.shape[1:] != (2, 9) or prefix.dtype != np.float32
             or not np.isfinite(prefix).all() or (np.abs(prefix) > 1).any()):
@@ -388,6 +423,9 @@ def main():
                 raise ValueError("Invalid 2x9 float32 policy action")
             if args.review_wrists and REVIEW_START <= step < REVIEW_STEP:
                 samples.append(_wrist_sample(agent, bool(public["gripper_close_command"][-1].all())))
+            if args.save_approach:
+                phase = getattr(getattr(agent, "entry", None), "phase", None)
+                save_approach(slots, env, args.output.parent, obs, step, phase, captured, trace)
             actions.append(action.copy())
             before = obs
             obs, _, done, truncated, _ = env.step(action)

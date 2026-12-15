@@ -3,7 +3,7 @@
 Use the candidate ZIP and a participant tar from git archive at --revision.
 For offline-02 pass the private model NPZ, or the matching checkpoint directory
 for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
-The model-free offline-05 through offline-11 releases use only the ZIP and release sources.
+The model-free offline-05 through offline-12 releases use only the ZIP and release sources.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -30,6 +30,7 @@ FEED_ENTRY = "wrist_control/feed_entry.py"
 TRACKED_ENTRY = "wrist_control/tracked_entry.py"
 SETTLED_ENTRY = "wrist_control/settled_entry.py"
 TRAJECTORY_ENTRY = "wrist_control/trajectory_entry.py"
+PRESENTATION_ENTRY = "wrist_control/presentation_entry.py"
 TRAJECTORY_REFS = "wrist_control/trajectory_refs.py"
 
 
@@ -92,6 +93,12 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         tracked = TRACKED_ENTRY in launch["files"]
         settled = SETTLED_ENTRY in launch["files"]
         trajectory = TRAJECTORY_ENTRY in launch["files"]
+        presentation = PRESENTATION_ENTRY in launch["files"]
+        if presentation and not trajectory:
+            raise ValueError("Presentation requires the wrist trajectory controller")
+        if "slot_helper_sha256" in launch:
+            if not presentation or hashlib.sha256(source("score_first/wrist_slot.py")).hexdigest() != launch["slot_helper_sha256"]:
+                raise ValueError("Development reset helper differs from source revision")
         if trajectory != (TRAJECTORY_REFS in launch["files"]):
             raise ValueError("Trajectory entry and references must be packaged together")
         geometry_count = sum((low, center, roll, feed, trajectory))
@@ -123,6 +130,11 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
                 from participant.score_first import center_package as geometry
             elif roll:
                 from participant.score_first import roll_package as geometry
+            elif presentation:
+                from participant.score_first import presentation_package as geometry
+                from participant.score_first import trajectory_package
+                if source("score_first/trajectory_package.py") != Path(trajectory_package.__file__).read_bytes():
+                    raise ValueError("Use the matching trajectory packager revision")
             elif trajectory:
                 from participant.score_first import trajectory_package as geometry
             elif settled:
@@ -264,7 +276,9 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         raise ValueError("Release and tracked entry policy disagree")
     if (version == "offline-10") != (SETTLED_ENTRY in launch["files"]):
         raise ValueError("Release and settled entry policy disagree")
-    if (version == "offline-11") != (TRAJECTORY_ENTRY in launch["files"]):
+    if (version == "offline-12") != (PRESENTATION_ENTRY in launch["files"]):
+        raise ValueError("Release and presentation policy disagree")
+    if (version in ("offline-11", "offline-12")) != (TRAJECTORY_ENTRY in launch["files"]):
         raise ValueError("Release and trajectory entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
@@ -297,6 +311,8 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         row["title"] = "오프라인 09 · 관측한 높이 차이에 맞춰 밑단 높이 조정"
     elif version == "offline-10":
         row["title"] = "오프라인 10 · 양쪽 집게가 멈춘 뒤 높이 보정"
+    elif version == "offline-12":
+        row["title"] = "오프라인 12 · 회전 후 양쪽 집게를 함께 기울여 접근"
     elif version == "offline-11":
         row["title"] = "오프라인 11 · 성공 시연의 손끝 기준 자세와 RGB-D 보정"
     out = run / "publication"

@@ -25,7 +25,8 @@ def _notice(message, error=None):
 
 
 def _container(name):
-    runner = "wrist_sim.py" if name.startswith("wrist-") else "pilot.py"
+    runner = ("approach_sim.py" if name.startswith("approach-") else
+              "wrist_sim.py" if name.startswith("wrist-") else "pilot.py")
     target = f"/project/participant/{name}/{runner}".encode()
     for proc in PROC.glob("[0-9]*"):
         try:
