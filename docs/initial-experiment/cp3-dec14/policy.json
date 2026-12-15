@@ -87,6 +87,15 @@
       "video": "media/offline-11-18207.mp4",
       "video_sha256": "53277db8ed4064dda214d99c44263ba79ca875e92afaf95468d440ba002251b8",
       "poster_sha256": "aa977b8dca0bc046790020c908dd2a888a2287680522ccef4ca2ac1564129184"
+    },
+    {
+      "id": "approach-064e52efcc06",
+      "seed": 18207,
+      "sim_s": 30.0,
+      "video": "media/approach-064e52efcc06.mp4",
+      "video_sha256": "4b065cee48bdd9ffd10b3ae588242b9e0c266c4966da4fb6006cb79b9698a0bc",
+      "poster_sha256": "df1a183fc1d737a27de98c26e534f8d096afd2b9ac70ed2e5b06c3ffe81f3a83",
+      "scored": false
     }
   ]
 }
