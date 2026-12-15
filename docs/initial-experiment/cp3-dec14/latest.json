@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-26-18207",
+      "run": "dev18207_4a5ac755d0f6",
+      "title": "V9.26 · GPT 왼손 유지",
+      "seed": 18207,
+      "sim_s": 150.0,
+      "finished_kst": "2026-12-15T17:12:17.627162+09:00",
+      "valid": true,
+      "video": "media/v9-26-18207.mp4",
+      "code": "11043eacfbe886f061301d242445216db82f0bc3",
+      "zip_sha256": "b788bf47149faa328cad827f8f6b9f016ef302c8ea05c5d8eeca8bb25ff4a901",
+      "result_sha256": "f9f76e028729b7ae6a853ef1ce951f3258a0246921c8f1aa243a7bc8ef5ef26f",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "82fccb786dcfa6344a6a37bcae0774b5ee2c1e710999844f8397c353ee7af06b",
+      "poster_sha256": "fee0494fa3a57c65c00e343cb8a49e6770c65fb4c421489c153f4c2cf815f6c2"
+    },
+    {
       "id": "v9-27-18207",
       "run": "dev18207_248f75978645",
       "title": "V9.27 · GPT 오른손 먼저",
