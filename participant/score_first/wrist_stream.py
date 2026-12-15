@@ -15,7 +15,9 @@ TEST=400
 ADVANCE=1800
 RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal", "cuff-balance")
 CUFF_VARIANTS = ("cuff", *RESPONSE_VARIANTS)
-VARIANTS = ("alternate", "unload", *CUFF_VARIANTS)
+FOCUS = ("exit-left", "exit-right")
+FOCUS_STEPS = 1200
+VARIANTS = ("alternate", "unload", *CUFF_VARIANTS, *FOCUS)
 
 
 def horizon(variant):
@@ -46,11 +48,14 @@ def source_step(step, cuts, current, reference):
 def configure_advance(progress, variant):
     # Applied to an accepted restore in both live service and trace validation.
     # The tracker itself starts only after renewed bilateral wrist evidence.
-    if variant in CUFF_VARIANTS:
+    if variant in CUFF_VARIANTS or variant in FOCUS:
         from .cuff_search import CuffDressing, ResponseDressing, guard_entry
         progress.entry_guard = guard_entry
         reference = progress.reference
-        if variant == "cuff":
+        if variant in FOCUS:
+            from .exit_focus import FocusDressing
+            progress.dressing_factory = lambda: FocusDressing(progress, variant)
+        elif variant == "cuff":
             progress.dressing_factory = lambda: CuffDressing(reference)
         elif variant == "cuff-balance":
             from .balance_dressing import BalanceDressing
@@ -64,6 +69,18 @@ def briefing(stage,lead,variant):
             "Use bare-hand and limb estimates calibrated before contact in this same scene. "
             "Never infer retention from elapsed time or a previous exercise. "
             "Do not repeat the table approach if the shirt is already lifted. ")
+    if variant in FOCUS:
+        from .exit_focus import briefing as focus_brief
+        if stage == "recheck":
+            return text + (
+                "PREPARATION ONLY. Keep both grips closed. Restore forearm seating. If no dressing "
+                "packet yet, recheck both wrists sequentially and hold for ten intervals. Only with "
+                "elbow_allowed and current secure support on both sides make an elbow dispatch with "
+                "both hands reported retained. Use short coordinated advances on the lagging hem, "
+                "checking actual cloth response. Maintain the leading side. Preserve any good draw. "
+                "Do not attempt sleeve exit yet. Time cap 20 s. See support_20hz.resume. "
+                f"Existing test lead is {lead}.")
+        return text + f"Preserve the existing test lead {lead}. " + focus_brief(variant)
     if variant in CUFF_VARIANTS:
         text += ("Keep both jaws closed throughout recheck and entry. Report both hands retained "
                  "for the first elbow command only after fresh bilateral proof. ")
@@ -112,6 +129,9 @@ class Segment:
         actor.initial=first
         actor.bare_reference=reference
         actor.brief+='\n\n## Current exercise (takes precedence over the initial approach)\n'+briefing(stage,lead,variant)
+        if variant in FOCUS:
+            actor.brief += ("\nThe exercise clock is support_20hz.resume.remaining_s. "
+                            "It takes precedence over the generic transport horizon.")
         self.actor=stack.enter_context(actor)
 
     def call(self,step,obs,state):
@@ -138,6 +158,11 @@ def serve(port,private,stop,run,inputs,meta):
     lead=meta['lead']
     actor=None
     clock=AdvanceTime() if not capture and meta['variant']=='cuff-balance' else None
+    if meta['variant'] in FOCUS:
+        from .elbow_resume import ElbowResume
+        resume = ElbowResume(meta, inputs)
+    else:
+        resume = None
     events=run/'events'
     events.mkdir(mode=0o700)
     with ExitStack() as stack:
@@ -167,7 +192,17 @@ def serve(port,private,stop,run,inputs,meta):
                 if 'time_review' in state:
                     print('Advance time review',state['time_review'],flush=True)
                 until=start+clock.until
-            if capture and proof:
+            chunk=None
+            if resume is not None:
+                state,chunk,reason=resume.visit(samples.support,state,obs,step)
+                proof=resume.start is not None
+                until=resume.until
+                if chunk is not None:
+                    record=dict(phase='prefix',absolute_step=step,observation_sha256=digest,
+                                ticks=len(chunk),commanded_sha256=hashlib.sha256(chunk.tobytes()).hexdigest())
+                elif actor is None or (actor.phase=='recheck' and proof):
+                    print("Sleeve start check",step,state["resume"],flush=True)
+            elif capture and proof:
                 reason='save'
             elif step==until:
                 reason=('miss' if capture else
@@ -182,7 +217,6 @@ def serve(port,private,stop,run,inputs,meta):
                 v9_service.atomic(events/f'{step:04d}.json',record)
                 v9_service.atomic(port/f'{step:04d}.json',dict(step=step,decision=dict(step=step,stop=reason)))
                 return
-            chunk=None
             if replay:
                 obs_ref=inputs['reference'](step)
                 chunk=source_step(step,inputs['prefix'],obs,obs_ref)
@@ -196,11 +230,11 @@ def serve(port,private,stop,run,inputs,meta):
                 if actor is None or (actor.phase=='recheck' and proof):
                     stage='capture' if capture else ('advance' if proof else 'recheck')
                     actor=Segment(stack,private,stage,obs,anchor,samples.support.lead or lead,meta['variant'],step)
-                    if stage=='advance':
+                    if stage=='advance' and resume is None:
                         until=step+ADVANCE
                 chunk,record=actor.call(step,obs,state)
                 samples.support.command(record['decision'],state)
-            boundary=min(until,TEST if actor and actor.phase=='recheck' else until)
+            boundary=until if resume is not None else min(until,TEST if actor and actor.phase=='recheck' else until)
             rows=chunk[:boundary-step]
             if not len(rows):
                 raise ValueError("Branch exhausted")

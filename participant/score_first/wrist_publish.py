@@ -21,11 +21,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import astra63, publish
 from .check_zip import CP3, digest, read
-from .wrist_stream import ADVANCE, CAPTURE, TEST, horizon
+from .wrist_stream import ADVANCE, CAPTURE, TEST, FOCUS, FOCUS_STEPS, horizon
 
 STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 소매 탐색",
               "cuff-align": "소매 정렬", "cuff-release": "소매 장력 완화", "cuff-diagonal": "소매 대각 정렬",
-              "cuff-balance": "좌우 독립 전진"}
+              "cuff-balance": "좌우 독립 전진",
+              "exit-left": "A 왼쪽 소매 통과 시도", "exit-right": "B 오른쪽 소매 통과 시도"}
 
 
 def _file(path):
@@ -81,6 +82,21 @@ def _row(run):
         replayed = _replayed(run, steps, launch["proof"]["prefix_steps"])
         outcome = "자세 저장" if status == "save" else "저장 조건 미충족"
         title = f"손목 재구성 · 기록 동작 재생 · {outcome}"
+    elif variant in FOCUS:
+        replayed, planned = qc["replay_steps"], meta["prefix_steps"]
+        if (type(replayed) is not int or type(planned) is not int or not 0 <= replayed <= planned
+                or not re.fullmatch("wrist-capture-[0-9a-f]{12}", meta["capture"])
+                or not re.fullmatch("wrist-advance-[0-9a-f]{12}", meta["resume"])
+                or meta["limit"] != planned+TEST+FOCUS_STEPS):
+            raise ValueError("Invalid sleeve preparation")
+        if (status == "complete" and type(at) is int and replayed <= at <= replayed+TEST
+                and steps-at == FOCUS_STEPS):
+            outcome = "60초 연습"
+        elif status == "rejected" and at is None and (steps == replayed+TEST or steps == replayed == 0):
+            outcome = "시작 자세 미확인 · 연습 미실시"
+        else:
+            raise ValueError("Invalid focused sleeve duration")
+        title = f"V10 {STRATEGIES[variant]} · {outcome}"
     else:
         if (variant not in STRATEGIES or meta["limit"] != TEST+horizon(variant)
                 or not re.fullmatch("wrist-capture-[0-9a-f]{12}", meta["capture"])):
@@ -143,6 +159,11 @@ def _phase(row, step):
     if row["steps"] == 0:
         return "복원 검사 미통과"
     at = row["advance_at"]
+    if row.get("variant") in FOCUS:
+        if step < row["replay_steps"]:
+            return "팔꿈치 접근 자세 재구성"
+        if at is None or step < at:
+            return "양팔과 밑단 위치 확인"
     if at is None or step < at:
         return "복원 후 양손목 재확인"
     duration = (row["steps"]-at)//20

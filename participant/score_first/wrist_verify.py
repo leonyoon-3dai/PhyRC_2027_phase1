@@ -87,6 +87,10 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
     n, limit = len(actions), meta["limit"]
     capture = meta["mode"] == "capture"
     clock = wrist_stream.AdvanceTime() if not capture and meta["variant"] == "cuff-balance" else None
+    resume = None
+    if meta["variant"] in wrist_stream.FOCUS:
+        from .elbow_resume import ElbowResume
+        resume = ElbowResume(meta, inputs)
     progress = OperatorProgress()
     events = set((run / "events").iterdir())
     previous, boundary, advance_at = None, 0, None
@@ -122,7 +126,7 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
         samples = hashlib.sha256()
         state = progress.report()
         proof = wrist_recheck.supported_start(state)
-        if not capture and advance_at is None and proof:
+        if resume is None and not capture and advance_at is None and proof:
             _check(step <= wrist_stream.TEST, "Late wrist recheck")
             advance_at = step
 
@@ -130,8 +134,11 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
             state = wrist_stream.review_time(clock, state, step-advance_at)
         duration = clock.until if clock else wrist_stream.ADVANCE
 
-        stop = None
-        if capture:
+        stop = chunk = None
+        if resume is not None:
+            state, chunk, stop = resume.visit(progress, state, obs, step)
+            advance_at = resume.start
+        elif capture:
             stop = "save" if proof else ("miss" if step == limit else None)
         elif advance_at is None:
             if step == wrist_stream.TEST:
@@ -150,7 +157,6 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
             break
 
         _check(step < n and "stop" not in event, "Premature branch stop")
-        chunk = None
         if capture and previous in (None, "prefix"):
             chunk = wrist_stream.source_step(step, inputs["prefix"], obs, inputs["reference"](step))
         until = limit
@@ -168,11 +174,15 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
             if phase == "advance":
                 horizon = wrist_stream.horizon(meta["variant"])
             chunk, usage = _actor(event, state, count, step-phase_start, usage, horizon)
+            if resume is not None:
+                _check(event.get("requested_service_tier") == "priority", "Missing Fast request")
             progress.command(event["decision"], state)
             seconds += _seconds(event["actor_seconds"])
             count += 1
             total += 1
-            if not capture:
+            if resume is not None:
+                until = resume.until
+            elif not capture:
                 until = wrist_stream.TEST if advance_at is None else advance_at+duration
         executed = chunk[:until-step]
         boundary = step + len(executed)
@@ -182,7 +192,8 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
         previous = phase
     _check(not events and boundary == n, "Unexpected events or incomplete dispatch")
     _check(seconds <= _seconds(completion["elapsed_s"]), "Actor duration exceeds run")
-    return dict(verified=True, status=completion["status"], steps=n, actors=total,
+    extra = {"replay_steps": resume.replayed or 0} if resume is not None else {}
+    return dict(verified=True, status=completion["status"], steps=n, actors=total, **extra,
                 advance_at=advance_at, actor_seconds=seconds)
 
 
@@ -210,7 +221,8 @@ def verify_branch(run: Path, meta: dict, inputs: dict) -> dict:
                    and np.all(abs(prefix) <= 1), "Invalid public preconditioning prefix")
         else:
             _check(meta["mode"] == "advance" and meta["variant"] in wrist_stream.VARIANTS
-                   and limit == wrist_stream.TEST+wrist_stream.horizon(meta["variant"])
+                   and (meta["variant"] in wrist_stream.FOCUS or
+                        limit == wrist_stream.TEST+wrist_stream.horizon(meta["variant"]))
                    and re.fullmatch("[0-9a-f]{64}", meta["receipt_sha256"])
                    and re.fullmatch("[a-zA-Z0-9_-]+", meta["capture"]), "Invalid restore launch")
         with h5py.File(path, "r") as trace:

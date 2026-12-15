@@ -1,0 +1,74 @@
+"""Public-action preconditioning and a fixed 60 s sleeve trial, shared by live use and replay."""
+
+from .wrist_recheck import supported_start
+
+
+class ElbowResume:
+    """Replay the approach up to a selected boundary, never import its sleeve reports."""
+
+    def __init__(self, meta, inputs):
+        from .wrist_stream import FOCUS, FOCUS_STEPS, TEST
+        n = meta["prefix_steps"]
+        if (meta["variant"] not in FOCUS or meta["mode"] != "advance" or type(n) is not int
+                or not 0 < inputs["first_elbow"] < n == len(inputs["prefix"])
+                or meta["limit"] != n + TEST + FOCUS_STEPS):
+            raise ValueError("Invalid sleeve continuation length")
+        self.inputs, self.count = inputs, n
+        self.side = meta["variant"].split("-")[1]
+        self.recheck, self.duration = TEST, FOCUS_STEPS
+        self.replayed = self.start = None
+        self.why = None
+        self.until = n
+
+    def _prefix(self, progress, state, obs, step):
+        from .wrist_stream import source_step
+        data = self.inputs
+        if step == self.count:
+            self.why = "planned_boundary"
+            return None
+        block = source_step(step, data["prefix"], obs, data["reference"](step))
+        if block is None or not progress.closed:
+            self.why = "grasp_diverged"
+            return None
+        if step <= data["first_elbow"]:
+            # Re-evaluate the test displacements on the NEW public observations.
+            # The old decision identifies the tested side, never its result.
+            choice = data["recheck_choices"][step]
+            if step == data["first_elbow"]:
+                if not supported_start(state):
+                    self.why = "repeat_wrist_tests"
+                    return None
+            else:
+                following = min(k for k in data["recheck_choices"] if k > step)
+                block = data["prefix"][step:min(following, step+20)]
+            progress.command(choice, state)
+        elif progress.dressing is None:
+            self.why = "lost_support"
+            return None
+        return block
+
+    def visit(self, progress, state, obs, step):
+        """Return public state, optional historical action block, and stop reason."""
+        if self.replayed is None:
+            block = self._prefix(progress, state, obs, step)
+            if block is not None:
+                return state, block, None
+            self.replayed = step
+            self.until = step + self.recheck
+
+        dressing = state.get("dressing") or {}
+        cue = (dressing.get("cuff_search") or {}).get("exit_focus") or {}
+        if (self.start is None and cue.get("side") == self.side and cue.get("evidence")
+                and "sleeve" in dressing["allowed"] and progress.closed
+                and set(progress.tests) == {"left", "right"}):
+            self.start = step
+            self.until = step + self.duration
+        if step > self.until:
+            raise ValueError("Missed continuation boundary")
+        info = dict(target=self.side, replay_steps=self.replayed, reason=self.why,
+                    phase="recheck" if self.start is None else "advance",
+                    remaining_s=(self.until-step)/20)
+        outcome = None
+        if step == self.until:
+            outcome = "rejected" if self.start is None else "complete"
+        return dict(state, resume=info), None, outcome

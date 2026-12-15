@@ -12,14 +12,14 @@ import time
 import numpy as np
 
 
-def validate(reply, step, limit, mode):
+def validate(reply, step, limit, mode, minimum=1800):
     if type(reply) is not dict or type(reply.get('step')) is not int or reply['step'] != step:
         raise ValueError("Wrong step")
     if set(reply) == {'step','stop'}:
         allowed = ('save','miss') if mode == 'capture' else ('rejected','complete')
         if reply['stop'] not in allowed:
             raise ValueError("Unexpected end state")
-        if reply['stop']=='save' and not step or reply['stop']=='complete' and step<1800:
+        if reply['stop']=='save' and not step or reply['stop']=='complete' and step<minimum:
             raise ValueError("Premature stop")
         return None
     if set(reply) != {'step','rows'}:
@@ -56,7 +56,8 @@ def run_trial(env, meta, result, port, slot, recorder):
                 Image.fromarray(np.concatenate(obs['rgb'],axis=1)).save(photos/f'{step:04}.jpg',quality=92)
             if step==0 or i==len(block)-1:
                 reply=port.request(obs,step)
-                block=validate(reply,step,limit,meta['mode'])
+                block=validate(reply,step,limit,meta['mode'],
+                               1200 if meta.get('focus_steps') == 1200 else 1800)
                 if block is None:
                     if reply['stop']=='save':
                         slot.save_slot(env,result.parent/'slot',step=step,parent=meta['parent'],

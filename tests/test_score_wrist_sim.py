@@ -91,7 +91,7 @@ class FakeActor(wrist_stream.operator_host.OperatorDecisions):
                 durations = [10]
         else:
             assert self.retention["elbow_allowed"]
-            if step:
+            if step or "dressing" in self.retention:
                 choice["dressing"] = {k: v[0] for k, v in direct.DRESSING.items()}
                 choice["dressing"].update({k: [] for k in direct.VIEWS})
         choice["segments"] = [dict(steps=n, action=row.tolist()) for n in durations]
@@ -99,7 +99,7 @@ class FakeActor(wrist_stream.operator_host.OperatorDecisions):
         window, index = divmod(self.turn, wrist_stream.operator_host.WINDOW)
         self.turn += 1
         self._next += len(rows)
-        return dict(**ACTOR_CONFIG, cli_usage_model=ACTOR_CONFIG["model"], step=step, decision=choice,
+        return dict(**ACTOR_CONFIG, requested_service_tier="priority", cli_usage_model=ACTOR_CONFIG["model"], step=step, decision=choice,
                     usage=dict(input_tokens=self.turn*10, output_tokens=self.turn), window=window, index=index,
                     binary_sha256=next(iter(v9_service.astra63.CLI)), prompt_sha256="0"*64, events_sha256="1"*64,
                     ticks=len(rows), horizon_cut=sum(durations)-len(rows),
@@ -137,6 +137,9 @@ def harness(monkeypatch, tmp_path):
         inputs = dict(initial=initial, refs=[], before=before, reference=lambda _: initial, prefix=prefix)
         meta = dict(mode="capture" if capture else "advance", parent=PARENT, lead="left",
                     variant=variant, limit=capacity if capture else wrist_stream.TEST+wrist_stream.horizon(variant))
+
+        if variant in wrist_stream.FOCUS:
+            meta.update(focus_steps=1200, limit=1632)
 
         def calibrate(progress, anchor, references):
             assert not capture and anchor is initial

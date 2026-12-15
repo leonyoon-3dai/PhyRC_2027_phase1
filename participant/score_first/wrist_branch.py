@@ -26,7 +26,8 @@ from .v9_service import atomic, obs_hash
 from .wrist_recheck import supported_start
 
 HERE = Path(__file__).resolve().parent
-LOCAL = ("advance_time.py", "side_balance.py", "balance_dressing.py", "cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
+LOCAL = ("elbow_source.py", "elbow_resume.py", "exit_focus.py",
+         "advance_time.py", "side_balance.py", "balance_dressing.py", "cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
          "wrist_branch.py", "wrist_slot.py", "wrist_sim.py", "wrist_stream.py", "wrist_verify.py",
          "wrist_recheck.py", "operator_identity.py", "sampler.py", "transfer.py", "check_zip.py")
 BUNDLE = {"wrist_sim.py": HERE/"wrist_sim.py", "wrist_slot.py": HERE/"wrist_slot.py",
@@ -126,7 +127,10 @@ def restored_inputs(saved, variant):
 
 
 def _key(meta):
-    return meta["mode"], meta["parent"], meta["variant"], meta.get("capture")
+    key = meta["mode"], meta["parent"], meta["variant"], meta.get("capture")
+    if meta["variant"] in wrist_stream.FOCUS:
+        return (*key, meta["resume"], meta["prefix_steps"])
+    return key
 
 
 def reserve(roots, meta, proof, code, image):
@@ -149,6 +153,8 @@ def reserve(roots, meta, proof, code, image):
         shutil.copyfile(src, entry/dest)
         (entry/dest).chmod(0o640)
     setup = {k: meta[k] for k in ("mode", "parent", "limit", "capture", "receipt_sha256") if k in meta}
+    if meta["variant"] in wrist_stream.FOCUS:
+        setup["focus_steps"] = wrist_stream.FOCUS_STEPS
     atomic(entry/"setup.json", setup)
     files = {file: digest(entry/file) for file in (*BUNDLE, "setup.json")}
     command = ["./run.sh", "python", f"/project/participant/{name}/wrist_sim.py"]
@@ -209,12 +215,23 @@ def verify(run, entry, launch, inputs):
 
 
 def _load(args, roots):
+    resume = getattr(args, "resume", None)
+    count = getattr(args, "prefix_steps", None)
+    if (args.variant in wrist_stream.FOCUS) != (resume is not None) or (count is None) != (resume is None):
+        raise ValueError("Specify a recorded advance and its boundary only for a focused exit")
     source = (args.source or args.capture).resolve(strict=True)
     if args.capture:
         if (source.parent != roots[0]/"output/wrist-branches" or args.variant is None
                 or args.capture.is_symlink()):
             raise ValueError("Restore a local verified start with an explicit variant")
-        return restored_inputs(source, args.variant)
+        data = restored_inputs(source, args.variant)
+        if resume is None:
+            return data
+        from .elbow_source import extend
+        prior = resume.resolve(strict=True)
+        if resume.is_symlink() or prior.parent not in {r/"output/wrist-branches" for r in roots}:
+            raise ValueError("Expected a verified local wrist exercise")
+        return extend(prior, count, *data)
     if (source.parent not in {r/"output/score-first" for r in roots}
             or args.variant or args.source.is_symlink()):
         raise ValueError("Expected an existing 18207 trial in a CP3 lane")
@@ -229,6 +246,8 @@ def main(argv=None):
     group.add_argument("--source", type=Path)
     group.add_argument("--capture", type=Path)
     parser.add_argument("--variant", choices=VARIANTS)
+    parser.add_argument("--resume", type=Path, help="Verified advance from the same wrist slot")
+    parser.add_argument("--prefix-steps", type=int, help="Reconstruct up to this observation, exclusive of its command")
     parser.add_argument("--check-only", action="store_true", help="Validate inputs without reserving or starting")
     args = parser.parse_args(argv)
     roots = [r.resolve(strict=True) for r in (args.official, args.peer_official)]

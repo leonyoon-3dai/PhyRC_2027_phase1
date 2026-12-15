@@ -187,3 +187,25 @@ def test_unapproved_intermediate_duration(tmp_path):
     run = branch(tmp_path, "complete", 23+20*100, 23, "cuff-balance")
     with pytest.raises(ValueError, match="duration"):
         export._row(run)
+
+
+@pytest.mark.parametrize('variant,expected', [('exit-left','왼쪽'), ('exit-right','오른쪽')])
+def test_sleeve_advance_excludes_preparation_clock(tmp_path, variant, expected):
+    run = branch(tmp_path, 'complete', 1240, 40, variant)
+    info = read(run/'launch.json')
+    info['meta'].update(limit=1632, resume='wrist-advance-abcdef012345', prefix_steps=32)
+    write(run/'launch.json', **info)
+    qc = read(run/'verified.json')
+    qc.update(launch_sha256=digest(run/'launch.json'), replay_steps=32)
+    write(run/'verified.json', **qc)
+    row = export._row(run)
+    assert expected in row['title'] and '60초' in row['title']
+    assert row['scored'] is False and row['raw_points'] is None
+    assert '재구성' in export._phase(row,31)
+    assert '확인' in export._phase(row,35)
+    assert '0.00 / 60초' in export._phase(row,40)
+    assert '60.00 / 60초' in export._phase(row,1240)
+    qc.update(advance_at=39)
+    write(run/'verified.json', **qc)
+    with pytest.raises(ValueError, match='duration'):
+        export._row(run)
