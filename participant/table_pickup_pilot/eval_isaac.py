@@ -11,10 +11,15 @@ from time import perf_counter
 
 STEPS = 1460
 SEED = 42
+REVIEW_STEP = 1800
+REVIEW_START = REVIEW_STEP - 100
+SIDES = ("left", "right")
+ENTRY_STATES = ("outside", "tip", "rising", "wrist", "unknown")
 
 
 # Keep this runner standalone. The pilot copies only eval_isaac.py into CP3.
-# Use an explicit actor_rgbd allowlist, never env.info, evaluator or policy internals.
+# Record only the actor_rgbd allowlist. The optional timing review also uses
+# WristPolicy's public entry and support measurements, never evaluator data.
 RGBD_FIELDS = {
     "joint_position": ("float32", (2, 13)),
     "joint_velocity": ("float32", (2, 13)),
@@ -72,6 +77,134 @@ def record_boundary(trace, step, obs, previous_action):
     trace.flush()
 
 
+def _finish_short_trace(trace):
+    """Commit only the completed 90 seconds, including the terminal observation."""
+    n = REVIEW_STEP
+    if (trace.attrs["complete"] or trace.attrs["n_obs"] != n+1 or trace.attrs["n_actions"] != n
+            or set(trace) != set(RGBD_FIELDS) | {"actions"}
+            or any(len(trace[key]) != (3000 if key == "actions" else 3001) for key in trace)):
+        raise ValueError("Invalid RGB-D trace at wrist review")
+    for key in list(trace):
+        size = n if key == "actions" else n+1
+        if trace[key].chunks:
+            trace[key].resize(size, axis=0)
+        else:
+            # Only small robot states and actions are contiguous.
+            data = trace[key][:size]
+            del trace[key]
+            trace.create_dataset(key, data=data)
+    trace.flush()
+    trace.attrs.update(complete=True)
+    trace.flush()
+
+
+def _upper_sample(entry, support, i):
+    """Use only the policy's public two-view bands after bilateral authorization."""
+    import math
+
+    if (not getattr(entry, "upper", False) or support.started is None
+            or not all(entry.tested) or not all(side in support.tests for side in SIDES)
+            or entry.arm is None):
+        return "none"
+    # An exposed hand normally indicates loss. UpperEntry has a separate
+    # two-view check for emergence past the band when the hem is by the elbow.
+    if entry.state[i] == "outside" and (entry.exit_frames[i] < 2 or entry.advanced[i] < 2):
+        return "none"
+    if entry.since_view:
+        return "cache" if entry.since_view in (1, 2) else "none"
+    arm = entry.arm[i]
+    if (arm["grip"] and arm["band"]
+            and all(x is not None and math.isfinite(x) and x > entry.wrist[i]
+                    for x in (arm["rim"], arm["blue"]))):
+        return "fresh"
+    return "none"
+
+
+def _wrist_sample(agent, closed):
+    # WristPolicy updates these public estimates once per consumed observation.
+    # Freeze values immediately. The policy reuses its objects on the next tick.
+    entry, support = agent.entry, agent.support
+    states = entry.state if entry is not None else ("unknown", "unknown")
+    return [closed, support.current["left"], support.current["right"], *states,
+            _upper_sample(entry, support, 0), _upper_sample(entry, support, 1)]
+
+
+def _wrist_side(samples, i):
+    """Track one anatomical hand. No streak can cross a regrasp or visible loss."""
+    strict = outside = partial = 0
+    last_strict = last_progress = exposed = None
+    fresh = []
+    for step, row in enumerate(samples, REVIEW_START):
+        if not row[0]:
+            strict = outside = partial = 0
+            last_strict = last_progress = exposed = None
+            fresh.clear()
+            continue
+        strict = strict+1 if row[1+i] else 0
+        state = row[3+i]
+        outside = outside+1 if state == "outside" else 0
+        if outside >= 3:
+            exposed = step
+            last_strict = last_progress = None
+            strict = 0
+        partial = partial+1 if exposed is not None and state in ("tip", "rising", "wrist") else 0
+        # Eleven observations span ten intervals at 20 Hz.
+        if strict >= 11:
+            last_strict = step
+        if partial >= 11:
+            last_progress = step
+        upper = row[5+i]
+        if upper == "none" or (fresh and step-fresh[-1] > 3):
+            fresh.clear()
+        if upper == "fresh":
+            fresh.append(step)
+    # A cached band may bridge two ticks but never count as another measurement.
+    if fresh and REVIEW_STEP-fresh[-1] > 3:
+        fresh.clear()
+    return dict(strict_last=last_strict, outside_last=exposed, progress_last=last_progress,
+                upper_fresh=fresh)
+
+
+def wrist_review(samples, boundary_closed):
+    """Reproducible 90 s decision on public estimates, independent of evaluation.
+
+    Samples cover 1700 through 1799, before each respective action. Columns are
+    both grips closed, strict left and right support, left and right entry state,
+    then left and right upper-arm evidence. No policy call is needed at 1800.
+    """
+    if (type(boundary_closed) is not bool or type(samples) is not list
+            or len(samples) != REVIEW_STEP-REVIEW_START or any(
+                type(row) is not list or len(row) != 7 or not all(type(v) is bool for v in row[:3])
+                or any(type(s) is not str or s not in ENTRY_STATES for s in row[3:5])
+                or any(type(s) is not str or s not in ("none", "cache", "fresh") for s in row[5:])
+                for row in samples)):
+        raise ValueError("Malformed wrist observation window")
+    evidence = {name: _wrist_side(samples, i) for i, name in enumerate(SIDES)}
+    diagnostics = dict(start=REVIEW_START, samples=samples, boundary_closed=boundary_closed,
+                       evidence=evidence)
+    rule, sides = "stop", []
+    reason = "A grip command is open at the review boundary."
+    if boundary_closed:
+        reason = "No sustained recent wrist, entry progress or authorized upper-arm support."
+        for name, key, text in (
+                ("strict_wrist", "strict_last", "Recent strict wrist support for at least 0.50 s."),
+                ("entry_progress", "progress_last", "Visible outside hand followed by at least 0.50 s of entry.")):
+            sides = [side for side, row in evidence.items() if (row[key] or 0) >= REVIEW_STEP-20]
+            if sides:
+                rule, reason = name, text
+                break
+        if not sides:
+            for side, row in evidence.items():
+                fresh = row["upper_fresh"]
+                if len(fresh) >= 5 and fresh[-1]-fresh[0] >= 10:
+                    sides.append(side)
+            if sides:
+                rule = "upper_support"
+                reason = "Fresh two-view cloth coverage beyond the wrist after both retention tests."
+    return dict(step=REVIEW_STEP, extend=bool(sides), rule=rule, reason=reason,
+                sides=sides, diagnostics=diagnostics)
+
+
 def verify_rgbd(path, actions):
     """Cross-check against actions.npz without consulting the score or audit."""
     import h5py
@@ -107,7 +240,13 @@ def main():
     parser.add_argument("--instruction", help="Shared stage instruction for a local research trial")
     parser.add_argument("--training-origin", type=Path, help="Private Astra training-origin metadata; enables DatasetWriter")
     parser.add_argument("--record-rgbd", action="store_true", help="Private lossless 20 Hz development trace")
+    parser.add_argument("--review-wrists", action="store_true",
+                        help="Autonomous development only. Review public wrist evidence at 90 s.")
     args = parser.parse_args()
+    if args.review_wrists and (args.steps != 3000 or not args.record_rgbd or args.prefix is not None
+                               or args.stage is not None or args.instruction is not None
+                               or args.training_origin is not None or args.checkpoint is not None):
+        parser.error("Wrist review requires a fresh --steps 3000 --record-rgbd autonomous development run")
     if args.record_rgbd and (args.training_origin or args.prefix or args.stage or args.instruction):
         parser.error("RGB-D diagnostics require a fresh development run")
     origin = json.loads(args.training_origin.read_bytes()) if args.training_origin else None
@@ -208,6 +347,7 @@ def main():
     )
     public = {key: [] for key in fields}
     actions, latencies = [], []
+    samples, review = [], None
     started = perf_counter()
     writer = None
     trace = None
@@ -229,6 +369,11 @@ def main():
                 if rgb.shape != (5, 256, 256, 3) or rgb.dtype != np.uint8:
                     raise ValueError(f"Unexpected camera data {rgb.shape} {rgb.dtype}")
                 Image.fromarray(np.concatenate(rgb, axis=1)).save(images / f"{step:04d}.jpg", quality=92)
+            if args.review_wrists and step == REVIEW_STEP:
+                review = wrist_review(samples, bool(public["gripper_close_command"][-1].all()))
+                if not review["extend"]:
+                    _finish_short_trace(trace)
+                    break
             if step == args.steps:
                 break
             tic = perf_counter()
@@ -241,6 +386,8 @@ def main():
                 or (np.abs(action) > 1).any()
             ):
                 raise ValueError("Invalid 2x9 float32 policy action")
+            if args.review_wrists and REVIEW_START <= step < REVIEW_STEP:
+                samples.append(_wrist_sample(agent, bool(public["gripper_close_command"][-1].all())))
             actions.append(action.copy())
             before = obs
             obs, _, done, truncated, _ = env.step(action)
@@ -251,7 +398,7 @@ def main():
                 raise RuntimeError(f"Unexpected environment or scorer termination at action {step + 1}")
             if (step + 1) % 200 == 0:
                 print(f"Completed {step + 1}/{args.steps} actions", flush=True)
-        result = session.finish(reason=f"fixed_{args.steps}_action_horizon")
+        result = session.finish(reason=f"fixed_{len(actions)}_action_horizon")
         if not result["valid"]:
             raise RuntimeError("Invalid official result")
         np.savez_compressed(
@@ -267,6 +414,8 @@ def main():
             inference_s=sum(latencies),
             loop_wall_s=perf_counter() - started,
         )
+        if review is not None:
+            timing["wrist_review"] = review
         if "jax" in sys.modules:
             device = sys.modules["jax"].devices()[0]
             stats = device.memory_stats() or {}

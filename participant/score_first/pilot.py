@@ -37,21 +37,27 @@ def runner_args(seed, steps):
 def analyze(run):
     launch = read(run / 'launch.json')
     result = run / 'result'
+    n, timing = launch['steps'], None
+    if (launch.get('version') == 'offline' or 'review_wrists' in launch
+            or '--review-wrists' in launch.get('command', [])):
+        from participant.score_first.offline_trial import checked_timing
+        n, timing = checked_timing(run, launch, required=False)
     file, = result.glob('episodes/*/result.json')
     episode = read(file)
-    n = launch['steps']
     with np.load(result / 'actions.npz', allow_pickle=False) as trace:
         actions, inference = trace['actions'], trace['inference_s']
     samples = [json.loads(line) for line in file.with_name('samples.jsonl').read_bytes().splitlines()]
     meta = episode['metadata']
-    if (not episode['valid'] or meta['source_commit'] != CP3 or meta['seed'] != launch['seed']
+    if (episode['valid'] is not True or meta['source_commit'] != CP3 or meta['seed'] != launch['seed']
             or meta['policy_sha256'] != launch['files']['policy.py'] or meta['prefix_steps']
             or meta['stage_instruction'] or actions.shape != (n, 2, 9)
             or actions.dtype != np.float32 or not np.isfinite(actions).all() or abs(actions).max() > 1
             or inference.shape != (n,) or not np.isfinite(inference).all() or inference.min() < 0
+            or (timing is not None and not np.isclose(inference.sum(), timing['inference_s'], rtol=1e-9, atol=1e-8))
             or len(samples) != n+1 or not np.allclose([r['time_s'] for r in samples],
                                                      np.arange(n+1)/20, atol=1e-7, rtol=0)
-            or sorted(int(f.stem) for f in (result/'frames').glob('*.jpg')) != list(range(0, n+1, 4))):
+            or {f.name for f in (result/'frames').glob('*.jpg') if f.is_file()}
+            != {f'{step:04d}.jpg' for step in range(0, n+1, 4)}):
         raise ValueError('Incomplete or inconsistent CP3 run')
     if '--record-rgbd' in launch.get('command', []):
         from participant.table_pickup_pilot.eval_isaac import verify_rgbd

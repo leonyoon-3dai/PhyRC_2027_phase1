@@ -3,7 +3,7 @@
 Use the candidate ZIP and a participant tar from git archive at --revision.
 For offline-02 pass the private model NPZ, or the matching checkpoint directory
 for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
-The model-free offline-05 through offline-07 releases use only the ZIP and release sources.
+The model-free offline-05 through offline-08 releases use only the ZIP and release sources.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -20,12 +20,13 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from zipfile import ZipFile
 
-from participant.score_first import check_zip, offline_package, offline_trial, pilot, publish
+from participant.score_first import offline_package, offline_trial, pilot, publish
 from participant.score_first.check_zip import digest, read
 
 LOW_ENTRY = "wrist_control/low_entry.py"
 CENTER_ENTRY = "wrist_control/center_entry.py"
 ROLL_ENTRY = "wrist_control/roll_entry.py"
+FEED_ENTRY = "wrist_control/feed_entry.py"
 
 
 def _match_zip(expected, rebuilt, candidate, launch):
@@ -42,9 +43,10 @@ def _chunk_sources(source, kind):
     """Require byte identity for every installed build input, including Smol files."""
     from participant.score_first import chunk_package
     root = Path(offline_package.__file__).resolve().parents[1]
+    # The launcher is bound to its own release by verify_source. It is not an
+    # input to chunk_package.build and may predate the current pilot options.
     files = {"score_first/chunk_package.py": Path(chunk_package.__file__),
-             "score_first/offline_package.py": Path(offline_package.__file__),
-             "score_first/offline_trial.py": Path(offline_trial.__file__)}
+             "score_first/offline_package.py": Path(offline_package.__file__)}
     for name in offline_package.MODULES:
         files[f"score_first/{name}.py"] = offline_package.SOURCE / f"{name}.py"
     for path in chunk_package.sources(kind):
@@ -81,9 +83,10 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         low = LOW_ENTRY in launch["files"]
         center = CENTER_ENTRY in launch["files"]
         roll = ROLL_ENTRY in launch["files"]
-        if sum((low, center, roll)) > 1:
+        feed = FEED_ENTRY in launch["files"]
+        if sum((low, center, roll, feed)) > 1:
             raise ValueError("Conflicting geometry policies")
-        if (low or center or roll) and (kind is not None or checkpoint is not None):
+        if (low or center or roll or feed) and (kind is not None or checkpoint is not None):
             raise ValueError("The geometry releases have no model")
         if kind is not None:
             if kind not in offline_trial.CHUNKS.values():
@@ -102,20 +105,22 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         package = runpy.run_path(str(builder))
         sources = SimpleNamespace(MODULES=package["MODULES"], module=package["module"])
         extra = () if checkpoint is None else ("advised_entry", "wrist_mlp")
-        if low or center or roll:
+        if low or center or roll or feed:
             if low:
                 from participant.score_first import low_package as geometry
             elif center:
                 from participant.score_first import center_package as geometry
-            else:
+            elif roll:
                 from participant.score_first import roll_package as geometry
+            else:
+                from participant.score_first import feed_package as geometry
             installed = Path(geometry.__file__)
             if source("score_first/" + installed.name) != installed.read_bytes():
                 raise ValueError("Use the matching geometry packager revision")
             extra = geometry.EXTRA
         for name in (*sources.MODULES, *extra):
             (folder / f"{name}.py").write_bytes(source(f"score_first/{name}.py"))
-        if low or center or roll:
+        if low or center or roll or feed:
             rebuilt = geometry.build(expected, sources=sources)
         elif checkpoint is None:
             rebuilt = package["build"](expected)
@@ -132,33 +137,37 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
 
 
 def check_run(run, launch):
-    seed = launch["seed"]
-    steps = offline_trial.STEPS
-    name, template = pilot.runner_args(seed, steps)
-    command = [arg.replace(name, run.name) for arg in template] + ["--record-rgbd"]
-    kind = launch.get("chunk")
-    image = offline_trial.CHUNK_IMAGE if kind is not None else check_zip.BASE
-    if (launch["version"] != "offline" or launch["purpose"] != "development"
-            or launch["run"] != run.name or not re.fullmatch(f"dev{seed}_[a-f0-9]{{12}}", run.name)
-            or launch["cp3"] != check_zip.CP3 or launch["image"] != image
-            or launch["steps"] != steps or launch["command"] != command
-            or "operator" in launch or "guide_model" in launch):
-        raise ValueError("Expected a fresh autonomous development launch")
     status = read(run / "trial.json")
+    # Preserve fixed 150 s archives without runner timing. New trials always
+    # record policy_load_s and must retain their timing file.
+    steps, timing = offline_trial.checked_timing(
+        run, launch, required="policy_load_s" in status or launch["steps"] == offline_trial.REVIEW)
+    kind = launch.get("chunk")
     if kind is not None and (kind not in offline_trial.CHUNKS.values() or status.get("chunk") != kind
-                             or status.get("image") != image or not launch.get("image_id")
+                             or status.get("image") != launch["image"] or not launch.get("image_id")
                              or status.get("image_id") != launch["image_id"]):
         raise ValueError("Inconsistent chunk launch image or policy")
+    adaptive = launch.get("review_wrists", False)
+    if (("wrist_review" in status) != adaptive or adaptive and (
+            status.get("timing_sha256") != digest(run / "result/timing.json")
+            or offline_trial.canonical(status["wrist_review"]) != offline_trial.canonical(timing["wrist_review"]))):
+        raise ValueError("Offline wrist review or timing record changed")
     resources = read(run / "resources.json")
-    if (status["complete"] is not True or status["steps"] != steps or status["sim_s"] != steps / 20
-            or status["inference_s"]["n"] != steps or any(status.get(k) != v for k, v in resources.items())
+    if (status.get("complete") is not True or type(status.get("steps")) is not int or status["steps"] != steps
+            or status.get("sim_s") != steps / 20 or not isinstance(status.get("inference_s"), dict)
+            or type(status["inference_s"].get("n")) is not int or status["inference_s"]["n"] != steps
+            or any(status.get(k) != v for k, v in resources.items())
+            or (timing is not None and any(timing[k] != status.get(k) for k in ("policy_load_s", "loop_wall_s")
+                                           if k in status or adaptive))
             or datetime.fromisoformat(resources["finished_kst"]).utcoffset() != timedelta(hours=9)):
         raise ValueError("Incomplete or inconsistent offline trial")
     report = read(run / "quantitative.json")
-    if (report["valid"] is not True or pilot.analyze(run) != report
+    if (report["valid"] is not True or offline_trial.canonical(pilot.analyze(run)) != offline_trial.canonical(report)
             or not math.isclose(report["inference_total_s"], status["inference_total_s"], abs_tol=1e-8)
             or not math.isclose(status["sim_plus_inference_s"], status["sim_s"] + status["inference_total_s"])):
         raise ValueError("Inconsistent offline result")
+    if adaptive:
+        report = dict(report, steps=steps, wrist_review=timing["wrist_review"])
     return report, resources["finished_kst"]
 
 
@@ -232,15 +241,20 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         raise ValueError("Release and center entry policy disagree")
     if (version == "offline-07") != (ROLL_ENTRY in launch["files"]):
         raise ValueError("Release and roll entry policy disagree")
+    if (version == "offline-08") != (FEED_ENTRY in launch["files"]):
+        raise ValueError("Release and feed entry policy disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
-    seed, steps = launch["seed"], launch["steps"]
+    seed = launch["seed"]
+    steps = report["steps"] if launch.get("review_wrists") else launch["steps"]
     key = f"{version}-{seed}"
     row = dict(id=key, run=run.name, title=f"오프라인 {version[8:]} · 두 손목 진입 시험",
                seed=seed, sim_s=steps / 20, finished_kst=finished, valid=True, video=f"media/{key}.mp4",
                code=revision, zip_sha256=launch["zip_sha256"], result_sha256=report["result_sha256"],
                raw_points=report["raw_points"], success=report["success"],
                first_sleeve_points=report["score_items"]["first_sleeve"]["points"])
+    if launch.get("review_wrists"):
+        row["wrist_review"] = report["wrist_review"]
     if kind is not None:
         label = "ACT" if kind == "act" else "SmolVLA"
         row.update(title=f"오프라인 {version[8:]} · {label} 손목 진입 시험", chunk_kind=kind)
@@ -254,12 +268,14 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         row["title"] = "오프라인 06 · 밑단 중앙 정렬과 양쪽 동시 상승 시험"
     elif version == "offline-07":
         row["title"] = "오프라인 07 · 첫 상승 전 왼쪽 집게 회전 시험"
+    elif version == "offline-08":
+        row["title"] = "오프라인 08 · 입구 폭을 지키며 두 집게를 옆으로 이동"
     out = run / "publication"
     video, poster = out / row["video"], out / f"media/{key}-poster.jpg"
     count = steps // publish.FRAME_STRIDE + 1
     if out.exists():
         row.update(publish.verify(video, poster, count))
-        if read(out / "row.json") != row:
+        if offline_trial.canonical(read(out / "row.json")) != offline_trial.canonical(row):
             raise ValueError("Changed publication evidence")
     else:
         with TemporaryDirectory(dir=run) as tmp:

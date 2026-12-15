@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from participant.score_first import center_package, check_zip, low_package, offline_package, roll_package
+from participant.score_first import center_package, check_zip, feed_package, low_package, offline_package, roll_package
 from participant.score_first import offline_publish as publication
 from participant.score_first import offline_trial as trial
 from participant.score_first.check_zip import digest, read
@@ -51,10 +51,10 @@ assert not {"torch", "transformers", "h5py"} & sys.modules.keys()
     subprocess.run([sys.executable, "-I", "-B", "-c", script], cwd=folder, check=True)
 
 
-@pytest.fixture(params=["offline-06", "offline-07"])
+@pytest.fixture(params=["offline-06", "offline-07", "offline-08"])
 def release(setup, tmp_path, request):
     version = request.param
-    packager = {"offline-06": center_package, "offline-07": roll_package}[version]
+    packager = {"offline-06": center_package, "offline-07": roll_package, "offline-08": feed_package}[version]
     root, peer, _ = setup
     candidate = tmp_path / "geometry.zip"
     packager.build(candidate)
@@ -89,11 +89,11 @@ def test_archived_publication_excludes_models_and_low_policy(release, monkeypatc
     monkeypatch.setattr(offline_package, "SOURCE", run / "not-the-release")
     row, movie, poster = publication.prepare(**release)
     version = release["version"]
-    label = {"offline-06": "중앙 정렬", "offline-07": "집게 회전"}[version]
+    label = {"offline-06": "중앙 정렬", "offline-07": "집게 회전", "offline-08": "입구 폭"}[version]
     assert row["id"] == version + "-18207" and label in row["title"]
     assert not any(k.startswith(("chunk", "mlp")) for k in row)
     assert movie.name == version + "-18207.mp4" and poster.name == version + "-18207-poster.jpg"
-    for version in {"offline-01", "offline-05", "offline-06", "offline-07"} - {release["version"]}:
+    for version in {"offline-01", "offline-05", "offline-06", "offline-07", "offline-08"} - {release["version"]}:
         with pytest.raises(ValueError, match="policy disagree"):
             publication.prepare(**dict(release, version=version))
     with pytest.raises(ValueError, match="checkpoint"):
@@ -103,7 +103,7 @@ def test_archived_publication_excludes_models_and_low_policy(release, monkeypatc
 @pytest.mark.parametrize("name", ["package", "entry", "upper_entry"])
 def test_altered_source_rejected_without_running_it(release, tmp_path, name):
     if name != "upper_entry":
-        name = ("center_" if release["version"] == "offline-06" else "roll_") + name
+        name = {"offline-06": "center_", "offline-07": "roll_", "offline-08": "feed_"}[release["version"]] + name
     changed = tmp_path / "changed.py"
     changed.write_text("raise AssertionError('archived code must not run')\n")
     with tarfile.open(release["source_archive"], "a") as archive:
