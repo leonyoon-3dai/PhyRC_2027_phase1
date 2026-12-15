@@ -3,11 +3,10 @@
     {
       "id": "offline-01-18207",
       "seed": 18207,
-      "sim_s": 20,
-      "preview": true,
-      "video": "media/offline-01-18207-first20.mp4",
-      "video_sha256": "394e30d4ee7bce8a6619a93ffefc775686b96ed6ac8e17ff44db8392cbf07885",
-      "poster_sha256": "e84aeb709ef4e082afe401bbccfa8109c0f3b3a67ff6cdd3b57bc42750dbd35f"
+      "sim_s": 150.0,
+      "video": "media/offline-01-18207.mp4",
+      "video_sha256": "36d8150fe11f5ac5d332cdfec2b10b78e5f595ee3c46485d05bf7ebf4db64586",
+      "poster_sha256": "67c73be22e1412c5c596eb1a46aa404a186b6cd5ad38ff95c3886d511bde7b9f"
     }
   ]
 }
