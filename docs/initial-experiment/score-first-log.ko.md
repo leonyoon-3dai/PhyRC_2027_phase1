@@ -402,6 +402,10 @@
 
 - [R26 RGB-D + MLP · measured-low · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-35edf686630d) · `approach-35edf686630d` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 445·285·285회. 실제 18.6분, 추론 합계 72.25초. 비공개 백업 316개 파일 복원 일치.
 
+<a id="approach-421e76dc2e15"></a>
+
+- [R27 RGB-D · measured-low · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-421e76dc2e15) · `approach-421e76dc2e15` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.55초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 6.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 2회, 모델 호출·반영·명령 변경 0·0·0회. 실제 20.6분, 추론 합계 56.89초. 비공개 백업 316개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
