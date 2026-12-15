@@ -1,0 +1,235 @@
+"""Run one unscored 18207 practice on the second CP3 checkout.
+
+The scheduler checks the official source and holds the secondary score-first.lock
+across reserve and execute. The parent can still be running. Only its immutable
+launch record, committed slot and matching public reference are needed.
+"""
+from contextlib import ExitStack
+from datetime import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+from time import monotonic
+from uuid import uuid4
+from zipfile import ZipFile
+from zoneinfo import ZoneInfo
+
+import h5py
+import numpy as np
+
+from participant.table_pickup_pilot import eval_isaac as pilot
+from . import approach_sim, check_zip, offline_trial, performance, sampler, wrist_slot, wrist_verify
+from .check_zip import digest
+
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path("output/approach-practice")
+KINDS = ("before-entry", "after-turn")
+VARIANTS = ("nominal", "lower", "wide", "slower", "alternate")
+RUNNERS = {"pilot.py": offline_trial.RUNNER, "wrist_slot.py": offline_trial.SLOT_HELPER,
+           "approach_sim.py": HERE/"approach_sim.py", "approach_start.py": HERE/"approach_start.py"}
+KST = ZoneInfo("Asia/Seoul")
+
+
+def _command(name):
+    return ["./run.sh", "python", f"/project/participant/{name}/approach_sim.py"]
+
+
+def _copy(source, dest):
+    if source.is_symlink() or not source.is_file() or source.stat().st_nlink != 1:
+        raise ValueError(f"Unsafe input {source.name}")
+    shutil.copyfile(source, dest)
+    dest.chmod(0o440)
+
+
+def _install(entry, candidate, parent):
+    """Unpack only the approved R12 modules, without importing the ZIP entry point."""
+    files = parent["files"]
+    offline_trial._wrist_policy(files, installed=True)
+    for folder in (entry, entry/"bundle", entry/"bundle/wrist_control"):
+        folder.mkdir()
+        folder.chmod(0o750)
+    with ZipFile(candidate) as archive:
+        if sorted(archive.namelist()) != sorted(files):
+            raise ValueError("Wrong practice ZIP contents")
+        for key in files:
+            if key == "policy.py":
+                continue
+            path = entry/"bundle"/key
+            path.write_bytes(archive.read(key))
+            path.chmod(0o440)
+            if digest(path) != files[key]:
+                raise ValueError("Parent policy module changed")
+    if digest(candidate) != parent["zip_sha256"]:
+        raise ValueError("Practice ZIP changed")
+    for name, source in RUNNERS.items():
+        _copy(source, entry/name)
+
+
+def _manifest(entry):
+    files = {}
+    for path in sorted(entry.rglob("*")):
+        if "__pycache__" in path.parts:
+            continue
+        if path.is_symlink() or not path.is_dir() and path.stat().st_mode & 0o222:
+            raise ValueError("Unsafe practice entry")
+        if path.is_file():
+            files[path.relative_to(entry).as_posix()] = digest(path)
+    return files
+
+
+def reserve(root, parent_dir, kind, variant, candidate, code):
+    """Check both ledgers under their shared lock order and commit a fresh launch."""
+    root = root.resolve(strict=True)
+    if (kind not in KINDS or variant not in VARIANTS or not re.fullmatch("[0-9a-f]{40}", code)
+            or parent_dir.resolve(strict=True) != parent_dir.absolute() or parent_dir.parent.name != "score-first"
+            or parent_dir.parent.parent.name != "output"
+            or not re.fullmatch("dev18207_[a-f0-9]{12}", parent_dir.name)):
+        raise ValueError("Expected a development approach, variant and code revision")
+    parent_dir = parent_dir.absolute()
+    peer = parent_dir.parents[2]
+    if (root/"output").samefile(peer/"output"):
+        raise ValueError("Practice requires an independent CP3 checkout")
+    parent_hash = digest(parent_dir/"launch.json")
+    parent = wrist_verify._read(parent_dir/"launch.json")
+    offline_trial.validate_launch(parent_dir, parent)
+    if ("--save-approach" not in parent["command"] or parent["zip_sha256"] != digest(candidate)
+            or parent["runner_sha256"] != digest(offline_trial.RUNNER) or not parent["image_id"]):
+        raise ValueError("Expected the parent R12 ZIP and capture runner")
+    slot = parent_dir/kind
+    receipt = wrist_slot.verify_slot(slot/"slot_wrist.npz", parent=parent_dir.name)
+    reference = parent_dir/(kind+".npz")
+    if reference.is_symlink() or not reference.is_file():
+        raise ValueError("Missing or unsafe public reference")
+    name = "approach-"+uuid4().hex[:12]
+    setup = dict(run=name, parent=parent_dir.name, kind=kind, variant=variant, code=code,
+                 receipt_sha256=digest(slot/"receipt.json"), reference_sha256=digest(reference),
+                 parent_step=receipt["step"], zip_sha256=parent["zip_sha256"],
+                 started_kst=datetime.now(KST).isoformat())
+    # CP3's container shares the host group, including under a private host umask.
+    for folder in (root/"participant", root/RUNS):
+        folder.mkdir(exist_ok=True, mode=0o750)
+        mode = folder.stat().st_mode
+        if mode & 0o050 != 0o050:
+            folder.chmod(mode | 0o050)
+    with ExitStack() as stack:
+        trees = sorted((root, peer))
+        for tree in trees:
+            guard = stack.enter_context((tree/"output/score-first-reserve.lock").open("a"))
+            fcntl.flock(guard, fcntl.LOCK_EX)
+        for tree in trees:
+            for path in (tree/RUNS).glob("approach-*/launch.json"):
+                old = wrist_verify._read(path)
+                if all(old[k] == setup[k] for k in ("receipt_sha256", "variant", "zip_sha256")):
+                    raise FileExistsError(f"Already reserved {path.parent.name}")
+
+        # Stage privately. A bad reference must not consume the slot/variant pair.
+        entry = Path(stack.enter_context(TemporaryDirectory(dir=root/"participant")))/name
+        run = Path(stack.enter_context(TemporaryDirectory(dir=root/RUNS)))/name
+        _install(entry, candidate, parent)
+        offline_trial.write(entry/"setup.json", setup)
+        (entry/"setup.json").chmod(0o440)
+        run.mkdir()
+        run.chmod(0o770)
+        (run/"slot").mkdir()
+        (run/"slot").chmod(0o750)
+        for key in ("receipt.json", "slot_wrist.npz"):
+            _copy(slot/key, run/"slot"/key)
+        _copy(reference, run/"reference.npz")
+        approach_sim.inputs(entry, run, wrist_slot, pilot)
+        if parent_hash != digest(parent_dir/"launch.json"):
+            raise ValueError("Parent launch changed")
+        launch = dict(**setup, purpose="development-approach", cp3=wrist_slot.CP3, command=_command(name),
+                      steps=approach_sim.LIMIT, image=parent["image"], image_id=parent["image_id"],
+                      parent_launch_sha256=parent_hash, launcher_sha256=digest(Path(__file__)), files=_manifest(entry))
+        offline_trial.write(run/"launch.json", launch)
+        (run/"launch.json").chmod(0o440)
+        entry.rename(root/"participant"/name)
+        return run.rename(root/RUNS/name)
+
+
+def _verify_inputs(root, run, launch):
+    entry = root/"participant"/run.name
+    setup = wrist_verify._read(entry/"setup.json")
+    if (launch["run"] != run.name or launch["cp3"] != wrist_slot.CP3 or launch["purpose"] != "development-approach"
+            or launch["command"] != _command(run.name) or launch["image"] != check_zip.BASE
+            or launch["steps"] != approach_sim.LIMIT or launch != wrist_verify._read(run/"launch.json")
+            or any(launch[k] != value for k, value in setup.items()) or _manifest(entry) != launch["files"]):
+        raise ValueError("Practice launch or frozen files changed")
+    image = check_zip.capture(root, "docker", "image", "inspect", "--format", "{{.Id}}", check_zip.BASE)
+    if image != launch["image_id"]:
+        raise ValueError("CP3 image differs from the parent")
+    approach_sim.inputs(entry, run, wrist_slot, pilot)
+
+
+def _completion(run):
+    result = run/"result"
+    report = wrist_verify._read(result/"completion.json")
+    if set(report) != {"status", "steps", "sim_s", "elapsed_s", "check", "summary", "observation_sha256"}:
+        raise ValueError("Unexpected practice completion fields")
+    steps, check = report["steps"], report["check"]
+    accepted = report["status"] == "complete"
+    boundaries = (*approach_sim.REVIEWS, approach_sim.LIMIT) if accepted else (0,)
+    if (report["status"] not in ("complete", "rejected") or type(steps) is not int
+            or steps not in boundaries or not isinstance(check, dict)
+            or wrist_verify._seconds(report["sim_s"]) != steps/20 or check["accepted"] is not accepted
+            or not isinstance(check["reasons"], list) or not isinstance(report["summary"], dict)):
+        raise ValueError("Inconsistent practice completion")
+    wrist_verify._seconds(report["elapsed_s"])
+    with h5py.File(result/"rgbd.hdf5", "r") as trace, np.load(result/"actions.npz", allow_pickle=False) as data:
+        fields, actions = wrist_verify._trace(trace, steps, approach_sim.LIMIT)
+        terminal = wrist_slot.obs_hash({k: value[steps] for k, value in fields.items()})
+        dispatched = data["actions"]
+        if (terminal != report["observation_sha256"] or dispatched.dtype != np.float32
+                or not np.array_equal(dispatched, actions)):
+            raise ValueError("Practice action or terminal observation mismatch")
+    images = {p.name for p in (result/"frames").glob("*.jpg") if p.is_file() and not p.is_symlink()}
+    if images != {f"{i:04d}.jpg" for i in range(0, steps+1, 4)}:
+        raise ValueError("Incomplete practice frames")
+    return report
+
+
+def execute(root, run):
+    """Block until a complete or rejected restore is verified. Never retry a simulator run."""
+    root = root.resolve(strict=True)
+    if (run.parent != root/RUNS or run.is_symlink() or not re.fullmatch("approach-[0-9a-f]{12}", run.name)
+            or any(k.startswith(check_zip.OVERRIDES) for k in os.environ)):
+        raise ValueError("Expected a clean secondary practice run")
+    launch = wrist_verify._read(run/"launch.json")
+    status = dict(complete=False, status="failed", launch_sha256=digest(run/"launch.json"))
+    start = monotonic()
+    with (run/"sim.log").open("x") as log:
+        try:
+            _verify_inputs(root, run, launch)
+            # Empty actor mailbox for the shared sampler. No actor is started.
+            with TemporaryDirectory(dir=run) as tmp:
+                scratch, token = Path(tmp), uuid4().hex
+                (scratch/"port.txt").write_text(token)
+                (scratch/("v9port-"+token)).mkdir()
+                with sampler.monitor(run, scratch, scratch):
+                    subprocess.run(_command(run.name), cwd=root, env=dict(os.environ, PHYRC_IMAGE=check_zip.BASE),
+                                   stdout=log, stderr=subprocess.STDOUT, check=True)
+            _verify_inputs(root, run, launch)
+            report = _completion(run)
+            status.update(complete=True, **report, completion_sha256=digest(run/"result/completion.json"),
+                          trace_sha256=digest(run/"result/rgbd.hdf5"))
+            return report
+        except BaseException as exc:
+            status["error"] = type(exc).__name__
+            raise
+        finally:
+            status.update(wall_s=monotonic()-start, finished_kst=datetime.now(KST).isoformat())
+            try:
+                samples = [json.loads(line) for line in (run/"performance-samples.jsonl").read_bytes().splitlines()]
+                with (run/"performance-gpu.csv").open() as gpu:
+                    metrics = performance.summarize(samples, performance.gpu_rows(gpu),
+                                                    status.get("steps", approach_sim.LIMIT))
+                offline_trial.write(run/"performance.json", metrics)
+            except Exception as exc:
+                status["telemetry_error"] = type(exc).__name__
+            offline_trial.write(run/"trial.json", status)
