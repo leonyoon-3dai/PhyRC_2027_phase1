@@ -394,6 +394,14 @@
 
 - [R26 RGB-D + MLP · measured-low · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-2d9468555b3c) · `approach-2d9468555b3c` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 25.60·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 203·51·51회. 실제 21.2분, 추론 합계 74.71초. 비공개 백업 316개 파일 복원 일치.
 
+<a id="offline-26-18207"></a>
+
+- [R26 RGB-D + MLP · measured-low · 18207 처음부터 90초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#offline-26-18207) · `dev18207_38d5cbb5f5b3` · 5/50점 · 첫 소매 0점. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초 / 90초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 333·186·186회. 실제 40.8분, 추론 합계 54.63초. 비공개 백업 468개 파일 복원 일치.
+
+<a id="approach-35edf686630d"></a>
+
+- [R26 RGB-D + MLP · measured-low · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-35edf686630d) · `approach-35edf686630d` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 445·285·285회. 실제 18.6분, 추론 합계 72.25초. 비공개 백업 316개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
@@ -479,6 +487,14 @@
 - KST 2026-12-16 05:45:36 종료 · `wrist-capture-bd2c5da485eb` · [실행 코드 0395190](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/0395190833756bb4394fa6f97e5c1de178e1993f) · 개발 연습 · 채점 없음
 - 기록된 명령을 81.8초간 재생하고 새 명령 3회로 1.2초간 조정했다. 제어기가 두 손목의 지지를 확인한 83초에 저장했다. 독립 영상에서 양손목 동시 지지와 소매 통과는 확인되지 않았다. 이 준비 과정은 통계에서 별도 처리한다.
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 512개 파일 일치
+
+<a id="wrist-advance-952ea867f27c"></a>
+
+### [V10 A 좌우 독립 전진 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-952ea867f27c)
+
+- KST 2026-12-16 06:54:59 종료 · `wrist-advance-952ea867f27c` · [실행 코드 f881061](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/f8810617690e83f0f350548545f46634585ffa10) · 개발 연습 · 채점 없음
+- 두 손목 지지를 1.2초에 재확인하고 90초간 진행했다. 마지막 구간에서 옷이 정체해 연장하지 않았다. 독립 판독에서 양손목 동시 지지를 관찰했고, 소매 통과는 확인되지 않았다. Fast 요청 176회, 실제 시연 86.8분.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 644개 파일 일치
 
 <a id="v9-26-42"></a>
 

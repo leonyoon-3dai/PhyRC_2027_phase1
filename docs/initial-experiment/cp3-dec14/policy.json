@@ -468,6 +468,15 @@
       "video_sha256": "71e6022c5025f9e1388ee08b5dca6b2de103dc3834f660668a3135416f8c702a",
       "poster_sha256": "82aadedce16922ca1225ad9ee034884883ceb1f0e513c937899554820afb3882",
       "scored": false
+    },
+    {
+      "id": "approach-421e76dc2e15",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-421e76dc2e15.mp4",
+      "video_sha256": "8a7ad691ddc8b27a79f0e67b6b10de19295dc0406e1fbff13ee9936e67240ce9",
+      "poster_sha256": "7f8f8fcdd67bd5d3a5b70afc7e183c4754803b60ecc3f6c66702e222aecec489",
+      "scored": false
     }
   ]
 }
