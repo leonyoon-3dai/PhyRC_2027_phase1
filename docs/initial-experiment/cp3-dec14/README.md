@@ -1,5 +1,7 @@
 # CP3 · 시연 영상
 
+**[▶ 새 서버 정책 실험 영상](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html)** · 실험 순서대로 이어보기
+
 **[▶ 최신 영상부터 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)** · [V9 계획](../v9.ko.md) · [클린 서버 재개](../score-first.ko.md) · [홈](../../../README.md)
 
 - 처음 열 때 외부 콘텐츠 안내가 표시되면 **Open the page** 선택

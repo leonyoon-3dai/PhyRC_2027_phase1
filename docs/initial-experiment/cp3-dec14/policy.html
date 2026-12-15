@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>PhyRC 2027 · 정책 실험 영상</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--accent:#77eed4;--dim:#adbfce;--line:#263a48}
+body{margin:0;background:#091018;color:#eff6fd;font:15px/1.45 system-ui,"Apple SD Gothic Neo",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(100% - 28px,920px);margin:auto;padding:18px 0}
+header,nav,.tools,.choice,label{display:flex;align-items:center;gap:10px}
+header,nav{justify-content:space-between}
+h1{font-size:17px;letter-spacing:-.03em;font-weight:650;margin:0}
+h1 span{color:var(--accent);font-size:13px;letter-spacing:.07em;margin-right:10px}
+label{color:var(--dim);font-size:13px;gap:6px;cursor:pointer}
+input{margin:0;accent-color:var(--accent);cursor:pointer}
+input[type=checkbox]{width:16px;height:16px}
+button,select{font:inherit;color:inherit;background:#182837;border:none;border-radius:8px;min-height:40px;padding:6px 12px;cursor:pointer}
+button:hover:enabled,select:hover{background:#233b4d}
+button:disabled{color:#607687;background:#101c27;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{margin:14px 0;gap:4px}
+nav button{display:flex;align-items:center;gap:4px;font-size:14px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.choice{justify-content:center;gap:6px;flex-wrap:wrap}
+#clips{background:transparent;font-weight:650;max-width:100%;padding:4px}
+#clips option{background:#172537}
+#preview{color:var(--accent);font-size:12px}
+#stage{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:#101d29}
+video{display:block;width:100%;height:min(100svh - 222px,745px);min-height:min(70vw,310px);max-height:81vw;background:#050b11;object-fit:contain;cursor:pointer}
+#stage:fullscreen{display:flex;flex-direction:column;border-radius:0;border:0}
+#stage:fullscreen video{flex:1;min-height:0;max-height:none}
+.tools{padding:10px}
+.tools button,.tools select{font-size:14px}
+#play{background:var(--accent);color:#062c25;font-weight:700;min-width:74px}
+#seek{flex:1;min-width:20px}
+output{font-size:13px;white-space:nowrap;color:#dfe8ef}
+#full{display:grid;place-items:center}
+#status{color:var(--dim);text-align:center;font-size:14px;padding:12px 0}
+#status:empty{display:none}
+#update{display:block;margin:12px auto 0;color:var(--accent)}
+@media(max-width:570px){
+ main{width:calc(100% - 16px);padding-top:12px}
+ h1{font-size:15px}h1 span{font-size:11px;margin-right:7px}
+ .tools{gap:5px;flex-wrap:wrap;justify-content:space-between;padding:8px}
+ #seek{flex-basis:100%;order:-1;margin:4px 0 7px}
+ #play{min-width:61px}
+ button,select{padding:6px 9px}
+ .choice{flex-direction:column;gap:0;font-size:14px}
+ #clips{min-height:32px}
+ output{font-size:12px}
+}
+@media(max-width:380px){nav button span{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header><h1><span>PhyRC 2027</span>정책 실험 영상</h1>
+<label><input id="auto" type="checkbox" checked>이어보기</label></header>
+<nav hidden aria-label="실험 순서" id="nav">
+  <button id="prev" aria-label="이전 영상"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l-6 6 6 6"/></svg><span>이전</span></button>
+  <div class="choice"><select id="clips" aria-label="실험 선택"></select><span id="preview" hidden>진행 중</span></div>
+  <button id="next" aria-label="다음 영상"><span>다음</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6"/></svg></button>
+</nav>
+<section id="stage" aria-label="실험 영상" hidden>
+  <video playsinline muted preload="metadata" aria-label="로봇 착의 실험"></video>
+  <div class="tools">
+    <button id="play">재생</button>
+    <input id="seek" type="range" min="0" max="150" value="0" step="0.2" aria-label="시뮬레이션 시간">
+    <output id="time" aria-live="off"></output>
+    <select id="speed" aria-label="재생 속도"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select>
+    <button id="full" aria-label="전체 화면"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5"/></svg></button>
+  </div>
+</section>
+<div id="status" role="status">영상 목록을 불러오는 중입니다.</div>
+<button hidden id="update"></button>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const video = document.querySelector('video'), clips = $('clips'), seek = $('seek');
+const scale = 3; // The source has five camera samples per simulated second encoded at 15 fps.
+let rows = [], active, busy = false, animation;
+const index = () => rows.findIndex(r => r.id === active?.id);
+const title = r => '실험 ' + r.id.split('-')[1] + ' · 배치 ' + r.seed;
+const speed = () => { video.defaultPlaybackRate = video.playbackRate = Number($('speed').value)/scale; };
+function clock() {
+  cancelAnimationFrame(animation);
+  const t = Math.min(video.currentTime*scale, Number(seek.max));
+  seek.value = t;
+  $('time').textContent = t.toFixed(1) + ' / ' + seek.max + '초';
+  if (!video.paused && !video.ended) animation = requestAnimationFrame(clock);
+}
+function play() {
+  video.play().catch(err => {
+    if (err.name !== 'AbortError') $('status').textContent = '재생 버튼을 눌러 다시 시도해 주세요.';
+  });
+}
+function draw() {
+  const i = index();
+  clips.value = active.id;
+  $('prev').disabled = i <= 0;
+  $('next').disabled = i < 0 || i+1 >= rows.length;
+  $('preview').hidden = !active.preview;
+  $('preview').textContent = '진행 중 · 첫 ' + active.sim_s + '초';
+  $('update').hidden = rows[i]?.video === active.video;
+  $('update').textContent = '전체 영상 보기';
+}
+function select(row, autoplay=false, link=true) {
+  if (!row) return;
+  video.pause();
+  active = row;
+  $('status').textContent = '';
+  $('stage').hidden = $('nav').hidden = false;
+  $('play').textContent = '재생';
+  seek.max = row.sim_s;
+  video.poster = row.video.replace(/\.mp4$/, '-poster.jpg');
+  video.src = row.video;
+  video.load();
+  speed(); clock(); draw();
+  if (link) {
+    try { history.replaceState(null,'','#'+row.id); } catch {}
+  }
+  if (autoplay) play();
+}
+function openLink() {
+  select(rows.find(r => '#'+r.id === location.hash) || rows[0],false,false);
+}
+$('prev').onclick = () => select(rows[index()-1],true);
+$('next').onclick = () => select(rows[index()+1],true);
+$('update').onclick = () => select(rows[index()],true);
+clips.onchange = () => select(rows[clips.selectedIndex],true);
+$('speed').onchange = speed;
+$('play').onclick = video.onclick = () => video.paused ? play() : video.pause();
+video.onplay = () => { $('play').textContent = '정지'; $('status').textContent = ''; clock(); };
+video.onpause = () => { $('play').textContent = '재생'; clock(); };
+video.onloadedmetadata = () => { speed(); clock(); };
+video.onended = () => { if ($('auto').checked) select(rows[index()+1],true); };
+video.onerror = () => { $('status').textContent = '영상을 불러오지 못했습니다. 잠시 후 재생을 다시 눌러 주세요.'; };
+seek.oninput = () => { if (video.readyState) { video.currentTime = Number(seek.value)/scale + .001; clock(); } };
+$('full').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.fullscreenEnabled) $('stage').requestFullscreen();
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+};
+document.addEventListener('keydown', e => {
+  if (!active || e.target.matches('select,input,button') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') $('play').click();
+  else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    video.pause();
+    video.currentTime = Math.max(0,Math.round(video.currentTime*15)+(e.code==='ArrowLeft'?-1:1))/15+.001;
+    clock();
+  } else return;
+  e.preventDefault();
+});
+async function read(url) {
+  const reply = await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if (!reply.ok) throw Error();
+  const {runs} = await reply.json();
+  if (!Array.isArray(runs)) throw Error();
+  return runs.filter(r => /^offline-\d{2,}-\d+$/.test(r.id) &&
+    r.id.endsWith('-'+r.seed) && r.sim_s > 0 &&
+    r.video === 'media/'+r.id+(r.preview ? '-first'+r.sim_s : '')+'.mp4');
+}
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try {
+    const path = new URL('policy.json',location.href);
+    path.searchParams.set('t',Math.floor(Date.now()/30000));
+    const direct = new URL(path);
+    if (path.hostname === 'raw.githack.com' && path.pathname.includes('/main/')) direct.hostname = 'raw.githubusercontent.com';
+    const incoming = await read(direct).catch(() => read(path)).catch(() => read('policy.json'));
+    if (rows.some(old => !incoming.some(r => r.id === old.id && (!r.preview || old.preview)))) return;
+    if (!incoming.length) { $('status').textContent = '첫 실험 영상이 올라오면 여기에 표시됩니다.'; return; }
+    if (JSON.stringify(rows) === JSON.stringify(incoming)) return;
+    rows = incoming;
+    clips.replaceChildren(...rows.map(row => new Option(title(row),row.id)));
+    if (!active || (video.paused && video.currentTime === 0 && location.hash && location.hash !== '#'+active.id)) openLink();
+    else if (video.paused && (video.currentTime === 0 || video.ended) && rows[index()].video !== active.video) select(rows[index()]);
+    else draw();
+  } catch {
+    if (!active) $('status').textContent = '목록을 다시 불러오는 중입니다.';
+  } finally { busy = false; }
+}
+window.addEventListener('hashchange',openLink);
+document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(); },30000);
+refresh();
+</script>
+</body>
+</html>
