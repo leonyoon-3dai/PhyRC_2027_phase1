@@ -79,18 +79,19 @@ def test_original_and_slack_plans_are_bound_to_different_bundles(tmp_path):
     assert len(set(identities)) == 2
 
 
-def test_pending_frames_are_supplied_only_to_a_future_request():
+@pytest.mark.parametrize("steps", [1800, 2400, 3000])
+def test_pending_frames_are_supplied_only_to_a_future_request(steps):
     port = Mock()
     command = dict(choice(), observation="a", intent="b", check="c",
                    segments=[dict(steps=3, action=[[0]*9]*2)])
     port.request.return_value = command
     samples = []
     port.sample.side_effect = lambda obs, step: samples.append(step)
-    agent = direct.Direct(port, samples=True)
-    for k in range(1800):
+    agent = direct.Direct(port, horizon=steps, samples=True)
+    for k in range(steps):
         agent({})
-    assert samples == [k for k in range(1797) if k % 3]
-    assert port.request.call_count == 600
+    assert samples == [k for k in range(steps-3) if k % 3]
+    assert port.request.call_count == steps//3
 
 
 def test_intervening_frames_are_public_ordered_and_hash_bound(tmp_path):
@@ -129,3 +130,82 @@ def test_diagnostic_travel_is_separate_from_a_later_wrist_test():
     t.xy[1] -= 4
     assert t.report()["tests"]["left"] == dict(start=110, end=130, jaw="R1", inward_mm=6)
     assert not t.report()["elbow_allowed"]
+
+
+def right_first(right="retained", left="retained", stage="retain"):
+    return dict(lead="right", first_hand=right, second_hand=left, stage=stage)
+
+
+@pytest.mark.parametrize("left_jaw", [0, 1])
+def test_right_first_measures_opposite_jaws_in_wearer_coordinates(monkeypatch, left_jaw):
+    t = retention.Retention()
+    t.depth.update = Mock(return_value=dict(sustained=True))
+    # The wearer's right is negative world X. Choose jaws by position, not robot ID.
+    pair = np.array([[-.15, 0., 1.], [.15, 0., 1.]])
+    monkeypatch.setattr(retention.hands, "estimate_hands", lambda obs: pair)
+    poses = np.array([[0., 0., 0., 1., 0., 0., 0.]] * 2)
+    obs = dict(base_pose_world=poses.copy(), grasp_pose_base=poses,
+               gripper_close_command=np.ones(2, bool))
+    right_jaw = 1-left_jaw
+
+    def observe(step, left_x, right_x):
+        poses[[left_jaw, right_jaw], 0] = [left_x, right_x]
+        t.observe(obs, step)
+        return t.report()
+
+    t.command(right_first("testing", "outside"), observe(0, .200, -.200))
+    # Right jaw moves inward, but the opposite jaw moves outward.
+    rejected = observe(1, .206, -.193)
+    assert rejected["testing_mm"] == {"right": -6}
+    assert rejected["tests"] == {}
+    first = observe(2, .194, -.193)
+    assert first["tests"] == {"right": dict(start=0, end=2, jaw=f"R{left_jaw}", inward_mm=6)}
+    t.command(right_first(left="testing"), first)
+    rejected = observe(3, .187, -.200)
+    assert rejected["testing_mm"] == {"left": -7}
+    assert rejected["tests"] == first["tests"]
+    second = observe(4, .187, -.186)
+    assert second["tests"]["left"] == dict(start=2, end=4, jaw=f"R{right_jaw}", inward_mm=7)
+    assert not second["elbow_allowed"]
+
+
+@pytest.mark.parametrize("second_complete", [False, True])
+def test_right_lead_slip_clears_both_tests_and_requires_retest(second_complete):
+    t = tracking()
+    t.command(right_first("testing", "outside"), t.report())
+    t.xy[0] += 6
+    t.step += 5
+    t.command(right_first(left="testing"), t.report())
+    assert "right" in t.tests and "left" in t.pending
+    if second_complete:
+        t.xy[1] -= 7
+        t.step += 5
+        assert len(t.report()["tests"]) == 2
+        t.step += 10
+        t.command(right_first(stage="elbow"), t.report())
+        assert t.report()["elbow_started"] == t.step
+    t.command(right_first("slipped", "testing", "recover"), t.report())
+    t.xy[1] -= 7
+    t.step += 10
+    state = t.report()
+    assert state["tests"] == state["testing_mm"] == {}
+    assert state["elbow_started"] is None and not state["elbow_allowed"]
+    with pytest.raises(ValueError, match="without confirmed support"):
+        t.command(right_first(stage="elbow"), state)
+
+
+def test_slipped_left_lead_does_not_credit_motion_to_a_later_right_lead():
+    t = tracking()
+    t.command(choice("testing", "outside"), t.report())
+    t.xy[1] -= 6
+    t.step += 5
+    assert "left" in t.report()["tests"]
+    t.command(choice("slipped", "testing", "recover"), t.report())
+    t.xy[0] += 6.2
+    t.step += 5
+    state = t.report()
+    assert state["testing_mm"] == state["tests"] == {}
+    t.command(right_first("testing", "outside"), state)
+    t.xy[0] += 6.2
+    t.step += 5
+    assert t.report()["tests"] == {"right": dict(start=110, end=115, jaw="R0", inward_mm=6.2)}

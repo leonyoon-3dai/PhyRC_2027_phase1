@@ -8,7 +8,7 @@
 - 재접속 시 실행 중인 작업과 원장 확인. 완료한 단계·게시된 실행 ID 중복 금지
 - 사용자 추가 피드백 전까지 [GPT 직접 제어](v9.ko.md#operator)를 유지한다. 현재 서버에서 [독립 두 시연](v9.ko.md#parallel)을 병렬 실행한다. 문제가 없고 처리량 이득이 있으면 유지한다. 매 종료마다 분석과 영상·기록 갱신을 마치고 다음 실험을 결정해 이어간다.
 - 복원만 요청받으면 [검증](#verify)에서 종료. 실험 재개 시 [원장](score-first-log.ko.md#v9)의 다음 미실행 후보·배치 조합부터 진행
-- 구 A/B 대기열과 `clean_host launch` 사용 금지. 학습·보류 배치·Codabench 제출은 이번 실험에서 제외
+- 구 A/B 대기열과 `clean_host launch` 사용 금지. GPT 개발 시연은 학습·보류 배치·Codabench 제출에서 분리한다. 두 번째 서버의 [독립 실행 정책 계획](v9.ko.md#offline-candidate) 참고
 
 ## GPT 사용 기준
 
@@ -233,8 +233,8 @@ PY=/home/shadeform/PhyRC_2027_phase1/.venv/bin/python
 | 6 | [pilot.py](../../participant/score_first/pilot.py) · [영상 등록](v9.ko.md#publish) | 종료 후 공개용 영상 생성·검증·등록 연결. 실패·중복·네트워크 중단 시험 |
 
 - **CPU 검사**　기존 V8 회귀 검사 + `tests/test_score_*.py`에 V9 뒤집기·두 줄 동반 통과·가림·이탈·유지·포장 테스트
-- **개발 기준**　V9.01–06은 60초. V9.07–20은 90초. [V9.21](v9.ko.md#extended)부터 개발 18207에서 0초부터 120초 · 20 Hz · 2,400행동. V9.22·23부터 서로 다른 후보를 병렬 실행하고 성공 후보는 개발 42·26385에서 병렬 재현. 시연 후 [판단 근거와 다음 조건](v9.ko.md#decision) 기록
-- **포장과 실행**　V9.17–20은 `--entry v9-operator`와 `--steps 1800`을 사용했다. V9.21부터 `--entry v9-operator --operator-steps 2400`으로 포장하고 `--steps 2400`으로 실행한다. 실행 전에 [모델 지침](../../participant/score_first/operator_context.md)과 전용 CLI를 확인하고 저장 관측으로 명령 형식과 모델 출처를 검증한다. V9.22 이후 [후보 지침·병렬 실행·통합 게시 방법](v9.ko.md#parallel)을 확인한다. 아래의 60초 예시는 보관용이다.
+- **개발 기준**　V9.01–06은 60초. V9.07–20은 90초. [V9.21–25](v9.ko.md#extended)는 120초, [V9.26·27](v9.ko.md#pair150)은 150초 · 20 Hz · 3,000행동. 개발 18207에서 0초부터 실행한다. V9.22·23부터 서로 다른 후보를 병렬 실행하고 성공 후보는 개발 42·26385에서 병렬 재현. 시연 후 [판단 근거와 다음 조건](v9.ko.md#decision) 기록
+- **포장과 실행**　V9.17–20은 `--entry v9-operator`와 `--steps 1800`을 사용했다. V9.21–25는 2,400틱이었다. V9.26·27은 `--entry v9-operator --operator-steps 3000`과 각각 `--operator-plan pocket`, `--operator-plan slack`으로 포장하고 `--steps 3000`으로 실행한다. 실행 전에 [모델 지침](../../participant/score_first/operator_context.md)과 전용 CLI를 확인하고 저장 관측으로 명령 형식과 모델 출처를 검증한다. V9.22 이후 [후보 지침·병렬 실행·통합 게시 방법](v9.ko.md#parallel)을 확인한다. 아래의 60초 예시는 보관용이다.
 - **재시도**　실행 번호와 경로 분리. 표시명 `V9.01`, 파일명 `direct-v9-01` 형식 사용
 
 ```bash

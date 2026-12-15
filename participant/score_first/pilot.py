@@ -74,13 +74,16 @@ def v9_launch(candidate, runs, seed, steps, title, *peer_runs):
             raise ValueError('Extended development pilots require a V9 candidate')
         return {}
     if (not v9 or not re.fullmatch(r'direct-v9-[0-9]{2,}', candidate.name)
-            or steps not in V9_STEPS or not 1 <= len(title.strip()) <= 14 or not title.isprintable()):
-        raise ValueError('Expected direct-v9-NN, a V9 entry, 1200/1800/2400 steps and a short stage title')
+            or type(steps) is not int or steps not in V9_STEPS
+            or not 1 <= len(title.strip()) <= 14 or not title.isprintable()):
+        raise ValueError('Expected direct-v9-NN, a V9 entry, 1200/1800/2400/3000 steps and a short stage title')
     from participant.score_first.publish import GALLERY, ROOT
     from participant.score_first.series import fingerprint
     mode = entry.read_text().strip()
     if mode == "v9-astra" and steps != 1800:
         raise ValueError("Expected a 90 second V9 development actor test")
+    if steps == 3000 and mode != "v9-operator":
+        raise ValueError("150 second pilots require v9-operator")
     bundle = fingerprint(candidate)
     for directory in (runs, *peer_runs):
         for path in directory.glob(f'dev{seed}_*/launch.json'):

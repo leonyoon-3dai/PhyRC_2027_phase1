@@ -78,7 +78,7 @@ def test_refuse_changed_or_unsafe_evidence(tmp_path, data):
         h.stage(data, tmp_path / "changed", [SPEC])
 
 
-@pytest.mark.parametrize("steps", [1200, 1800, 2400])
+@pytest.mark.parametrize("steps", [1200, 1800, 2400, 3000])
 def test_complete_run_stage_only_preserves_all_frames(tmp_path, data, monkeypatch, steps):
     run = data / h.LANE / RUN
     launch = run / "launch.json"

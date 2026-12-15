@@ -23,12 +23,17 @@
 1. KST 시각, 실행 중인 프로세스·컨테이너, Git 작업 트리, 마지막 실행 ID 확인. 중복 실행 금지
 2. [V8 고정 백업 복원](docs/initial-experiment/score-first.ko.md#restore) 전 최신 코드용 작업 트리 분리. 복원본 변경은 커밋하지 않음
 3. [복원 검증](docs/initial-experiment/score-first.ko.md#verify) 후 `/home/shadeform/phyrc-score`에서 개발. 완료한 단계는 검증 후 건너뛰기
-4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. 새 후보는 18207에서, 성공 후 같은 후보의 재현은 42와 26385에서 0초부터 후보와 같은 길이로 실행. V9.07–20은 90초, [V9.21](docs/initial-experiment/v9.ko.md#extended)부터 120초. 밑단 개방과 첫 손목 진입을 한 시연 안에서 시도
+4. [첫 실행 전 구현](docs/initial-experiment/score-first.ko.md#first-run)과 CPU 검사. 새 후보는 18207에서, 성공 후 같은 후보의 재현은 42와 26385에서 0초부터 후보와 같은 길이로 실행. V9.07–20은 90초, [V9.21–25](docs/initial-experiment/v9.ko.md#extended)는 120초, [V9.26·27](docs/initial-experiment/v9.ko.md#pair150)은 150초. 밑단 개방과 첫 손목 진입을 한 시연 안에서 시도
 5. 매 시연 종료 시 [최신 영상 등록](docs/initial-experiment/v9.ko.md#publish). 실패도 기록. 독립 판독과 RGB-D 측정을 종합해 다음 조건을 스스로 선택. [판단 근거](docs/initial-experiment/v9.ko.md#decision) 기록 후 사용자 피드백 대기 없이 진행
 6. 밑단 개방 → 첫 손목 → 첫 손목 유지하며 반대쪽 진입 → 양쪽 동시 안착 0.5초. 불명·이탈 시 재확인
 7. 각 시연에서 두 손목 지지 확인 즉시 같은 환경에서 V10으로 이어감. 18207 성공 후 같은 후보를 42·26385에서 병렬로 재현. [후속 단계](docs/initial-experiment/v9.ko.md#roadmap)는 손목 검증 결과에 맞춰 진행
 
 - 두 공식 트리의 실행 기록과 최신 목록에서 후보·배치 중복 확인. 트리별 잠금·출력·격리 세션 분리. 게시 순서와 목록 병합은 한 곳에서 관리. 실행 중인 후보의 제어 소스와 모델 지침은 고정
+
+## 병행하는 정책 개발
+
+- 기존 서버는 GPT 직접 제어, 두 번째 서버는 외부 호출 없이 0초부터 동작하는 정책의 개발과 검증을 맡는다. 두 서버의 후보 해시·배치·실행 ID로 중복을 확인한다. Codabench 접수는 별도 요청 때만 한다.
+- V9 개발 29건의 공개 RGB-D와 행동을 검증한 뒤 개발용으로만 복사한다. 새 학습 자료에는 별도 계보·검수·출처가 필요하다. [배치 구분과 검증](docs/initial-experiment/v9.ko.md#offline-candidate)
 
 ## 실행 범위
 

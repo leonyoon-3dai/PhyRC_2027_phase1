@@ -74,14 +74,15 @@ def dispatch(step, ticks):
                 usage=dict(input_tokens=8, output_tokens=2))
 
 
-def test_120s_dispatch_cuts_only_at_the_new_boundary():
-    for step, ticks in [(1799, 2), (2399, 1)]:
-        actions, _ = service.validate_dispatch(dispatch(step, ticks), 0, step, {}, horizon=2400)
+@pytest.mark.parametrize("steps, previous", [(2400, 1800), (3000, 2400)])
+def test_dispatch_cuts_only_at_the_new_boundary(steps, previous):
+    for step, ticks in [(previous-1, 2), (steps-1, 1)]:
+        actions, _ = service.validate_dispatch(dispatch(step, ticks), 0, step, {}, horizon=steps)
         assert len(actions) == ticks
         with pytest.raises(ValueError):
-            service.validate_dispatch(dispatch(step, 3-ticks), 0, step, {}, horizon=2400)
+            service.validate_dispatch(dispatch(step, 3-ticks), 0, step, {}, horizon=steps)
     with pytest.raises(ValueError):
-        service.validate_dispatch(dispatch(2400, 1), 0, 2400, {}, horizon=2400)
+        service.validate_dispatch(dispatch(steps, 1), 0, steps, {}, horizon=steps)
 
 
 def test_120s_service_rejects_a_90s_result(tmp_path, monkeypatch, capsys):
@@ -111,8 +112,9 @@ def test_120s_service_rejects_a_90s_result(tmp_path, monkeypatch, capsys):
     assert evidence["outcome"] == "unverified" and evidence["operator"]["steps"] == 2400
 
 
-def test_guided_actor_stays_at_90s(tmp_path):
+@pytest.mark.parametrize("steps", [2400, 3000])
+def test_guided_actor_stays_at_90s(tmp_path, steps):
     with pytest.raises(ValueError, match="v9-astra"):
-        service.Replay([], horizon=2400)
+        service.Replay([], horizon=steps)
     with pytest.raises(ValueError, match="v9-astra"):
-        service.verify([], tmp_path, horizon=2400)
+        service.verify([], tmp_path, horizon=steps)

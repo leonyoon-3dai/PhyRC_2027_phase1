@@ -46,8 +46,8 @@ def test_non_development_seeds_are_rejected(seed, monkeypatch):
     assert error.value.code == 2
 
 
-def test_non_scoring_pilot_and_frame_gap(tmp_path):
-    n = 8
+@pytest.mark.parametrize("n", [8, 3000])
+def test_non_scoring_pilot_and_frame_gap(tmp_path, n):
     launch = dict(steps=n, seed=42, files={"policy.py": "demo"})
     (tmp_path/"launch.json").write_text(json.dumps(launch))
     folder = tmp_path/"result"
@@ -101,5 +101,7 @@ def test_extended_pilot_still_checks_duplicate_bundles(tmp_path, monkeypatch, st
         pilot.v9_launch(candidate, run.parent, 18207, 1200, '밑단 개방')
     with pytest.raises(ValueError, match='require a V9'):
         pilot.v9_launch(tmp_path / 'direct-v8', run.parent, 18207, steps, '밑단 개방')
+    with pytest.raises(ValueError, match='require v9-operator'):
+        pilot.v9_launch(candidate, run.parent, 18207, 3000, '밑단 개방')
     with pytest.raises(ValueError, match='steps'):
         pilot.v9_launch(candidate, run.parent, 18207, 600, '밑단 개방')

@@ -38,6 +38,25 @@ def test_rgbd_translation_and_missing_depth():
     assert p.find_hem(o, 0, np.eye(3)) is None
 
 
+def test_hem_percentile_between_disconnected_patches(monkeypatch):
+    import warnings
+
+    blue, yellow, grey = [np.ones((n, 1), bool) for n in (400, 51, 240)]
+    yellow = np.pad(yellow, ((0, 0), (10, 0)))
+    monkeypatch.setattr(p, 'colors', lambda *_: (blue, yellow, grey))
+
+    def points(obs, cam, mask, stride=1):
+        if mask is yellow:
+            # The 1st percentile is interpolated at -0.5 m, with no returns nearby.
+            return np.array([[1.20, -1., .55]] + [[1.20, 0., .55]]*50)
+        return np.tile([1.5, 0., .55], (int(mask.sum())//stride, 1))
+
+    monkeypatch.setattr(p, 'cloud', points)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        assert p.find_hem({}, 0, np.eye(3)) is None
+
+
 def test_approach_and_reset():
     policy = p.load_policy(None, None, None)
     o = blank()

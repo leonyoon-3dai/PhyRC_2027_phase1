@@ -61,7 +61,7 @@ def test_variant_integrity(tmp_path):
         series.fingerprint(directory)
 
 
-@pytest.mark.parametrize("steps", [1800, 2400])
+@pytest.mark.parametrize("steps", [1800, 2400, 3000])
 def test_extended_pilot_pose_boundaries_match_launch(tmp_path, monkeypatch, steps):
     import json
     import numpy as np

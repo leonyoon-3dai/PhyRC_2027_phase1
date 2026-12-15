@@ -46,6 +46,37 @@ def delta(before, after):
                 spacing_change=change("finger_origin_spacing"))
 
 
+def edge_sample(sensed, step):
+    """Decision-time RGB-D samples in the same reset frame. No interpolation."""
+    wearer = sensed.get("wearer")
+    if not wearer or wearer["source"] != "reset":
+        return None
+    surfaces = wearer.get("hand_surfaces") or {}
+
+    def hand(name):
+        view = surfaces.get(name)
+        if not view:
+            return None
+        center = view["center"]
+        upper, lower = center["above"], center["below"]
+        near = view["yellow_below"]
+        return [view["wrist_at"], upper[0] if upper else None, lower[0] if lower else None,
+                near[:2] if near else None, sum(1 for v in view["warm_px"][1:] if v and sum(v) >= 6)]
+
+    row = dict(step=step, right=hand("right"), left=hand("left"))
+    sections = wearer.get("tip_sections")
+    if sections:
+        row["opening"] = {}
+        for side, strip in sections.items():
+            span, center = strip["nearest_40_80"], strip["at_tip20"]
+            row["opening"][side] = [
+                strip["jaw"], strip["jaw_outside"],
+                span["edge_minus_tip_x_W"] if span else None,
+                [lip[1:] for lip in center["lips_minus_tip_W"]] if center else None,
+            ]
+    return row
+
+
 def public_packet(payload, sensed, step, horizon=direct.HORIZON):
     # Preserve all 1,280 tile medians and their order at the original mm precision.
     state = payload["public_robot_observation"]
@@ -71,16 +102,26 @@ class OperatorDecisions:
         self._session = self._actor = self._last = None
         self._usage, self._recent, self._landmarks = {}, [], {}
         self._hand_changes = []
+        self._edges = []
         self._next = self.turn = 0
         self.initial = None
         self.retention = None
-        self.brief = CONTEXT.read_text().replace("@DURATION@", f"{self.horizon//20} s ({self.horizon} ticks)")
+        self.brief = self._brief("pocket")
 
     def set_plan(self, plan):
         if self._state != "new" or plan not in ("pocket", "slack"):
             raise ValueError("Unexpected operator plan")
+        self.brief = self._brief(plan)
+
+    def _brief(self, plan):
+        source = CONTEXT.read_text()
         if plan == "slack":
-            self.brief += "\n"+CONTEXT.with_name("operator_slack.md").read_text()
+            # Switch only the lead-hand trial. Both plans share evidence and elbow rules.
+            start = source.index("## LEFT FIRST trial")
+            end = source.index("## Continue to elbows", start)
+            trial = CONTEXT.with_name("operator_slack.md").read_text()
+            source = source[:start]+trial.rstrip()+"\n\n"+source[end:]
+        return source.replace("@DURATION@", f"{self.horizon//20} s ({self.horizon} ticks)")
 
     def __enter__(self):
         if self._state != "new":
@@ -115,6 +156,12 @@ class OperatorDecisions:
         payload, images = codex_client.prepare_observation(public, self.private / f"frame-{step:04d}")
         sensed = operator_sensors.telemetry(public, initial)
         packet = public_packet(payload, sensed, step, self.horizon)
+        edges = edge_sample(sensed, step)
+        if edges is None:
+            self._edges.clear()
+        elif edges["right"] or edges["left"] or edges.get("opening") or self._edges:
+            self._edges = [*self._edges[-3:], edges]
+            packet["edge_history"] = self._edges
         if self.retention is not None:
             packet["support_20hz"] = self.retention
         window, index = divmod(self.turn, WINDOW)

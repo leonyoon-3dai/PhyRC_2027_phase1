@@ -1,4 +1,4 @@
-"""Time-bounded action rows from the 90 or 120 second development operator."""
+"""Time-bounded action rows from the 90, 120 or 150 second development operator."""
 from importlib import util
 from pathlib import Path
 
@@ -11,13 +11,14 @@ HAND_STATES = ("outside", "tip", "wrist", "testing", "retained", "unknown", "sli
 REPORT = {"lead": ("undecided", "right", "left"),
           "first_hand": HAND_STATES, "second_hand": HAND_STATES}
 HORIZON = 1800
+HORIZONS = (HORIZON, 2400, 3000)
 PACKAGE_STEPS = HORIZON
 
 
 def horizon(steps):
     """Only direct control supports the extended development horizon."""
-    if type(steps) is not int or steps not in (HORIZON, 2400):
-        raise ValueError("Expected 1800 or 2400 direct operator ticks")
+    if type(steps) is not int or steps not in HORIZONS:
+        raise ValueError(f"Expected direct operator ticks in {HORIZONS}")
     return steps
 
 

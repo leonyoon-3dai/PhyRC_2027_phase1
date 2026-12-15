@@ -26,20 +26,23 @@ def launch(candidate):
     return pilot.v9_launch(candidate, candidate.parent/"runs", 18207, 1800, "밑단 개방")
 
 
-def test_extended_candidate_binds_horizon_before_launch(candidate, tmp_path):
+@pytest.mark.parametrize("steps, other", [(2400, 3000), (3000, 2400)])
+def test_extended_candidate_binds_horizon_before_launch(candidate, tmp_path, steps, other):
     extended = tmp_path/"direct-v9-21"
     archive = extended.with_suffix(".zip")
-    sha = package.package(archive, entry="v9-operator", operator_steps=2400)
-    assert package.package(tmp_path/"same.zip", entry="v9-operator", operator_steps=2400) == sha
+    sha = package.package(archive, entry="v9-operator", operator_steps=steps)
+    assert package.package(tmp_path/"same.zip", entry="v9-operator", operator_steps=steps) == sha
     with ZipFile(archive) as z:
         z.extractall(extended)
-    record = pilot.v9_launch(extended, tmp_path/"runs", 18207, 2400, "손목 유지")
+    record = pilot.v9_launch(extended, tmp_path/"runs", 18207, steps, "손목 유지")
     assert record["zip_sha256"] == sha != launch(candidate)["zip_sha256"]
-    assert record["operator"]["steps"] == 2400
+    assert record["operator"]["steps"] == steps
     with pytest.raises(ValueError, match="current host"):
         launch(extended)
     with pytest.raises(ValueError, match="current host"):
-        pilot.v9_launch(candidate, tmp_path/"runs", 18207, 2400, "손목 유지")
+        pilot.v9_launch(extended, tmp_path/"runs", 18207, other, "손목 유지")
+    with pytest.raises(ValueError, match="current host"):
+        pilot.v9_launch(candidate, tmp_path/"runs", 18207, steps, "손목 유지")
     assert not (tmp_path/"runs").exists()
 
 

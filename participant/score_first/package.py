@@ -71,11 +71,13 @@ def package(output, smol=False, entry="both", *, operator_steps=None, operator_p
 
 
 if __name__ == '__main__':
+    from participant.score_first.direct import HORIZONS
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--smol', action='store_true')
     parser.add_argument('--entry', choices=ENTRY_MODES, default='both')
-    parser.add_argument('--operator-steps', type=int, choices=(1800, 2400))
+    parser.add_argument('--operator-steps', type=int, choices=HORIZONS)
     parser.add_argument('--operator-plan', choices=("pocket", "slack"), default="pocket")
     args = parser.parse_args()
     print(package(args.output, args.smol, args.entry, operator_steps=args.operator_steps,

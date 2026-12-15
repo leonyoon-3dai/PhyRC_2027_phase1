@@ -138,7 +138,7 @@ def test_timeout_does_not_reuse_the_previous_command():
     assert port.request.call_count == 2
 
 
-@pytest.mark.parametrize("bad", [True, 1800., 2400., -1, 1200, 2399, 2401, "2400"])
+@pytest.mark.parametrize("bad", [True, 1800., 2400., -1, 1200, 2399, 2401, "2400", 2999, 3001, 3000., "3000"])
 def test_invalid_operator_horizon(bad):
     with pytest.raises(ValueError):
         direct.Direct(Mock(), bad)
@@ -155,7 +155,7 @@ def test_horizon_does_not_split_extended_dispatch_at_90_seconds():
         direct.decode(choice, 2400, 2400)
 
 
-@pytest.mark.parametrize("steps", [1800, 2400])
+@pytest.mark.parametrize("steps", [1800, 2400, 3000])
 def test_standalone_operator_bundle(tmp_path, monkeypatch, steps):
     archive = tmp_path/"operator.zip"
     package.package(archive, entry="v9-operator", operator_steps=steps)

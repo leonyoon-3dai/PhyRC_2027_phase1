@@ -123,8 +123,12 @@ def test_no_prefix_or_nonpublic_fields(tmp_path, fake, step):
     assert not fake.prompts
 
 
-@pytest.mark.parametrize("steps", [1800, 2400])
-def test_full_trace(tmp_path, fake, steps):
+@pytest.mark.parametrize("steps, windows, last_ticks", [
+    (1800, [8, 8, 7], 40),
+    (2400, [8, 8, 8, 6], 80),
+    (3000, [8, 8, 8, 8, 6], 40),
+])
+def test_full_trace(tmp_path, fake, steps, windows, last_ticks):
     result = tmp_path/"result"
     result.mkdir()
     obs = sample()
@@ -155,14 +159,13 @@ def test_full_trace(tmp_path, fake, steps):
         f["simulation_time_s"][:] = np.arange(steps+1)*.05
     service.verify(records, tmp_path, operator=True, horizon=steps)
     assert all(r["commanded_sha256"] == r["interval_actions_sha256"] for r in records)
-    if steps == 2400:
-        assert fake.closed == [8, 8, 8, 6] and len(records) == 30
-        assert records[-1]["ticks"] == 80 and records[-1]["horizon_cut"] == 0
+    assert fake.closed == windows and len(records) == sum(windows)
+    assert records[-1]["next_boundary"] == steps
+    assert records[-1]["ticks"] == last_ticks and records[-1]["horizon_cut"] == 80-last_ticks
+    if steps != 1800:
         with pytest.raises(ValueError):
-            service.verify(records, tmp_path, operator=True)
+            service.verify(records, tmp_path, operator=True, horizon=steps-600)
         return
-    assert fake.closed == [8, 8, 7] and len(records) == 23
-    assert records[-1]["ticks"] == 40 and records[-1]["horizon_cut"] == 40
     for change in (dict(step=1), dict(window=1), dict(horizon_cut=1), dict(ticks=79),
                    dict(events_sha256="x"*64), dict(index=1), dict(effort="high")):
         with pytest.raises(ValueError):
@@ -174,3 +177,63 @@ def test_full_trace(tmp_path, fake, steps):
         service.verify(changed, tmp_path, operator=True)
     with pytest.raises(ValueError):
         service.verify(records[:-1], tmp_path, operator=True)
+
+
+def edge_frame():
+    hand = dict(wrist_at=74, center=dict(above=None, below=[56, -31, [1], []]),
+                yellow_below=[6, 50, -36, [1]], warm_px=[[75, 12], None, [0, 0], [6, 0], [1, 4]])
+    return dict(wearer=dict(source="reset", hand_surfaces={"left": hand}))
+
+
+def test_decision_edges_are_observations_in_one_frame():
+    frame = edge_frame()
+    assert host.edge_sample(frame, 1957) == dict(step=1957, left=[74, None, 56, [6, 50], 1], right=None)
+    hand = frame["wearer"]["hand_surfaces"].pop("left")
+    hand.update(center=dict(above=[0, 22, [2], []], below=None), yellow_below=None)
+    frame["wearer"]["hand_surfaces"]["right"] = hand
+    assert host.edge_sample(frame, 1967) == dict(step=1967, left=None, right=[74, 0, None, None, 1])
+    frame["wearer"]["source"] = "live"
+    assert host.edge_sample(frame, 1977) is None
+    assert host.edge_sample({}, 0) is None
+
+
+def test_edge_samples_survive_operator_window_but_not_reference_loss(tmp_path, fake, monkeypatch):
+    original = host.operator_sensors.telemetry
+    frames = [edge_frame() for i in range(11)]
+    frames[6]["wearer"]["hand_surfaces"] = {}
+    frames[9]["wearer"]["source"] = "live"
+    monkeypatch.setattr(host.operator_sensors, "telemetry", lambda *args: original(*args) | frames.pop(0))
+    with host.OperatorDecisions(tmp_path/"private") as op:
+        op.initial = sample()
+        for i in range(11):
+            op.decide(op.initial, i*80)
+    packets = [json.loads(prompt.split("Public observation\n")[-1]) for prompt in fake.prompts]
+    assert [r["step"] for r in packets[8]["edge_history"]] == [400, 480, 560, 640]
+    assert packets[8]["edge_history"][1] == dict(step=480, left=None, right=None)
+    assert "edge_history" not in packets[9]
+    assert len(packets[10]["edge_history"]) == 1
+
+
+@pytest.mark.parametrize("plan,first,other", [("pocket", "LEFT", "RIGHT"), ("slack", "RIGHT", "LEFT")])
+def test_one_lead_strategy_with_shared_requirements(tmp_path, plan, first, other):
+    op = host.OperatorDecisions(tmp_path/plan, horizon=3000)
+    op.set_plan(plan)
+    assert f"## {first} FIRST trial" in op.brief
+    assert f"## {other} FIRST trial" not in op.brief
+    assert "edge_history" in op.brief and "elbow_allowed" in op.brief
+    assert "150 s (3000 ticks)" in op.brief
+
+
+def test_history_separates_jaw_motion_from_visible_split():
+    f = edge_frame()
+    f["wearer"]["tip_sections"] = {
+        "right": dict(jaw="R1", jaw_outside=3, at_tip20=None,
+                      nearest_40_80=dict(edge_minus_tip_x_W=-64)),
+        "left": dict(jaw="R0", jaw_outside=-15, nearest_40_80=None,
+                     at_tip20=dict(lips_minus_tip_W=[[0, -64, -78], [0, 42, -22]])),
+    }
+    a = host.edge_sample(f, 1774)
+    assert a["opening"] == {"right": ["R1", 3, -64, None],
+                            "left": ["R0", -15, None, [[-64, -78], [42, -22]]]}
+    f["wearer"]["tip_sections"]["left"]["at_tip20"]["lips_minus_tip_W"][0][1] = 25
+    assert a["opening"]["left"][3][0] == [-64, -78]

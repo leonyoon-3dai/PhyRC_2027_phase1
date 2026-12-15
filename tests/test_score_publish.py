@@ -146,7 +146,7 @@ def test_v9_launch_publishes_once_even_on_error(tmp_path, gallery, monkeypatch):
         pilot.main()
 
 
-@pytest.mark.parametrize('steps, seconds', [(1200, 60), (1800, 90), (2400, 120)])
+@pytest.mark.parametrize('steps, seconds', [(1200, 60), (1800, 90), (2400, 120), (3000, 150)])
 def test_complete_zero_point_run_has_measured_score_and_terminal_frame(
         tmp_path, gallery, clock_labels, steps, seconds):
     root, _ = gallery
@@ -171,7 +171,7 @@ def test_complete_zero_point_run_has_measured_score_and_terminal_frame(
     assert read(root/publish.GALLERY/'latest.json')['runs'] == [row]
 
 
-@pytest.mark.parametrize('steps, seconds', [(1800, 90), (2400, 120)])
+@pytest.mark.parametrize('steps, seconds', [(1800, 90), (2400, 120), (3000, 150)])
 def test_interrupted_run_shows_elapsed_time_and_planned_duration(
         tmp_path, gallery, clock_labels, steps, seconds):
     run = partial_run(tmp_path, steps)
@@ -180,7 +180,7 @@ def test_interrupted_run_shows_elapsed_time_and_planned_duration(
     assert clock_labels[514][0] == '00.4' and clock_labels[529][0] == f'/  {seconds}초'
 
 
-@pytest.mark.parametrize('steps', [600, 1600, 2500])
+@pytest.mark.parametrize('steps', [600, 1600, 2500, 2999, 3000., 3001])
 def test_reject_unsupported_v9_duration(tmp_path, steps):
     with pytest.raises(ValueError, match='V9 development'):
         publish.prepare(partial_run(tmp_path, steps))

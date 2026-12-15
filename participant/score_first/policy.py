@@ -70,8 +70,14 @@ def find_hem(obs, i, axes):
         return None
     height = np.median(top[:, 2])
     # Aim the jaw midpoint just outside each corner, one finger over the band.
-    ends = np.array([[np.median(hem[abs(hem[:, 1]-edge) < .07, 0]), edge+sign*.014, height]
-                     for edge, sign in ((lo, -1), (hi, 1))])
+    corners = []
+    for edge, sign in ((lo, -1), (hi, 1)):
+        samples = hem[abs(hem[:, 1]-edge) < .07, 0]
+        # A percentile can fall in a gap between disconnected patches.
+        if not len(samples):
+            return None
+        corners.append([np.median(samples), edge+sign*.014, height])
+    ends = np.array(corners)
     return ends if np.isfinite(ends).all() else None
 
 
