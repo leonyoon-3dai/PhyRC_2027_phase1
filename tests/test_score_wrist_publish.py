@@ -117,7 +117,7 @@ def test_rejected_restore_has_one_frame_and_no_success(tmp_path, labels):
     assert all("성공" not in text and "90초" not in text for text in labels)
 
 
-@pytest.mark.parametrize("variant, label", [("alternate", "교대"), ("unload", "장력 완화")])
+@pytest.mark.parametrize("variant, label", [("alternate", "교대"), ("unload", "장력 완화"), ("cuff", "한쪽 소매 탐색")])
 def test_recheck_time_is_separate_from_90_seconds(tmp_path, variant, label):
     row = export._row(branch(tmp_path, "complete", 1823, 23, variant))
     assert label in row["title"] and "복원 후 손목 재확인" in row["title"] and "90초" in row["title"]

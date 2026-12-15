@@ -26,12 +26,13 @@ from .v9_service import atomic, obs_hash
 from .wrist_recheck import supported_start
 
 HERE = Path(__file__).resolve().parent
-LOCAL = ("wrist_branch.py", "wrist_slot.py", "wrist_sim.py", "wrist_stream.py", "wrist_verify.py",
+LOCAL = ("cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
+         "wrist_branch.py", "wrist_slot.py", "wrist_sim.py", "wrist_stream.py", "wrist_verify.py",
          "wrist_recheck.py", "operator_identity.py", "sampler.py", "transfer.py", "check_zip.py")
 BUNDLE = {"wrist_sim.py": HERE/"wrist_sim.py", "wrist_slot.py": HERE/"wrist_slot.py",
           "pilot.py": HERE.parent/"table_pickup_pilot/eval_isaac.py", "bundle/v9_port.py": HERE/"v9_port.py"}
 GRASP = ("grasp_pose_base", "base_pose_world", "gripper_close_command")
-VARIANTS = ("alternate", "unload")
+VARIANTS = ("alternate", "unload", "cuff")
 
 
 def source_hashes():

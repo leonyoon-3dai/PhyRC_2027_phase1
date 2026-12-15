@@ -27,11 +27,24 @@ def source_step(step, cuts, current, reference):
     return cuts[step:step+20]
 
 
+def configure_advance(progress, variant):
+    # Applied to an accepted restore in both live service and trace validation.
+    # The tracker itself starts only after renewed bilateral wrist evidence.
+    if variant == "cuff":
+        from .cuff_search import CuffDressing, guard_entry
+        progress.entry_guard = guard_entry
+        reference = progress.reference
+        progress.dressing_factory = lambda: CuffDressing(reference)
+
+
 def briefing(stage,lead,variant):
     text = ("This is a separate training exercise starting from the current public views. "
             "Use bare-hand and limb estimates calibrated before contact in this same scene. "
             "Never infer retention from elapsed time or a previous exercise. "
             "Do not repeat the table approach if the shirt is already lifted. ")
+    if variant == "cuff":
+        text += ("Keep both jaws closed throughout recheck and entry. Report both hands retained "
+                 "for the first elbow command only after fresh bilateral proof. ")
     if stage in ('capture','recheck'):
         return text+(
             "Build a stable two-wrist starting pose. Inspect the actual lips, forearms and hands. "
@@ -46,6 +59,9 @@ def briefing(stage,lead,variant):
     strategy = ("Alternate small advances. Ease the opposite corner whenever the upper hem stalls."
                 if variant=='alternate' else
                 "Keep the slower upper hem moving first. Shorten the leading draw and unload the opposite edge.")
+    if variant == "cuff":
+        from .cuff_search import BRIEF
+        strategy = BRIEF
     return text+(
         f"Both fresh tests and the 0.5 second wrist check have just qualified. Keep lead={lead} "
         "until a real loss. Begin the first elbow draw when support_20hz permits. "
@@ -109,6 +125,7 @@ def serve(port,private,stop,run,inputs,meta):
                     if not diag['accepted']:
                         v9_service.atomic(port/f'{step:04d}.json',dict(step=step,decision=dict(step=step,stop='rejected')))
                         return
+                    configure_advance(samples.support, meta['variant'])
             state,sha=samples.receive(port,obs,step)
             proof=supported_start(state)
             if capture and proof:

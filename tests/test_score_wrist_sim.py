@@ -126,7 +126,7 @@ def harness(monkeypatch, tmp_path):
     monkeypatch.setattr(v9_port, "time", SimpleNamespace(monotonic=lambda: time.monotonic()*30,
                                                         sleep=lambda _: time.sleep(.002)))
 
-    def run(*, capture=False, accepted=True, frozen=False, capacity=40):
+    def run(*, capture=False, accepted=True, frozen=False, capacity=40, variant="alternate"):
         env = FakeEnv(frozen=frozen)
         initial = FakeEnv().reset(seed=18207)[0]
         prefix = np.zeros((3, 2, 9), np.float32)
@@ -136,7 +136,7 @@ def harness(monkeypatch, tmp_path):
             before["grasp_pose_base"][0, 0] += .03
         inputs = dict(initial=initial, refs=[], before=before, reference=lambda _: initial, prefix=prefix)
         meta = dict(mode="capture" if capture else "advance", parent=PARENT, lead="left",
-                    variant="alternate", limit=capacity if capture else wrist_stream.TEST+wrist_stream.ADVANCE)
+                    variant=variant, limit=capacity if capture else wrist_stream.TEST+wrist_stream.ADVANCE)
 
         def calibrate(progress, anchor, references):
             assert not capture and anchor is initial

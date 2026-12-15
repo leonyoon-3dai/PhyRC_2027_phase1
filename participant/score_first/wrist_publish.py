@@ -23,7 +23,7 @@ from . import astra63, publish
 from .check_zip import CP3, digest, read
 from .wrist_stream import ADVANCE, CAPTURE, TEST
 
-STRATEGIES = {"alternate": "교대", "unload": "장력 완화"}
+STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 소매 탐색"}
 
 
 def _file(path):

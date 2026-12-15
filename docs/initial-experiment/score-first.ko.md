@@ -317,10 +317,11 @@ PATH="$PWD/.runtime/codex-0.177.4/node_modules/.bin:$PATH" \
 
 ```bash
 python -m participant.score_first.wrist_branch --official "$LANE" --peer-official "$PEER" --source "$CLOSED_18207" --check-only
+python -m participant.score_first.wrist_branch --official "$LANE" --peer-official "$PEER" --capture "$VERIFIED_START" --variant cuff --check-only
 python -m participant.score_first.wrist_branch --official "$LANE" --peer-official "$PEER" --capture "$VERIFIED_START" --variant alternate --check-only
 ```
 
-실행은 입력 검사 후 `--check-only`를 뺀 명령으로 시작한다. 저장점이 없거나 복원이 불안정하면 다른 원본을 검토한다. 종료 후 `python -m participant.score_first.wrist_publish "$BRANCH_RUN"`으로 채점 없는 영상을 준비한다. 저장점 파일은 해당 장비에서만 보관하고 원본 동작과 공개 관측, 판정 기록으로 재구성 경로를 남긴다.
+[B 먼저, A 비교](v9.ko.md#cuff-first) 순서로 진행한다. 두 전략은 같은 저장점에서 별도로 복원한다. 예약이 있으면 새로 시작하지 않는다. 실행은 입력 검사 후 `--check-only`를 뺀 명령으로 시작한다. 저장점이 없거나 복원이 불안정하면 다른 원본을 검토한다. 종료 후 `python -m participant.score_first.wrist_publish "$BRANCH_RUN"`으로 채점 없는 영상을 준비한다. 저장점 파일은 해당 장비에서만 보관하고 원본 동작과 공개 관측, 판정 기록으로 재구성 경로를 남긴다.
 
 ## 6. 다음 서버에 남길 항목
 

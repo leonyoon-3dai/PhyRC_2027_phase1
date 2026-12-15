@@ -115,16 +115,20 @@ class Dressing:
                 self.confirmed[key] = [previous, current]
             self.pending[key] = current
 
+    def _exit_evidence(self, side, step, ids, views, eligible, seen, elbow, exit_):
+        hand = seen and bool(ids.intersection(views[side+"_hand"]))
+        return ("sleeve" in eligible and hand and exit_ == "through",
+                exit_ in ("inside", "tip") or elbow == "short")
+
     def _reports(self, step, report, views, eligible, seated):
         for side in direct.SIDES:
             ids = set(report[side+"_views"]).intersection(views["cloth"])
             elbow, exit_, upper = (report[side+k] for k in ("_elbow", "_exit", "_upper"))
             seen = seated and len(ids) >= 2
             near = seen and bool(ids.intersection(views[side+"_elbow"]))
-            hand = seen and bool(ids.intersection(views[side+"_hand"]))
+            passed, contradicted = self._exit_evidence(side, step, ids, views, eligible, seen, elbow, exit_)
             self._mark(side+"_elbow", step, ids, near and elbow == "past", elbow == "short")
-            self._mark(side+"_exit", step, ids, "sleeve" in eligible and hand and exit_ == "through",
-                       exit_ in ("inside", "tip") or elbow == "short")
+            self._mark(side+"_exit", step, ids, passed, contradicted)
             self._mark(side+"_upper", step, ids, "shoulder" in eligible and near and upper in ("covered", "shoulder"),
                        upper == "short" or elbow == "short")
             self._mark(side+"_shoulder", step, ids, "shoulder" in eligible and near and upper == "shoulder",
@@ -203,6 +207,8 @@ class OperatorProgress(Retention):
         super().__init__()
         self.dressing = None
         self.reference = None
+        self.dressing_factory = Dressing
+        self.entry_guard = None
 
     def observe(self, obs, step):
         # Match ForearmLive's first usable reset anchor, including a briefly
@@ -231,10 +237,12 @@ class OperatorProgress(Retention):
         if self.dressing is None:
             if choice["stage"] in direct.LATE or "dressing" in choice:
                 raise ValueError("Dressing before first supported elbow decision")
+            if self.entry_guard is not None:
+                self.entry_guard(choice, evidence)
             super().command(choice, evidence)
             if self.started is not None:
                 self.pending.clear()
-                self.dressing = Dressing()
+                self.dressing = self.dressing_factory()
             return
         if "dressing" not in choice:
             raise ValueError("Missing active dressing report")

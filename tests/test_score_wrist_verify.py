@@ -151,3 +151,20 @@ def test_advancement_is_a_full_1800_new_steps_after_proof(branch, tmp_path):
             wrist_verify.verify_branch(tmp_path, **args)
     with edit(tmp_path/"events/1772.json", executed=39), pytest.raises(ValueError):
         wrist_verify.verify_branch(tmp_path, **args)
+
+def test_cuff_variant_recomputes_search_and_rejects_different_plan(branch, tmp_path):
+    args = branch(variant="cuff")
+    result = wrist_verify.verify_branch(tmp_path, **args)
+    assert result["verified"] and result["advance_at"] == 12 and result["steps"] == 1812
+    first = json.loads((tmp_path/"events/0012.json").read_bytes())
+    assert "dressing" not in first["support_20hz"]
+    later = tmp_path/"events/0092.json"
+    state = json.loads(later.read_bytes())["support_20hz"]
+    search = state["dressing"]["cuff_search"]
+    assert search["target"] is None
+    search["target"] = "right"
+    with edit(later, support_20hz=state), pytest.raises(ValueError, match="support evidence"):
+        wrist_verify.verify_branch(tmp_path, **args)
+    args["meta"]["variant"] = "alternate"
+    with pytest.raises(ValueError, match="support evidence"):
+        wrist_verify.verify_branch(tmp_path, **args)

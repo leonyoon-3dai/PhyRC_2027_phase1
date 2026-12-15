@@ -105,6 +105,7 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
                 _check(n == 0 and not events and completion["status"] == "rejected",
                        "Refused restore must end before dispatch")
                 break
+            wrist_stream.configure_advance(progress, meta["variant"])
 
         progress.observe(obs, step)
         if step != boundary:
