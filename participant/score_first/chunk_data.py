@@ -98,18 +98,29 @@ def _windows(trace, start, stop):
 def prepare(manifest, catalog, root, gallery):
     """Extract only approved windows. Retain the source index and public step."""
     from pathlib import Path
-    import h5py
     from . import wrist_prior_fit as prior
 
     sources, approved = _training(Path(manifest).read_bytes(), Path(catalog).read_bytes(),
                                   Path(gallery).read_bytes())
+    runs = {name: prior._trace(Path(root), source) for name, source in sources.items()}
+    return _prepare_reviewed(runs, approved, _dispatch_ends(sources))
+
+
+def _dispatch_ends(sources):
+    return {name: dict(zip(s["boundaries"], s["boundaries"][1:]+[s["steps"]]))
+            for name, s in sources.items()}
+
+
+def _prepare_reviewed(runs, approved, stops, groups=None):
+    import h5py
+    from . import wrist_prior_fit as prior
+
+    names = sorted(runs)
     rows = []
-    counts = np.zeros((len(sources), len(mlp.INTENTS)), dtype=int)
-    for index, name in enumerate(sorted(sources)):
-        source = sources[name]
-        run = prior._trace(Path(root), source)
-        ends = dict(zip(source["boundaries"], source["boundaries"][1:]+[source["steps"]]))
-        with h5py.File(run/"result/rgbd.hdf5", "r") as trace:
+    counts = np.zeros((len(names), len(mlp.INTENTS)), dtype=int)
+    for index, name in enumerate(names):
+        ends = stops[name]
+        with h5py.File(runs[name]/"result/rgbd.hdf5", "r") as trace:
             limbs, front = _anchors(trace)
             for start, intent in sorted(approved[name].items()):
                 windows = list(_windows(trace, start, ends[start]))
@@ -120,8 +131,8 @@ def prepare(manifest, catalog, root, gallery):
                     images, state = observation(frame, limbs, front)
                     rows.append((images, state, actions, valid, index, step, intent, len(windows)))
 
-    # Equal mass per intent, recording and decision, shared across its starts.
-    eligible, weight = prior._weights(counts)
+    # Equal mass per intent, source group and decision, shared across its starts.
+    eligible, weight = prior._group_weights(counts, [groups[n] for n in names] if groups else names)
     rows = [r for r in rows if eligible[r[6]]]
     if not rows:
         raise ValueError("No eligible moving decisions from distinct recordings")

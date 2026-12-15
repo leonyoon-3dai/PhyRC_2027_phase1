@@ -100,6 +100,15 @@ def _weights(counts):
     return eligible, mass
 
 
+def _group_weights(counts, groups):
+    """A branch and its parent share one recording's mass and eligibility."""
+    _, index = np.unique(groups, return_inverse=True)
+    totals = np.zeros_like(counts)
+    np.add.at(totals, index, counts)
+    eligible, mass = _weights(totals)
+    return eligible, mass[index]
+
+
 def _learn(x, y, weight, eligible):
     # Full-batch, fixed initialization. Pad the small hidden layer to retain
     # the existing WristMLP checkpoint format. Disabled logits stay masked.
@@ -128,17 +137,21 @@ def fit(manifest, root, catalog, gallery=GALLERY):
     raw, listing = Path(manifest).read_bytes(), Path(gallery).read_bytes()
     sources = _catalog(Path(catalog).read_bytes(), listing)
     approved = _approved(json.loads(raw), sources)
+    runs = {name: _trace(Path(root), sources[name]) for name in sorted(approved)}
+    report = dict(SPLIT, manifest_sha256=hashlib.sha256(raw).hexdigest(),
+                  catalog_sha256=CATALOG_SHA256, gallery_sha256=hashlib.sha256(listing).hexdigest())
+    return _fit_reviewed(runs, approved, report)
+
+
+def _fit_reviewed(runs, approved, report, groups=None):
     names = sorted(approved)
-    runs = [_trace(Path(root), sources[name]) for name in names]
     counts = np.array([np.bincount(list(approved[name].values()), minlength=len(mlp.INTENTS))
                        for name in names])
-    eligible, weight = _weights(counts)
+    eligible, weight = _group_weights(counts, [groups[n] for n in names] if groups else names)
     mix = {intent: dict(reviewed=int(column.sum()), recordings=int((column > 0).sum()),
                         used=int(column.sum()) if ok else 0)
            for intent, column, ok in zip(mlp.INTENTS, counts.T, eligible)}
-    report = dict(SPLIT, manifest_sha256=hashlib.sha256(raw).hexdigest(),
-                  catalog_sha256=CATALOG_SHA256, gallery_sha256=hashlib.sha256(listing).hexdigest(),
-                  reviewed_recordings=len(names), reviewed_decisions=int(counts.sum()),
+    report = dict(report, reviewed_recordings=len(names), reviewed_decisions=int(counts.sum()),
                   class_mix=mix, distinct_layouts=1, validation=None)
     if eligible.sum() < 2:
         for row in mix.values():
@@ -146,10 +159,10 @@ def fit(manifest, root, catalog, gallery=GALLERY):
         return None, dict(report, status="abstain", trained_decisions=0)
 
     data = []
-    for i, (name, run) in enumerate(zip(names, runs)):
+    for i, name in enumerate(names):
         labels = {k: t for k, t in approved[name].items() if eligible[t]}
         if labels:
-            x, y = mlp._examples(run, labels)
+            x, y = mlp._examples(runs[name], labels)
             data.append((x, y, weight[i, y]))
     x, y, weights = (np.concatenate(col) for col in zip(*data))
     model = _learn(x, y, weights, eligible)
