@@ -492,6 +492,14 @@
 - 기록된 명령을 81.8초간 재생하고 새 명령 3회로 1.2초간 조정했다. 제어기가 두 손목의 지지를 확인한 83초에 저장했다. 독립 영상에서 양손목 동시 지지와 소매 통과는 확인되지 않았다. 이 준비 과정은 통계에서 별도 처리한다.
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 512개 파일 일치
 
+<a id="wrist-advance-ac44e6e43bc9"></a>
+
+### [V10 B 좌우 독립 전진 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-ac44e6e43bc9)
+
+- KST 2026-12-16 07:14:37 종료 · `wrist-advance-ac44e6e43bc9` · [실행 코드 f881061](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/f8810617690e83f0f350548545f46634585ffa10) · 개발 연습 · 채점 없음
+- 복원 후 1.2초에 양손목 지지 시험을 통과했다. 90초 연습 중 86.35초에 오른쪽 밑단의 후퇴가 나타나 연장하지 않았다. 독립 영상 판독에서는 팔과 주름에 가려 양손목 동시 지지와 소매 통과를 확인하지 못했다.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 662개 파일 일치
+
 <a id="wrist-advance-952ea867f27c"></a>
 
 ### [V10 A 좌우 독립 전진 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-952ea867f27c)
