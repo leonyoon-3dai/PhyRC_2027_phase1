@@ -105,6 +105,14 @@
       "video_sha256": "b11b8730597d9561c3d32f178f0332ec7e7db46d3cb44fc53b01ce753d1b9f36",
       "poster_sha256": "42fe51cf4402f5a971463dbbd9d27396725e5535d62749e1d31096abb9024139",
       "scored": false
+    },
+    {
+      "id": "offline-12-18207",
+      "seed": 18207,
+      "sim_s": 90.0,
+      "video": "media/offline-12-18207.mp4",
+      "video_sha256": "6e6f3e6cfdd2e0677e5d0a13eaeef759f4e1591338b032de2e2e9123f25d608e",
+      "poster_sha256": "d88a53576b3c2598c67724517a6043105a228fd7ac43e4c40f466cc9b7c76339"
     }
   ]
 }
