@@ -7,6 +7,14 @@
       "video": "media/offline-01-18207.mp4",
       "video_sha256": "36d8150fe11f5ac5d332cdfec2b10b78e5f595ee3c46485d05bf7ebf4db64586",
       "poster_sha256": "67c73be22e1412c5c596eb1a46aa404a186b6cd5ad38ff95c3886d511bde7b9f"
+    },
+    {
+      "id": "offline-02-18207",
+      "seed": 18207,
+      "sim_s": 150.0,
+      "video": "media/offline-02-18207.mp4",
+      "video_sha256": "6fdcbb6fe9322bd6ea91059db86a527bd0ec3f15d0a0f8efc502fde3f932a3f0",
+      "poster_sha256": "adbe5193259e056f216593e48038ddd88c43f2e372ebee189b281c058a5fcc11"
     }
   ]
 }
