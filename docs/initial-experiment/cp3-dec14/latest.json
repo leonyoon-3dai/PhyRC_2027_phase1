@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-25-42",
+      "run": "dev42_e849aca90cf0",
+      "title": "V9.25 · GPT 틈 정렬",
+      "seed": 42,
+      "sim_s": 120.0,
+      "finished_kst": "2026-12-15T13:37:27.872366+09:00",
+      "valid": true,
+      "video": "media/v9-25-42.mp4",
+      "code": "cc59479b7eae96fd69d862b8a86fec72d81e7ecd",
+      "zip_sha256": "a729ab8c4fca72a9efec26777e26a018b8124c04026b2a76f5fcdbd18d242ebf",
+      "result_sha256": "e0639130d54ea41a1817900cd0728ebde7430965de0c646f8b52d96ac0e61ee3",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "838476548f9234e8ba7194ed0e75a0fa5cb7c8af8078b1e1e166bc191d813eb7",
+      "poster_sha256": "67ae358f31ab7e0525149e452b22c5779559701d6e2ef67b8da69eea2c3ae627"
+    },
+    {
       "id": "v9-25-18207",
       "run": "dev18207_c48139b8bb64",
       "title": "V9.25 · GPT 틈 정렬",
