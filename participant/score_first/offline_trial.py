@@ -54,13 +54,13 @@ def rebuild_chunk(dest, kind, checkpoint):
 def _wrist_policy(files, *, installed=False):
     """Recognize only the model-free WristPolicy adapters, without loading candidate code."""
     from participant.score_first import center_package, feed_package, low_package, offline_package
-    from participant.score_first import roll_package, settled_package, tracked_package
+    from participant.score_first import roll_package, settled_package, tracked_package, trajectory_package
 
     def sha(text):
         return hashlib.sha256(text.encode()).hexdigest()
 
     for package in (offline_package, low_package, center_package, roll_package,
-                    feed_package, tracked_package, settled_package):
+                    feed_package, tracked_package, settled_package, trajectory_package):
         if files.get("policy.py") != sha(package.ENTRY):
             continue
         modules = (*offline_package.MODULES, *getattr(package, "EXTRA", ()))

@@ -11,6 +11,7 @@ import pytest
 
 from participant.score_first import feed_package, offline_package, roll_package, settled_package, tracked_package
 from participant.score_first import offline_publish as publication, offline_trial as trial
+from participant.score_first import trajectory_package
 from participant.score_first.check_zip import CP3, digest, read
 from participant.table_pickup_pilot.eval_isaac import rgbd_file, wrist_review
 from test_chunk_trial import candidate, release as chunk_release
@@ -102,15 +103,19 @@ def case(tmp_path, setup, monkeypatch):
         run, = (root/"output/score-first").iterdir()
         return dict(run=run, revision=revision, candidate=archive, source_archive=source,
                     version={roll_package: "offline-07", feed_package: "offline-08",
-                             tracked_package: "offline-09", settled_package: "offline-10"}[package])
+                             tracked_package: "offline-09", settled_package: "offline-10",
+                             trajectory_package: "offline-11"}[package])
 
     return make
 
 
-@pytest.mark.parametrize("maximum, extend, package", [(1800, None, roll_package), (3000, None, feed_package),
-                                                      (3000, False, roll_package), (3000, True, feed_package),
-                                                      (3000, False, tracked_package), (3000, True, tracked_package),
-                                                      (3000, False, settled_package), (3000, True, settled_package)])
+@pytest.mark.parametrize("maximum, extend, package", [
+    (1800, None, roll_package), (3000, None, feed_package),
+    (3000, False, roll_package), (3000, True, feed_package),
+    (3000, False, tracked_package), (3000, True, tracked_package),
+    (3000, False, settled_package), (3000, True, settled_package),
+    (3000, False, trajectory_package), (3000, True, trajectory_package),
+])
 def test_effective_horizon_reaches_evidence_video_and_telemetry(case, maximum, extend, package):
     release = case(maximum, extend, package)
     run = release["run"]
@@ -119,6 +124,8 @@ def test_effective_horizon_reaches_evidence_video_and_telemetry(case, maximum, e
     n = 1800 if extend is False else maximum
     assert launch["steps"] == maximum and status["steps"] == status["inference_s"]["n"] == n
     assert row["sim_s"] == status["sim_s"] == n/20 and row["id"] == release["version"]+"-18207"
+    if package is trajectory_package:
+        assert row["title"] == "오프라인 11 · 성공 시연의 손끝 기준 자세와 RGB-D 보정"
     assert status["sim_plus_inference_s"] == pytest.approx(n/20+n/100)
     assert read(run/"performance.json")["end"] == n
     if extend is None:
@@ -128,6 +135,35 @@ def test_effective_horizon_reaches_evidence_video_and_telemetry(case, maximum, e
         assert status["timing_sha256"] == digest(run/"result/timing.json")
         assert row["wrist_review"] == status["wrist_review"] == review(extend)
     assert publication.prepare(**release)[0] == row
+
+
+def test_trajectory_reference_identity_at_launch_and_publication(case, tmp_path, monkeypatch):
+    release = case(package=trajectory_package)
+    run = release["run"]
+    launch = read(run/"launch.json")
+    with pytest.raises(ValueError, match="trajectory entry policy"):
+        publication.prepare(**dict(release, version="offline-01"))
+    ref = publication.TRAJECTORY_REFS
+    expected = launch["files"].pop(ref)
+    put(run/"launch.json", **launch)
+    with pytest.raises(ValueError, match="packaged together"):
+        publication.prepare(**release)
+    launch["files"][ref] = "0"*64
+    with pytest.raises(ValueError, match="model-free"):
+        trial._wrist_policy(launch["files"], installed=True)
+    put(run/"launch.json", **launch)
+    with pytest.raises(ValueError, match="file hashes"):
+        publication.prepare(**release)
+    launch["files"][ref] = expected
+    put(run/"launch.json", **launch)
+    monkeypatch.setattr(offline_package, "SOURCE", tmp_path/"not-the-release")
+    changed = tmp_path/"changed.py"
+    changed.write_text("raise AssertionError('never import archived references')\n")
+    with tarfile.open(release["source_archive"], "a") as archive:
+        archive.add(changed, arcname="participant/score_first/trajectory_refs.py")
+    with pytest.raises(ValueError, match="Candidate ZIP"):
+        publication.prepare(**release)
+    assert not (run/"publication").exists()
 
 
 def test_flags_do_not_allow_repeating_a_candidate(case, setup):
