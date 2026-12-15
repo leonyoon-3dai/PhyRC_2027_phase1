@@ -3,8 +3,8 @@
 **[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[전체 실험 계획](docs/initial-experiment/v9.ko.md#program)
 
 - **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태를 유지한 채 팔꿈치까지 접근
-- **최근 결과**　[V9.23](docs/initial-experiment/score-first-log.ko.md#v9-23) · 왼주먹 옆에서 틈 확인 · 두 손목 지지 미확인 · 5/50점
-- **다음 실험**　개발 18207에서 V9.24 왼손 조기 확인과 V9.25 틈 중앙 정렬을 각각 120초 병렬 실행
+- **최근 결과**　[V9.24](docs/initial-experiment/score-first-log.ko.md#v9-24) · 왼손 노출 후 오른손목 시도 · 양쪽 동시 지지 미확인 · 5/50점
+- **다음 실험**　병렬 실행한 V9.25의 손목과 팔꿈치 진행을 확인하고 재현 후보 결정
 
 <a id="plan"></a>
 
