@@ -1,24 +1,27 @@
-"""Exercise the offline-08 adapter in a separate CPU interpreter."""
+"""Exercise the offline-08 and offline-09 adapters in a separate CPU interpreter."""
 import subprocess
 import sys
 from zipfile import ZipFile
 
 import pytest
 
-from participant.score_first import check_zip, offline_package, feed_package
+from participant.score_first import check_zip, feed_package, offline_package, tracked_package
 
 
-def test_isolated_repeatable_feed_package(tmp_path):
+@pytest.mark.parametrize("package, entry", [(feed_package, "FeedEntry"), (tracked_package, "TrackedFeedEntry")])
+def test_isolated_repeatable_feed_package(tmp_path, package, entry):
     target = tmp_path / "feed.zip"
-    first = feed_package.build(target)
-    assert first == check_zip.digest(target) == feed_package.build(tmp_path / "again.zip")
+    first = package.build(target)
+    assert first == check_zip.digest(target) == package.build(tmp_path / "again.zip")
     assert first != offline_package.build(tmp_path / "baseline.zip")
     with pytest.raises(FileExistsError):
-        feed_package.build(target)
+        package.build(target)
     with ZipFile(target) as archive:
         expected = {"policy.py", "wrist_control/__init__.py"}
         expected.update(f"wrist_control/{name}.py"
                         for name in (*offline_package.MODULES, "upper_entry", "feed_entry"))
+        if package is tracked_package:
+            expected.add("wrist_control/tracked_entry.py")
         assert archive.namelist() == sorted(expected)
     folder = tmp_path / "unpacked"
     check_zip.extract(target, folder)
@@ -33,9 +36,15 @@ spec.loader.exec_module(adapter)
 p = adapter.load_policy(None, None, None)
 from wrist_control.feed_entry import FeedEntry
 from wrist_control.upper_entry import UpperEntry
+if sys.argv[1] == "TrackedFeedEntry":
+    from wrist_control.tracked_entry import TrackedFeedEntry
+    assert issubclass(TrackedFeedEntry, FeedEntry)
+    expected = TrackedFeedEntry
+else:
+    expected = FeedEntry
 for _ in range(2):
     p.reset()
-    assert p.entry is None and p.entry_factory is FeedEntry
+    assert p.entry is None and p.entry_factory is expected
     tips = np.array([[.17, 0., 1.15], [-.17, 0., 1.15]])
     limbs = tips[:, None]+np.array([[0., 0., 0.], [0., -.06, -.04], [0., -.25, -.16]])
     e = p.entry_factory(tips, limbs, np.array([0., 1., 0.]), p.approach.geo)
@@ -43,4 +52,4 @@ for _ in range(2):
 assert not any(k.startswith("participant.") for k in sys.modules)
 assert not {"torch", "transformers", "h5py"} & sys.modules.keys()
 """
-    subprocess.run([sys.executable, "-I", "-B", "-c", script], cwd=folder, check=True)
+    subprocess.run([sys.executable, "-I", "-B", "-c", script, entry], cwd=folder, check=True)
