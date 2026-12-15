@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import astra63, publish
 from .check_zip import CP3, digest, read
-from .wrist_stream import ADVANCE, CAPTURE, TEST
+from .wrist_stream import ADVANCE, CAPTURE, TEST, horizon
 
 STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 소매 탐색",
               "cuff-align": "소매 정렬", "cuff-release": "소매 장력 완화", "cuff-diagonal": "소매 대각 정렬",
@@ -82,11 +82,12 @@ def _row(run):
         outcome = "자세 저장" if status == "save" else "저장 조건 미충족"
         title = f"손목 재구성 · 기록 동작 재생 · {outcome}"
     else:
-        if (variant not in STRATEGIES or meta["limit"] != TEST+ADVANCE
+        if (variant not in STRATEGIES or meta["limit"] != TEST+horizon(variant)
                 or not re.fullmatch("wrist-capture-[0-9a-f]{12}", meta["capture"])):
             raise ValueError("Invalid wrist restore")
-        if status == "complete" and type(at) is int and 0 < at <= TEST and steps == at+ADVANCE:
-            outcome = "복원 후 손목 재확인 · 90초 연습"
+        durations = range(ADVANCE, horizon(variant)+1, 600)
+        if status == "complete" and type(at) is int and 0 < at <= TEST and steps-at in durations:
+            outcome = f"복원 후 손목 재확인 · {(steps-at)//20}초 연습"
         elif status == "rejected" and at is None and steps in (0, TEST):
             outcome = ("복원 검사 미통과" if not steps else "복원 후 재확인 미통과") + " · 연습 미실시"
         else:
@@ -144,7 +145,8 @@ def _phase(row, step):
     at = row["advance_at"]
     if at is None or step < at:
         return "복원 후 양손목 재확인"
-    return f"V10 연습  {(step-at)/20:.2f} / 90초"
+    duration = (row["steps"]-at)//20
+    return f"V10 연습  {(step-at)/20:.2f} / {duration}초"
 
 
 def _render(frames, video, poster, row):

@@ -156,6 +156,7 @@ def test_advancement_is_a_full_1800_new_steps_after_proof(branch, tmp_path):
 @pytest.mark.parametrize("variant", wrist_stream.CUFF_VARIANTS)
 def test_cuff_variant_recomputes_search_and_rejects_different_plan(branch, tmp_path, variant):
     args = branch(variant=variant)
+    mismatch = "Incomplete branch trace" if variant == "cuff-balance" else "support evidence"
     result = wrist_verify.verify_branch(tmp_path, **args)
     assert result["verified"] and result["advance_at"] == 12 and result["steps"] == 1812
     first = json.loads((tmp_path/"events/0012.json").read_bytes())
@@ -166,14 +167,35 @@ def test_cuff_variant_recomputes_search_and_rejects_different_plan(branch, tmp_p
     assert search["target"] is None
     if variant in wrist_stream.RESPONSE_VARIANTS:
         assert search["response"]["strategy"] == variant
-        changed = dict(args["meta"], variant="cuff-align" if variant != "cuff-align" else "cuff-release")
-        with pytest.raises(ValueError, match="support evidence"):
+        changed = dict(args["meta"], limit=2200, variant="cuff-align" if variant != "cuff-align" else "cuff-release")
+        with pytest.raises(ValueError, match=mismatch):
             wrist_verify.verify_branch(tmp_path, changed, args["inputs"])
     else:
         assert "response" not in search
     search["target"] = "right"
     with edit(later, support_20hz=state), pytest.raises(ValueError, match="support evidence"):
         wrist_verify.verify_branch(tmp_path, **args)
-    args["meta"]["variant"] = "alternate"
-    with pytest.raises(ValueError, match="support evidence"):
+    args["meta"].update(variant="alternate", limit=2200)
+    with pytest.raises(ValueError, match=mismatch):
+        wrist_verify.verify_branch(tmp_path, **args)
+
+
+@pytest.mark.parametrize("end", [2400, 3000])
+def test_extended_branch_preserves_continuous_command_history(branch, tmp_path, monkeypatch, end):
+    class Clock:
+        until = 1800
+
+        def observe(self, step, state):
+            if self.until < end and step >= self.until - 80:
+                self.until += 600
+                return dict(extended=True, after_s=self.until//20)
+
+    monkeypatch.setattr(wrist_stream, "AdvanceTime", Clock)
+    args = branch(variant="cuff-balance")
+    result = wrist_verify.verify_branch(tmp_path, **args)
+    assert result["verified"] and result["steps"] == 12+end
+    first_review = tmp_path/"events/1772.json"
+    state = json.loads(first_review.read_bytes())["support_20hz"]
+    assert state.pop("time_review") == dict(extended=True, after_s=120)
+    with edit(first_review, support_20hz=state), pytest.raises(ValueError, match="support evidence"):
         wrist_verify.verify_branch(tmp_path, **args)

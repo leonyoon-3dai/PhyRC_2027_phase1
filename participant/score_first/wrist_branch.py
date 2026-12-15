@@ -26,7 +26,7 @@ from .v9_service import atomic, obs_hash
 from .wrist_recheck import supported_start
 
 HERE = Path(__file__).resolve().parent
-LOCAL = ("side_balance.py", "balance_dressing.py", "cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
+LOCAL = ("advance_time.py", "side_balance.py", "balance_dressing.py", "cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
          "wrist_branch.py", "wrist_slot.py", "wrist_sim.py", "wrist_stream.py", "wrist_verify.py",
          "wrist_recheck.py", "operator_identity.py", "sampler.py", "transfer.py", "check_zip.py")
 BUNDLE = {"wrist_sim.py": HERE/"wrist_sim.py", "wrist_slot.py": HERE/"wrist_slot.py",
@@ -121,7 +121,7 @@ def restored_inputs(saved, variant):
             raise ValueError("Invalid bare hand calibration")
         inputs = dict(initial=_frame(f, 0), refs=[(j, _frame(f, j)) for j in steps], before=before)
     return (dict(mode="advance", parent=meta["parent"], variant=variant, capture=saved.name,
-                 receipt_sha256=sha, limit=wrist_stream.TEST+wrist_stream.ADVANCE, lead=end["lead"]),
+                 receipt_sha256=sha, limit=wrist_stream.TEST+wrist_stream.horizon(variant), lead=end["lead"]),
             inputs, dict(capture_verification_sha256=digest(saved/"verified.json")))
 
 

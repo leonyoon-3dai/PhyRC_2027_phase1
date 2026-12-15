@@ -86,6 +86,7 @@ def _actor(event, state, count, relative, usage, horizon):
 def _reconstruct(run, meta, inputs, fields, actions, completion):
     n, limit = len(actions), meta["limit"]
     capture = meta["mode"] == "capture"
+    clock = wrist_stream.AdvanceTime() if not capture and meta["variant"] == "cuff-balance" else None
     progress = OperatorProgress()
     events = set((run / "events").iterdir())
     previous, boundary, advance_at = None, 0, None
@@ -125,13 +126,17 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
             _check(step <= wrist_stream.TEST, "Late wrist recheck")
             advance_at = step
 
+        if clock is not None and advance_at is not None:
+            state = wrist_stream.review_time(clock, state, step-advance_at)
+        duration = clock.until if clock else wrist_stream.ADVANCE
+
         stop = None
         if capture:
             stop = "save" if proof else ("miss" if step == limit else None)
         elif advance_at is None:
             if step == wrist_stream.TEST:
                 stop = "rejected"
-        elif step == advance_at + wrist_stream.ADVANCE:
+        elif step == advance_at + duration:
             stop = "complete"
         if stop:
             expected = dict(base, stop=stop, lead=progress.lead, support_20hz=state)
@@ -160,13 +165,15 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
             if previous != phase:
                 phase_start, count, usage = step, 0, {}
             horizon = wrist_stream.CAPTURE if capture else wrist_stream.ADVANCE
+            if phase == "advance":
+                horizon = wrist_stream.horizon(meta["variant"])
             chunk, usage = _actor(event, state, count, step-phase_start, usage, horizon)
             progress.command(event["decision"], state)
             seconds += _seconds(event["actor_seconds"])
             count += 1
             total += 1
             if not capture:
-                until = wrist_stream.TEST if advance_at is None else advance_at+wrist_stream.ADVANCE
+                until = wrist_stream.TEST if advance_at is None else advance_at+duration
         executed = chunk[:until-step]
         boundary = step + len(executed)
         _check(type(event["executed"]) is int and 0 < event["executed"] == len(executed)
@@ -203,7 +210,7 @@ def verify_branch(run: Path, meta: dict, inputs: dict) -> dict:
                    and np.all(abs(prefix) <= 1), "Invalid public preconditioning prefix")
         else:
             _check(meta["mode"] == "advance" and meta["variant"] in wrist_stream.VARIANTS
-                   and limit == wrist_stream.TEST+wrist_stream.ADVANCE
+                   and limit == wrist_stream.TEST+wrist_stream.horizon(meta["variant"])
                    and re.fullmatch("[0-9a-f]{64}", meta["receipt_sha256"])
                    and re.fullmatch("[a-zA-Z0-9_-]+", meta["capture"]), "Invalid restore launch")
         with h5py.File(path, "r") as trace:

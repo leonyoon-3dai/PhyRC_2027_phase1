@@ -8,6 +8,7 @@ import numpy as np
 
 from . import operator_host, policy, transfer, v9_service
 from .v9_host import _observation
+from .advance_time import AdvanceTime
 
 CAPTURE=3000
 TEST=400
@@ -15,6 +16,18 @@ ADVANCE=1800
 RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal", "cuff-balance")
 CUFF_VARIANTS = ("cuff", *RESPONSE_VARIANTS)
 VARIANTS = ("alternate", "unload", *CUFF_VARIANTS)
+
+
+def horizon(variant):
+    """Maximum continuation. The initial proof is on a separate clock."""
+    return 3000 if variant == "cuff-balance" else ADVANCE
+
+
+def review_time(clock, state, relative_step):
+    review = clock.observe(relative_step, state)
+    if review is not None:
+        state = dict(state, time_review=review)
+    return state
 
 
 def source_step(step, cuts, current, reference):
@@ -73,7 +86,10 @@ def briefing(stage,lead,variant):
         strategy = BRIEF
     elif variant == "cuff-balance":
         from .balance_dressing import BRIEF
-        strategy = BRIEF
+        strategy = ("The 90 s continuation can extend twice, by 30 s each, only for sustained "
+                    "cloth progress or new confirmed milestones. Do not wait for an extension. "
+                    "Seek each fist through its own sleeve, keep the first out while helping the "
+                    "other. When both wrists emerge, advance over elbows to shoulders. " + BRIEF)
     elif variant in RESPONSE_VARIANTS:
         from .cuff_search import response_brief
         strategy = response_brief(variant)
@@ -91,7 +107,7 @@ class Segment:
         self.phase=stage
         self.count=0
         self.usage={}
-        self.horizon=CAPTURE if stage=='capture' else ADVANCE
+        self.horizon=CAPTURE if stage=='capture' else (horizon(variant) if stage=='advance' else ADVANCE)
         actor=operator_host.OperatorDecisions(folder/stage,self.horizon)
         actor.initial=first
         actor.bare_reference=reference
@@ -121,6 +137,7 @@ def serve(port,private,stop,run,inputs,meta):
     step=0
     lead=meta['lead']
     actor=None
+    clock=AdvanceTime() if not capture and meta['variant']=='cuff-balance' else None
     events=run/'events'
     events.mkdir(mode=0o700)
     with ExitStack() as stack:
@@ -143,11 +160,18 @@ def serve(port,private,stop,run,inputs,meta):
                     configure_advance(samples.support, meta['variant'])
             state,sha=samples.receive(port,obs,step)
             proof=supported_start(state)
+            advancing=actor is not None and actor.phase=='advance'
+            if clock is not None and (advancing or proof):
+                start=actor.at if advancing else step
+                state=review_time(clock, state, step-start)
+                if 'time_review' in state:
+                    print('Advance time review',state['time_review'],flush=True)
+                until=start+clock.until
             if capture and proof:
                 reason='save'
             elif step==until:
                 reason=('miss' if capture else
-                        'complete' if actor and actor.phase=='advance' and step-actor.at==ADVANCE else 'rejected')
+                        'complete' if advancing and step-actor.at==(clock.until if clock else ADVANCE) else 'rejected')
             elif not capture and step>=TEST and (actor is None or actor.phase!='advance') and not proof:
                 reason='rejected'
             else:

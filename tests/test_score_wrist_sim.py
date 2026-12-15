@@ -136,7 +136,7 @@ def harness(monkeypatch, tmp_path):
             before["grasp_pose_base"][0, 0] += .03
         inputs = dict(initial=initial, refs=[], before=before, reference=lambda _: initial, prefix=prefix)
         meta = dict(mode="capture" if capture else "advance", parent=PARENT, lead="left",
-                    variant=variant, limit=capacity if capture else wrist_stream.TEST+wrist_stream.ADVANCE)
+                    variant=variant, limit=capacity if capture else wrist_stream.TEST+wrist_stream.horizon(variant))
 
         def calibrate(progress, anchor, references):
             assert not capture and anchor is initial

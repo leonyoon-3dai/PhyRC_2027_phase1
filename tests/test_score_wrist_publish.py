@@ -23,7 +23,7 @@ def branch(tmp_path, status="save", steps=27, at=None, variant="alternate"):
     frames = run/"result/frames"
     frames.mkdir(parents=True)
     meta = dict(mode=mode, parent="dev18207_ee22446688aa", variant="rebuild" if capture else variant,
-                limit=3000 if capture else 2200, lead="left")
+                limit=3000 if capture else (3400 if variant == "cuff-balance" else 2200), lead="left")
     if capture:
         (run/"events").mkdir()
         write(run/"events/0000.json", phase="prefix", absolute_step=0, executed=20)
@@ -173,3 +173,17 @@ def test_mismatches_never_stage_output(tmp_path, labels, change):
     with pytest.raises(ValueError):
         export.prepare(run)
     assert not (run/"publication").exists()
+
+
+@pytest.mark.parametrize("seconds", [120, 150])
+def test_extended_duration_matches_video_and_title(tmp_path, seconds):
+    run = branch(tmp_path, "complete", 23+20*seconds, 23, "cuff-balance")
+    row = export._row(run)
+    assert f"{seconds}초 연습" in row["title"]
+    assert f" / {seconds}초" in export._phase(row, 24)
+
+
+def test_unapproved_intermediate_duration(tmp_path):
+    run = branch(tmp_path, "complete", 23+20*100, 23, "cuff-balance")
+    with pytest.raises(ValueError, match="duration"):
+        export._row(run)
