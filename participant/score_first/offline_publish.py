@@ -1,7 +1,8 @@
 """Verify a closed autonomous CP3 run and stage its public RGB gallery files locally.
 
 Use the candidate ZIP and a participant tar from git archive at --revision.
-For offline-02 also pass the private fitted model with --checkpoint.
+For offline-02 pass the private model NPZ, or the matching checkpoint directory
+for offline-03 (ACT) and offline-04 (SmolVLA), using --checkpoint.
 The export needs no Git checkout, network access or simulator.
 """
 
@@ -22,6 +23,32 @@ from participant.score_first import check_zip, offline_package, offline_trial, p
 from participant.score_first.check_zip import digest, read
 
 
+def _match_zip(expected, rebuilt, candidate, launch):
+    files = {}
+    with ZipFile(expected) as archive:
+        for key in archive.namelist():
+            with archive.open(key) as member:
+                files[key] = hashlib.file_digest(member, "sha256").hexdigest()
+    if rebuilt != digest(candidate) or rebuilt != launch["zip_sha256"] or files != launch["files"]:
+        raise ValueError("Candidate ZIP or launch file hashes differ from source revision")
+
+
+def _chunk_sources(source, kind):
+    """Require byte identity for every installed build input, including Smol files."""
+    from participant.score_first import chunk_package
+    root = Path(offline_package.__file__).resolve().parents[1]
+    files = {"score_first/chunk_package.py": Path(chunk_package.__file__),
+             "score_first/offline_package.py": Path(offline_package.__file__),
+             "score_first/offline_trial.py": Path(offline_trial.__file__)}
+    for name in offline_package.MODULES:
+        files[f"score_first/{name}.py"] = offline_package.SOURCE / f"{name}.py"
+    for path in chunk_package.sources(kind):
+        files[path.resolve().relative_to(root).as_posix()] = path
+    for name, installed in files.items():
+        if source(name) != installed.read_bytes():
+            raise ValueError(f"Chunk build source differs from release: {name}")
+
+
 def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
     """Bind the archived runner, launcher and policy code to launch.json."""
     if not re.fullmatch("[0-9a-f]{40}", revision) or launch.get("code", revision) != revision:
@@ -31,7 +58,10 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
             raise ValueError("Source archive revision mismatch")
 
         def source(name):
-            entry = archive.getmember("participant/" + name)
+            try:
+                entry = archive.getmember("participant/" + name)
+            except KeyError as exc:
+                raise ValueError(f"Missing release source: {name}") from exc
             if not entry.isfile():
                 raise ValueError("Expected a regular source file")
             return archive.extractfile(entry).read()
@@ -40,6 +70,15 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
                             ("table_pickup_pilot/eval_isaac.py", "runner_sha256")):
             if hashlib.sha256(source(name)).hexdigest() != launch[field]:
                 raise ValueError("Launcher or runner differs from source revision")
+
+        expected = Path(tmp) / "expected.zip"
+        kind = launch.get("chunk")
+        if kind is not None:
+            if kind not in offline_trial.CHUNKS.values():
+                raise ValueError("Unknown chunk policy")
+            _chunk_sources(source, kind)
+            rebuilt = offline_trial.rebuild_chunk(expected, kind, checkpoint)
+            return _match_zip(expected, rebuilt, candidate, launch)
 
         # Only execute the known packager. It reads and compiles the archived
         # policy modules without importing the candidate or calling its policy.
@@ -53,7 +92,6 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
         extra = () if checkpoint is None else ("advised_entry", "wrist_mlp")
         for name in (*sources.MODULES, *extra):
             (folder / f"{name}.py").write_bytes(source(f"score_first/{name}.py"))
-        expected = folder / "expected.zip"
         if checkpoint is None:
             rebuilt = package["build"](expected)
         else:
@@ -65,10 +103,7 @@ def verify_source(launch, revision, source_archive, candidate, checkpoint=None):
                     or digest(folder / "wrist_mlp.py") != digest(Path(wrist_mlp.__file__))):
                 raise ValueError("Use the matching advised packager and model reader revision")
             rebuilt = advised_package.build(expected, checkpoint, sources=sources)
-        with ZipFile(expected) as z:
-            files = {key: hashlib.sha256(z.read(key)).hexdigest() for key in z.namelist()}
-        if rebuilt != digest(candidate) or rebuilt != launch["zip_sha256"] or files != launch["files"]:
-            raise ValueError("Candidate ZIP or launch file hashes differ from source revision")
+        _match_zip(expected, rebuilt, candidate, launch)
 
 
 def check_run(run, launch):
@@ -76,13 +111,19 @@ def check_run(run, launch):
     steps = offline_trial.STEPS
     name, template = pilot.runner_args(seed, steps)
     command = [arg.replace(name, run.name) for arg in template] + ["--record-rgbd"]
+    kind = launch.get("chunk")
+    image = offline_trial.CHUNK_IMAGE if kind is not None else check_zip.BASE
     if (launch["version"] != "offline" or launch["purpose"] != "development"
             or launch["run"] != run.name or not re.fullmatch(f"dev{seed}_[a-f0-9]{{12}}", run.name)
-            or launch["cp3"] != check_zip.CP3 or launch["image"] != check_zip.BASE
+            or launch["cp3"] != check_zip.CP3 or launch["image"] != image
             or launch["steps"] != steps or launch["command"] != command
             or "operator" in launch or "guide_model" in launch):
         raise ValueError("Expected a fresh autonomous development launch")
     status = read(run / "trial.json")
+    if kind is not None and (kind not in offline_trial.CHUNKS.values() or status.get("chunk") != kind
+                             or status.get("image") != image or not launch.get("image_id")
+                             or status.get("image_id") != launch["image_id"]):
+        raise ValueError("Inconsistent chunk launch image or policy")
     resources = read(run / "resources.json")
     if (status["complete"] is not True or status["steps"] != steps or status["sim_s"] != steps / 20
             or status["inference_s"]["n"] != steps or any(status.get(k) != v for k, v in resources.items())
@@ -125,13 +166,41 @@ def mlp_activity(log, steps):
     return {}
 
 
+def chunk_activity(log, steps, kind):
+    """Only count complete, monotonic inference telemetry for this controller."""
+    if not log.is_file():
+        return {}
+    previous, calls, applied = -1, 0, 0
+    with log.open("rb") as stream:
+        for line in stream:
+            if line.startswith(b"PILOT-COMPLETE "):
+                return dict(chunk_inferences=calls, chunk_applied=applied)
+            if not line.startswith(b"WristChunk "):
+                continue
+            try:
+                event = json.loads(line.removeprefix(b"WristChunk "))
+                step, phase = event["step"], event["phase"]
+                if (type(step) is not int or not previous < step < steps or event["kind"] != kind
+                        or not isinstance(phase, str) or not phase.strip() or type(event["used"]) is not bool):
+                    return {}
+            except (KeyError, TypeError, ValueError):
+                return {}
+            previous = step
+            calls += 1
+            applied += event["used"]
+    return {}
+
+
 def prepare(run, *, revision, source_archive, candidate, version, checkpoint=None):
     """Return a public row, video and poster. Never update the shared gallery."""
     if not re.fullmatch("offline-[0-9]{2,}", version):
         raise ValueError("Expected an offline-NN release")
-    if (version == "offline-02") != (checkpoint is not None):
-        raise ValueError("Pass --checkpoint only and always for offline-02")
+    kind = offline_trial.CHUNKS.get(version)
+    if (version == "offline-02" or kind is not None) != (checkpoint is not None):
+        raise ValueError("Expected --checkpoint for offline-02, offline-03 and offline-04 only")
     launch = read(run / "launch.json")
+    if launch.get("chunk") != kind:
+        raise ValueError("Release and chunk kind disagree")
     verify_source(launch, revision, source_archive, candidate, checkpoint)
     report, finished = check_run(run, launch)
     seed, steps = launch["seed"], launch["steps"]
@@ -141,7 +210,11 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
                code=revision, zip_sha256=launch["zip_sha256"], result_sha256=report["result_sha256"],
                raw_points=report["raw_points"], success=report["success"],
                first_sleeve_points=report["score_items"]["first_sleeve"]["points"])
-    if checkpoint is not None:
+    if kind is not None:
+        label = "ACT" if kind == "act" else "SmolVLA"
+        row.update(title=f"오프라인 {version[8:]} · {label} 손목 진입 시험", chunk_kind=kind)
+        row.update(chunk_activity(run / "sim.log", steps, kind))
+    elif checkpoint is not None:
         row["title"] = "오프라인 02 · MLP 보조 손목 진입 시험"
         row.update(mlp_activity(run / "sim.log", steps))
     out = run / "publication"
@@ -170,7 +243,7 @@ def main(argv=None):
     parser.add_argument("--revision", required=True, help="Full Git commit ID of the staged release")
     parser.add_argument("--source-archive", required=True, type=Path)
     parser.add_argument("--zip", required=True, type=Path, dest="candidate")
-    parser.add_argument("--checkpoint", type=Path, help="Private model.npz for offline-02 only")
+    parser.add_argument("--checkpoint", type=Path, help="Private model NPZ for 02, checkpoint folder for 03/04")
     parser.add_argument("--version", required=True, help="Release ID such as offline-01")
     row, _, _ = prepare(**vars(parser.parse_args(argv)))
     print(json.dumps(row, ensure_ascii=False, allow_nan=False))
