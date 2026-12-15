@@ -1,6 +1,24 @@
 {
   "runs": [
     {
+      "id": "v9-25-18207",
+      "run": "dev18207_c48139b8bb64",
+      "title": "V9.25 · GPT 틈 정렬",
+      "seed": 18207,
+      "sim_s": 120.0,
+      "finished_kst": "2026-12-15T11:47:09.383589+09:00",
+      "valid": true,
+      "video": "media/v9-25-18207.mp4",
+      "code": "64e101b77683c6de9e5319990c210406e399aaad",
+      "zip_sha256": "a729ab8c4fca72a9efec26777e26a018b8124c04026b2a76f5fcdbd18d242ebf",
+      "result_sha256": "f9b2dbab3dfa6edcdf37381ef19770b151619c6440cbfc91c0e531a782c9ba4b",
+      "raw_points": 5.0,
+      "success": false,
+      "first_sleeve_points": 0.0,
+      "video_sha256": "d8aa8e313d53d818d53336f00e6c61462385f1e06f2dbb1ae29719c8b79d7be4",
+      "poster_sha256": "6c0a0cbeff0de22d2939f5f0cf95c89e46e8d71f19a853a4c5c2d38dfcb34678"
+    },
+    {
       "id": "v9-24-18207",
       "run": "dev18207_92f092cf8f20",
       "title": "V9.24 · GPT 지지 확인",
