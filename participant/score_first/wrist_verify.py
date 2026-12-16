@@ -175,7 +175,7 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
                 horizon = wrist_stream.horizon(meta["variant"])
             chunk, usage = _actor(event, state, count, step-phase_start, usage, horizon)
             if resume is not None:
-                _check(event.get("requested_service_tier") == "priority", "Missing Fast request")
+                _check(event.get("requested_service_tier") == "standard", "Expected standard request")
             progress.command(event["decision"], state)
             seconds += _seconds(event["actor_seconds"])
             count += 1

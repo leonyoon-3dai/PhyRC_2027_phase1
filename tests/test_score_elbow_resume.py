@@ -44,6 +44,15 @@ def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant
     assert qc['verified'] and qc['replay_steps']==qc['advance_at']==32
     path=tmp_path/'events/0032.json'
     event=json.loads(path.read_bytes())
+    assert event["requested_service_tier"] == "standard"
+    if variant == "pair-left":
+        for tier in ("priority", None):
+            altered = dict(event, requested_service_tier=tier)
+            if tier is None:
+                del altered["requested_service_tier"]
+            path.write_text(json.dumps(altered))
+            with pytest.raises(ValueError, match="Expected standard request"):
+                wrist_verify.verify_branch(tmp_path, **saved)
     event['support_20hz']['resume']['target']='wrong'
     path.write_text(json.dumps(event))
     with pytest.raises(ValueError, match='support evidence'):

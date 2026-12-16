@@ -99,7 +99,7 @@ class FakeActor(wrist_stream.operator_host.OperatorDecisions):
         window, index = divmod(self.turn, wrist_stream.operator_host.WINDOW)
         self.turn += 1
         self._next += len(rows)
-        return dict(**ACTOR_CONFIG, requested_service_tier="priority", cli_usage_model=ACTOR_CONFIG["model"], step=step, decision=choice,
+        return dict(**ACTOR_CONFIG, requested_service_tier="standard", cli_usage_model=ACTOR_CONFIG["model"], step=step, decision=choice,
                     usage=dict(input_tokens=self.turn*10, output_tokens=self.turn), window=window, index=index,
                     binary_sha256=next(iter(v9_service.astra63.CLI)), prompt_sha256="0"*64, events_sha256="1"*64,
                     ticks=len(rows), horizon_cut=sum(durations)-len(rows),

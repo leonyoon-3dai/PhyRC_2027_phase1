@@ -34,7 +34,8 @@ def fake(monkeypatch):
         prompts = []
 
         def __init__(self, path, model, effort, timeout, binary_path, *, service_tier):
-            assert service_tier == "priority"
+            assert service_tier is None
+            self.service_tier = service_tier
             assert (model, effort, timeout) == ("gpt-6.3-astra", "ultra", 360)
             self.calls = 0
             self.events = path
@@ -52,7 +53,7 @@ def fake(monkeypatch):
             event = dict(type="item.completed", item=dict(type="agent_message", text=json.dumps(command())))
             (self.events/f"{self.calls:06d}.jsonl").write_text(json.dumps(event))
             self.calls += 1
-            return dict(**ACTOR_CONFIG, requested_service_tier="priority", decision=command(), session_id="private-"+self.events.name,
+            return dict(**ACTOR_CONFIG, decision=command(), session_id="private-"+self.events.name,
                         response_model=None, cli_usage_model=ACTOR_CONFIG["model"],
                         usage=dict(input_tokens=22*self.calls, output_tokens=3*self.calls),
                         prompt_sha256=sha(prompt.encode()), extra="secret") | self.changes
@@ -71,7 +72,7 @@ def test_rotation_and_memory(tmp_path, fake):
         for i in range(9):
             record = op.decide(op.initial, i*80)
             assert "private-" not in json.dumps(record) and "secret" not in json.dumps(record)
-            assert record["requested_service_tier"] == "priority"
+            assert record["requested_service_tier"] == "standard"
             assert (record["window"], record["index"]) == divmod(i, 8)
         assert fake.closed == [8]
         assert "Direct two-robot operator" in fake.prompts[0] and "recent_dispatches" in fake.prompts[8]
@@ -83,12 +84,23 @@ def test_rotation_and_memory(tmp_path, fake):
     assert fake.closed == [8, 1]
 
 
-def test_missing_fast_request_stops_before_dispatch(tmp_path, fake):
-    fake.changes["requested_service_tier"] = None
+@pytest.mark.parametrize("tier", ["priority", "other"])
+def test_unexpected_tier_stops_before_dispatch(tmp_path, fake, tier):
+    fake.changes["requested_service_tier"] = tier
     with host.OperatorDecisions(tmp_path/"private") as op:
         op.initial = sample()
-        with pytest.raises(ValueError, match="Fast request"):
+        with pytest.raises(ValueError, match="service tier override"):
             op.decide(op.initial, 0)
+
+
+def test_no_fast_on_resume(tmp_path, fake):
+    with host.OperatorDecisions(tmp_path/"private") as op:
+        op.initial = sample()
+        op.decide(op.initial, 0)
+        op._actor.service_tier = "priority"
+        with pytest.raises(ValueError, match="service tier override"):
+            op.decide(op.initial, 80)
+        assert len(fake.prompts) == 1
 
 
 def test_measured_turn_across_heading_wrap():

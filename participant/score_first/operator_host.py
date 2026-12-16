@@ -172,7 +172,7 @@ class OperatorDecisions:
         adapter = astra63.adapter(self._sha)
         self._actor = self._stack.enter_context(adapter.Actor(
             self.private / f"actor-{window:04d}", astra63.MODEL, astra63.EFFORT, 360,
-            binary_path=binary, service_tier="priority"))
+            binary_path=binary, service_tier=None))
         self._session, self._usage = None, {}
 
     def decide(self, obs, step):
@@ -215,10 +215,14 @@ class OperatorDecisions:
         self._in_dressing = dressing
         prompt = brief + "\nDispatch the next R0,R1 segments now. Public observation\n" + compact(packet)
         schema = schema_for(self.retention)
+        # Normal mode is the isolated CLI default on both exec and resume.
+        # No service_tier override is passed to Codex.
+        if self._actor.service_tier is not None:
+            raise ValueError("Unexpected service tier override")
         result = self._actor.invoke(prompt, images, schema)
         check_decision_identity(result)
-        if result.get("requested_service_tier") != "priority":
-            raise ValueError("Missing Fast request on direct operator turn")
+        if "requested_service_tier" in result:
+            raise ValueError("Unexpected service tier override")
         session = result.get("session_id")
         if (type(session) is not str or not session or self._session not in (None, session)
                 or result.get("prompt_sha256") != hashlib.sha256(prompt.encode()).hexdigest()):
@@ -229,7 +233,9 @@ class OperatorDecisions:
         actions = direct.decode(choice, step, self.horizon)
         usage = _usage(result.get("usage"), self._usage)
         record = {k: result[k] for k in ("model", "effort", "cli_version", "cli_usage_model",
-                                         "response_model", "prompt_sha256", "requested_service_tier")}
+                                         "response_model", "prompt_sha256")}
+        # This audit label describes the request, not a server guarantee.
+        record["requested_service_tier"] = "standard"
         evidence = event_evidence(self._actor.events/f"{index:06d}.jsonl", choice, direct.validate_live)
         record.update(step=step, decision=choice, usage=usage, binary_sha256=self._sha,
                       events_sha256=evidence, window=window, index=index, ticks=len(actions),
