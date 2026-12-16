@@ -578,6 +578,22 @@
 - **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
 
+<a id="wrist-advance-68e8682e83d6"></a>
+
+### [V10 A · 밑단 재파지 후 왼쪽 소매 접근](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-68e8682e83d6)
+
+- 2026-12-16 15:12:32 KST 종료 · 개발 18207 · `wrist-advance-68e8682e83d6` · 총 87초 · 실제 74.6분 · GPT-6.3 Astra Ultra 일반 모드 · [실행 코드 776d6bc](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/776d6bc271a3aaaaccc8fa2140c90f6af50971af)
+- 준비 동작 재생이 26.2초에 끝나 계획한 자세와 달라졌다. 0.8초간 조정한 뒤 왼쪽 밑단에 접근했다. 복원 후 27초부터 60초간 연습했다. 목표 소매가 손에 계속 가까워지는 모습이 확인되지 않아 연장하지 않았다.
+- 공개 카메라 5대의 영상 436장을 독립 판독했다. 두 손목의 동시 지지는 관찰됐고 소매 통과는 확인되지 않았다. 복원 후 CP3 로컬 진단은 전체 0점, 추가 소매 0점이다. 비공개 백업 583개 파일을 복원 대조했다. 이후 [네 시연의 자동 제어](v9.ko.md#quad47)로 전환한다.
+
+<a id="wrist-advance-be4708347065"></a>
+
+### [V10 B · 오른손 쪽 재파지와 소매 접근](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-be4708347065)
+
+- 2026-12-16 15:15:44 KST 종료 · 개발 18207 · `wrist-advance-be4708347065` · 총 113.25초 · 실제 105.7분 · GPT-6.3 Astra Ultra 일반 모드 · [실행 코드 d845dcf](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/d845dcfa3b452b832d8ba6355fc41355b554e26f)
+- 이전 동작 51.75초를 재생하고 1.5초간 자세를 조정했다. 오른쪽 손목에 모인 천을 다시 잡으려 했다. 복원 후 53.25초부터 60초간 연습했다. 목표 소매가 손에 계속 가까워지는 모습이 확인되지 않아 연장하지 않았다.
+- 공개 카메라 5대의 영상 567장을 독립 판독했다. 두 손목의 동시 지지는 관찰됐고 소매 통과는 확인되지 않았다. 복원 후 CP3 로컬 진단은 전체 0점, 추가 소매 0점이다. 비공개 백업 729개 파일을 복원 대조했다. 이후 [네 시연의 자동 제어](v9.ko.md#quad47)로 전환한다.
+
 <a id="wrist-advance-b1a4a9ce314e"></a>
 
 ### [V10 A · 두 집게 해제 후 왼손 소매 재파지](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-b1a4a9ce314e)
