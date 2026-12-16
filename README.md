@@ -8,6 +8,14 @@
 
 두 갤러리는 실험 서버가 종료된 뒤에도 공개 저장소의 고정 버전에서 재생된다. 첫 화면에 외부 콘텐츠 안내가 뜨면 **Open the page**를 선택한다.
 
+## 새 서버에서 자료 확인
+
+1. **코드·기록·영상**은 이 저장소와 위 두 갤러리에서 열 수 있다. 오프라인으로 보려면 아래 HF 보관함의 `cp3-gallery.zip`을 모두 풀고 `CP3/START.html`을 연다.
+2. **원본 관측·행동 로그·학습 모델·제출본**은 권한이 있는 Hugging Face 계정으로 로그인한 뒤 [비공개 보관함](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/tree/main/preservation/20261216)과 [복원 안내](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/main/preservation/20261216/README.md)를 연다. 접근 권한이 없으면 페이지가 보이지 않을 수 있다.
+3. `catalog.csv`에서 영상 ID에 해당하는 스냅샷을 찾고 `snapshots.csv`에서 고정 버전을 확인한다. 복원 안내의 명령으로 필요한 항목부터 빈 폴더에 복원한다. 기본 복원 지점은 V8이며, 이후 기록은 각 스냅샷에 들어 있다.
+
+영상 열람과 파일 복원에는 기존 실험 서버가 필요 없다. 시뮬레이션을 다시 실행하려면 GPU와 Isaac Sim 실행 환경을 별도로 준비해야 한다. 자료 확인 중에는 과거의 자동 실행 명령을 사용하지 않는다.
+
 <a id="plan"></a>
 
 ## V9에서 시험한 순서
