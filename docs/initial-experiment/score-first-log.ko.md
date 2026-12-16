@@ -541,6 +541,10 @@
 - **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
 
+<a id="wrist-advance-ef5f953553ca"></a>
+
+- [V10 B · 오른쪽 소매 재파지 · 18207 · 중도 종료](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-ef5f953553ca) · 12월 16일 13시 27분 KST. 양손의 집게를 풀고 오른쪽 소매를 재파지하려 했으나, 시야를 바꿔도 소매 가장자리와 손끝을 확인하기 어려워 분기 63.35초에 중단했다. 영상은 63.2초까지다. 공식 로컬 진단은 무효이며 채점, 학습과 제출에서 제외했다. 비공개 백업 329개 파일의 복원본이 원본과 일치했다.
+
 <a id="wrist-capture-79ec4d983d7b"></a>
 
 ### [손목 재구성 · V9.25 · 개발 18207 · 자세 저장](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-capture-79ec4d983d7b)
