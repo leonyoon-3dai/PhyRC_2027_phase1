@@ -550,6 +550,14 @@
 - **V9.01**　순차 파지 성공 · 회전 전 정체 · [새 서버 재개](score-first.ko.md) · [밑단 개방](v9.ko.md)
 - **시행별 기록**　KST·단계·실행 ID·배치·커밋·후보 해시·양손 판정·동시 유지 시간·소매 점수·총점·영상·다음 변경점
 
+<a id="wrist-advance-b1a4a9ce314e"></a>
+
+### [V10 A · 두 집게 해제 후 왼손 소매 재파지](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-b1a4a9ce314e)
+
+- 12월 16일 13시 55분 KST 종료 · 개발 18207 · `wrist-advance-b1a4a9ce314e` · 총 79.8초 · 실제 106.2분 · GPT-6.3 Astra Ultra 일반 모드 165회
+- 1.2초 재생 뒤 파지 차이를 확인하고 18.6초 동안 시작 자세를 다시 만들었다. 두 집게를 열고 60초 연습했다. 56.2초의 시간 판정에서 전진이 지속되지 않아 연장하지 않았다.
+- 복원 연습의 CP3 로컬 진단은 유효하며 전체 0점, 첫 소매 0점이다. 카메라 5대의 공개 영상 400장을 별도로 확인했다. 주먹 쪽에 천이 모였고 왼손 소매 출구는 확인되지 않았다. 비공개 백업 582개 파일의 복원을 확인했다. [후속 실험](v9.ko.md#center42)은 중앙 윗겹을 받치는 역할과 소매 조작을 분리한다.
+
 <a id="wrist-advance-ef5f953553ca"></a>
 
 - [V10 B · 오른쪽 소매 재파지 · 18207 · 중도 종료](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-ef5f953553ca) · 12월 16일 13시 27분 KST. 양손의 집게를 풀고 오른쪽 소매를 재파지하려 했으나, 시야를 바꿔도 소매 가장자리와 손끝을 확인하기 어려워 분기 63.35초에 중단했다. 영상은 63.2초까지다. 공식 로컬 진단은 무효이며 채점, 학습과 제출에서 제외했다. 비공개 백업 329개 파일의 복원본이 원본과 일치했다.

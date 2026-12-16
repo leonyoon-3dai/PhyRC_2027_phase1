@@ -1,4 +1,4 @@
-"""Stage the public montage from one completed, unscored policy practice.
+"""Stage one completed policy practice, keeping any local diagnosis separate.
 
 python -m participant.score_first.approach_publish RUN
 
@@ -126,7 +126,7 @@ def _render(frames, video, poster, row):
     if row["variant"].startswith("bridge-carry"):
         source = "R70 왼손 지지 21초 복원" if row["parent_step"] == 420 else "R12 손목 앞 44.2초 복원"
     label(20, 401, source, fill=muted)
-    label(20, 431, "정책 연습 · 채점 없음", 18, mint)
+    label(20, 431, row.get("diagnostic_label", "정책 연습 · 채점 없음"), 17, mint)
     draw.line((20, 463, 227, 463), fill="#40546a")
     label(20, 483, "연습 경과 시간", fill=muted)
     label(20, 580, "카메라 5대   ·   5 Hz", fill=muted)
@@ -173,7 +173,15 @@ def prepare(run):
             media = stage/"media"
             media.mkdir(parents=True)
             movie, cover = media/video.name, media/poster.name
-            _render(frames, movie, cover, row)
+            rendered = row
+            if wrist_verify._read(run/"launch.json").get("local_sleeve_diagnostic"):
+                from .approach_score import audit
+                local = audit(run)
+                if wrist_verify._read(run/"sleeve-score.json") != local or not local["valid"]:
+                    raise ValueError("Cannot display unverified sleeve credit")
+                label = f"로컬 · 최종 소매 추가 {local['continuation_sleeve_points']:g}점"
+                rendered = dict(row, diagnostic_label=label)
+            _render(frames, movie, cover, rendered)
             row.update(publish.verify(movie, cover, len(frames)))
             (stage/"row.json").write_text(json.dumps(row, ensure_ascii=False, allow_nan=False, indent=2)+"\n",
                                           encoding="utf-8")

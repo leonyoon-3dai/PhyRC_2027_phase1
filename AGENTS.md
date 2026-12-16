@@ -14,6 +14,7 @@
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
 - 2026-12-16 [S01 예비 제출 1115451](docs/initial-experiment/score-first-log.ko.md#codabench-1115451)은 접수와 파일 대조, 형식 검사를 마쳤다. 재제출하지 않는다. 정책 서버는 R75·76의 다음 조건인 R79·80부터 팔꿈치 연습을 재개했다. 별도 요청 없이 교체 제출을 진행하지 않는다.
+- 2026-12-16 R79·80을 마친 뒤 남은 정책 서버의 팔꿈치 접근 연습에는 [공식 채점기 로컬 진단](docs/initial-experiment/v9.ko.md#policy-sleeve-score)을 연결한다. 복원 직후의 점수와 이후 새로 받은 소매 점수를 분리한다. 기존 R79·80은 소급 채점하지 않는다.
 - 2026-12-16 정책 서버 [R75부터](docs/initial-experiment/v9.ko.md#carry75) R70의 RGB-D + MLP v3로 팔꿈치 접근을 검증한다. A는 R12에서 시야 재확인, B는 R70의 왼손 지지 자세에서 재검사와 짧은 전진을 시도한다. 두 환경 모두 후보 저장과 양손 동시 지지, 소매 득점을 구분한다.
 - 2026-12-16 정책 서버 [R67~R74 두 모델 비교](docs/initial-experiment/v9.ko.md#twin67)는 양쪽 모두 배치 18207의 R12 44.20초에서 시작한다. 왼손 연습 저장점과 양손 지지, 공식 소매 점수를 구분한다.
 - 2026-12-15 기준 V9.26 18207에서 95.65초에 두 손목 지지 확인 후 V10을 54.35초 진행했다. V9.27은 왼손 진입 미확인. 42 재현과 18207의 손목 자세 재구성, 같은 저장점의 B·A 연습을 마쳤다. 26385 재현과 A 연습의 첫 후속 시연은 각각 개선 B안이다. 실행 원장과 최신 목록에서 미실행 조건 확인

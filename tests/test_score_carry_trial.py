@@ -57,3 +57,18 @@ limbs = hands[:,None]+np.array([[0., 0., 0.], [0., -.06, -.04], [0., -.25, -.16]
 e = agent.entry_factory(hands, limbs, np.array([0., 1., 0.]), geo)
 assert e.bridge_variant == agent.variant == sys.argv[2]
 """, str(archive), variant], cwd=tmp_path, check=True)
+
+
+@pytest.mark.parametrize("flag", [False, 0, 1, None, "yes"])
+def test_sleeve_diagnostic_requires_explicit_opt_in(flag):
+    comparison = trial.Comparison(77, "mlp", CARRY[2], "a"*40)
+    launch = dict(comparison.metadata(), local_sleeve_diagnostic=flag)
+    with pytest.raises(ValueError, match="Local diagnostic"):
+        trial.validate(launch, practice=True)
+
+
+def test_sleeve_diagnostic_excludes_full_and_unrelated_trials():
+    for variant, practice in ((CARRY[3], False), ("measured", True)):
+        comparison = trial.Comparison(78, "mlp", variant, "a"*40)
+        with pytest.raises(ValueError, match="Local diagnostic"):
+            trial.validate(dict(comparison.metadata(), local_sleeve_diagnostic=True), practice=practice)

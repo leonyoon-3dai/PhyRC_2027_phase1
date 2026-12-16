@@ -1,4 +1,4 @@
-"""Unscored CP3 practice from a verified development slot, with public RGB-D only."""
+"""Public RGB-D practice from a development slot, with optional local CP3 diagnostics."""
 import hashlib
 import json
 import math
@@ -107,7 +107,14 @@ def left_boundary(folder, meta, slot, pilot):
     return frame
 
 
-def inputs(here, run, slot, pilot):
+def _diagnostic(meta):
+    flag = meta.get("local_sleeve_diagnostic", False)
+    if type(flag) is not bool:
+        raise ValueError("Expected an explicit boolean for the local sleeve diagnostic")
+    return flag
+
+
+def inputs(here, run, slot, pilot, *, include_setup=False):
     """Match the public reference to the opaque slot before starting Isaac."""
     setup = here / "setup.json"
     archive = run / "reference.npz"
@@ -118,6 +125,7 @@ def inputs(here, run, slot, pilot):
         if file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o222:
             raise ValueError(f"Expected read-only {file.name}")
     meta = json.loads(setup.read_bytes())
+    _diagnostic(meta)
     review_steps(meta.get("variant"), meta.get("kind"))
     if (meta.get("run") != here.name
             or type(meta.get("parent_step")) is not int or not 80 < meta["parent_step"] <= 3000):
@@ -152,7 +160,8 @@ def inputs(here, run, slot, pilot):
     elif (slot.obs_hash(before) != receipt["observation_sha256"]
           or abs(clock[-1] - receipt["simulation_time_s"]) > 1e-9):
         raise ValueError("Parent observation or clock mismatch")
-    return path, reference, meta["variant"], meta["kind"]
+    result = path, reference, meta["variant"], meta["kind"]
+    return (*result, meta) if include_setup else result
 
 
 def finish(trace, step, limit=LIMIT):
@@ -366,7 +375,28 @@ def verify_milestones(run, slot, pilot):
     return result
 
 
-def run_trial(env, result, agent, slot, pilot):
+def run_trial(env, result, agent, slot, pilot, *, session=None, meta=None):
+    """Keep scorer data in the simulator, outside the practice controller and trace."""
+    enabled = _diagnostic(meta) if meta is not None else False
+    if enabled != (session is not None):
+        raise ValueError("Diagnostic setup and EvaluationSession disagree")
+    context = None
+    if enabled:
+        if (meta["run"] != result.parent.name or meta["variant"] != agent.variant
+                or session.active):
+            raise ValueError("Unexpected diagnostic run or active EvaluationSession")
+        context = dict(mode="policy", run=result.parent.name, source_commit=slot.CP3,
+                       purpose="approach_sleeve_diagnostic", leaderboard_eligible=False,
+                       parent=meta["parent"], parent_step=meta["parent_step"],
+                       variant=meta["variant"], local_sleeve_diagnostic=True)
+    try:
+        _trial(env, result, agent, slot, pilot, session, context)
+    finally:
+        if session is not None and session.active:
+            session.finish(reason="development_approach_aborted", valid=False, take_final=False)
+
+
+def _trial(env, result, agent, slot, pilot, session, context):
     from PIL import Image
 
     result.mkdir()
@@ -382,6 +412,11 @@ def run_trial(env, result, agent, slot, pilot):
     inference = np.empty(limit, np.float64)
     with pilot.rgbd_file(result / "rgbd.hdf5", limit) as trace:
         obs, _ = env.reset(seed=18207)
+        if session is not None:
+            # Include the restored pose at t=0. An existing sleeve is not a new exit.
+            session.start(context)
+            if not session.active:
+                raise RuntimeError("Approach diagnostic failed to start")
         slot._held(env, 0, slot.obs_hash(obs))
         if np.any(obs["previous_action"]):
             raise ValueError("Stale reset action")
@@ -428,6 +463,8 @@ def run_trial(env, result, agent, slot, pilot):
                 _capture(env, result.parent, slot, pilot, variant, trace, step, obs, agent.milestones(), saved)
             actions[step] = action
             obs, _, done, truncated, _ = env.step(action)
+            if session is not None and not session.active:
+                raise RuntimeError("Approach diagnostic measurement failed")
             if done or truncated:
                 raise RuntimeError("Unexpected practice termination")
         digest = slot.obs_hash(obs)
@@ -440,6 +477,12 @@ def run_trial(env, result, agent, slot, pilot):
         if variant in (*RETENTION, *MEASURED):
             report["summary"]["reviews"] = reviews
         payload = json.dumps(report, allow_nan=False)
+        if session is not None:
+            diagnostic = session.finish(reason="development_approach_"+status)
+            # CP3 cannot score a rejected reset with only its initial sample.
+            if (session.active or diagnostic["valid"] is not (step > 0)
+                    or (step == 0 and status != "rejected")):
+                raise ValueError("Invalid final approach diagnostic")
         finish(trace, step, limit)
     with (result / "actions.npz").open("xb") as stream:
         extra = dict(inference_s=inference[:step]) if variant in MEASURED else {}
@@ -464,7 +507,7 @@ def main():
             or os.environ.get("PHYRC_SOURCE_DIRTY") != "0" or not spawn_randomization_enabled()):
         raise ValueError("Requires clean official CP3 with spawn randomization")
     run = Path("/output/approach-practice") / here.name
-    path, reference, variant, kind = inputs(here, run, slot, pilot)
+    path, reference, variant, kind, meta = inputs(here, run, slot, pilot, include_setup=True)
     from approach_start import Practice
     controller = None
     try:
@@ -482,7 +525,12 @@ def main():
         agent = Practice(reference, variant, kind, **options)
         env = DressingEnv(profile="actor_rgbd", initial_slot=path, max_episode_steps=horizon(variant)+1)
         try:
-            run_trial(env, run / "result", agent, slot, pilot)
+            if _diagnostic(meta):
+                from Policy.evaluation_live import EvaluationSession
+                session = EvaluationSession.for_policy(env, run / "result" / "episodes")
+                run_trial(env, run / "result", agent, slot, pilot, session=session, meta=meta)
+            else:
+                run_trial(env, run / "result", agent, slot, pilot)
         finally:
             env.close()
     finally:

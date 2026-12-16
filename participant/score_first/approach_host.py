@@ -112,10 +112,14 @@ def _left_source(source, variant):
     return folder
 
 
-def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None, reservation_peer=None):
+def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None, reservation_peer=None,
+            local_sleeve_diagnostic=False):
     """Check both ledgers under their shared lock order and commit a fresh launch."""
     root = root.resolve(strict=True)
     approach_sim.review_steps(variant, kind)
+    if type(local_sleeve_diagnostic) is not bool or (local_sleeve_diagnostic and (
+            comparison is None or variant not in approach_sim.CARRY or kind != "before-entry")):
+        raise ValueError("Local sleeve diagnostics require a measured elbow practice")
     if ((comparison is not None) != (variant in approach_sim.MEASURED)
             or comparison and (comparison.variant, comparison.code) != (variant, code)):
         raise ValueError("Practice and comparison release disagree")
@@ -152,6 +156,8 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
                  receipt_sha256=digest(slot/"receipt.json"), reference_sha256=digest(reference),
                  parent_step=receipt["step"], zip_sha256=parent["zip_sha256"],
                  started_kst=datetime.now(KST).isoformat())
+    if local_sleeve_diagnostic:
+        setup["local_sleeve_diagnostic"] = True
     image, image_id = parent["image"], parent["image_id"]
     restored = variant in approach_sim.CARRY[1::2]
     if comparison:
@@ -230,6 +236,8 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
 def _verify_inputs(root, run, launch):
     entry = root/"participant"/run.name
     setup = wrist_verify._read(entry/"setup.json")
+    if launch.get("local_sleeve_diagnostic") is not setup.get("local_sleeve_diagnostic"):
+        raise ValueError("Changed local diagnostic setting")
     if launch["variant"] in approach_sim.MEASURED or "ordinal" in launch:
         from .measured_trial import validate
         validate(launch, practice=True)

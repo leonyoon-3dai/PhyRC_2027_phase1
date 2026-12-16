@@ -91,6 +91,9 @@ def carry_parent(variant):
 def validate(launch, *, practice):
     """No simulator or parent copy is required to verify the frozen identities."""
     comparison = Comparison(*(launch[k] for k in ("ordinal", "model", "variant", "code")))
+    if "local_sleeve_diagnostic" in launch and (launch["local_sleeve_diagnostic"] is not True
+            or not practice or comparison.variant not in approach_sim.CARRY):
+        raise ValueError("Local diagnostic cannot be attached to this launch")
     if (launch.get("image") != comparison.image or not launch.get("image_id")
             or launch.get("comparison_sha256") != digest(Path(__file__))):
         raise ValueError("Comparison source or image mismatch")
@@ -179,6 +182,10 @@ def verify(run, candidate, comparison):
         completion = approach_host._completion(run)
         if completion["status"] != "complete":
             raise ValueError("Practice reset rejected, no comparison result")
+        if launch.get("local_sleeve_diagnostic"):
+            from .approach_score import audit
+            if wrist_verify._read(run/"sleeve-score.json") != audit(run):
+                raise ValueError("Restored sleeve diagnostic changed")
         approach_publish._row(run)
     else:
         offline_publish.check_run(run, launch)
@@ -209,6 +216,8 @@ def practice_root(mode, variant, local_parent):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-sleeve-diagnostic", action="store_true",
+                        help="Record a separate local CP3 session during restored elbow practice")
     parser.add_argument("--local-parent", action="store_true", help="Run matched R12 on the parent tree")
     parser.add_argument("mode", choices=("full", *PARENTS, "verify"))
     parser.add_argument("--official", type=Path)
@@ -222,6 +231,8 @@ def main(argv=None):
     parser.add_argument("--variant", choices=measured_package.VARIANTS, default="measured")
     args = parser.parse_args(argv)
     plan = Comparison(args.version, args.model, args.variant, args.code, args.checkpoint)
+    if args.local_sleeve_diagnostic and (args.mode not in ("r12", "r70") or plan.variant not in approach_sim.CARRY):
+        parser.error("Local diagnostics are only for restored elbow trials")
     if args.mode == "verify":
         if not args.run or args.official or args.peer_official or args.local_parent:
             parser.error("Verification requires --run only, without official trees")
@@ -249,9 +260,13 @@ def main(argv=None):
             parent = primary/"output/score-first"/PARENTS[base]["parent"]
             run = approach_host.reserve(root, parent, "before-entry", plan.variant, args.zip, plan.code,
                                         comparison=plan,
-                                        reservation_peer=secondary if local_parent else None)
+                                        reservation_peer=secondary if local_parent else None,
+                                        local_sleeve_diagnostic=args.local_sleeve_diagnostic)
             print(run, flush=True)
             report = approach_host.execute(root, run)
+            if args.local_sleeve_diagnostic:
+                from .approach_score import audit
+                offline_trial.write(run/"sleeve-score.json", audit(run))
             print(json.dumps(dict(status=report["status"], steps=report["steps"])), flush=True)
             if report["status"] != "complete":
                 raise ValueError("Rejected practice reset, no actions dispatched")
