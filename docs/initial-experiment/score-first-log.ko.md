@@ -426,6 +426,14 @@
 
 - [R28 RGB-D + SmolVLA · measured-low · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-ebb035578b9c) · `approach-ebb035578b9c` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 157·443·443회. 실제 19.8분, 추론 합계 101.26초. 비공개 백업 316개 파일 복원 일치.
 
+<a id="approach-f2cd648dc30d"></a>
+
+- [R29 RGB-D + MLP · bridge · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-f2cd648dc30d) · `approach-f2cd648dc30d` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.45초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 4.55·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 없음. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 167·49·49회. 실제 23.4분, 추론 합계 78.89초. 비공개 백업 317개 파일 복원 일치.
+
+<a id="approach-61acb02c102e"></a>
+
+- [R29 RGB-D + MLP · bridge · R13 저장점 45.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-61acb02c102e) · `approach-61acb02c102e` · 채점 없음 · 복원 집게 오차 최대 10.0mm. 반대 집게 이동 시험은 왼손 미확인, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 0.00·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 없음. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 435·289·289회. 실제 21.6분, 추론 합계 74.10초. 비공개 백업 317개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
