@@ -522,6 +522,15 @@
 
 - [R76 RGB-D + MLP · bridge-carry1 · B · MLP v3 · R70 왼손 지지 21.00초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-ca59cee90bb3) · `approach-ca59cee90bb3` · 채점 없음 · 복원 집게 오차 최대 9.9mm. 반대 집게 이동 시험은 왼손 0.40초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 16.55·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 없음. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 95·27·27회. 실제 24.0분, 추론 합계 78.07초. 비공개 백업 319개 파일 복원 일치.
 
+<a id="codabench-1115451"></a>
+
+### [S01 예비 제출](v9.ko.md#s01) · 접수 1115451
+
+- 2026년 12월 16일 14시 02분 46초 KST에 [Codabench Phase 1](https://www.codabench.org/competitions/18366/)에서 접수 번호를 확인했다. 기존 접수 1095281을 보존했다. 이번에 추가한 제출은 한 건이다.
+- [실행 코드 75dc00f](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/75dc00ff8461ccbe119e56265c9731f3d8a66607) · ZIP 87,226바이트 · SHA-256 `25388ce4c57d0b7da5a7f6e8408cae355510324be44a4df64ead6acd2cd844e0`. 접수 파일을 다시 내려받아 바이트 일치를 대조했다. 형식 검사에서 파일 28개, 문제 0건을 확인했다.
+- [배치 42](#s01-42)와 [26385](#s01-26385)는 각 30초, [18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#s01-18207)은 150초를 모두 0초부터 실행했다. CP3 로컬 진단은 세 건 모두 파지 5점, 첫 소매 0점이었다. 18207은 밑단을 벌리고 손목 앞 정렬을 반복했으나 양손 동시 지지를 확인하지 못했다.
+- 이번 예비 제출에는 보류 배치와 900초 완주 검증이 포함되지 않았다. 로컬 점수, 형식 검사와 대회 평가 결과를 구분한다. 교체 제출은 별도 결정에 따른다.
+
 <a id="s01-42"></a>
 
 - [S01 · RGB-D + MLP v3 · 개발 42 · 양쪽 파지 점검 · 0초부터 30초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#s01-42) · `dev42_8019d7a97219` · CP3 로컬 파지 5점(23.25초), 첫 소매 0점, 총 5/50점. 착용자 접촉 전 종료로 속도 미산출. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 12.1분, 추론 합계 0.61초. 비공개 백업 169개 파일 복원 일치.
