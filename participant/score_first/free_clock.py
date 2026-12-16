@@ -65,7 +65,7 @@ class FreeClock:
         return dict(step=step, reason=reason, extended=extend, before_s=before//20,
                     after_s=self.until//20, gain_mm=gain)
 
-BAND = ("band-left", "band-right")
+BAND = ("band-left", "band-right", "lift-left", "lift-right")
 
 
 def valid_duration(variant, ticks):

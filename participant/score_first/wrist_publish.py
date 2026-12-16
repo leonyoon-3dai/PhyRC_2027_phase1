@@ -28,6 +28,7 @@ STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 
               "cuff-align": "소매 정렬", "cuff-release": "소매 장력 완화", "cuff-diagonal": "소매 대각 정렬",
               "cuff-balance": "좌우 독립 전진",
               "exit-left": "A 왼쪽 소매 통과 시도", "exit-right": "B 오른쪽 소매 통과 시도",
+              "lift-left": "A 중앙 윗겹 지지와 왼손 소매", "lift-right": "B 중앙 윗겹 지지와 오른손 소매",
               "band-left": "A 왼쪽 밑단 정리 후 소매 접근", "band-right": "B 오른쪽 밑단 정리 후 소매 접근",
               "free-left": "A 양쪽 파지 해제 후 왼쪽 소매", "free-right": "B 양쪽 파지 해제 후 오른쪽 소매",
               "pair-left": "A 왼쪽 소매 근접 협업", "pair-right": "A 오른쪽 소매 근접 협업",

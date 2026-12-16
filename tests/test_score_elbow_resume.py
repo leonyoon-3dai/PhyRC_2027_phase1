@@ -37,7 +37,7 @@ def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant
     completion, ev, _ = harness(variant=variant)
     # Blind synthetic reviews never obtain a first grasp. Only the new
     # exercises should close after the independently repeated stall checks.
-    band = variant in ("band-left", "band-right")
+    band = variant in ("band-left", "band-right", "lift-left", "lift-right")
     duration = 600 if band else 1200
     assert completion['steps'] == 32 + duration
     if band:

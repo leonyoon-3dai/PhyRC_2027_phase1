@@ -7,12 +7,13 @@ from collections import deque
 
 import numpy as np
 
-from . import cuff_window, direct, hands, operator_progress, policy, sleeve_views
+from . import center_layer, cuff_window, direct, hands, operator_progress, policy, sleeve_views
 from .upper_entry import _bands
 
 
 BAND = ("band-left", "band-right")
-VARIANTS = ("free-left", "free-right", *BAND)
+LIFT = ("lift-left", "lift-right")
+VARIANTS = ("free-left", "free-right", *BAND, *LIFT)
 
 _RIGHT_PLAN = """
 
@@ -46,6 +47,8 @@ def _index(variant):
 def briefing(variant):
     i = _index(variant)
     side = cuff_window.SIDES[i]
+    if variant in LIFT:
+        return _lift_brief(i, side)
     if variant in BAND:
         return _band_brief(i, side)
     common = f"""This exercise supersedes the earlier transfer, wrist, neckline and
@@ -267,13 +270,156 @@ class _Band:
         self.rows.clear()
 
 
+def _lift_brief(i, side):
+    return f"""This exercise replaces the earlier two-jaw hem feed. Both robots
+serve the wearer's {side} wrist. Read support_20hz.free_sleeve including
+center and band on each decision. Keep the original lead name. Always set
+dressing.release to none. Zero gripper action preserves intent. R0 uses
+views 1,3 and R1 2,4. Follow allowed. No idle waits or repeated failed pulls.
+
+At release / separate use regrasp at rest, BOTH jaw commands -1, every other
+component zero until physical separation. Keep both jaws open during travel.
+R{1-i} approaches the upper BLUE panel between the two wrists from above.
+R{i} moves toward the {side} wrist from outside, staying clear of the first
+jaw. Center.jaw_delta_mm gives world xyz from each jaw to the candidate,
+not an action vector. If missing or ambiguous, change viewpoint. Check the
+same upper fold in two views. Avoid the lower panel and the neckline.
+
+At choose / choose_second close ONLY close_jaw. Name the site, cite two
+band.close_views in {side}_views and use regrasp motionless, +1 only on that
+jaw. In verify_first / verify_second check the new grasp in two pinch_views.
+Confirm only a real purchase with stationary review, check starting HOLD-R0
+or HOLD-R1 for that jaw. Reopen a miss via recover, only the pending jaw
+at rest with -1. Confirm separation and select a different visible fold.
+
+Once R{1-i} holds the center, R{i} stays open. Use review for ONE gentle
+5–10 mm upward test, biasing a few mm toward the elbows if the cloth folds
+over the knuckles. Reinspect immediately. Lift only the top layer enough to
+unload the drape. Do not pull the entire shirt taut. A clear depth signal
+alone is not skin or an opening. Require a visible gap at the {side} hand.
+When center.ready, hold R{1-i} there. R{i} approaches a distinct blue sleeve
+lip at the wrist, not a smooth panel. Verify the new grip as above.
+
+Use sleeve in thread only. R{1-i} supports without a further upward tug.
+R{i} separates the lip, then feeds it over the knuckles in 5–8 mm strokes.
+If band.switch is set stop pulling, ease the tension and inspect another
+angle. If release_helper is true, keep the center closed, use recover at
+rest to open ONLY R{i}, and find a different edge. When center.reset_center
+is true with no wrist grasp, ease down first and reopen only R{1-i} at rest.
+Protect the opposite arm. Never count a lifted fold as an exit. Report
+through only for fingertips and wrist outside their own sleeve with cloth
+continuing up the arm in two views twice. A prolonged stall can end this
+60 s trial at 30 or 45 s. A fresh gain can earn up to two 30 s extensions."""
+
+
+class _CenterLift:
+    """Support the middle with the opposite jaw before choosing a wrist lip."""
+
+    def __init__(self, i, arms):
+        self.i, self.arms = i, arms
+        self.arm = arms[i] if arms else None
+        self.anchor_jaw = 1-i
+        self.mode = "center"
+        self.base = self.switch = self.avoid = None
+        self.anchor = self.ready = self.reset = False
+        self.attempts = 0
+        self.rows = deque(maxlen=6)
+
+    def observe(self, obs, g, coverage, f, held, stalls):
+        c = self.center = center_layer.measure(obs, self.arms, self.i)
+        a = self.anchor_jaw
+        other = coverage.get(cuff_window.SIDES[a], {}).get("rim_mm")
+        self.anchor = bool(g and held[a] and len(_sites(g, a)) >= 2)
+        good = c["upper_mm"] is not None and len(c["upper_views"]) >= 2 and not c["ambiguous"]
+        height = c["upper_mm"] if good else None
+        lower = c["lower_mm"]
+        clear = len(c["wrist_clear_views"])
+        self.reset = False
+        z = float(policy.world(obs["grasp_pose_base"][a, :3], obs["base_pose_world"][a])[2])*1000
+        if not held[a]:
+            self.attempts = 0
+            self.base = None
+            self.ready = False
+            self.rows.clear()
+        if self.anchor and self.base is None and good:
+            self.base = height, lower, other, clear, z
+        rise = width = retreat = jaw_rise = None
+        if self.base is not None:
+            h, low, rim, visible, initial_z = self.base
+            jaw_rise = round(z-initial_z, 1)
+            rise = None if height is None else round(height-h, 1)
+            if rise is not None and lower is not None and low is not None:
+                width = round(rise-(lower-low), 1)
+            if rim is not None and other is not None:
+                retreat = round(rim-other, 1)
+            risk = None
+            if retreat is not None and retreat >= 15:
+                risk = "protect_other_arm"
+            elif (width is not None and width <= -5) or (visible >= 2 and clear == 0):
+                risk = "gap_narrowed"
+            elif jaw_rise > 20 or (rise is not None and rise > 20):
+                risk = "too_high"
+            if risk:
+                self.ready = False
+                self.switch = risk
+            else:
+                # A change in visible cloth alone can be a new patch. Require
+                # actual motion of the supporting jaw as well.
+                self.ready = bool(self.anchor and rise is not None and 3 <= rise <= 20
+                                  and 2 <= jaw_rise <= 20 and abs(rise-jaw_rise) <= 10)
+        if held[a] and not held[self.i] and not self.ready:
+            self.attempts += 1
+            if self.attempts >= 6 and self.switch is None:
+                self.switch = "reselect_center"
+        else:
+            self.attempts = 0
+        if all(held):
+            self.rows.append(f["alignment_mm"])
+            if self.switch is None and len(f["tip_views"]) < 2:
+                change = _net(list(self.rows), 25)
+                if stalls >= 2:
+                    self.switch = "stalled"
+                elif len(self.rows) == 6 and (change is None or change > -3):
+                    self.switch = "change_view_and_site"
+        else:
+            self.rows.clear()
+        if self.switch and held[a] and not held[self.i]:
+            self.reset = True
+        self.center.update(ready=self.ready and self.anchor and not self.switch,
+                           reset_center=self.reset, rise_mm=rise, jaw_rise_mm=jaw_rise,
+                           attempts=self.attempts, layer_gap_change_mm=width,
+                           other_retreat_mm=retreat, center_jaw=f"R{a}", wrist_jaw=f"R{self.i}")
+        self.packet = dict(mode=self.mode, switch=self.switch, samples=len(self.rows),
+                           release_helper=bool(all(held) and self.switch and self.anchor),
+                           close_views=[], avoid_helper_mm=self.avoid)
+
+    def selection(self, i, g):
+        if i == self.anchor_jaw:
+            if self.center["ambiguous"] or self.center["upper_mm"] is None:
+                return []
+            return sorted(set(self.center["near_views"][i]) & set(self.center["upper_views"]))
+        if (not self.center["ready"] or g["jaw_mm"][i] > 140
+                or self.avoid is not None and _distance(g["offset_mm"][i], self.avoid) < 12):
+            return []
+        return sorted(set(g["blue_views"]) & set(g["grip_views"][i]))
+
+    def reopen(self, i, g):
+        if i == self.i and g:
+            self.avoid = list(g["offset_mm"][i])
+        self.switch = None
+        self.rows.clear()
+
+
 class FreeSleeve:
     def __init__(self, progress, variant):
         self.i = _index(variant)
         self.side = cuff_window.SIDES[self.i]
         self.reference = progress.reference
         self.arms = cuff_window._arms(self.reference)
-        self.band = _Band(self.i, self.arms) if variant in BAND else None
+        self.lift = variant in LIFT
+        self.first = 1-self.i if self.lift else self.i
+        self.band = (_CenterLift(self.i, self.arms) if self.lift else
+                     _Band(self.i, self.arms) if variant in BAND else None)
         self.before = self.after = self.origin = None
         self.step = self.command_step = self.last_stage = None
         self.geometry = self.pending = self.released = None
@@ -345,26 +491,34 @@ class FreeSleeve:
                                and len(_sites(g, i)) >= 2
                                and all(not held or len(_sites(g, j)) >= 2
                                        for j, held in enumerate(self.grasped)))
-            return "verify_first" if i == self.i else "verify_second"
+            return "verify_first" if i == self.first else "verify_second"
+        if self.lift and self.band.reset:
+            return "reassess"
         if self.stalls >= 2 or (self.band and self.band.switch and all(self.grasped)) or any(
                                    held and len(_sites(g, i)) < 2
                                    for i, held in enumerate(self.grasped)):
             return "reassess"
         if all(self.grasped):
             return "thread"
-        i = self.i if not self.grasped[self.i] else 1-self.i
+        i = self.first if not self.grasped[self.first] else 1-self.first
         if any(self.closed[j] != self.grasped[j] for j in (0, 1)):
             return "recover"
         radius = 200
         if self.band and self.band.arm:
             _, _, length, wrist = self.band.arm
             radius = max(radius, (length-wrist)*1000+120)
+        if self.lift:
+            # The center jaw can be farther from the target wrist than the
+            # sleeve search radius. Its own midpoint gate remains local.
+            radius = 450
         if (max(g["jaw_mm"]) > radius or
                 any(_distance(p, q) < 20 for p, q in zip(g["offset_mm"], self.origin))):
             return "travel"
         views, reach = g["blue_views"], 140
         if self.band:
-            if self.band.mode == "hem" or i == self.i:
+            if self.lift:
+                views, reach = self.band.selection(i, g), radius
+            elif self.band.mode == "hem" or i == self.i:
                 views, reach = self.band.edges[i], radius
             elif self.band.avoid is not None and _distance(g["offset_mm"][i], self.band.avoid) < 12:
                 views = []
@@ -372,9 +526,9 @@ class FreeSleeve:
         if (g["jaw_mm"][i] <= reach and g["near_blue_mm"][i] is not None
                 and g["near_blue_mm"][i] <= 45 and len(views) >= 2
                 and len(g["grip_views"][i]) >= 2 and g["gap_mm"] >= 55
-                and g["base_mm"] >= 460 and (i == self.i or len(_sites(g, self.i)) >= 2)):
+                and g["base_mm"] >= 460 and (i == self.first or len(_sites(g, self.first)) >= 2)):
             self.close = i
-        return "choose" if i == self.i else "choose_second"
+        return "choose" if i == self.first else "choose_second"
 
     def observe(self, obs, step, state):
         """One fresh decision boundary, without importing any prior visual report."""
@@ -412,8 +566,8 @@ class FreeSleeve:
         elif self.phase == "thread":
             allowed.append("sleeve")
         self.allowed = allowed
-        packet = dict(side=self.side, phase=self.phase, allowed=allowed, lead_jaw=f"R{self.i}",
-                      helper_jaw=f"R{1-self.i}", closed=self.closed.copy(), grasped=self.grasped.copy(),
+        packet = dict(side=self.side, phase=self.phase, allowed=allowed, lead_jaw=f"R{self.first}",
+                      helper_jaw=f"R{1-self.first}", closed=self.closed.copy(), grasped=self.grasped.copy(),
                       close_jaw=None if self.close is None else f"R{self.close}",
                       verify_jaw=None if self.pending is None else f"R{self.pending}",
                       purchase_visible=self.verify, gap_mm=self.gaps.tolist(), stalls=self.stalls,
@@ -422,6 +576,8 @@ class FreeSleeve:
                       progress=feedback, geometry=g)
         if self.band:
             packet["band"] = self.band.packet
+        if self.lift:
+            packet["center"] = self.band.center
         return dict(state, free_sleeve=packet, dressing=dict(allowed=allowed, release_options=[],
                     visible=self.views, confirmed={}, pending={}, transfer=None, last=None),
                     tests={}, elbow_allowed=False, elbow_started=None, sustained=False)
@@ -454,7 +610,10 @@ class FreeSleeve:
             if self.pending is not None and self.pending != i:
                 raise ValueError("Protect the verified purchase")
             if self.band:
-                if self.band.switch and (i == self.i or not self.band.anchor):
+                if self.lift and i == self.first and self.grasped[self.i]:
+                    raise ValueError("Preserve central support while the wrist is held")
+                reset = self.lift and i == self.first and self.band.reset
+                if self.band.switch and not reset and (i == self.first or not self.band.anchor):
                     raise ValueError("Reacquire the anchor before opening the helper")
                 self.band.reopen(i, self.geometry)
             self.pending = None

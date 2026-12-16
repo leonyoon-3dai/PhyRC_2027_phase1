@@ -64,7 +64,7 @@ def run_trial(env, meta, result, port, slot, recorder, *, session=None):
                 reply=port.request(obs,step)
                 minimum = 1800
                 if meta.get('focus_steps') == 1200:
-                    minimum = 600 if meta.get('variant') in ('band-left', 'band-right') else 1200
+                    minimum = 600 if meta.get('variant') in ('band-left', 'band-right', 'lift-left', 'lift-right') else 1200
                 block=validate(reply,step,limit,meta['mode'],minimum)
                 if block is None:
                     if reply['stop']=='save':

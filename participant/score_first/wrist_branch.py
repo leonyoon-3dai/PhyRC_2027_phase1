@@ -26,7 +26,7 @@ from .v9_service import atomic, obs_hash
 from .wrist_recheck import supported_start
 
 HERE = Path(__file__).resolve().parent
-LOCAL = ("free_sleeve.py", "free_clock.py", "sleeve_pair.py", "sleeve_views.py",
+LOCAL = ("center_layer.py", "free_sleeve.py", "free_clock.py", "sleeve_pair.py", "sleeve_views.py",
          "sleeve_score.py", "sleeve_time.py", "elbow_source.py", "elbow_resume.py", "exit_focus.py",
          "advance_time.py", "side_balance.py", "balance_dressing.py", "cuff_window.py", "cuff_search.py", "upper_entry.py", "offline_entry.py",
          "wrist_branch.py", "wrist_slot.py", "wrist_sim.py", "wrist_stream.py", "wrist_verify.py",
