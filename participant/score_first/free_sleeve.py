@@ -11,6 +11,28 @@ from .upper_entry import _bands
 
 VARIANTS = ("free-left", "free-right")
 
+_RIGHT_PLAN = """
+
+Right sleeve strategy after release. Use the live views to choose the two
+sites afresh. R1 first anchors the outer upper edge beside the knuckles.
+After verifying R1, look toward the fingertips for a distinct inner lower
+lip for R0. Inspect from below or change the view if the fold hides it.
+Avoid grabbing the same top panel twice. Keep the tools clear of the hand.
+
+In thread, hold R1 still and use one 5–8 mm R0 stroke down and toward the
+wearer's midline to open a diagonal gap. Trace that same edge in two views.
+When it clears the knuckles, let R0 catch up along the forearm while R1
+stays put. Reduce the forearm offset between jaws without closing the gap.
+Then alternate short strokes toward the elbow, moving one jaw at a time.
+
+If both jaws press the top fold or the rim disappears, stop pulling
+immediately. A jump to a different blue patch is not progress. Use review
+to change the viewing angle and locate the lower lip again. If the R0
+purchase failed, keep R1 secure. Never release in thread. Only in
+verify_second, reassess or recover, use recover at rest to reopen R0 alone,
+wait for separation, then choose a different visible edge. Respect allowed,
+close_jaw and the two-view checks."""
+
 
 def _index(variant):
     if variant not in VARIANTS:
@@ -21,7 +43,7 @@ def _index(variant):
 def briefing(variant):
     i = _index(variant)
     side = cuff_window.SIDES[i]
-    return f"""This exercise supersedes the earlier transfer, wrist, neckline and
+    common = f"""This exercise supersedes the earlier transfer, wrist, neckline and
 closed-grip rules. Both robots work ONLY on the wearer's {side} wrist through
 its OWN blue sleeve. Read support_20hz.free_sleeve on every turn. Do not infer
 support from the earlier grasp. Report hand states honestly. Keep the original
@@ -60,6 +82,7 @@ the grip and never repeat a stalled tug. In recover secure the garment first.
 Report through only for visible fingertips AND wrist outside the same sleeve,
 cloth continuing up that arm, in two cited views at two decisions. A hand
 visible through the hem or neck cannot count. Protect an exit. No other sleeve."""
+    return common + _RIGHT_PLAN if variant == "free-right" else common
 
 
 def _coverage(obs, arms):
