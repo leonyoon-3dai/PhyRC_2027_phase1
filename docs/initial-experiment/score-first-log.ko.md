@@ -528,6 +528,15 @@
 - 기록된 명령을 81.8초간 재생하고 새 명령 3회로 1.2초간 조정했다. 제어기가 두 손목의 지지를 확인한 83초에 저장했다. 독립 영상에서 양손목 동시 지지와 소매 통과는 확인되지 않았다. 이 준비 과정은 통계에서 별도 처리한다.
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 512개 파일 일치
 
+<a id="wrist-advance-d2780aec1fba"></a>
+
+### [V10 A 왼쪽 소매 통과 연습 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-d2780aec1fba)
+
+- KST 2026-12-16 09:00:54 종료 · `wrist-advance-d2780aec1fba` · 실행 코드 `caab4ee` · 개발 연습
+- 저장 동작 20.30초를 재생하고 자세를 9.05초 재확인한 뒤 왼쪽 소매를 60초 연습했다. 실제 약 85분, 제어 133회 모두 Fast 요청. 56.15초에 시야 근거가 부족해 연장하지 않았다.
+- 공식 CP3 로컬 진단에서 새 소매 점수 0점, 전체 0점. 공개 카메라 447개 시점의 독립 판독에서도 왼쪽 통과를 확인하지 못했다. 왼손목 추정 위치가 두 손목 카메라에서 모두 가려져 [다음 연습](v9.ko.md#pair37)은 두 로봇이 다른 각도로 같은 소매를 관찰한다.
+- [비공개 백업 복원 대조](score-first.ko.md#verify) 616개 파일 일치
+
 <a id="wrist-advance-fb68021b968b"></a>
 
 ### [V10 B 오른쪽 소매 준비 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-fb68021b968b)
