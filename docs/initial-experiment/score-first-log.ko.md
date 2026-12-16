@@ -543,6 +543,10 @@
 
 - [S01 · RGB-D + MLP v3 · 개발 18207 · 손목 지지와 팔꿈치 접근 · 0초부터 150초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#s01-18207) · `dev18207_3e27421b3473` · CP3 로컬 파지 5점(14.90초), 첫 소매 0점, 총 5/50점. 파지 제외 0점/초. 제어기에서 양손목 지지 미확인, 팔꿈치 접근 미확인. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 54.3분, 추론 합계 127.84초. 비공개 백업 769개 파일 복원 일치.
 
+<a id="approach-ddc509b8d59b"></a>
+
+- [R79 RGB-D + MLP · bridge-carry4 · A · MLP v3 · R12 손목 진입 전 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-ddc509b8d59b) · `approach-ddc509b8d59b` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 18.45·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 없음. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 254·81·81회. 실제 23.7분, 추론 합계 73.66초. 비공개 백업 317개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
