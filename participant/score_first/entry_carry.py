@@ -63,6 +63,10 @@ class CarryEntry(TwinEntry):
         self.home = self.previous = self.origin_probe = None
         self.centered = self.blocked = self.late = self.rescanned = False
         self.recent_lips = []
+        self.watch_views = self.nudges = self.failed_nudges = 0
+        self.watch_samples = []
+        self.watch_tests = self.failed_cloth = None
+        self.travel_mm = np.zeros(2)
 
     def _lost(self, i):
         self._clear_carry()
@@ -164,8 +168,112 @@ class CarryEntry(TwinEntry):
             end[1, 0] -= .001*np.clip(x, -self.limit_mm, self.limit_mm)
             self._event_carry("recenter", lower_mm=float(x))
             return self._move("carry_center", end, .016)
+        if "right" in evidence["tests"]:
+            return self._watch_view(evidence)
         self._event_carry("protect")
         self._move("carry_watch", self.pos)
+
+    def _watch_view(self, evidence):
+        """Reinspect about one fixed grasp. Never latch a motionless hold."""
+        if self.home is None:
+            self.home = np.rad2deg(self.heading)
+        k = self.watch_views
+        hidden = int(evidence["left"] or not evidence["right"])
+        i = hidden if k % 2 == 0 else 1-hidden
+        yaw = np.rad2deg(self.heading)
+        angle = np.sign(self.turn_deg)*(4., -7., 9., -3., 6., -9.)[(k//2) % 6]
+        yaw[i] = self.home[i]+angle
+        if abs(np.angle(np.exp(1j*(np.deg2rad(yaw[i])-self.heading[i])))) < np.deg2rad(2.):
+            yaw[i] = self.home[i]-angle
+        self.watch_views += 1
+        self.scan_arm = i
+        self.watch_samples.clear()
+        self._event_carry("reinspect", arm=i, yaw_deg=round(float(yaw[i]), 1))
+        self._move("carry_watch", self.pos, .020, yaw)
+
+    def _watch_cloth(self, obs, evidence):
+        # Require both physical tests and the same two-view cloth evidence
+        # as an entry candidate. Neither this cue nor jaw travel is a wrist pass.
+        tests = evidence["tests"]
+        if (set(tests) != {"left", "right"} or evidence["testing_mm"] or any(self.exposed)
+                or tests["left"]["end"] > tests["right"]["start"]
+                or tests["left"]["jaw"] == tests["right"]["jaw"]
+                or any(not 5 <= t["inward_mm"] <= 10 for t in tests.values())):
+            return None
+        arms = self._measure_arms(obs, self.pos)
+        if any(not a["grip"] or a["rim"] is None or a["blue"] is None
+               or not (evidence[name] or a.get("band"))
+               for name, a in zip(("left", "right"), arms)):
+            return None
+        values = np.array([[a["rim"], a["blue"]] for a in arms])*1000
+        if np.isfinite(values).all() and (values-self.wrist[:, None]*1000).min() >= 5:
+            return values
+
+    def _watch(self, obs, evidence):
+        if not self.watch_views or self.age >= 12:
+            return self._watch_view(evidence)
+        cloth = self._watch_cloth(obs, evidence)
+        if cloth is None or self.watch_tests != evidence["tests"]:
+            self.watch_samples.clear()
+            self.watch_tests = {k: v.copy() for k, v in evidence["tests"].items()}
+        if cloth is None:
+            return
+        self.watch_samples.append(cloth)
+        self.watch_samples = self.watch_samples[-3:]
+        if self.age < 6 or len(self.watch_samples) < 3 or np.ptp(self.watch_samples, axis=0).max() > 3:
+            return
+        before = np.median(self.watch_samples, axis=0)
+        if self.failed_nudges >= 2:
+            # A changed heading alone cannot unlock the same failed pull.
+            if abs(before-self.failed_cloth).max() < 6:
+                return
+            self.failed_nudges = 0
+        deficit = self.length*1000-before.mean(axis=1)
+        i = int(np.argmax(deficit))
+        mm = (4., 3., 5.)[self.nudges % 3]
+        if self.travel_mm[i]+mm > 15 or deficit[i] < mm:
+            return
+        direction = self.along[i].copy()
+        if self.failed_nudges:
+            # Change the line of approach on the only permitted retry.
+            direction[0] += (2*i-1)*.25
+            direction /= np.linalg.norm(direction)
+        end = self.pos.copy()
+        end[i] += direction*mm*.001
+        if np.linalg.norm(end[0]-end[1]) > .405:
+            return
+        self.nudge_arm = i
+        self.nudge_start = self.pos.copy(), before, mm
+        self.nudges += 1
+        self._event_carry("nudge", arm=i, mm=mm, cloth_mm=before.round(1).tolist())
+        self._move("carry_nudge", end, .018)
+
+    def _nudge_response(self, obs, evidence):
+        i = self.nudge_arm
+        start, before, mm = self.nudge_start
+        cloth = self._watch_cloth(obs, evidence)
+        change = None if cloth is None else cloth-before
+        travel = float((self.pos[i]-start[i]) @ self.along[i])*1000
+        reason = None
+        if change is None or self.watch_tests != evidence["tests"]:
+            reason = "lost_view"
+        elif change.min() < -2 or change.max() > 10 or travel > mm+1:
+            reason = "retreat" if change.min() < -2 else "jump"
+        elif self.age < 11 and (self.age < 6 or np.linalg.norm(self.goal[i]-self.pos[i]) > .001):
+            return
+        elif travel < .55*mm or change[i].mean() < .8 or change[i].max() < 1.2:
+            reason = "stall"
+        self._event_carry("nudge_result", arm=i, outcome=reason or "followed", travel_mm=round(travel, 1),
+                          change_mm=None if change is None else change.round(1).tolist())
+        if reason:
+            self.failed_nudges += 1
+            self.failed_cloth = before
+            end = self.pos.copy()
+            end[i] = start[i]
+            return self._move("carry_undo", end, .020)
+        self.travel_mm[i] += mm
+        self.failed_nudges = 0
+        self._watch_view(evidence)
 
     def _diagnose(self, cloth):
         end = self.pos.copy()
@@ -223,6 +331,15 @@ class CarryEntry(TwinEntry):
         return True
 
     def _advance(self, obs, jaws, evidence):
+        if self.phase == "carry_nudge":
+            return self._nudge_response(obs, evidence)
+        if self.phase == "carry_undo":
+            i = self.nudge_arm
+            if self.age < 12 and np.linalg.norm(self.goal[i]-self.pos[i]) > .0006:
+                return
+            if set(evidence["tests"]) != {"left", "right"}:
+                return self._move("recheck", self.pos)
+            return self._watch_view(evidence)
         if self.rejoin and self.phase in ("carry_left", "test"):
             return self._left(obs, jaws, evidence)
         if (self.upper or self.active != 1 or not self.tested[0] or self.stages.wrists
@@ -249,6 +366,8 @@ class CarryEntry(TwinEntry):
             if self.age >= 14 or np.linalg.norm(self.goal[1]-self.pos[1]) < .0015:
                 self._move("carry_wait", self.pos)
             return
+        if tested and (self.phase == "carry_watch" or self.watch_views):
+            return self._watch(obs, evidence) if self.phase == "carry_watch" else self._watch_view(evidence)
         cloth = self._cloth(obs, evidence)
         self.fresh = (self.fresh+1 if cloth is not None and self.previous is not None
                       and abs(cloth-self.previous).max() <= 6 else int(cloth is not None))
@@ -266,9 +385,8 @@ class CarryEntry(TwinEntry):
                 self.home = None
                 return self._scan(evidence)
             if self.age == 18 and self.rescanned:
-                self._event_carry("protected_hold" if tested else "fresh_recheck")
-                if not tested:
-                    return self._move("recheck", self.pos)
+                self._event_carry("fresh_recheck")
+                return self._move("recheck", self.pos)
             return
         if self.restored and not self.pivots and self.fresh and self.fresh < 3:
             return self._move("carry_wait", self.pos)
@@ -283,8 +401,10 @@ class CarryEntry(TwinEntry):
             i = 1
         elif self.phase == "carry_left":
             i = 0
-        elif self.phase == "carry_view":
+        elif self.phase == "carry_view" or (self.phase == "carry_watch" and self.watch_views):
             i = self.scan_arm
+        elif self.phase in ("carry_nudge", "carry_undo"):
+            i = self.nudge_arm
         elif self.phase in ("carry_center", "carry_probe", "carry_return"):
             i = 1
         elif self.phase in ("carry_watch", "carry_wait") or (
