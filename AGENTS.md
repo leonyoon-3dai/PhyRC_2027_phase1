@@ -13,6 +13,7 @@
 
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
+- 2026-12-16 신규 서버 A는 R83 → R85 순서를 유지한다. B는 R84를 검증한 뒤 R86 대신 [S02](docs/initial-experiment/v9.ko.md#s02) 하나만 개발 18207에서 0초부터 150초 실행한다. S01 실행·ZIP과 접수는 그대로 보존하며 새 제출은 하지 않는다.
 - 2026-12-16 정책 서버 [R83부터](docs/initial-experiment/v9.ko.md#quick44) 양손 이동 시험 뒤 가림이 이어지면 시점을 바꾸고 뒤처진 팔만 3~5mm씩 시험한다. 연속 0.5초 지지 기준과 CP3 채점은 유지한다. 기존 R77·82의 종료 검증 뒤 각 환경을 넘겨받는다.
 - 두 서버의 네 시연은 기존 서버의 `init.sh` 옆 `progress.txt`에 5분마다 한국 시각으로 요약한다. S01 개선 가능성과 근거, 미검증 단계를 구분해 기록한다. 조회 실패나 오래된 기록은 현재값으로 추정하지 않는다.
 - 2026-12-16 [S01 예비 제출 1115451](docs/initial-experiment/score-first-log.ko.md#codabench-1115451)은 접수와 파일 대조, 형식 검사를 마쳤다. 재제출하지 않는다. 정책 서버는 R75·76의 다음 조건인 R79·80부터 팔꿈치 연습을 재개했다. 별도 요청 없이 교체 제출을 진행하지 않는다.

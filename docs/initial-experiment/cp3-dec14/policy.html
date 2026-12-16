@@ -114,6 +114,7 @@ let rows = [], newest, active, busy = false, animation;
 const index = () => rows.findIndex(r => r.id === active?.id);
 const practice = r => /^approach-[0-9a-f]{12}$/.test(r.id);
 const title = r => practice(r) ? '연습 ' + r.id.slice(-6) + ' · ' + r.sim_s + '초 · 채점 없음'
+                               : r.id === 's02-18207' ? 'S02 · 배치 18207'
                                : r.id.startsWith('s01-') ? 'S01 · 배치 ' + r.seed
                                : '실험 ' + r.id.split('-')[1] + ' · 배치 ' + r.seed;
 const nameOf = r => title(r).split(' · ')[0];
@@ -297,6 +298,9 @@ async function read(url) {
         r.first_sleeve_points == null && r.success == null &&
         (r.branch_status === undefined || r.branch_status === 'complete') &&
         r.video === 'media/'+r.id+'.mp4';
+    }
+    if (r.id === 's02-18207') {
+      return r.seed === 18207 && r.sim_s === 150 && !r.preview && r.video === 'media/s02-18207.mp4';
     }
     if (r.id.startsWith('s01-')) {
       return [42,18207,26385].includes(r.seed) && r.id === 's01-'+r.seed && !r.preview &&
