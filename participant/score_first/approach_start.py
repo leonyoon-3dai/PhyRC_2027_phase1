@@ -10,14 +10,14 @@ import numpy as np
 if __package__:
     from participant.table_pickup_pilot import eval_isaac as pilot
     from . import hands, policy, transfer
-    from .bridge_profiles import ADAPTIVE, BRIDGES, MEASURED
+    from .bridge_profiles import BRIDGES, MEASURED
     from .offline_policy import Depth
     from .presentation_entry import PresentationEntry
     from .retention import Retention
     from .hold_entry import HoldMotion
 else:  # Standalone runner and frozen R12 bundle on the official development tree.
     import pilot
-    from bridge_profiles import ADAPTIVE, BRIDGES, MEASURED
+    from bridge_profiles import BRIDGES, MEASURED
     from wrist_control import hands, policy, transfer
     from wrist_control.offline_policy import Depth
     from wrist_control.presentation_entry import PresentationEntry
@@ -155,7 +155,7 @@ class Practice:
             self.entry.variant = self.variant
         else:
             entry = self.entry_factory(pair, limbs, front, policy)
-            base_profile = "bridge" if self.variant in ADAPTIVE else self.variant
+            base_profile = "bridge" if self.variant in BRIDGES[2:] else self.variant
             if (entry.profile != base_profile
                     or getattr(entry, "bridge_variant", entry.profile) != self.variant):
                 raise ValueError("Practice setting and loaded controller differ")

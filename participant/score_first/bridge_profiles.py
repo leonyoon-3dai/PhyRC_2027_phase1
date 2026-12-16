@@ -23,5 +23,7 @@ _ROWS = {
 }
 ADAPTIVE = {f"bridge-{family}{i}": (family, row)
             for family, rows in _ROWS.items() for i, row in enumerate(rows)}
-BRIDGES = ("bridge", "bridge-soft", *ADAPTIVE)
+ANCHOR = tuple(f"bridge-anchor{i}" for i in range(6))
+ALIGN = tuple(f"bridge-align{i}" for i in range(8))
+BRIDGES = ("bridge", "bridge-soft", *ADAPTIVE, *ANCHOR, *ALIGN)
 MEASURED = ("measured", "measured-low", "measured-roll", "measured-wide", *BRIDGES)

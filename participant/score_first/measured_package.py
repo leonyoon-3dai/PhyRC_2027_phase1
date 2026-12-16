@@ -3,12 +3,13 @@ import argparse
 from pathlib import Path
 
 from . import advised_package, chunk_package, hold_package, offline_package
-from .bridge_profiles import ADAPTIVE, BRIDGES as BRIDGE, MEASURED as VARIANTS
+from .bridge_profiles import ADAPTIVE, ALIGN, ANCHOR, BRIDGES as BRIDGE, MEASURED as VARIANTS
 from .wrist_mlp import WristMLP
 
 
 MODELS = ("geometry", "mlp", "act", "smol")
 BRIDGE_MODULES = ("entry_bridge", "entry_stages")
+PAIRED_MODULES = ("entry_anchor", "entry_align")
 ADAPTIVE_MODULES = ("bridge_profiles", "entry_adaptive")
 MODULES = (*offline_package.MODULES, *hold_package.EXTRA, "measured_entry")
 ENTRY = '''"""Same autonomous wrist controller for full and restored public observations."""
@@ -27,7 +28,7 @@ def load_policy(checkpoint, observation_space, action_space):
 
 def sources(model):
     """Installed inputs required to reproduce a release without running its ZIP."""
-    names = (*MODULES, *BRIDGE_MODULES, *ADAPTIVE_MODULES, "offline_package", "hold_package", "trajectory_package",
+    names = (*MODULES, *BRIDGE_MODULES, *ADAPTIVE_MODULES, *PAIRED_MODULES, "offline_package", "hold_package", "trajectory_package",
              "measured_package", "chunk_package", "advised_package", "wrist_mlp")
     files = {offline_package.SOURCE / (name+".py") for name in names}
     if model in ("act", "smol"):
@@ -59,6 +60,9 @@ def build(dest, model, checkpoint=None, variant="measured"):
     if variant in ADAPTIVE:
         modules += ADAPTIVE_MODULES
         module, policy = "entry_adaptive", "AdaptivePolicy"
+    if variant in ALIGN+ANCHOR:
+        modules += ADAPTIVE_MODULES+PAIRED_MODULES
+        module, policy = "entry_align", "PairedPolicy"
     for name in modules:
         contents[f"wrist_control/{name}.py"] = offline_package.module(name)
     contents["policy.py"] = ENTRY.format(imports=imports, args=args, variant=variant,
