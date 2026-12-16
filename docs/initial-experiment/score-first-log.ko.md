@@ -591,6 +591,10 @@
 
 - [R188 · RGB-D + MLP v3 · 개발 18207 · R82 40초 손목 지지 자세부터 60초 연습](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-0e6810fe4e4e) · `approach-0e6810fe4e4e` · `advance-02`. 두 집게 재시험 후 양손목 동시 지지 최장 0.00초, 팔꿈치 접근 안정 미확인. 두 색 추종 0회, 진행 중단 0회, 소매 시도 0회. CP3 로컬 소매 진단은 복원 시점 0점, 추가 0점. 제출 점수에서 제외. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 32.0분, 추론 합계 81.08초. 비공개 백업 327개 파일 복원 일치.
 
+<a id="s02-18207"></a>
+
+- [S02 · RGB-D + MLP v3 · 개발 18207 · 손목 지지와 팔꿈치 접근 · 0초부터 150초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#s02-18207) · `dev18207_50ebd787c5d8` · CP3 로컬 파지 5점(14.90초), 첫 소매 0점, 총 5/50점. 파지 제외 0점/초. 왼손 진입 재시도 1회. 제어기에서 양손목 지지 미확인, 팔꿈치 접근 미확인. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 65.8분, 추론 합계 142.06초. 비공개 백업 769개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
