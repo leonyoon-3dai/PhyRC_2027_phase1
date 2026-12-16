@@ -61,7 +61,7 @@ def test_r70_fresh_public_boundary_and_distinct_clocks(continuous, tmp_path, var
     if variant != "advance-26":
         s.archive = tmp_path / (variant+".zip")
         advance_package.build(s.archive, s.weights, variant, practice=True)
-    assert sim.CONTINUOUS == advance_package.CONTINUOUS_VARIANTS
+    assert sim.CONTINUOUS == (*advance_package.CONTINUOUS_VARIANTS, "advance-32")
     info = trial.check_source(s.peer, "r70")
     assert info["source_run"] == approach_sim.R70 and info["source_variant"] == "bridge-twin1"
     assert info["kind"] == "left" and info["parent_step"] == 420 and info["parent"] == "dev18207_56ad4fbf4e27"

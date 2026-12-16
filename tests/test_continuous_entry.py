@@ -106,8 +106,8 @@ def test_frozen_original_and_practice_only_new_profiles(tmp_path):
     import pytest
     from participant.score_first import carry82, advance_sim
     from test_measured_trial import model_input
-    assert pack.CONTINUOUS_VARIANTS == mod.VARIANTS == advance_sim.CONTINUOUS
-    assert len(pack.VARIANTS) == 30 and pack.FULL_VARIANTS == pack.VARIANTS[:26]
+    assert pack.CONTINUOUS_VARIANTS == mod.VARIANTS == advance_sim.CONTINUOUS[:4]
+    assert len(pack.VARIANTS) == 34 and pack.FULL_VARIANTS == pack.VARIANTS[:26]
     assert {Path(carry82.__file__), Path(mod.__file__)} <= set(pack.sources())
     assert hashlib.sha256(Path(carry82.__file__).read_bytes()).hexdigest() == "bc0800d171dca5490f2bf160559d2ac7fd34b8383e3e7f1e8eb64babc8d6427e"
     settings = set()

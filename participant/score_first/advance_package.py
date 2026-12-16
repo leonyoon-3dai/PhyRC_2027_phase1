@@ -11,9 +11,11 @@ from zipfile import ZipFile
 from . import chunk_package, offline_package, recovery_package
 
 
-VARIANTS = tuple(f"advance-{i:02d}" for i in range(30))
+VARIANTS = tuple(f"advance-{i:02d}" for i in range(34))
 FULL_VARIANTS = VARIANTS[:26]
-CONTINUOUS_VARIANTS = VARIANTS[26:]
+CONTINUOUS_VARIANTS = VARIANTS[26:30]
+FINAL_VARIANTS = VARIANTS[30:]
+REGRASP_VARIANTS = ("advance-31", "advance-33")
 CUFF_VARIANTS = VARIANTS[14:22]
 RESEAT_VARIANTS = VARIANTS[22:26]
 WEIGHTS_SHA256 = recovery_package.WEIGHTS_SHA256
@@ -41,6 +43,11 @@ def loader(variant, *, practice):
     """The existing profiles retain their exact ZIP entry points."""
     if type(practice) is not bool or type(variant) is not str or variant not in VARIANTS:
         raise ValueError("Expected a supported arm motion and an explicit boolean practice mode")
+    if variant in FINAL_VARIANTS:
+        if not practice:
+            raise ValueError("These four recovery experiments require a restored practice observation")
+        return ENTRY.replace("wrist_control.advance_entry", "wrist_control.final_entry").format(
+            controller="FinalPractice", variant=variant)
     if variant in CONTINUOUS_VARIANTS:
         if not practice:
             raise ValueError("This profile is supported only in left-wrist continuation practice")
@@ -58,7 +65,8 @@ def loader(variant, *, practice):
 def sources():
     """Installed source paths used when rebuilding either kind of archive."""
     return sorted({*recovery_package.sources(), Path(__file__),
-                   *(offline_package.SOURCE / (name + ".py") for name in (*EXTRA, "cuff_entry", "reseat_entry", *CONTINUOUS))})
+                   *(offline_package.SOURCE / (name + ".py") for name in (*EXTRA, "cuff_entry", "reseat_entry", *CONTINUOUS,
+                                                                          "final_entry", "regrasp_entry"))})
 
 
 def build(dest, weights, variant, *, practice=True):
@@ -74,6 +82,10 @@ def build(dest, weights, variant, *, practice=True):
         modules = (*EXTRA, "cuff_entry", "reseat_entry")
     if variant in CONTINUOUS_VARIANTS:
         modules = (*modules, *CONTINUOUS)
+    if variant in FINAL_VARIANTS:
+        modules = (*EXTRA, "cuff_entry", "reseat_entry", *CONTINUOUS, "final_entry")
+        if variant in REGRASP_VARIANTS:
+            modules += ("regrasp_entry",)
     for name in modules:
         files[f"wrist_control/{name}.py"] = offline_package.module(name)
     files["policy.py"] = entry

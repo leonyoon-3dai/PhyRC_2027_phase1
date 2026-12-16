@@ -51,6 +51,10 @@ def prepare(run, *, revision, source_archive, candidate, checkpoint):
                "Expected the R70 left-hand pose at 21 seconds")
         side = "왼쪽" if int(launch["variant"][-2:]) % 2 == 0 else "오른쪽"
         title = f"{release} · R70 21초 왼손 지지 · {side} 소매 연습"
+    special = {"advance-30": "집게 이동량 보정", "advance-31": "왼손 안쪽 재파지",
+               "advance-32": "R88 진입 후 몸판 장력 완화", "advance-33": "두 손목 사이 몸판 재파지"}
+    if launch["variant"] in special:
+        title = f"{release} · {proof['source'].upper()} 복원 · {special[launch['variant']]}"
     row = dict(id=key, run=key, seed=18207, title=title, release=release,
                ordinal=proof["ordinal"], model=proof["model"], variant=proof["variant"],
                source=proof["source"], kind=launch["kind"], parent=launch["parent"],

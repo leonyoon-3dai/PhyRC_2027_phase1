@@ -15,8 +15,9 @@ else:
 
 
 STEPS = 1200
-VARIANTS = tuple(f"advance-{i:02d}" for i in range(30))
-CONTINUOUS = VARIANTS[26:]
+VARIANTS = tuple(f"advance-{i:02d}" for i in range(34))
+CONTINUOUS = (*VARIANTS[26:30], "advance-32")
+RECOVERY_SOURCES = {"advance-30": "r80", "advance-31": "r82", "advance-32": "r70", "advance-33": "r82"}
 LEFT_LAUNCH_SHA256 = "b5a8720c637d06e6222bf0d1c9670023e4bf83a1a5ff2de94c63babf04202eac"
 REFERENCE_SHA256 = "22d403b4693b0c98dc6a68a32fe9d3025daab313e66d2d0351a4c9174f80c45e"
 # Each manifest binds the public boundary, R12 calibration, trial launch, and
@@ -34,6 +35,9 @@ CONTEXT = ("ordinal", "variant", "source", "source_run", "kind", "parent", "pare
 
 def check_profile(meta):
     """Continuous trials begin only at the R70 single-wrist boundary used by R82."""
+    required = RECOVERY_SOURCES.get(meta["variant"])
+    if required is not None and meta["source"] != required:
+        raise ValueError("Recovery profile and saved observation do not match")
     active = meta["variant"] in CONTINUOUS
     if active or meta["source"] == "r70" or meta["kind"] == "left":
         if (not active or meta["source"] != "r70" or meta["kind"] != "left"

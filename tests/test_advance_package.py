@@ -26,7 +26,7 @@ def test_exact_mlp_and_profile(tmp_path):
         with pytest.raises(ValueError, match="MLP v3"):
             pack.build(target, model, "advance-00", practice=mode)
         assert not target.exists()
-    for variant, mode in (("advance-30", True), ("advance-26", False), ("bridge-twin1", False), ("advance-0", True),
+    for variant, mode in (("advance-34", True), ("advance-26", False), ("bridge-twin1", False), ("advance-0", True),
                           ("advance-00", "false"), ("advance-00", 1), ("advance-00", None)):
         with pytest.raises(ValueError, match="supported"):
             pack.build(target, model, variant, practice=mode)
@@ -39,7 +39,7 @@ def test_both_loaders_pin_the_same_modules_and_model(tmp_path, weights, variant)
 
     assert pack.VARIANTS[:14] == advance_entry.VARIANTS == tuple(f"advance-{i:02d}" for i in range(14))
     from participant.score_first import cuff_entry, advance_sim, reseat_entry
-    assert pack.VARIANTS == advance_sim.VARIANTS == tuple(f"advance-{i:02d}" for i in range(30))
+    assert pack.VARIANTS == advance_sim.VARIANTS == tuple(f"advance-{i:02d}" for i in range(34))
     assert pack.CUFF_VARIANTS == cuff_entry.VARIANTS == pack.VARIANTS[14:22]
     assert pack.RESEAT_VARIANTS == reseat_entry.VARIANTS == pack.VARIANTS[22:26]
     assert Path(cuff_entry.__file__) in pack.sources()

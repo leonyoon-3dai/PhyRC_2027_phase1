@@ -3,7 +3,7 @@
 Launch with --official SECONDARY --peer-official PRIMARY --source r82 --ordinal 87
 --variant advance-00 --zip ZIP --weights NPZ --code REV. Use --verify RUN and
 the same --zip, --weights and --code for read-only local reanalysis.
-Use --source r70 with the practice-only advance-26 through advance-29 profiles.
+Use --source r70 with the practice-only advance-26 through advance-29 or advance-32 profiles.
 """
 import argparse
 from contextlib import ExitStack
@@ -103,7 +103,8 @@ def validate(launch):
            "Changed CP3 continuation command, model, image or launcher")
     files = launch["files"]
     continuous = launch["variant"] in advance_sim.CONTINUOUS
-    reseat = continuous or launch["variant"] in advance_package.RESEAT_VARIANTS
+    final = launch["variant"] in advance_package.FINAL_VARIANTS
+    reseat = final or continuous or launch["variant"] in advance_package.RESEAT_VARIANTS
     runners = {key: digest(path) for key, path in RUNNERS.items()}
     runners["setup.json"] = hashlib.sha256(approach_sim._encoded(_setup(launch))).hexdigest()
     _check(isinstance(files, dict) and {k: h for k, h in files.items() if not k.startswith("bundle/")} == runners
@@ -111,8 +112,10 @@ def validate(launch):
                 "bundle/wrist_control/advisor_weights.py"} <= files.keys()
            and ("bundle/wrist_control/cuff_entry.py" in files) == (reseat or launch["variant"] in advance_package.CUFF_VARIANTS)
            and ("bundle/wrist_control/reseat_entry.py" in files) == reseat
-           and ("bundle/wrist_control/continuous_entry.py" in files) == continuous
-           and ("bundle/wrist_control/carry82.py" in files) == continuous
+           and ("bundle/wrist_control/continuous_entry.py" in files) == (continuous or final)
+           and ("bundle/wrist_control/carry82.py" in files) == (continuous or final)
+           and ("bundle/wrist_control/final_entry.py" in files) == final
+           and ("bundle/wrist_control/regrasp_entry.py" in files) == (launch["variant"] in advance_package.REGRASP_VARIANTS)
            and files["bundle/policy.py"] == hashlib.sha256(
                advance_package.loader(launch["variant"], practice=True).encode()).hexdigest()
            and all(re.fullmatch("[a-f0-9]{64}", h) for h in
@@ -214,6 +217,7 @@ def reserve(root, peer, source, ordinal, variant, archive, weights, code):
     _identity(ordinal, variant, code)
     _check((source == "r70") == (variant in advance_sim.CONTINUOUS),
            "Only the continuous practice profiles start at R70")
+    _check(advance_sim.RECOVERY_SOURCES.get(variant, source) == source, "Wrong recovery source")
     root, peer = root.resolve(strict=True), peer.resolve(strict=True)
     _check(not (root / "output").samefile(peer / "output"), "Two independent CP3 trees are required")
     parent = _parent(peer, source, root)
