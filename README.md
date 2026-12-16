@@ -1,14 +1,16 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
-**[▶ 최신 시연 보기](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[클린 서버에서 V9 재개](docs/initial-experiment/score-first.ko.md)**　·　[전체 실험 계획](docs/initial-experiment/v9.ko.md#program)
+**[▶ 시연 영상 갤러리 · 73개](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[▶ 정책 실험 영상 갤러리 · 113개](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/policy.html)**
 
-- **목표**　Stretch 4 두 대로 마네킹의 양손을 한쪽씩 티셔츠 밑단에 넣고 두 손목에 걸친 상태를 유지한 채 팔꿈치까지 접근
-- **최근 결과**　[V9.26](docs/initial-experiment/score-first-log.ko.md#v9-26) · 95.65초 양손목 동시 지지, 팔꿈치 접근 54.35초. 소매 통과 미확인 · 5/50점
-- **다음 실험**　V9.26으로 42와 26385를 0초부터 재현한다. 별도 손목 연습에서 느린 쪽의 옷단 이동을 비교한다.
+**[S02 최종 제출과 실험 요약](docs/initial-experiment/final.ko.md)**　·　[실행별 기록](docs/initial-experiment/score-first-log.ko.md)　·　[S02 개발 영상](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/policy.html#s02-18207)
+
+2026년 12월 16일 실험을 종료했다. 최종 제출은 **S02 · 접수 1115746**이다. 개발 배치 18207에서 파지 5점을 얻고 왼손 재진입을 확인했다. 소매 통과에 따른 추가 득점은 없었다. 대회 최종 점수는 이 기록에 포함하지 않았다.
+
+두 갤러리는 실험 서버가 종료된 뒤에도 공개 저장소의 고정 버전에서 재생된다. 첫 화면에 외부 콘텐츠 안내가 뜨면 **Open the page**를 선택한다.
 
 <a id="plan"></a>
 
-## V9 진행 순서
+## V9에서 시험한 순서
 
 | 단계 | 할 일 | 영상에서 확인할 장면 |
 |---|---|---|
@@ -23,17 +25,9 @@
 
 <a id="restart"></a>
 
-## 클린 서버에서 Codex에 붙여넣기
+## 기록 열람과 복원
 
-```text
-https://github.com/leonyoon-3dai/PhyRC_2027_phase1
-AGENTS.md와 docs/initial-experiment/score-first.ko.md를 읽고 V9부터 재개해 주세요.
-V8 백업 검증 후 원장에서 미실행인 다음 후보를 구현·테스트하고 개발 배치 18207에서 실행해 주세요.
-V9.26·27은 0초에서 150초까지 한쪽씩 손목에 끼우고 양손목 지지를 확인하면 같은 시연에서 V10 팔꿈치 접근으로 이어가 주세요.
-현재 서버에서 독립 시연 두 건을 병렬로 실행하고, 특별한 문제가 없고 처리량 이득이 있으면 사용자 피드백 전까지 계속 진행해 주세요.
-매 시연 종료 후 영상과 기록을 갱신하고, 다음 조건을 스스로 선택해 판단 근거를 기록해 주세요.
-기존 실험 중복 실행과 Codabench 제출은 제외합니다.
-```
+두 서버의 시연과 자동 실행을 종료했다. 보존한 자료를 먼저 확인하고 새 실행이나 제출은 별도 결정이 있을 때만 진행한다. 복원 문서의 V9 작업 지시는 당시의 실험 절차다.
 
 [설치·로그인·복제](docs/codex-install.md)　·　[복원·검증 명령](docs/initial-experiment/score-first.ko.md#restore)　·　[작업 지침](AGENTS.md)
 

@@ -1,4 +1,8 @@
-# 클린 서버 · V9 재개
+# 클린 서버 · V9 복원 절차 기록
+
+**[2026년 12월 16일 실험 종료 · 최종 제출 S02](final.ko.md)**
+
+두 서버 모두 새 시연, 자동 재개, 추가 제출을 중단했다. 아래 계획과 재개 명령은 당시 기록이다. 사용자가 별도로 요청하기 전에는 실행하지 않는다.
 
 [홈](../../README.md#restart) · [V9 계획](v9.ko.md) · [최신 시연](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html) · [실행 원장](score-first-log.ko.md#v9)
 

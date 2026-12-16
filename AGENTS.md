@@ -1,5 +1,9 @@
 # Codex · PhyRC 2027 작업 지침
 
+**[2026년 12월 16일 실험 종료 · 최종 제출 S02](docs/initial-experiment/final.ko.md)**
+
+두 서버 모두 새 시연, 자동 재개, 추가 제출을 중단했다. 아래 계획과 재개 명령은 당시 기록이다. 사용자가 별도로 요청하기 전에는 실행하지 않는다.
+
 ## GPT 사용 설정 · 2026-12-14부터 새 GPT 버전 출시 전까지
 
 - 새 GPT 호출은 모두 `gpt-6.3-astra`와 추론 강도 `ultra`만 사용. Codex, 하위 에이전트, 분석·코딩·영상 판독, 행동 생성, 교정 시연 수집과 검증에 동일하게 적용
@@ -11,7 +15,7 @@
 - 2026-12-16 기존 서버의 [양쪽 집게 해제 후 소매 재파지](docs/initial-experiment/v9.ko.md#free39) 기록을 보존한다. 두 환경 모두 두 집게를 함께 놓고 새 위치에서 다시 잡는다. A는 착용자의 왼손, B는 오른손에 집중한다. 첫 소매 5점을 공식 채점기의 로컬 진단에서 우선 확인한다. 0초부터 시작하는 V9.30은 보류한다. 사용자가 일반 모드로 전환한 뒤 시작하는 직접 제어 시연은 GPT‑6.3 Astra Ultra의 [기본 속도](docs/initial-experiment/v9.ko.md#standard38)를 사용한다. 첫 호출과 재개 호출 모두 Fast 요청을 생략하고 `requested_service_tier=standard`와 소요 시간을 확인한다. 이미 시작한 시연은 시작 당시의 코드와 기록으로 검증한다.
 - [설치·실행](docs/codex-install.md) · [교정 시연 검증](docs/initial-experiment/training.ko.md)
 
-## 현재 작업 · V9 양쪽 손목 안착과 같은 시연의 V10 팔꿈치 접근
+## 종료 당시 작업 · V9 양쪽 손목 안착과 같은 시연의 V10 팔꿈치 접근
 
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
