@@ -7,8 +7,19 @@ from collections import deque
 
 import numpy as np
 
+from . import transfer
 from .entry_bridge import BridgeEntry
 from .measured_entry import _log
+
+
+def forearm_candidate(entry, obs):
+    """Two-view hem and blue depth relative to each wrist, in millimetres."""
+    jaws = (transfer.grasp_positions(obs, entry.geo)-entry.origin) @ entry.axes
+    arms = entry._measure_arms(obs, jaws[np.argsort(jaws[:, 0])])
+    if any(not a["grip"] or a["rim"] is None or a["blue"] is None for a in arms):
+        return None
+    mm = (np.array([[a["rim"], a["blue"]] for a in arms])-entry.wrist[:, None])*1000
+    return mm if np.isfinite(mm).all() and mm.min() >= 5 else None
 
 
 class StageEvidence:
@@ -19,6 +30,7 @@ class StageEvidence:
         self.saved = set()
         self.wrists = None
         self._left = None
+        self.candidates = deque(maxlen=3)
         self.history = deque(maxlen=4)
         self.ready = False
 
@@ -39,11 +51,40 @@ class StageEvidence:
         if support.step-since == 10:
             self._save("left", dict(step=support.step, hold_intervals=10, tests={"left": test.copy()}))
 
+    def _candidate(self, entry, support, obs):
+        # A candidate is a training pose, never authorization to draw.
+        step, tests = support.step, support.tests
+        if not support.closed or set(tests) != {"left", "right"} or support.started is not None:
+            self.candidates.clear()
+            return
+        first, second = sorted(tests.values(), key=lambda t: t["start"])
+        if (first["end"] > second["start"] or first["jaw"] == second["jaw"]
+                or any(not 5 <= t["inward_mm"] <= 10 for t in tests.values())):
+            self.candidates.clear()
+            return
+        if self.candidates and self.candidates[-1][:2] != (step-1, tests):
+            self.candidates.clear()
+        current = {k: t.copy() for k, t in tests.items()}
+        visible = support.current["left"] and support.current["right"]
+        self.candidates.append((step, current, visible, forearm_candidate(entry, obs)))
+        if len(self.candidates) < 3:
+            return
+        mm = [row[3] for row in self.candidates]
+        if all(row[2] for row in self.candidates):
+            cue, hold = "visible", 2
+        elif all(m is not None for m in mm) and np.max(np.ptp(mm, axis=0)) <= 35:
+            cue, hold = "forearm", 0
+        else:
+            return
+        self._save("candidate", dict(step=step, tests=current, cue=cue, observations=3, hold_intervals=hold))
+
     def observe(self, entry, support, obs):
         step = support.step
         self.pending = {}
         if "left" not in self.saved and getattr(entry, "bridge_variant", "").startswith("bridge-twin"):
             self._first_left(entry, support)
+        if "candidate" not in self.saved and getattr(entry, "bridge_variant", "").startswith("bridge-carry"):
+            self._candidate(entry, support, obs)
         tests = support.tests
         if (not support.closed or set(tests) != {"left", "right"} or not all(entry.tested)
                 or self.wrists and tests != self.wrists["tests"]):

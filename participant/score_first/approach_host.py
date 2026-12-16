@@ -99,6 +99,19 @@ def _install_comparison(entry, candidate, comparison):
     return sha
 
 
+def _left_source(source, variant):
+    """Resolve the committed R70 checkpoint separately from its R12 calibration."""
+    from .measured_trial import PARENTS
+    left = PARENTS["r70"]
+    folder = source/"milestones/left"
+    if (source.name != approach_sim.R70 or folder.resolve(strict=True) != folder.absolute()
+            or digest(source/"launch.json") != left["parent_launch_sha256"]
+            or digest(folder/"reference.npz") != left["reference_sha256"]):
+        raise ValueError("R70 left checkpoint identity mismatch")
+    approach_sim.left_boundary(folder, dict(left, variant=variant), wrist_slot, pilot)
+    return folder
+
+
 def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None, reservation_peer=None):
     """Check both ledgers under their shared lock order and commit a fresh launch."""
     root = root.resolve(strict=True)
@@ -122,7 +135,8 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
         peer = reservation_peer.resolve(strict=True)
     if (root/"output").samefile(peer/"output"):
         raise ValueError("Practice requires an independent CP3 checkout")
-    parent_hash = digest(parent_dir/"launch.json")
+    parent_path = parent_dir/"launch.json"
+    parent_hash = digest(parent_path)
     parent = wrist_verify._read(parent_dir/"launch.json")
     offline_trial.validate_launch(parent_dir, parent)
     if ("--save-approach" not in parent["command"] or not comparison and parent["zip_sha256"] != digest(candidate)
@@ -139,11 +153,21 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
                  parent_step=receipt["step"], zip_sha256=parent["zip_sha256"],
                  started_kst=datetime.now(KST).isoformat())
     image, image_id = parent["image"], parent["image_id"]
+    restored = variant in approach_sim.CARRY[1::2]
     if comparison:
         from .measured_trial import PARENTS
         identity = dict(**setup, parent_launch_sha256=parent_hash)
-        if not any(all(identity[k] == v for k, v in row.items()) for row in PARENTS.values()):
+        if not any(all(identity[k] == v for k, v in PARENTS[key].items()) for key in ("r12", "r13")):
             raise ValueError("Practice parent, receipt or public calibration mismatch")
+        if restored:
+            if any(identity[k] != v for k, v in PARENTS["r12"].items()):
+                raise ValueError("R70 requires the original R12 calibration")
+            source = parent_dir.parents[2]/RUNS/approach_sim.R70
+            slot = _left_source(source, variant)
+            parent_path = source/"launch.json"
+            parent_hash = PARENTS["r70"]["parent_launch_sha256"]
+            setup.update(parent=PARENTS["r70"]["parent"], parent_step=420,
+                         receipt_sha256=digest(slot/"receipt.json"))
         setup.update(comparison.metadata(), zip_sha256=digest(candidate))
         if comparison.chunk:
             image = comparison.image
@@ -160,7 +184,7 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
             guard = stack.enter_context((tree/"output/score-first-reserve.lock").open("a"))
             fcntl.flock(guard, fcntl.LOCK_EX)
         if comparison:
-            comparison.check_ledgers(trees, setup["zip_sha256"], parent_dir.name)
+            comparison.check_ledgers(trees, setup["zip_sha256"], setup["parent"])
         else:
             for tree in trees:
                 for path in (tree/RUNS).glob("approach-*/launch.json"):
@@ -184,9 +208,12 @@ def reserve(root, parent_dir, kind, variant, candidate, code, *, comparison=None
         (run/"slot").chmod(0o750)
         for key in ("receipt.json", "slot_wrist.npz"):
             _copy(slot/key, run/"slot"/key)
+        if restored:
+            for key in ("manifest.json", "boundary.npz"):
+                _copy(slot/key, run/"slot"/key)
         _copy(reference, run/"reference.npz")
         approach_sim.inputs(entry, run, wrist_slot, pilot)
-        if parent_hash != digest(parent_dir/"launch.json"):
+        if parent_hash != digest(parent_path):
             raise ValueError("Parent launch changed")
         launch = dict(**setup, purpose="development-approach", cp3=wrist_slot.CP3, command=_command(name),
                       steps=approach_sim.horizon(variant), image=image, image_id=image_id,
@@ -282,6 +309,82 @@ def verify_left_retention(run, launch, trace, proof):
         raise ValueError("No left pass at the recorded step")
     with np.load(run/"reference.npz", allow_pickle=False) as reference:
         _left_observations(dict(reference), trace, proof)
+
+
+def _candidate_observations(reference, trace, proof, variant):
+    """Recompute both tests and three public readings, with no policy calls."""
+    from . import approach_start, entry_stages, forearm_review, policy
+
+    def frame(k):
+        obs = forearm_review._read(trace, k)
+        obs["gripper_close_command"] = trace["gripper_close_command"][k]
+        return obs
+
+    def geometry(*args):
+        entry = approach_start.PracticeEntry(*args)
+        entry.profile, entry.bridge_variant = "bridge-soft", variant
+        entry.length = np.linalg.norm(entry.limbs[::-1, 2]-entry.limbs[::-1, 0], axis=1)
+        entry.wrist = np.linalg.norm(entry.limbs[::-1, 1]-entry.limbs[::-1, 0], axis=1)
+        return entry
+
+    check = approach_start.Practice(reference, variant, "before-entry", entry_factory=geometry)
+    if not check.check(frame(0))["accepted"]:
+        raise ValueError("Unverified candidate calibration")
+    for side, test in proof["tests"].items():
+        positions = []
+        for k in range(test["start"], test["end"]+1):
+            poses = zip(trace["grasp_pose_base"][k], trace["base_pose_world"][k])
+            jaws = [policy.world(g[:3].astype(float), b.astype(float)) for g, b in poses]
+            positions.append(np.asarray(jaws) @ check.support.axis * 1000)
+        x = np.array(positions)
+        jaw = int(np.argmax(x[0]) if side == "left" else np.argmin(x[0]))
+        inward = (x[:, jaw]-x[0, jaw]) * (-1 if side == "left" else 1)
+        if (not np.isfinite(x).all() or test["jaw"] != f"R{jaw}"
+                or round(float(inward[-1]), 2) != test["inward_mm"] or not 5 <= inward[-1] <= 10
+                or ((5 <= inward[:-1]) & (inward[:-1] <= 10)).any()):
+            raise ValueError("Changed candidate jaw motion")
+    step = proof["step"]
+    if proof["cue"] == "forearm":
+        rows = [entry_stages.forearm_candidate(check.entry, frame(k)) for k in range(step-2, step+1)]
+        if any(m is None for m in rows) or np.max(np.ptp(rows, axis=0)) > 35:
+            raise ValueError("Missing bilateral forearm cue")
+    else:
+        depth = check.support.depth
+        for k in range(step+1):
+            if depth._profiles is None or k >= step-2:
+                _, right, left = depth._measure(frame(k), k)
+                if k >= step-2 and not (left and right):
+                    raise ValueError("Missing visible candidate")
+
+
+def verify_candidate(run, launch, trace, proof):
+    from .measured_trial import PARENTS
+    variant = launch["variant"]
+    restored = variant in approach_sim.CARRY[1::2]
+    parent = PARENTS["r70" if restored else "r12"]
+    if (variant not in approach_sim.CARRY or any(launch.get(k) != v for k, v in parent.items())
+            or digest(run/"reference.npz") != launch["reference_sha256"]):
+        raise ValueError("Wrong candidate source")
+    passed = set()
+    with (run/"sim.log").open("rb") as log:
+        for line in log:
+            if not line.startswith(b"WristEvidence "):
+                continue
+            event = json.loads(line.split(b" ", 1)[1], object_pairs_hook=offline_trial._unique)
+            k = event["steps"]-1
+            for side, test in proof["tests"].items():
+                if test["end"] <= k <= proof["step"]:
+                    if event["tests"].get(side) != test:
+                        raise ValueError("Stale candidate test")
+                    if k == test["end"] and side+"_passed" in event["event"].split("+"):
+                        passed.add(side)
+    if passed != {"left", "right"}:
+        raise ValueError("Missing candidate travel tests")
+    with np.load(run/"reference.npz", allow_pickle=False) as data:
+        reference = dict(data)
+    if restored:
+        reference["boundary"] = approach_sim.left_boundary(run/"slot", launch, wrist_slot, pilot)
+    _candidate_observations(reference, trace, proof, variant)
 
 
 def _completion(run):

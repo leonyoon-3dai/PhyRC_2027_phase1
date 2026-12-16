@@ -66,6 +66,8 @@ def _row(run):
         from .measured_trial import LABELS, validate
         comparison = validate(launch, practice=True)
         title = f"R{comparison.ordinal} · {LABELS[comparison.model]} · 손목 진입 연습"
+        if variant.startswith("bridge-carry"):
+            title = f"R{comparison.ordinal} · RGB-D + MLP · 팔꿈치 접근 연습"
         extra = dict(ordinal=comparison.ordinal, model=comparison.model)
     else:
         title = f"정책 연습 · {START[kind]}부터 {end['steps']//20}초"
@@ -120,7 +122,10 @@ def _render(frames, video, poster, row):
     for _, x, y, name in publish.VIEWS:
         label(x+7, y-25, name, fill=muted)
     label(20, 367, "개발 배치  18207", 21)
-    label(20, 401, f"원본 {row['parent_step']/20:g}초에서 복원", fill=muted)
+    source = f"원본 {row['parent_step']/20:g}초에서 복원"
+    if row["variant"].startswith("bridge-carry"):
+        source = "R70 왼손 지지 21초 복원" if row["parent_step"] == 420 else "R12 손목 앞 44.2초 복원"
+    label(20, 401, source, fill=muted)
     label(20, 431, "정책 연습 · 채점 없음", 18, mint)
     draw.line((20, 463, 227, 463), fill="#40546a")
     label(20, 483, "연습 경과 시간", fill=muted)

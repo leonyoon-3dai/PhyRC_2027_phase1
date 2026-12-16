@@ -1,0 +1,59 @@
+"""Pose-specific practice identity and public-only deployment audit."""
+from zipfile import ZipFile
+import subprocess
+import sys
+
+import pytest
+
+from participant.score_first import approach_sim, measured_trial as trial, measured_package as pack
+from participant.score_first.bridge_profiles import CARRY
+from test_measured_trial import model_input
+
+
+@pytest.mark.parametrize('variant', CARRY)
+def test_pose_is_bound_to_treatment(variant):
+    index = CARRY.index(variant)
+    local = index % 2 == 1
+    mode = "r70" if local else "r12"
+    assert trial.carry_parent(variant) == mode
+    assert trial.practice_root(mode, variant, False) is local
+    assert approach_sim.horizon(variant) == 1200
+    for other in ("r12", "r13", "r70", "full"):
+        if other != mode:
+            with pytest.raises(ValueError):
+                trial.practice_root(other, variant, False)
+    with pytest.raises(ValueError):
+        trial.practice_root(mode, variant, True)
+    plan = trial.Comparison(75+index, "mlp", variant, "6"*40)
+    bad = dict(plan.metadata(), image=plan.image, image_id="image", **trial.PARENTS["r12" if local else "r70"])
+    with pytest.raises(ValueError, match="elbow practice"):
+        trial.validate(bad, practice=True)
+    with pytest.raises(ValueError, match="elbow practice"):
+        trial.validate(dict(bad, **trial.PARENTS[mode]), practice=False)
+
+
+def test_r70_cannot_be_substituted_for_legacy():
+    for variant in ("measured", "bridge-soft", "bridge-twin1"):
+        with pytest.raises(ValueError):
+            trial.practice_root("r70", variant, False)
+
+
+@pytest.mark.parametrize("variant", CARRY[:2])
+def test_packaged_controller_can_be_loaded_without_slot(tmp_path, variant):
+    archive = tmp_path/"carry.zip"
+    pack.build(archive, "mlp", model_input(tmp_path, "mlp"), variant)
+    with ZipFile(archive) as z:
+        assert "wrist_control/entry_carry.py" in z.namelist()
+        assert all(n.endswith(".py") and "slot" not in n for n in z.namelist())
+    subprocess.run([sys.executable, "-B", "-c", """
+import sys, numpy as np
+sys.path.insert(0, sys.argv[1])
+import policy
+from wrist_control import policy as geo
+agent = policy.load_policy(None, None, None)
+agent.reset()
+hands = np.array([[.17, 0., 1.15], [-.17, 0., 1.15]])
+limbs = hands[:,None]+np.array([[0., 0., 0.], [0., -.06, -.04], [0., -.25, -.16]])
+e = agent.entry_factory(hands, limbs, np.array([0., 1., 0.]), geo)
+assert e.bridge_variant == agent.variant == sys.argv[2]
+""", str(archive), variant], cwd=tmp_path, check=True)

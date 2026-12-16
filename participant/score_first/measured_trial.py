@@ -28,6 +28,10 @@ PARENTS = {
                 parent_launch_sha256="6e4021afd810f7012d51f3c79e8508006b375da50dbadd7193010da82415324f",
                 receipt_sha256="b81159984d8ca12c6d3b74e7722c286eba0ac71f6af3acee382e82eb8b749347",
                 reference_sha256="2f0a899c85d293a88f02b09405bddc198e18353f900551a5e0fe0f63c9bb4d8b"),
+    "r70": dict(parent="dev18207_56ad4fbf4e27", parent_step=420,
+                parent_launch_sha256="b5a8720c637d06e6222bf0d1c9670023e4bf83a1a5ff2de94c63babf04202eac",
+                receipt_sha256="6d8226eb004366a67747f1ba551cb32364e21e3cbb083a53206ecdc26ec97664",
+                reference_sha256="22d403b4693b0c98dc6a68a32fe9d3025daab313e66d2d0351a4c9174f80c45e"),
 }
 LABELS = dict(geometry="RGB-D", mlp="RGB-D + MLP", act="RGB-D + ACT", smol="RGB-D + SmolVLA")
 
@@ -79,6 +83,11 @@ class Comparison:
                         raise FileExistsError(f"Candidate already bound at {path.parent}")
 
 
+def carry_parent(variant):
+    """The two lanes share camera calibration, but only B restores the left milestone."""
+    return "r70" if measured_package.CARRY.index(variant) % 2 else "r12"
+
+
 def validate(launch, *, practice):
     """No simulator or parent copy is required to verify the frozen identities."""
     comparison = Comparison(*(launch[k] for k in ("ordinal", "model", "variant", "code")))
@@ -89,6 +98,13 @@ def validate(launch, *, practice):
         if (not practice or comparison.model != "mlp"
                 or any(launch.get(k) != v for k, v in PARENTS["r12"].items())):
             raise ValueError("Matched practice requires the verified R12 parent")
+    if comparison.variant in measured_package.CARRY:
+        parent = PARENTS[carry_parent(comparison.variant)]
+        if (not practice or comparison.model != "mlp"
+                or any(launch.get(k) != value for k, value in parent.items())):
+            raise ValueError("Unexpected release or pose for elbow practice")
+    elif launch.get("parent") == PARENTS["r70"]["parent"]:
+        raise ValueError("Left milestone is reserved for elbow practice")
     if practice:
         if (launch.get("kind") != "before-entry" or launch.get("steps") != approach_sim.FIXED
                 or not any(all(launch.get(k) == v for k, v in row.items()) for row in PARENTS.values())
@@ -176,6 +192,12 @@ def verify(run, candidate, comparison):
 
 def practice_root(mode, variant, local_parent):
     """Select the execution tree independently of the saved pose for the matched trials."""
+    if variant in measured_package.CARRY:
+        if local_parent or mode != carry_parent(variant):
+            raise ValueError("Expected designated R12 or R70 source for elbow practice")
+        return mode == "r70"
+    if mode == "r70":
+        raise ValueError("R70 is only a source for elbow practice")
     if variant in measured_package.TWIN:
         if mode != "r12":
             raise ValueError("Matched practice requires the verified R12 parent")
@@ -221,7 +243,10 @@ def main(argv=None):
                                                  steps=offline_trial.REVIEW, comparison=plan)
             offline_trial.execute(root, run, command, chunk=plan.chunk)
         else:
-            parent = primary/"output/score-first"/PARENTS[args.mode]["parent"]
+            # For B, reserve verifies the base calibration at R12 and
+            # obtains the separate R70 receipt and boundary from its own run.
+            base = "r12" if args.mode == "r70" else args.mode
+            parent = primary/"output/score-first"/PARENTS[base]["parent"]
             run = approach_host.reserve(root, parent, "before-entry", plan.variant, args.zip, plan.code,
                                         comparison=plan,
                                         reservation_peer=secondary if local_parent else None)

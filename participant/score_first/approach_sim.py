@@ -11,9 +11,9 @@ import time
 import numpy as np
 
 if __package__:
-    from .bridge_profiles import BRIDGES, MEASURED, TWIN
+    from .bridge_profiles import BRIDGES, CARRY, MEASURED, TWIN
 else:
-    from bridge_profiles import BRIDGES, MEASURED, TWIN
+    from bridge_profiles import BRIDGES, CARRY, MEASURED, TWIN
 
 
 LIMIT = 1800
@@ -21,6 +21,10 @@ FIXED = 1200
 # Only bilateral milestones can promote the existing bridge-selection study.
 MILESTONES = ("wrists", "elbows")
 TWIN_MARKS = ("left", *MILESTONES)
+CARRY_MARKS = ("candidate", *MILESTONES)
+R70 = "approach-5391bc929c98"
+R70_LEFT = "a05ee62176be0033948150d2393482b73b9e4d62b8386c2ba5cb3237f4a71a85"
+
 REVIEWS = (600, 900, 1200, 1500)
 RETENTION = ("retain", "retain-low")
 VARIANTS = ("nominal", "lower", "wide", "slower", "alternate", *RETENTION)
@@ -73,6 +77,36 @@ def verify_reviews(pilot, launch, report, grips):
             raise ValueError("Inconsistent practice review")
 
 
+def left_boundary(folder, meta, slot, pilot):
+    """Read only the pinned R70 public boundary. Its reset clock is independent of R12."""
+    path = folder/"manifest.json"
+    boundary = folder/"boundary.npz"
+    if (path.is_symlink() or boundary.is_symlink() or pilot.sha256(path) != R70_LEFT):
+        raise ValueError("Changed R70 left milestone")
+    manifest = json.loads(path.read_bytes())
+    receipt = slot.verify_slot(folder/"slot_wrist.npz", parent=meta["parent"])
+    if (meta["variant"] not in CARRY[1::2] or manifest["name"] != "left"
+            or manifest["run"] != R70 or meta["parent"] != manifest["slot_parent"]
+            or manifest["source_step"] != 884 or meta["parent_step"] != manifest["step"]
+            or manifest["step"] != receipt["step"] or manifest["step"] != 420
+            or manifest["receipt_sha256"] != meta["receipt_sha256"]
+            or manifest["receipt_sha256"] != pilot.sha256(folder/"receipt.json")
+            or manifest["reference_sha256"] != meta["reference_sha256"]
+            or pilot.sha256(boundary) != manifest["boundary_sha256"]):
+        raise ValueError("Unverified R70 left source")
+    with np.load(boundary, allow_pickle=False) as archive:
+        if sorted(archive.files) != sorted(pilot.RGBD_FIELDS):
+            raise ValueError("Unexpected left boundary fields")
+        frame = dict(archive)
+    for key, (dtype, shape) in pilot.RGBD_FIELDS.items():
+        if frame[key].shape != shape or frame[key].dtype != dtype or not np.isfinite(frame[key]).all():
+            raise ValueError("Invalid left boundary observation")
+    if (slot.obs_hash(frame) != receipt["observation_sha256"]
+            or abs(float(frame["simulation_time_s"])-receipt["simulation_time_s"]) > 1e-9):
+        raise ValueError("Left boundary or clock differs from its receipt")
+    return frame
+
+
 def inputs(here, run, slot, pilot):
     """Match the public reference to the opaque slot before starting Isaac."""
     setup = here / "setup.json"
@@ -97,6 +131,11 @@ def inputs(here, run, slot, pilot):
         if sorted(data.files) != sorted([*pilot.RGBD_FIELDS, "steps"]):
             raise ValueError("Expected only public reference fields")
         reference = dict(data)
+    restored = meta["variant"] in CARRY[1::2]
+    # The R12 public samples calibrate the static hands. Never splice R70
+    # coordinates or its clock into the calibration sequence.
+    if restored:
+        step = 884
     steps = reference["steps"]
     if steps.dtype != np.int64 or not np.array_equal(steps, [0, *range(step-80, step+1, 10)]):
         raise ValueError("Invalid reference steps")
@@ -106,9 +145,12 @@ def inputs(here, run, slot, pilot):
             raise ValueError(f"Invalid public reference {key}")
     before = {key: reference[key][-1] for key in pilot.RGBD_FIELDS}
     clock = reference["simulation_time_s"]
-    if (slot.obs_hash(before) != receipt["observation_sha256"]
-            or abs(clock[-1] - receipt["simulation_time_s"]) > 1e-9
-            or np.any(abs(clock - clock[0] - steps/20) > steps*1e-7)):
+    if np.any(abs(clock - clock[0] - steps/20) > steps*1e-7):
+        raise ValueError("Parent observation or clock mismatch")
+    if restored:
+        reference["boundary"] = left_boundary(path.parent, meta, slot, pilot)
+    elif (slot.obs_hash(before) != receipt["observation_sha256"]
+          or abs(clock[-1] - receipt["simulation_time_s"]) > 1e-9):
         raise ValueError("Parent observation or clock mismatch")
     return path, reference, meta["variant"], meta["kind"]
 
@@ -131,7 +173,7 @@ def finish(trace, step, limit=LIMIT):
 
 def milestone_parent(run_name, name):
     """A distinct CP3-compatible slot alias, never an independent development run."""
-    if not re.fullmatch("approach-[0-9a-f]{12}", run_name) or name not in TWIN_MARKS:
+    if not re.fullmatch("approach-[0-9a-f]{12}", run_name) or name not in (*TWIN_MARKS, "candidate"):
         raise ValueError("Invalid practice milestone identity")
     key = f"cp3-bridge-v1/{run_name}/{name}".encode()
     return "dev18207_" + hashlib.sha256(key).hexdigest()[:12]
@@ -140,9 +182,11 @@ def milestone_parent(run_name, name):
 def _proof(name, step, proof, wrists):
     hands = {"left"} if name == "left" else {"left", "right"}
     fields = {"step", "tests", "hold_intervals"}
+    if name == "candidate":
+        fields.update(("cue", "observations"))
     if name == "elbows":
         fields.update(("elbow_started", "hem_mm", "blue_mm", "observations"))
-    if (name not in TWIN_MARKS or type(step) is not int or not isinstance(proof, dict)
+    if (name not in (*TWIN_MARKS, "candidate") or type(step) is not int or not isinstance(proof, dict)
             or set(proof) != fields or type(proof["step"]) is not int
             or not 0 < proof["step"] == step < FIXED or type(proof["hold_intervals"]) is not int
             or not isinstance(proof["tests"], dict) or set(proof["tests"]) != hands):
@@ -158,11 +202,12 @@ def _proof(name, step, proof, wrists):
             if (not isinstance(values, (tuple, list)) or len(values) != 2
                     or any(type(v) not in (float, int) or not math.isfinite(v) or v < threshold for v in values)):
                 raise ValueError("Invalid bilateral elbow measurements")
+    minimum = 2 if name == "candidate" else 10
     tests = list(proof["tests"].values())
     for test in tests:
         if (not isinstance(test, dict) or set(test) != {"start", "end", "jaw", "inward_mm"}
                 or type(test["start"]) is not int or type(test["end"]) is not int
-                or not 0 <= test["start"] < test["end"] <= bound-10
+                or not 0 <= test["start"] < test["end"] <= bound-minimum
                 or test["jaw"] not in ("R0", "R1")
                 or type(test["inward_mm"]) not in (int, float) or not 5 <= test["inward_mm"] <= 10):
             raise ValueError("Missing completed pre-elbow test")
@@ -171,7 +216,13 @@ def _proof(name, step, proof, wrists):
             raise ValueError("Invalid first-left retention boundary")
         return tests[0]["start"]
     first, second = sorted(tests, key=lambda t: t["start"])
-    if (not 10 <= proof["hold_intervals"] <= bound-second["end"] or first["end"] > second["start"]
+    if name == "candidate":
+        if (wrists is not None or type(proof["observations"]) is not int or proof["observations"] != 3
+                or proof["cue"] not in ("forearm", "visible")
+                or proof["hold_intervals"] != (2 if proof["cue"] == "visible" else 0)):
+            raise ValueError("Invalid pre-wrist candidate")
+    if (first["end"] > second["start"]
+            or name != "candidate" and not 10 <= proof["hold_intervals"] <= bound-second["end"]
             or {first["jaw"], second["jaw"]} != {"R0", "R1"}):
         raise ValueError("Expected two sequential jaw tests and a fresh hold")
     return first["start"]
@@ -210,7 +261,7 @@ def _encoded(record):
 
 def _capture(env, run, slot, pilot, variant, trace, step, obs, proofs, saved):
     """Save between a public decision and the action, with no return path to the policy."""
-    allowed = TWIN_MARKS if variant in TWIN else MILESTONES
+    allowed = CARRY_MARKS if variant in CARRY else TWIN_MARKS if variant in TWIN else MILESTONES
     if not isinstance(proofs, dict) or not proofs.keys() <= set(allowed):
         raise ValueError("Invalid milestone request")
     for name, proof in proofs.items():
@@ -244,24 +295,26 @@ def verify_milestones(run, slot, pilot):
     if launch["variant"] not in BRIDGES:
         raise ValueError("Not a bridge practice")
     records = {}
-    allowed = TWIN_MARKS if launch["variant"] in TWIN else MILESTONES
-    left = None
+    variant = launch["variant"]
+    allowed = CARRY_MARKS if variant in CARRY else TWIN_MARKS if variant in TWIN else MILESTONES
+    marker = "candidate" if variant in CARRY else "left"
+    logged = None
     with (run/"sim.log").open("rb") as log:
         for line in log:
-            if launch["variant"] in TWIN and line.startswith(b"WristStage "):
+            if variant in (*TWIN, *CARRY) and line.startswith(b"WristStage "):
                 notice = json.loads(line.split(b" ", 1)[1])
-                if notice.pop("stage") == "left":
-                    if left is not None:
-                        raise ValueError("Duplicate left retention marker")
-                    left = notice
+                if notice.pop("stage") == marker:
+                    if logged is not None:
+                        raise ValueError("Duplicate " + marker + " retention marker")
+                    logged = notice
             if line.startswith(b"BridgeMilestone "):
                 notice = json.loads(line.split(b" ", 1)[1])
                 name = notice["name"]
                 if name not in allowed or name in records:
                     raise ValueError("Unknown or repeated milestone log")
                 records[name] = notice
-    if ("left" in records) != (left is not None):
-        raise ValueError("Left retention marker and capture disagree")
+    if (marker in records) != (logged is not None):
+        raise ValueError(marker.capitalize() + " retention marker and capture disagree")
     root = run/"milestones"
     if not records and not root.exists() and not root.is_symlink():
         return {}
@@ -283,9 +336,14 @@ def verify_milestones(run, slot, pilot):
             proof = json.loads(raw)["proof"]
             step = notice["step"]
             prior = records.get("wrists", {}).get("step")
-            start = _proof(name, step, proof, None if name == "left" else prior)
+            start = _proof(name, step, proof, None if name in ("left", "candidate") else prior)
+            if name == "candidate":
+                if logged != proof or prior is not None and step >= prior:
+                    raise ValueError("Changed or late training candidate")
+                from .approach_host import verify_candidate
+                verify_candidate(run, launch, trace, proof)
             if name == "left":
-                if left != proof or prior is not None and step >= prior:
+                if logged != proof or prior is not None and step >= prior:
                     raise ValueError("Changed or late left retention marker")
                 from .approach_host import verify_left_retention
                 verify_left_retention(run, launch, trace, proof)

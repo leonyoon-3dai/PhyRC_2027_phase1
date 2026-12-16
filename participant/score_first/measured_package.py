@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 
 from . import advised_package, chunk_package, hold_package, offline_package
-from .bridge_profiles import ADAPTIVE, ALIGN, ANCHOR, TWIN, BRIDGES as BRIDGE, MEASURED as VARIANTS
+from .bridge_profiles import ADAPTIVE, ALIGN, ANCHOR, TWIN, CARRY, BRIDGES as BRIDGE, MEASURED as VARIANTS
 from .wrist_mlp import WristMLP
 
 
@@ -11,6 +11,7 @@ MODELS = ("geometry", "mlp", "act", "smol")
 BRIDGE_MODULES = ("entry_bridge", "entry_stages")
 PAIRED_MODULES = ("entry_anchor", "entry_align")
 TWIN_MODULES = ("entry_twin",)
+CARRY_MODULES = ("entry_carry",)
 ADAPTIVE_MODULES = ("bridge_profiles", "entry_adaptive")
 MODULES = (*offline_package.MODULES, *hold_package.EXTRA, "measured_entry")
 ENTRY = '''"""Same autonomous wrist controller for full and restored public observations."""
@@ -29,7 +30,7 @@ def load_policy(checkpoint, observation_space, action_space):
 
 def sources(model):
     """Installed inputs required to reproduce a release without running its ZIP."""
-    names = (*MODULES, *BRIDGE_MODULES, *ADAPTIVE_MODULES, *PAIRED_MODULES, *TWIN_MODULES, "offline_package", "hold_package", "trajectory_package",
+    names = (*MODULES, *BRIDGE_MODULES, *ADAPTIVE_MODULES, *PAIRED_MODULES, *TWIN_MODULES, *CARRY_MODULES, "offline_package", "hold_package", "trajectory_package",
              "measured_package", "chunk_package", "advised_package", "wrist_mlp")
     files = {offline_package.SOURCE / (name+".py") for name in names}
     if model in ("act", "smol"):
@@ -67,6 +68,9 @@ def build(dest, model, checkpoint=None, variant="measured"):
     if variant in TWIN:
         modules += ("bridge_profiles", *TWIN_MODULES)
         module, policy = "entry_twin", "TwinPolicy"
+    if variant in CARRY:
+        modules += ("bridge_profiles", *TWIN_MODULES, *CARRY_MODULES)
+        module, policy = "entry_carry", "CarryPolicy"
     for name in modules:
         contents[f"wrist_control/{name}.py"] = offline_package.module(name)
     contents["policy.py"] = ENTRY.format(imports=imports, args=args, variant=variant,

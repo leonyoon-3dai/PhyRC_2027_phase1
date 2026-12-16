@@ -9,20 +9,33 @@ import numpy as np
 
 if __package__:
     from participant.table_pickup_pilot import eval_isaac as pilot
-    from . import hands, policy, transfer
-    from .bridge_profiles import BRIDGES, MEASURED, TWIN
+    from . import forearm_review, hands, policy, transfer
+    from .bridge_profiles import BRIDGES, CARRY, MEASURED, TWIN
     from .offline_policy import Depth
     from .presentation_entry import PresentationEntry
     from .retention import Retention
     from .hold_entry import HoldMotion
 else:  # Standalone runner and frozen R12 bundle on the official development tree.
     import pilot
-    from bridge_profiles import BRIDGES, MEASURED, TWIN
-    from wrist_control import hands, policy, transfer
+    from bridge_profiles import BRIDGES, CARRY, MEASURED, TWIN
+    from wrist_control import forearm_review, hands, policy, transfer
     from wrist_control.offline_policy import Depth
     from wrist_control.presentation_entry import PresentationEntry
     from wrist_control.retention import Retention
     from hold_entry import HoldMotion
+
+
+def _finish_reference(depth):
+    # The loaded jaws may already be beyond the distance trigger used on
+    # approach. Fit the same neutral-hand profile from precontact frames.
+    if depth._profiles is None:
+        if len(depth._samples) < 3:
+            raise ValueError("Insufficient neutral hand samples")
+        depth._profiles = [forearm_review._profile(np.vstack([p[i] for _, p in depth._samples]))
+                           for i in range(2)]
+        depth._reference_steps = [k for k, _ in depth._samples]
+        depth._samples.clear()
+    depth.sides = depth._probe = None
 
 
 def rim(obs, jaws):
@@ -108,6 +121,9 @@ class Practice:
         self.variant, self.kind = variant, kind
         self.frames = [{key: reference[key][i] for key in pilot.RGBD_FIELDS}
                        for i in range(len(reference["steps"]))]
+        if ("boundary" in reference) != (variant in CARRY[1::2]):
+            raise ValueError("Wrong reset boundary for practice")
+        self.before = reference.get("boundary", self.frames[-1])
         self.tick = 0
         self.review = []
         self.window = deque(maxlen=100)
@@ -124,7 +140,8 @@ class Practice:
         if self.checked:
             raise ValueError("Cannot reset evidence during a practice")
         self.checked = True
-        result = reset_check(self.frames[-1], obs)
+        result = reset_check(self.before, obs)
+        self.before = None
         pair = hands.estimate_hands(self.frames[0])
         limbs = hands.estimate_limbs(self.frames[0])
         if pair is None or limbs is None:
@@ -150,12 +167,20 @@ class Practice:
             result["reasons"].append("missing hand axes")
             result["accepted"] = False
             return result
+        if self.variant in CARRY[1::2]:
+            depth._measure(self.frames[-1], 0)
+            try:
+                _finish_reference(depth)
+            except ValueError:
+                result["reasons"].append("missing precontact depth profiles")
+                result["accepted"] = False
+                return result
         if self.entry_factory is None:
             self.entry = PracticeEntry(pair, limbs, front, policy)
             self.entry.variant = self.variant
         else:
             entry = self.entry_factory(pair, limbs, front, policy)
-            base_profile = ("bridge-soft" if self.variant in TWIN else
+            base_profile = ("bridge-soft" if self.variant in (*TWIN, *CARRY) else
                             "bridge" if self.variant in BRIDGES[2:] else self.variant)
             if (entry.profile != base_profile
                     or getattr(entry, "bridge_variant", entry.profile) != self.variant):
