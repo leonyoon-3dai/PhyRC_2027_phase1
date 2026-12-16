@@ -18,12 +18,32 @@ class StageEvidence:
         self.pending = {}
         self.saved = set()
         self.wrists = None
+        self._left = None
         self.history = deque(maxlen=4)
         self.ready = False
+
+    def _first_left(self, entry, support):
+        """A current left test plus eleven uninterrupted public observations."""
+        test = support.tests.get("left")
+        if (not support.closed or not support.current["left"] or not entry.tested[0]
+                or entry.tested[1] or support.started is not None or set(support.tests) != {"left"}
+                or test["jaw"] != "R1" or not 5 <= test["inward_mm"] <= 10
+                or not 0 <= test["start"] < test["end"] <= support.step):
+            self._left = None
+            return
+        if self._left is None or self._left[:2] != (test, support.step-1):
+            since = support.step
+        else:
+            since = self._left[2]
+        self._left = test.copy(), support.step, since
+        if support.step-since == 10:
+            self._save("left", dict(step=support.step, hold_intervals=10, tests={"left": test.copy()}))
 
     def observe(self, entry, support, obs):
         step = support.step
         self.pending = {}
+        if "left" not in self.saved and getattr(entry, "bridge_variant", "").startswith("bridge-twin"):
+            self._first_left(entry, support)
         tests = support.tests
         if (not support.closed or set(tests) != {"left", "right"} or not all(entry.tested)
                 or self.wrists and tests != self.wrists["tests"]):

@@ -11,14 +11,16 @@ import time
 import numpy as np
 
 if __package__:
-    from .bridge_profiles import BRIDGES, MEASURED
+    from .bridge_profiles import BRIDGES, MEASURED, TWIN
 else:
-    from bridge_profiles import BRIDGES, MEASURED
+    from bridge_profiles import BRIDGES, MEASURED, TWIN
 
 
 LIMIT = 1800
 FIXED = 1200
+# Only bilateral milestones can promote the existing bridge-selection study.
 MILESTONES = ("wrists", "elbows")
+TWIN_MARKS = ("left", *MILESTONES)
 REVIEWS = (600, 900, 1200, 1500)
 RETENTION = ("retain", "retain-low")
 VARIANTS = ("nominal", "lower", "wide", "slower", "alternate", *RETENTION)
@@ -129,19 +131,21 @@ def finish(trace, step, limit=LIMIT):
 
 def milestone_parent(run_name, name):
     """A distinct CP3-compatible slot alias, never an independent development run."""
-    if not re.fullmatch("approach-[0-9a-f]{12}", run_name) or name not in MILESTONES:
+    if not re.fullmatch("approach-[0-9a-f]{12}", run_name) or name not in TWIN_MARKS:
         raise ValueError("Invalid practice milestone identity")
     key = f"cp3-bridge-v1/{run_name}/{name}".encode()
     return "dev18207_" + hashlib.sha256(key).hexdigest()[:12]
 
 
 def _proof(name, step, proof, wrists):
+    hands = {"left"} if name == "left" else {"left", "right"}
     fields = {"step", "tests", "hold_intervals"}
     if name == "elbows":
         fields.update(("elbow_started", "hem_mm", "blue_mm", "observations"))
-    if (type(step) is not int or not isinstance(proof, dict) or set(proof) != fields or type(proof["step"]) is not int
+    if (name not in TWIN_MARKS or type(step) is not int or not isinstance(proof, dict)
+            or set(proof) != fields or type(proof["step"]) is not int
             or not 0 < proof["step"] == step < FIXED or type(proof["hold_intervals"]) is not int
-            or not isinstance(proof["tests"], dict) or set(proof["tests"]) != {"left", "right"}):
+            or not isinstance(proof["tests"], dict) or set(proof["tests"]) != hands):
         raise ValueError("Invalid public milestone evidence")
     bound = step
     if name == "elbows":
@@ -162,6 +166,10 @@ def _proof(name, step, proof, wrists):
                 or test["jaw"] not in ("R0", "R1")
                 or type(test["inward_mm"]) not in (int, float) or not 5 <= test["inward_mm"] <= 10):
             raise ValueError("Missing completed pre-elbow test")
+    if name == "left":
+        if wrists is not None or tests[0]["jaw"] != "R1" or proof["hold_intervals"] != 10:
+            raise ValueError("Invalid first-left retention boundary")
+        return tests[0]["start"]
     first, second = sorted(tests, key=lambda t: t["start"])
     if (not 10 <= proof["hold_intervals"] <= bound-second["end"] or first["end"] > second["start"]
             or {first["jaw"], second["jaw"]} != {"R0", "R1"}):
@@ -202,7 +210,8 @@ def _encoded(record):
 
 def _capture(env, run, slot, pilot, variant, trace, step, obs, proofs, saved):
     """Save between a public decision and the action, with no return path to the policy."""
-    if not isinstance(proofs, dict) or not proofs.keys() <= set(MILESTONES):
+    allowed = TWIN_MARKS if variant in TWIN else MILESTONES
+    if not isinstance(proofs, dict) or not proofs.keys() <= set(allowed):
         raise ValueError("Invalid milestone request")
     for name, proof in proofs.items():
         if name in saved:
@@ -235,14 +244,24 @@ def verify_milestones(run, slot, pilot):
     if launch["variant"] not in BRIDGES:
         raise ValueError("Not a bridge practice")
     records = {}
+    allowed = TWIN_MARKS if launch["variant"] in TWIN else MILESTONES
+    left = None
     with (run/"sim.log").open("rb") as log:
         for line in log:
+            if launch["variant"] in TWIN and line.startswith(b"WristStage "):
+                notice = json.loads(line.split(b" ", 1)[1])
+                if notice.pop("stage") == "left":
+                    if left is not None:
+                        raise ValueError("Duplicate left retention marker")
+                    left = notice
             if line.startswith(b"BridgeMilestone "):
                 notice = json.loads(line.split(b" ", 1)[1])
                 name = notice["name"]
-                if name not in MILESTONES or name in records:
+                if name not in allowed or name in records:
                     raise ValueError("Unknown or repeated milestone log")
                 records[name] = notice
+    if ("left" in records) != (left is not None):
+        raise ValueError("Left retention marker and capture disagree")
     root = run/"milestones"
     if not records and not root.exists() and not root.is_symlink():
         return {}
@@ -263,7 +282,13 @@ def verify_milestones(run, slot, pilot):
             raw = path.read_bytes()
             proof = json.loads(raw)["proof"]
             step = notice["step"]
-            start = _proof(name, step, proof, records.get("wrists", {}).get("step"))
+            prior = records.get("wrists", {}).get("step")
+            start = _proof(name, step, proof, None if name == "left" else prior)
+            if name == "left":
+                if left != proof or prior is not None and step >= prior:
+                    raise ValueError("Changed or late left retention marker")
+                from .approach_host import verify_left_retention
+                verify_left_retention(run, launch, trace, proof)
             manifest = _manifest(run, folder, name, launch["variant"], proof, slot, pilot)
             result[name] = hashlib.sha256(raw).hexdigest()
             if (raw != _encoded(manifest) or notice != dict(name=name, step=step, manifest_sha256=result[name])

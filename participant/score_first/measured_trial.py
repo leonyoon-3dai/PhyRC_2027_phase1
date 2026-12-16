@@ -85,6 +85,10 @@ def validate(launch, *, practice):
     if (launch.get("image") != comparison.image or not launch.get("image_id")
             or launch.get("comparison_sha256") != digest(Path(__file__))):
         raise ValueError("Comparison source or image mismatch")
+    if comparison.variant in measured_package.TWIN:
+        if (not practice or comparison.model != "mlp"
+                or any(launch.get(k) != v for k, v in PARENTS["r12"].items())):
+            raise ValueError("Matched practice requires the verified R12 parent")
     if practice:
         if (launch.get("kind") != "before-entry" or launch.get("steps") != approach_sim.FIXED
                 or not any(all(launch.get(k) == v for k, v in row.items()) for row in PARENTS.values())
@@ -170,8 +174,20 @@ def verify(run, candidate, comparison):
                 **activity(run/"sim.log", comparison.model, launch["steps"]))
 
 
+def practice_root(mode, variant, local_parent):
+    """Select the execution tree independently of the saved pose for the matched trials."""
+    if variant in measured_package.TWIN:
+        if mode != "r12":
+            raise ValueError("Matched practice requires the verified R12 parent")
+        return local_parent
+    if local_parent:
+        raise ValueError("An explicit local parent is reserved for matched R12 practice")
+    return mode == "r13" and variant in measured_package.BRIDGE
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-parent", action="store_true", help="Run matched R12 on the parent tree")
     parser.add_argument("mode", choices=("full", *PARENTS, "verify"))
     parser.add_argument("--official", type=Path)
     parser.add_argument("--peer-official", type=Path)
@@ -185,7 +201,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     plan = Comparison(args.version, args.model, args.variant, args.code, args.checkpoint)
     if args.mode == "verify":
-        if not args.run or args.official or args.peer_official:
+        if not args.run or args.official or args.peer_official or args.local_parent:
             parser.error("Verification requires --run only, without official trees")
         print(json.dumps(verify(args.run.resolve(strict=True), args.zip, plan)))
         return
@@ -195,7 +211,7 @@ def main(argv=None):
     if ((primary/"output").samefile(secondary/"output")
             or any(key.startswith(check_zip.OVERRIDES) for key in os.environ)):
         raise ValueError("Expected independent official trees and no simulator overrides")
-    local_parent = args.mode == "r13" and args.variant in measured_package.BRIDGE
+    local_parent = practice_root(args.mode, args.variant, args.local_parent)
     root = primary if args.mode == "full" or local_parent else secondary
     check_zip.check_source(root)
     with (root/"output/score-first.lock").open("a") as lock:

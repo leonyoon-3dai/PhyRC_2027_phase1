@@ -219,6 +219,71 @@ def _verify_inputs(root, run, launch):
     approach_sim.inputs(entry, run, wrist_slot, pilot)
 
 
+def _left_observations(reference, trace, proof):
+    """Rebuild the public calibration, measured jaw test, then the 0.5 s hold."""
+    from . import approach_start, forearm_review, policy
+
+    def observation(k):
+        frame = forearm_review._read(trace, k)
+        frame["gripper_close_command"] = trace["gripper_close_command"][k]
+        return frame
+
+    # The checker uses the reset geometry only. No policy call or slot access.
+    check = approach_start.Practice(reference, "nominal", "before-entry")
+    if not check.check(observation(0))["accepted"]:
+        raise ValueError("Unverified public left reference")
+    test = proof["tests"]["left"]
+    start, end = test["start"], test["end"]
+    axis = check.support.axis
+    projection = []
+    for k in range(start, end+1):
+        poses = zip(trace["grasp_pose_base"][k], trace["base_pose_world"][k])
+        jaws = [policy.world(g[:3].astype(float), b.astype(float)) for g, b in poses]
+        projection.append(np.asarray(jaws) @ axis * 1000)
+    x = np.array(projection)
+    inward = x[0, 1]-x[:, 1]
+    if (not np.isfinite(x).all() or x[0, 1] <= x[0, 0]
+            or not 5 <= inward[-1] <= 10 or round(float(inward[-1]), 2) != test["inward_mm"]
+            or ((5 <= inward[:-1]) & (inward[:-1] <= 10)).any()):
+        raise ValueError("Left test differs from the opposite jaw travel")
+    depth = check.support.depth
+    step = proof["step"]
+    # Until calibrated, every pre-contact frame can affect the learned surface.
+    # After calibration each reading is independent of the preceding frames.
+    for k in range(step+1):
+        if depth._profiles is None or k >= step-10:
+            _, _, left = depth._measure(observation(k), k)
+            if k >= step-10 and not left:
+                raise ValueError("Left support not sustained in public RGB-D")
+
+
+def verify_left_retention(run, launch, trace, proof):
+    """Check the left-only training pose against the same verified R12 episode."""
+    from .measured_trial import PARENTS
+
+    if (launch["variant"] not in approach_sim.TWIN
+            or any(launch.get(k) != value for k, value in PARENTS["r12"].items())
+            or digest(run/"reference.npz") != launch["reference_sha256"]):
+        raise ValueError("Wrong left practice source")
+    test = proof["tests"]["left"]
+    passed = False
+    with (run/"sim.log").open("rb") as log:
+        for line in log:
+            if not line.startswith(b"WristEvidence "):
+                continue
+            event = json.loads(line.split(b" ", 1)[1], object_pairs_hook=offline_trial._unique)
+            k = event["steps"]-1
+            if test["end"] <= k <= proof["step"]:
+                if event["tests"] != proof["tests"] or "left_invalidated" in event["event"].split("+"):
+                    raise ValueError("Stale or changed left test")
+                if k == test["end"] and "left_passed" in event["event"].split("+"):
+                    passed = True
+    if not passed:
+        raise ValueError("No left pass at the recorded step")
+    with np.load(run/"reference.npz", allow_pickle=False) as reference:
+        _left_observations(dict(reference), trace, proof)
+
+
 def _completion(run):
     result = run/"result"
     launch = wrist_verify._read(run/"launch.json")
