@@ -22,8 +22,8 @@ class ElbowResume:
         self.variant = meta["variant"]
         self.release = self.variant in FREE
         if self.release:
-            from .free_clock import FreeClock
-            self.clock = FreeClock(self.side)
+            from .free_clock import BAND, BandClock, FreeClock
+            self.clock = (BandClock if self.variant in BAND else FreeClock)(self.side)
         else:
             self.clock = SleeveTime(self.side)
         self.replayed = self.start = None

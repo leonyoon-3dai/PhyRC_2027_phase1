@@ -35,11 +35,20 @@ def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant
         return {s:dict(views=[0,1]) for s in ('left','right')}
     monkeypatch.setattr(exit_focus.FocusDressing, '_cue', cue)
     completion, ev, _ = harness(variant=variant)
-    assert completion['steps'] == 1232
+    # Blind synthetic reviews never obtain a first grasp. Only the new
+    # exercises should close after the independently repeated stall checks.
+    band = variant in ("band-left", "band-right")
+    duration = 600 if band else 1200
+    assert completion['steps'] == 32 + duration
+    if band:
+        reviews = [e['support_20hz']['time_review'] for e in ev
+                   if 'time_review' in e.get('support_20hz', {})]
+        assert len(reviews) == 1 and reviews[0]['reason'] == 'no_grip_after_search'
+        assert reviews[0]['after_s'] == 30 and not reviews[0]['extended']
     assert ev[4]['phase']=='advance' and ev[4]['step']==0
     assert ev[4]['support_20hz']['resume']['remaining_s']==60
     assert ev[-1]['support_20hz']['resume']['remaining_s']==0
-    assert sum(e['executed'] for e in ev if e.get('phase')=='advance')==1200
+    assert sum(e['executed'] for e in ev if e.get('phase')=='advance')==duration
     qc=wrist_verify.verify_branch(tmp_path,**saved)
     assert qc['verified'] and qc['replay_steps']==qc['advance_at']==32
     path=tmp_path/'events/0032.json'

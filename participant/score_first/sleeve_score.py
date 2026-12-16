@@ -13,6 +13,7 @@ import re
 import runpy
 
 from .check_zip import CP3
+from .free_clock import valid_duration
 
 SCHEMA = "cp3-sleeve-diagnostic-v1"
 SCORER = Path("src/PhyRC_Sim/Policy/evaluation.py")
@@ -81,7 +82,7 @@ def _scope(run):
            and 0 <= replay <= min(meta["prefix_steps"], n) and meta["prefix_steps"] > 0
            and n == end["steps"] <= meta["limit"] and end["sim_s"] == n/20 and end["status"] == status
            and ((status == "complete" and type(at) is int and replay <= at <= replay+400
-                 and n-at in (1200, 1800, 2400))
+                 and valid_duration(meta["variant"], n-at))
                 or (status == "rejected" and at is None and n in (0, replay+400))),
            "Unverified practice duration or continuation boundary")
     return meta, dict(schema=SCHEMA, run=run.name, diagnostic=True, leaderboard_eligible=False,

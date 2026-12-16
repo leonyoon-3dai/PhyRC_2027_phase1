@@ -21,12 +21,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import astra63, publish
 from .check_zip import CP3, digest, read
-from .wrist_stream import ADVANCE, CAPTURE, TEST, FOCUS, FOCUS_STEPS, horizon
+from .free_clock import valid_duration
+from .wrist_stream import ADVANCE, CAPTURE, TEST, FOCUS, horizon
 
 STRATEGIES = {"alternate": "교대", "unload": "장력 완화", "cuff": "한쪽 소매 탐색",
               "cuff-align": "소매 정렬", "cuff-release": "소매 장력 완화", "cuff-diagonal": "소매 대각 정렬",
               "cuff-balance": "좌우 독립 전진",
               "exit-left": "A 왼쪽 소매 통과 시도", "exit-right": "B 오른쪽 소매 통과 시도",
+              "band-left": "A 왼쪽 밑단 정리 후 소매 접근", "band-right": "B 오른쪽 밑단 정리 후 소매 접근",
               "free-left": "A 양쪽 파지 해제 후 왼쪽 소매", "free-right": "B 양쪽 파지 해제 후 오른쪽 소매",
               "pair-left": "A 왼쪽 소매 근접 협업", "pair-right": "A 오른쪽 소매 근접 협업",
               "grip-left": "B 왼쪽 소매 재파지 연습", "grip-right": "B 오른쪽 소매 재파지 연습"}
@@ -93,7 +95,7 @@ def _row(run):
                 or meta["limit"] != planned+TEST+horizon(variant)):
             raise ValueError("Invalid sleeve preparation")
         if (status == "complete" and type(at) is int and replayed <= at <= replayed+TEST
-                and steps-at in (FOCUS_STEPS, 1800, 2400)):
+                and valid_duration(variant, steps-at)):
             outcome = f"{(steps-at)//20}초 연습"
         elif status == "rejected" and at is None and (steps == replayed+TEST or steps == replayed == 0):
             outcome = "시작 자세 미확인 · 연습 미실시"

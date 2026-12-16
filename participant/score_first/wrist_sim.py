@@ -62,8 +62,10 @@ def run_trial(env, meta, result, port, slot, recorder, *, session=None):
                 Image.fromarray(np.concatenate(obs['rgb'],axis=1)).save(photos/f'{step:04}.jpg',quality=92)
             if step==0 or i==len(block)-1:
                 reply=port.request(obs,step)
-                block=validate(reply,step,limit,meta['mode'],
-                               1200 if meta.get('focus_steps') == 1200 else 1800)
+                minimum = 1800
+                if meta.get('focus_steps') == 1200:
+                    minimum = 600 if meta.get('variant') in ('band-left', 'band-right') else 1200
+                block=validate(reply,step,limit,meta['mode'],minimum)
                 if block is None:
                     if reply['stop']=='save':
                         slot.save_slot(env,result.parent/'slot',step=step,parent=meta['parent'],

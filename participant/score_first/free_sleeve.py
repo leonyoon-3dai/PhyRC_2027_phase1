@@ -3,13 +3,16 @@
 Only public decision boundaries enter this observer. The operator chooses
 all movements, both sites and the decision to verify each purchase.
 """
+from collections import deque
+
 import numpy as np
 
 from . import cuff_window, direct, hands, operator_progress, policy, sleeve_views
 from .upper_entry import _bands
 
 
-VARIANTS = ("free-left", "free-right")
+BAND = ("band-left", "band-right")
+VARIANTS = ("free-left", "free-right", *BAND)
 
 _RIGHT_PLAN = """
 
@@ -37,12 +40,14 @@ close_jaw and the two-view checks."""
 def _index(variant):
     if variant not in VARIANTS:
         raise ValueError("Unknown free sleeve trial")
-    return VARIANTS.index(variant)
+    return cuff_window.SIDES.index(variant[5:])
 
 
 def briefing(variant):
     i = _index(variant)
     side = cuff_window.SIDES[i]
+    if variant in BAND:
+        return _band_brief(i, side)
     common = f"""This exercise supersedes the earlier transfer, wrist, neckline and
 closed-grip rules. Both robots work ONLY on the wearer's {side} wrist through
 its OWN blue sleeve. Read support_20hz.free_sleeve on every turn. Do not infer
@@ -85,6 +90,52 @@ visible through the hem or neck cannot count. Protect an exit. No other sleeve."
     return common + _RIGHT_PLAN if variant == "free-right" else common
 
 
+def _band_brief(i, side):
+    return f"""This exercise supersedes the earlier transfer and closed-grip rules.
+Both robots serve the wearer's {side} arm. Read support_20hz.free_sleeve and
+its band packet each turn. Keep the original lead name and dressing.release
+none. Zero grip action preserves intent. Camera pairs are R0 1,3 and R1 2,4.
+
+release / separate: regrasp at rest with BOTH grip actions -1 and all other
+values zero. Keep both open until physical separation. Check both forearms
+after release. Recover a slipped garment before pulling. In travel use review
+to approach the same {side} forearm from opposite sides OPEN. Keep clearance.
+
+hem: band.rim_along_mm estimates where to look along the forearm from the
+wrist, positive toward the elbow. Compare geometry.offset_mm in wearer
+right, along, up order. Trace ONE continuous yellow bottom stripe in two views, checking
+its continuity with the blue body. Exclude the neck, reflections and doubled
+folds. R{i} first anchors blue immediately beside that stripe. R{1-i} then
+selects a separate fold beside the SAME stripe. In choose / choose_second
+inspect the live edge from a new angle if needed. Only when close_jaw matches
+and two listed band.close_views support the site, cite them in {side}_views,
+describe the edge, then regrasp at rest with +1 on that jaw alone.
+In verify_first / verify_second confirm actual closure AND cloth purchase.
+Use stationary review citing two pinch_views, check beginning HOLD-R0 or
+HOLD-R1 only if truly caught. Recover a miss by reopening only the pending
+jaw at rest. Wait for physical separation and select a fresh site.
+
+In thread use sleeve for ONE 5–10 mm stroke at a time. Keep R{i} steady.
+R{1-i} separates the fold outward and below, then feeds the freed stripe
+toward the elbow. Recheck the same line after each move. Protect the other
+arm. Stop feeding if it slips. Never drag both jaws over the top of the fist.
+band net distances compare recent decisions. Positive rim and arm blue gains
+mean closer to elbow. Yellow points, blue patches and clear depth alone never
+identify an opening or skin. Missing cues mean unknown. Change the view now
+if occluded. No idle waits or repeated failed tugs.
+
+When band.switch is set, stop pulling. Keep R{i} closed. If release_helper
+is true and the anchor is secure, use recover at rest to open ONLY R{1-i}
+with -1, all else zero. Otherwise review from another angle to see the
+anchor. Do not reopen a good anchor. In sleeve mode find the real blue
+sleeve around the fingertips, separate from the yellow hem. Approach its
+opposite lip with R{1-i} open, choose a different site, regrasp and verify
+as above. R{i} holds the garment up while R{1-i} opens the lip and guides
+it over the knuckles toward the wrist. Respect allowed. Report through only
+when fingertips AND wrist lie outside that sleeve with cloth continuing up
+the arm in two cited views at two decisions. Protect a real exit."""
+
+
 def _coverage(obs, arms):
     """Track bilateral near-elbow cloth independently of the travelling jaws."""
     if not arms:
@@ -125,12 +176,104 @@ def _sites(g, i):
     return set(g["pinch_views"][i]) if g else set()
 
 
+def _edge_views(obs, arm, rim):
+    """Local yellow and adjacent blue candidates. The operator checks stripe identity."""
+    result = [[], []]
+    if arm is None or rim is None:
+        return result
+    tip, basis, length, wrist = arm
+    jaws = [policy.world(g[:3], b) for g, b in zip(obs["grasp_pose_base"], obs["base_pose_world"])]
+    for cam in (1, 2, 3, 4):
+        blue, yellow, _ = policy.colors(obs, cam)
+        points = policy.cloud(obs, cam, yellow)
+        x, y, z = ((points-tip) @ basis).T
+        local = points[(abs(x) < .155) & (abs(z) < .180) & (y >= wrist-.050)
+                       & (abs(y-length-rim*.001) <= .075)]
+        cloth = policy.cloud(obs, cam, blue)
+        for i, jaw in enumerate(jaws):
+            if (np.count_nonzero(np.linalg.norm(local-jaw, axis=1) < .070) >= 3 and
+                    np.count_nonzero(np.linalg.norm(cloth-jaw, axis=1) < .045) >= 4):
+                result[i].append(cam)
+    return result
+
+
+def _net(values, limit=35):
+    """Compare two pairs, rejecting gaps and discontinuous depth patches."""
+    if len(values) < 4 or None in values or np.any(abs(np.diff(values)) > limit):
+        return None
+    return round(float(sum(values[-2:])-sum(values[:2]))/2, 1)
+
+
+class _Band:
+    """Use distinct hem and sleeve purchases. Never move either tool here."""
+
+    def __init__(self, i, arms):
+        self.i = i
+        self.arm = arms[i] if arms else None
+        self.mode = "hem"
+        self.switch = self.avoid = None
+        self.rows = deque(maxlen=6)
+
+    def observe(self, obs, g, coverage, f, held, stalls):
+        side = cuff_window.SIDES[self.i]
+        target = coverage.get(side, {})
+        other = coverage.get(cuff_window.SIDES[1-self.i], {})
+        rim, blue = target.get("rim_mm"), target.get("blue_mm")
+        self.edges = _edge_views(obs, self.arm, rim) if g else [[], []]
+        self.anchor = bool(g and held[self.i] and len(_sites(g, self.i)) >= 2)
+        active = g and all(held)
+        if not active:
+            self.rows.clear()
+        else:
+            self.rows.append((rim, blue, other.get("rim_mm"), f["alignment_mm"],
+                              tuple(g.get("blue_pair", [])), len(f["tip_views"]) >= 2,
+                              len(g.get("clear", [])) >= 2, f["jaw_motion_mm"]))
+        n = len(self.rows)
+        gains = [_net([r[k] for r in self.rows]) for k in range(3)]
+        same = n >= 4 and self.rows[0][4] and len({r[4] for r in self.rows}) == 1
+        align = _net([r[3] for r in self.rows], 25) if same else None
+        tips = sum(r[5] for r in self.rows)
+        clear = sum(r[6] for r in self.rows)
+        if active and self.switch is None and len(f["tip_views"]) < 2:
+            if stalls >= 2:
+                self.switch = "stalled"
+            elif n >= 4:
+                if gains[2] is not None and gains[2] <= -20:
+                    self.switch = "protect_other_arm"
+                elif self.mode == "hem":
+                    if all(a is not None and a >= -90 and b is not None and b >= -140
+                           for a, b, *_ in list(self.rows)[-2:]):
+                        self.switch = "near_elbow"
+                    elif gains[0] is None or gains[0] < 4:
+                        self.switch = "check_edge" if gains[0] is None else "no_hem_gain"
+                elif align is None or align > -3:
+                    self.switch = "change_view_and_site" if align is None else "no_centering"
+        along = None if self.arm is None or rim is None else round(float(
+            (self.arm[2]-self.arm[3])*1000 + rim), 1)
+        self.packet = dict(mode=self.mode, switch=self.switch, samples=n, yellow_near_views=self.edges,
+                           rim_along_mm=along,
+                           rim_net_mm=gains[0], arm_blue_net_mm=gains[1], other_rim_net_mm=gains[2],
+                           wrist_centering_mm=None if align is None else -align,
+                           wrist_depth_two_views=clear, tips_two_views=tips,
+                           jaw_path_mm=round(sum(r[7] or 0 for r in list(self.rows)[1:]), 1),
+                           release_helper=bool(active and self.switch and self.anchor),
+                           avoid_helper_mm=self.avoid, close_views=[])
+
+    def reopen(self, i, g):
+        if self.switch and g and i == 1-self.i and self.anchor:
+            self.mode = "sleeve"
+            self.avoid = list(g["offset_mm"][i])
+            self.switch = None
+        self.rows.clear()
+
+
 class FreeSleeve:
     def __init__(self, progress, variant):
         self.i = _index(variant)
         self.side = cuff_window.SIDES[self.i]
         self.reference = progress.reference
         self.arms = cuff_window._arms(self.reference)
+        self.band = _Band(self.i, self.arms) if variant in BAND else None
         self.before = self.after = self.origin = None
         self.step = self.command_step = self.last_stage = None
         self.geometry = self.pending = self.released = None
@@ -140,7 +283,7 @@ class FreeSleeve:
         self.stalls = self.exits = self.tip_count = 0
         self.threaded = self.tip_hidden = False
 
-    def _feedback(self, g, tips):
+    def _feedback(self, g, tips, coverage=None):
         old = self.geometry
         blue = g and g["blue_mm"]
         alignment = _distance([blue[0], blue[2]], [0., 0.]) if blue is not None else None
@@ -151,7 +294,16 @@ class FreeSleeve:
         travel = (max(_distance(a, b) for a, b in zip(g["offset_mm"], old["offset_mm"]))
                   if old and g else None)
         if self.last_stage == "sleeve":
-            weak = travel is None or travel < 2 or shift is None or shift < 2
+            # The wrist patch may stay still while the hem moves up the arm.
+            # During hem work use only a continuous yellow displacement here.
+            response = shift
+            if self.band and self.band.mode == "hem":
+                prev_rim = self.band.rows[-1][0] if self.band.rows else None
+                rim = (coverage or {}).get(self.side, {}).get("rim_mm")
+                response = None if prev_rim is None or rim is None else abs(rim-prev_rim)
+                if response is not None and response > 35:
+                    response = None
+            weak = travel is None or travel < 2 or response is None or response < 2
             self.stalls = self.stalls+1 if weak else 0
         elif self.stalls >= 2 and old and g and self.last_stage == "review":
             changed = any(_distance(a["dir"], b["dir"]) >= .1
@@ -194,7 +346,8 @@ class FreeSleeve:
                                and all(not held or len(_sites(g, j)) >= 2
                                        for j, held in enumerate(self.grasped)))
             return "verify_first" if i == self.i else "verify_second"
-        if self.stalls >= 2 or any(held and len(_sites(g, i)) < 2
+        if self.stalls >= 2 or (self.band and self.band.switch and all(self.grasped)) or any(
+                                   held and len(_sites(g, i)) < 2
                                    for i, held in enumerate(self.grasped)):
             return "reassess"
         if all(self.grasped):
@@ -202,11 +355,22 @@ class FreeSleeve:
         i = self.i if not self.grasped[self.i] else 1-self.i
         if any(self.closed[j] != self.grasped[j] for j in (0, 1)):
             return "recover"
-        if (max(g["jaw_mm"]) > 200 or
+        radius = 200
+        if self.band and self.band.arm:
+            _, _, length, wrist = self.band.arm
+            radius = max(radius, (length-wrist)*1000+120)
+        if (max(g["jaw_mm"]) > radius or
                 any(_distance(p, q) < 20 for p, q in zip(g["offset_mm"], self.origin))):
             return "travel"
-        if (g["jaw_mm"][i] <= 140 and g["near_blue_mm"][i] is not None
-                and g["near_blue_mm"][i] <= 45 and len(g["blue_views"]) >= 2
+        views, reach = g["blue_views"], 140
+        if self.band:
+            if self.band.mode == "hem" or i == self.i:
+                views, reach = self.band.edges[i], radius
+            elif self.band.avoid is not None and _distance(g["offset_mm"][i], self.band.avoid) < 12:
+                views = []
+            self.band.packet["close_views"] = list(views)
+        if (g["jaw_mm"][i] <= reach and g["near_blue_mm"][i] is not None
+                and g["near_blue_mm"][i] <= 45 and len(views) >= 2
                 and len(g["grip_views"][i]) >= 2 and g["gap_mm"] >= 55
                 and g["base_mm"] >= 460 and (i == self.i or len(_sites(g, self.i)) >= 2)):
             self.close = i
@@ -235,7 +399,9 @@ class FreeSleeve:
                     self.grasped[i] = False
                     self.exits = 0
                     self.threaded = False
-        feedback = self._feedback(g, _tips(obs, self.arms, self.i))
+        feedback = self._feedback(g, _tips(obs, self.arms, self.i), coverage)
+        if self.band:
+            self.band.observe(obs, g, coverage, feedback, self.grasped, self.stalls)
         self.geometry = g
         self.phase = self._phase(g, coverage, step)
         allowed = ["review", "recover"]
@@ -254,6 +420,8 @@ class FreeSleeve:
                       exit_confirmed=self.exits >= 2, exit_reports=self.exits,
                       before_release=self.before, after_release=self.after, arms=coverage,
                       progress=feedback, geometry=g)
+        if self.band:
+            packet["band"] = self.band.packet
         return dict(state, free_sleeve=packet, dressing=dict(allowed=allowed, release_options=[],
                     visible=self.views, confirmed={}, pending={}, transfer=None, last=None),
                     tests={}, elbow_allowed=False, elbow_started=None, sustained=False)
@@ -285,6 +453,10 @@ class FreeSleeve:
             i = next(iter(opening))
             if self.pending is not None and self.pending != i:
                 raise ValueError("Protect the verified purchase")
+            if self.band:
+                if self.band.switch and (i == self.i or not self.band.anchor):
+                    raise ValueError("Reacquire the anchor before opening the helper")
+                self.band.reopen(i, self.geometry)
             self.pending = None
             self.grasped[i] = False
             self.reopening = i, self.gaps[i]
@@ -293,8 +465,9 @@ class FreeSleeve:
             self.threaded = False
             self.tip_hidden, self.tip_count = False, 0
         elif any(not self.closed[i] for i in close):
+            views = self.band.packet["close_views"] if self.band else (self.geometry or {}).get("blue_views", [])
             if (moving or stage != "regrasp" or self.close is None
-                    or close != {self.close} or len(cited.intersection(self.geometry["blue_views"])) < 2):
+                    or close != {self.close} or len(cited.intersection(views)) < 2):
                 raise ValueError("Fresh two-view selection and ordered stationary close required")
             self.pending = self.close
         elif self.pending is not None:

@@ -189,7 +189,7 @@ class FreePreparation(FocusDressing):
     """Symmetric pre-release seating check, never a sleeve or elbow credit."""
 
     def __init__(self, progress, variant):
-        if variant not in ("free-left", "free-right"):
+        if variant not in ("free-left", "free-right", "band-left", "band-right"):
             raise ValueError("Unknown release preparation")
         super().__init__(progress, "exit-"+variant[5:])
 
