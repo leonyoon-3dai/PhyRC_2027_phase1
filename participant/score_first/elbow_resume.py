@@ -8,7 +8,7 @@ class ElbowResume:
     """Replay the approach up to a selected boundary, never import its sleeve reports."""
 
     def __init__(self, meta, inputs):
-        from .wrist_stream import FOCUS, PAIRED, horizon, TEST
+        from .wrist_stream import FOCUS, PAIRED, FREE, horizon, TEST
         n = meta["prefix_steps"]
         if (meta["variant"] not in FOCUS or meta["mode"] != "advance" or type(n) is not int
                 or not 0 < inputs["first_elbow"] < n == len(inputs["prefix"])
@@ -18,7 +18,14 @@ class ElbowResume:
         self.side = meta["variant"].split("-")[1]
         self.paired = meta["variant"] in PAIRED
         self.recheck = TEST
-        self.clock = SleeveTime(self.side)
+        self.free = None
+        self.variant = meta["variant"]
+        self.release = self.variant in FREE
+        if self.release:
+            from .free_clock import FreeClock
+            self.clock = FreeClock(self.side)
+        else:
+            self.clock = SleeveTime(self.side)
         self.replayed = self.start = None
         self.why = None
         self.until = n
@@ -63,12 +70,17 @@ class ElbowResume:
         cue = (dressing.get("cuff_search") or {}).get("exit_focus") or {}
         # A pair must first reposition for two views. Sleeve actions stay
         # locked until that separate check succeeds in the timed window.
-        entry = "elbow" if self.paired else "sleeve"
+        entry = "elbow" if self.paired or self.release else "sleeve"
         if (self.start is None and cue.get("side") == self.side and cue.get("evidence")
                 and entry in dressing["allowed"] and progress.closed
                 and set(progress.tests) == {"left", "right"}):
             self.start = step
+            if self.release:
+                from .free_sleeve import FreeSleeve
+                self.free = FreeSleeve(progress, self.variant)
         if self.start is not None:
+            if self.free is not None:
+                state = self.free.observe(obs, step, state)
             if self.paired and self.clock.side == self.side:
                 pair = (dressing.get("cuff_search") or {}).get("pair") or {}
                 other = "right" if self.side == "left" else "left"

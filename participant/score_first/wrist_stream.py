@@ -16,7 +16,8 @@ ADVANCE=1800
 RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal", "cuff-balance")
 CUFF_VARIANTS = ("cuff", *RESPONSE_VARIANTS)
 PAIRED = ("pair-left", "pair-right", "grip-left", "grip-right")
-FOCUS = ("exit-left", "exit-right", *PAIRED)
+FREE = ("free-left", "free-right")
+FOCUS = ("exit-left", "exit-right", *PAIRED, *FREE)
 FOCUS_STEPS = 1200
 VARIANTS = ("alternate", "unload", *CUFF_VARIANTS, *FOCUS)
 
@@ -55,7 +56,10 @@ def configure_advance(progress, variant):
         from .cuff_search import CuffDressing, ResponseDressing, guard_entry
         progress.entry_guard = guard_entry
         reference = progress.reference
-        if variant in PAIRED:
+        if variant in FREE:
+            from .exit_focus import FreePreparation
+            progress.dressing_factory = lambda: FreePreparation(progress, variant)
+        elif variant in PAIRED:
             from .sleeve_pair import PairDressing
             progress.dressing_factory = lambda: PairDressing(progress, variant)
         elif variant in FOCUS:
@@ -75,6 +79,19 @@ def briefing(stage,lead,variant):
             "Use bare-hand and limb estimates calibrated before contact in this same scene. "
             "Never infer retention from elapsed time or a previous exercise. "
             "Do not repeat the table approach if the shirt is already lifted. ")
+    if variant in FREE:
+        if stage == "recheck":
+            return text + (
+                "Prepare for both grippers to release later. Here keep both CLOSED and bring "
+                "the garment over both forearms, without stretching across the fists. Complete "
+                "fresh opposite-jaw tests in sequence and ten retained intervals if needed. "
+                "After fresh proof, immediately dispatch elbow with both retained if observed. "
+                "Aim the trailing yellow edge within 120 mm of its elbow in two views. "
+                "No regrasp yet. Do not repeat stalled inward motion. Change perspective or "
+                "feed slack toward a trapped hand. Stop pulling the leading side. "
+                f"Keep lead {lead}. Target is wearer's {variant[5:]} wrist.")
+        from .free_sleeve import briefing as free_brief
+        return text + f"Preserve lead {lead} as historical order only. " + free_brief(variant)
     if variant in FOCUS:
         if stage == "recheck":
             return text + (
@@ -242,7 +259,10 @@ def serve(port,private,stop,run,inputs,meta):
                     if stage=='advance' and resume is None:
                         until=step+ADVANCE
                 chunk,record=actor.call(step,obs,state)
-                samples.support.command(record['decision'],state)
+                if resume is not None and resume.free is not None:
+                    resume.free.command(record["decision"], obs, step)
+                else:
+                    samples.support.command(record['decision'],state)
             boundary=until if resume is not None else min(until,TEST if actor and actor.phase=='recheck' else until)
             rows=chunk[:boundary-step]
             if not len(rows):

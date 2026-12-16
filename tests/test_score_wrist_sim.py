@@ -60,7 +60,12 @@ class FakeEnv:
         pose = self._last_observation["grasp_pose_base"].copy()
         if not self.frozen:
             pose[:, 0] += .01 * row[:, 0]
+        latch = self._last_observation["gripper_close_command"].copy()
+        latch[row[:, 8] < -.5] = False
+        latch[row[:, 8] > .5] = True
         self._last_observation = dict(self._last_observation, previous_action=row.copy(),
+                                      gripper_close_command=latch,
+                                      fingertip_origin_distance=np.where(latch, 0., .095).astype(np.float32),
                                       simulation_time_s=np.asarray(self.world.current_time),
                                       grasp_pose_base=pose)
         return self._last_observation, 0., False, False, {}
@@ -90,7 +95,16 @@ class FakeActor(wrist_stream.operator_host.OperatorDecisions):
             elif step == 2:
                 durations = [10]
         else:
-            assert self.retention["elbow_allowed"]
+            if "free_sleeve" in self.retention:
+                # Opening is followed by unconfirmed inspection. The tiny
+                # synthetic views cannot provide any hand or sleeve evidence.
+                choice.update(stage="review" if step else "regrasp",
+                              first_hand="unknown", second_hand="unknown")
+                if not step:
+                    row[:, 8] = -1
+                durations = [20]
+            else:
+                assert self.retention["elbow_allowed"]
             if step or "dressing" in self.retention:
                 choice["dressing"] = {k: v[0] for k, v in direct.DRESSING.items()}
                 choice["dressing"].update({k: [] for k in direct.VIEWS})

@@ -45,7 +45,25 @@ def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant
     path=tmp_path/'events/0032.json'
     event=json.loads(path.read_bytes())
     assert event["requested_service_tier"] == "standard"
-    if variant == "pair-left":
+    if variant in w.FREE:
+        assert event["support_20hz"]["resume"]["target"] == variant.split("-")[1]
+        assert event["decision"]["stage"] == "regrasp"
+        assert event["decision"]["segments"][0]["action"] == [[0.]*8 + [-1.]]*2
+        after = ev[5]["support_20hz"]
+        assert after["free_sleeve"]["before_release"]["step"] == 32
+        assert after["free_sleeve"]["after_release"]["step"] == ev[5]["absolute_step"]
+        assert after["free_sleeve"]["closed"] == [False, False]
+        assert after["free_sleeve"]["grasped"] == [False, False]
+        assert not after.get("tests") and not after.get("elbow_allowed")
+        assert not ev[-1]["support_20hz"]["free_sleeve"]["exit_confirmed"]
+        # A different declared release keeps the original command hash.
+        # Replay must still apply the controller's stage-specific guards.
+        altered = json.loads(path.read_bytes())
+        altered["decision"]["dressing"]["release"] = "R0"
+        path.write_text(json.dumps(altered))
+        with pytest.raises(ValueError, match="neckline transfer"):
+            wrist_verify.verify_branch(tmp_path, **saved)
+    if variant == "pair-left" or variant in w.FREE:
         for tier in ("priority", None):
             altered = dict(event, requested_service_tier=tier)
             if tier is None:

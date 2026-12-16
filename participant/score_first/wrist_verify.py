@@ -176,7 +176,14 @@ def _reconstruct(run, meta, inputs, fields, actions, completion):
             chunk, usage = _actor(event, state, count, step-phase_start, usage, horizon)
             if resume is not None:
                 _check(event.get("requested_service_tier") == "standard", "Expected standard request")
-            progress.command(event["decision"], state)
+                _check((resume.free is not None) == (phase == "advance" and meta["variant"] in wrist_stream.FREE),
+                       "Unexpected free sleeve transition")
+            if resume is not None and resume.free is not None:
+                # Reapply the release and regrasp guards against the recorded
+                # public observation. Never inherit a hold from the approach.
+                resume.free.command(event["decision"], obs, step)
+            else:
+                progress.command(event["decision"], state)
             seconds += _seconds(event["actor_seconds"])
             count += 1
             total += 1

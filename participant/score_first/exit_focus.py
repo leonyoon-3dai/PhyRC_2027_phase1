@@ -105,6 +105,9 @@ class FocusDressing(ResponseDressing):
     def releases(self, views):
         return []
 
+    def _limits(self, side):
+        return (-100, -140) if side == self.focus else (-145, -185)
+
     def _cue(self, views):
         if not self._frame or self.transfer is not None:
             return None
@@ -132,7 +135,7 @@ class FocusDressing(ResponseDressing):
             row = {"views": sorted(seen)}
             # Search while the hem is still short. The supporting arm may
             # trail the focus arm. These bounds authorize no claim of passage.
-            limits = (-100, -140) if side == self.focus else (-145, -185)
+            limits = self._limits(side)
             for j, key in enumerate(("hem_minus_elbow_mm", "blue_minus_elbow_mm")):
                 values = [r[side][key] for _, r in self._recent]
                 if exact is not None:
@@ -180,3 +183,17 @@ class FocusDressing(ResponseDressing):
         super().command(choice, obs, step, views)
         # Close this decision's permission even if the other elbow was also reported past.
         self.target = None
+
+
+class FreePreparation(FocusDressing):
+    """Symmetric pre-release seating check, never a sleeve or elbow credit."""
+
+    def __init__(self, progress, variant):
+        if variant not in ("free-left", "free-right"):
+            raise ValueError("Unknown release preparation")
+        super().__init__(progress, "exit-"+variant[5:])
+
+    def _limits(self, side):
+        # Both forearms need stable cloth in two views. Once the original
+        # grip is gone we localize the target again from scratch.
+        return -120, -170
