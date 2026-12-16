@@ -751,6 +751,16 @@
       "poster_sha256": "7b01276756d056adf5f498d59cdc50fab775f5c780c0232693e13e43a201f2f3",
       "finished_kst": "2026-12-16T11:51:06.108151+09:00",
       "scored": false
+    },
+    {
+      "id": "approach-5391bc929c98",
+      "seed": 18207,
+      "sim_s": 60.0,
+      "video": "media/approach-5391bc929c98.mp4",
+      "video_sha256": "2b697e9faa0be281aed7292fc4bd81dbf8639378e7853a7aee9784adfb112a15",
+      "poster_sha256": "69788ccd5aa693e2715d6954594a028babe5fadfc2142027ec53c17d8b09de3f",
+      "finished_kst": "2026-12-16T11:50:43.140827+09:00",
+      "scored": false
     }
   ]
 }
