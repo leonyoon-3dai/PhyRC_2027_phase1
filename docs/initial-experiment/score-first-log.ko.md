@@ -486,6 +486,18 @@
 
 - [R67 RGB-D + MLP · bridge-twin0 · A · MLP v2 · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-703989fd088d) · `approach-703989fd088d` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 16.20·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 왼손목. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 250·88·88회. 실제 23.6분, 추론 합계 76.49초. 비공개 백업 322개 파일 복원 일치.
 
+<a id="approach-a88fd534eb2d"></a>
+
+- [R68 RGB-D + MLP · bridge-twin0 · B · MLP v3 · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-a88fd534eb2d) · `approach-a88fd534eb2d` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 17.20·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 왼손목. 독립 영상에서 동시 지지 관찰, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 265·98·98회. 실제 23.3분, 추론 합계 74.51초. 비공개 백업 322개 파일 복원 일치.
+
+<a id="approach-d4b912a2ce35"></a>
+
+- [R69 RGB-D + MLP · bridge-twin1 · A · MLP v2 · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-d4b912a2ce35) · `approach-d4b912a2ce35` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 미확인. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 9.65·0.00·0.00초. 동시 지지 0.5초 미확인. 저장한 자세는 왼손목. 독립 영상에서 동시 지지 미확인, 소매 통과 미확인. 시험 상승 1회, 모델 호출·반영·명령 변경 231·75·75회. 실제 23.4분, 추론 합계 77.74초. 비공개 백업 322개 파일 복원 일치.
+
+<a id="approach-5391bc929c98"></a>
+
+- [R70 RGB-D + MLP · bridge-twin1 · B · MLP v3 · R12 저장점 44.20초에서 시작한 연습 60초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-5391bc929c98) · `approach-5391bc929c98` · 채점 없음 · 복원 집게 오차 최대 11.0mm. 반대 집게 이동 시험은 왼손 17.20초, 오른손 37.60초. 시험 후 최장 연속 관찰은 왼손·오른손·양쪽 순으로 60초 18.20·0.10·0.10초. 동시 지지 0.5초 미확인. 저장한 자세는 왼손목. 독립 영상에서 동시 지지 관찰, 소매 통과 미확인. 시험 상승 0회, 모델 호출·반영·명령 변경 251·91·91회. 실제 23.3분, 추론 합계 75.88초. 비공개 백업 322개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
