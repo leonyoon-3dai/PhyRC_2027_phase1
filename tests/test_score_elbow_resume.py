@@ -9,7 +9,7 @@ from participant.score_first import elbow_resume, exit_focus, wrist_stream as w,
 from test_score_wrist_sim import FakeActor, harness  # noqa: F401
 
 
-@pytest.mark.parametrize('variant', ['exit-left','exit-right'])
+@pytest.mark.parametrize('variant', w.FOCUS)
 def test_replay_then_fixed_sleeve_window(harness, monkeypatch, tmp_path, variant):
     saved = {}
     serve = w.serve
@@ -71,3 +71,44 @@ def test_divergence_does_not_consume_practice_clock(monkeypatch):
     state=dict(dressing=dict(cuff_search=dict(exit_focus=cue),allowed=['sleeve']))
     assert r.visit(p,state,None,35)[0]['resume']['remaining_s']==60
     assert r.start==35 and r.until==1235 and r.replayed==20
+
+
+@pytest.mark.parametrize('variant', w.PAIRED)
+def test_two_camera_approach_precedes_sleeve_permission(variant):
+    side = variant.split('-')[1]
+    m = dict(prefix_steps=32, variant=variant, mode='advance', limit=2832)
+    r = elbow_resume.ElbowResume(m, dict(prefix=np.zeros(32), first_elbow=12))
+    p = SimpleNamespace(closed=True, tests=dict(left=1, right=1))
+    cue = dict(side=side, evidence=None)
+    state = dict(dressing=dict(cuff_search=dict(exit_focus=cue), allowed=['elbow']))
+    assert r.visit(p, state, None, 32)[0]['resume']['phase'] == 'recheck'
+    assert not hasattr(p, 'pair_until')
+    cue['evidence'] = dict(left=dict(views=[1, 3]), right=dict(views=[2, 4]))
+    p.closed = False
+    assert r.visit(p, state, None, 40)[0]['resume']['phase'] == 'recheck'
+    p.closed = True
+    start, chunk, end = r.visit(p, state, None, 45)
+    assert start['resume']['phase'] == 'advance' and chunk is end is None
+    assert 'sleeve' not in start['dressing']['allowed']
+    assert p.pair_until == 1245
+    assert r.visit(p, state, None, p.pair_until)[2] == 'complete'
+
+
+@pytest.mark.parametrize('fault', ['missing_proof', 'wrong_arm', 'stale', 'frozen', None])
+def test_cooperative_handoff_uses_remaining_clock(fault):
+    m = dict(prefix_steps=32, variant='pair-right', mode='advance', limit=2832)
+    r = elbow_resume.ElbowResume(m, dict(prefix=np.zeros(32), first_elbow=12))
+    p = SimpleNamespace(closed=True, tests=dict(left=1, right=1))
+    cue = dict(side='right', evidence=dict(left={}, right={}))
+    cuff = dict(exit_focus=cue)
+    dressing = dict(cuff_search=cuff, allowed=['elbow'])
+    state = dict(dressing=dressing)
+    r.visit(p, state, None, 32)
+    dressing['confirmed'] = {} if fault == 'missing_proof' else dict(right_exit=[{}, {}])
+    cue['side'] = 'right' if fault == 'wrong_arm' else 'left'
+    cuff['pair'] = dict(initial='right', focus='left', handoff_step=91 if fault == 'stale' else 92,
+                        frozen=fault == 'frozen')
+    result = r.visit(p, state, None, 92)[0]['resume']
+    assert result['target'] == ('right' if fault else 'left')
+    assert result['remaining_s'] == 57 and p.pair_until == 1232
+    assert r.visit(p, state, None, 1232)[2] == 'complete'

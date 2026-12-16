@@ -133,3 +133,18 @@ def test_invalid_arm_or_clock_and_insufficient_data():
     with pytest.raises(ValueError):
         c.observe(9, {})
     assert not c.observe(1120, packet(1120, 5))["extended"]
+
+
+@pytest.mark.parametrize('fault', ['protect_first', 'frozen', None])
+def test_handoff_requires_new_stable_alignment_without_refilling_time(fault):
+    clock = SleeveTime('right')
+    clock.observe(1000, dict(dressing=dict(confirmed=dict(right_exit=[{}, {}]))))
+    clock.retarget('left')
+    assert clock.until == 1200
+    for i, step in enumerate(range(1080, 1121, 10)):
+        state = packet(step, 35-6*i)
+        if fault and i == 2:
+            state['dressing']['cuff_search']['pair'] = {fault: True}
+        review = clock.observe(step, state)
+    assert review['reason'] == ('protect' if fault else 'cuff_centering')
+    assert clock.until == (1200 if fault else 1800)

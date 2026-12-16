@@ -72,6 +72,7 @@ def _dispatches(run, steps, inputs, fields, prefix, advance, horizon):
 def extend(run, steps, meta, inputs, proof):
     """Keep the existing capture calibration and expose only public replay inputs."""
     from .wrist_branch import GRASP
+    from .wrist_stream import FOCUS
 
     run = Path(run)
     path = run/"result/rgbd.hdf5"
@@ -82,7 +83,7 @@ def extend(run, steps, meta, inputs, proof):
     launch = _read(run/"launch.json")
     verified = _read(run/"verified.json")
     source = launch["meta"]
-    _check(meta["variant"] in ("exit-left", "exit-right") and source["mode"] == "advance"
+    _check(meta["variant"] in FOCUS and source["mode"] == "advance"
            and all(source[k] == meta[k] for k in ("mode", "parent", "capture", "lead", "receipt_sha256"))
            and launch["proof"] == proof and set(proof) == {"capture_verification_sha256"}
            and launch["run"] == run.name and launch["purpose"] == "development-wrist-reset"

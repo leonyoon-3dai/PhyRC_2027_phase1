@@ -39,6 +39,15 @@ class SleeveTime:
         self._offset = self._first_tip = None
         self._confirmed = self._done = False
 
+    def retarget(self, side):
+        """Discard first-arm evidence without replenishing the shared deadline."""
+        if side not in ("left", "right") or side == self.side:
+            raise ValueError("Expected the opposite arm")
+        self.side = side
+        self._rows.clear()
+        self._offset = self._first_tip = None
+        self._confirmed = False
+
     def _sample(self, step, state):
         side = self.side
         dressing = state.get("dressing") or {}
@@ -59,6 +68,9 @@ class SleeveTime:
                    offset=abs(x) if _mm(x) else None, gain=gain if _mm(gain) else None)
         # The reported view IDs refer to the preceding decision, whose hand
         # visibility was measured then. Require renewed visibility now as well.
+        pair = cuff.get("pair") or {}
+        if pair.get("protect_first") or pair.get("frozen"):
+            return row, "protect"
         if phase == "verify" or side+"_exit" in (dressing.get("confirmed") or {}):
             self._confirmed = True
         if cue.get("side") != side or not evidence or "sleeve" not in dressing.get("allowed", ()):

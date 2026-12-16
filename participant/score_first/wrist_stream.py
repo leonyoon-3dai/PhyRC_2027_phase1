@@ -15,7 +15,8 @@ TEST=400
 ADVANCE=1800
 RESPONSE_VARIANTS = ("cuff-align", "cuff-release", "cuff-diagonal", "cuff-balance")
 CUFF_VARIANTS = ("cuff", *RESPONSE_VARIANTS)
-FOCUS = ("exit-left", "exit-right")
+PAIRED = ("pair-left", "pair-right", "grip-left", "grip-right")
+FOCUS = ("exit-left", "exit-right", *PAIRED)
 FOCUS_STEPS = 1200
 VARIANTS = ("alternate", "unload", *CUFF_VARIANTS, *FOCUS)
 
@@ -54,7 +55,10 @@ def configure_advance(progress, variant):
         from .cuff_search import CuffDressing, ResponseDressing, guard_entry
         progress.entry_guard = guard_entry
         reference = progress.reference
-        if variant in FOCUS:
+        if variant in PAIRED:
+            from .sleeve_pair import PairDressing
+            progress.dressing_factory = lambda: PairDressing(progress, variant)
+        elif variant in FOCUS:
             from .exit_focus import FocusDressing
             progress.dressing_factory = lambda: FocusDressing(progress, variant)
         elif variant == "cuff":
@@ -72,7 +76,6 @@ def briefing(stage,lead,variant):
             "Never infer retention from elapsed time or a previous exercise. "
             "Do not repeat the table approach if the shirt is already lifted. ")
     if variant in FOCUS:
-        from .exit_focus import briefing as focus_brief
         if stage == "recheck":
             return text + (
                 "PREPARATION ONLY. Keep both grips closed. Restore forearm seating. If no dressing "
@@ -82,6 +85,10 @@ def briefing(stage,lead,variant):
                 "checking actual cloth response. Maintain the leading side. Preserve any good draw. "
                 "Do not attempt sleeve exit yet. Time cap 20 s. See support_20hz.resume. "
                 f"Existing test lead is {lead}.")
+        if variant in PAIRED:
+            from .sleeve_pair import briefing as focus_brief
+        else:
+            from .exit_focus import briefing as focus_brief
         return text + f"Preserve the existing test lead {lead}. " + focus_brief(variant)
     if variant in CUFF_VARIANTS:
         text += ("Keep both jaws closed throughout recheck and entry. Report both hands retained "

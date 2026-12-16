@@ -8,7 +8,7 @@ class ElbowResume:
     """Replay the approach up to a selected boundary, never import its sleeve reports."""
 
     def __init__(self, meta, inputs):
-        from .wrist_stream import FOCUS, horizon, TEST
+        from .wrist_stream import FOCUS, PAIRED, horizon, TEST
         n = meta["prefix_steps"]
         if (meta["variant"] not in FOCUS or meta["mode"] != "advance" or type(n) is not int
                 or not 0 < inputs["first_elbow"] < n == len(inputs["prefix"])
@@ -16,6 +16,7 @@ class ElbowResume:
             raise ValueError("Invalid sleeve continuation length")
         self.inputs, self.count = inputs, n
         self.side = meta["variant"].split("-")[1]
+        self.paired = meta["variant"] in PAIRED
         self.recheck = TEST
         self.clock = SleeveTime(self.side)
         self.replayed = self.start = None
@@ -60,18 +61,31 @@ class ElbowResume:
 
         dressing = state.get("dressing") or {}
         cue = (dressing.get("cuff_search") or {}).get("exit_focus") or {}
+        # A pair must first reposition for two views. Sleeve actions stay
+        # locked until that separate check succeeds in the timed window.
+        entry = "elbow" if self.paired else "sleeve"
         if (self.start is None and cue.get("side") == self.side and cue.get("evidence")
-                and "sleeve" in dressing["allowed"] and progress.closed
+                and entry in dressing["allowed"] and progress.closed
                 and set(progress.tests) == {"left", "right"}):
             self.start = step
         if self.start is not None:
+            if self.paired and self.clock.side == self.side:
+                pair = (dressing.get("cuff_search") or {}).get("pair") or {}
+                other = "right" if self.side == "left" else "left"
+                if (pair.get("initial") == self.side and pair.get("focus") == other
+                        and pair.get("handoff_step") == step and cue.get("side") == other
+                        and self.side+"_exit" in (dressing.get("confirmed") or {})
+                        and not pair.get("frozen") and progress.closed):
+                    self.clock.retarget(other)
             review = self.clock.observe(step-self.start, state)
             self.until = self.start + self.clock.until
+            if self.paired:
+                progress.pair_until = self.until
             if review is not None:
                 state = dict(state, time_review=review)
         if step > self.until:
             raise ValueError("Missed continuation boundary")
-        info = dict(target=self.side, replay_steps=self.replayed, reason=self.why,
+        info = dict(target=self.clock.side, replay_steps=self.replayed, reason=self.why,
                     phase="recheck" if self.start is None else "advance",
                     remaining_s=(self.until-step)/20)
         outcome = None

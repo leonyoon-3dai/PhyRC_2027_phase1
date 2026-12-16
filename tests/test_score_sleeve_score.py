@@ -84,21 +84,23 @@ def trial(root, *, events=None, duration=1200, rejected=False, pickup=False, var
     return run, folder
 
 
-def test_separate_initial_replay_recheck_and_earned_continuation_awards(tmp_path):
+@pytest.mark.parametrize("variant", ["exit-right", "pair-left", "pair-right", "grip-left", "grip-right"])
+def test_separate_initial_replay_recheck_and_earned_continuation_awards(tmp_path, variant):
     events = {0: ["left.upper"], 80: ["left.through"], 100: ["right.shoulder"],
               101: ["right.through"], 110: ["left.through", "right.through"], 500: ["right.upper"]}
     events.update({i: ["neck"] for i in range(300, 311)})
-    run, folder = trial(tmp_path, events=events, pickup=True)
+    run, folder = trial(tmp_path, events=events, pickup=True, variant=variant)
     report = audit.audit(run)
     assert json.loads(json.dumps(report, allow_nan=False)) == report
     assert report["diagnostic"] and report["valid"] and not report["leaderboard_eligible"]
     assert report["started_in_contact"] and report["started_with_arm_inserted"]
     assert report["raw_points"] == 50 and report["continuation_raw_points"] == 30
     assert report["phase_points"] == dict(initial=5, replay=10, recheck=5, continuation=30)
-    assert report["first_arm"] == "left" and report["target"] == "right"
+    assert report["first_arm"] == "left" and report["target"] == variant.split("-")[1]
     assert report["first_sleeve_points"] == report["second_sleeve_points"] == 5
     assert report["sleeve_points"] == 10
-    assert report["continuation_sleeve_points"] == report["target_sleeve_points"] == 5
+    assert report["continuation_sleeve_points"] == 5
+    assert report["target_sleeve_points"] == (5 if variant.endswith("right") else 0)
     assert report["continuation_breakdown"]["first_sleeve"] == 0
     awards = {a["item"]: a for a in report["awards"]}
     assert len(awards) == len(report["awards"]) == 8

@@ -62,6 +62,7 @@ def _official(run):
 
 
 def _scope(run):
+    from .wrist_stream import FOCUS
     launch, launch_sha = _read(run/"launch.json")
     verified, verified_sha = _read(run/"verified.json")
     end, end_sha = _read(run/"result/completion.json")
@@ -69,7 +70,7 @@ def _scope(run):
     _check(launch["run"] == run.name and re.fullmatch(ADVANCE, run.name)
            and launch["purpose"] == "development-wrist-reset" and launch["cp3"] == CP3
            and verified["verified"] is True and verified["launch_sha256"] == launch_sha
-           and meta["mode"] == "advance" and meta["variant"] in ("exit-left", "exit-right")
+           and meta["mode"] == "advance" and meta["variant"] in FOCUS
            and re.fullmatch(r"dev18207_[0-9a-f]{12}", meta["parent"])
            and re.fullmatch(r"wrist-capture-[0-9a-f]{12}", meta["capture"])
            and re.fullmatch(ADVANCE, meta["resume"]) and meta["resume"] != run.name,

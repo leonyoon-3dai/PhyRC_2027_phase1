@@ -189,7 +189,9 @@ def test_unapproved_intermediate_duration(tmp_path):
         export._row(run)
 
 
-@pytest.mark.parametrize('variant,expected', [('exit-left','왼쪽'), ('exit-right','오른쪽')])
+@pytest.mark.parametrize('variant,expected', [('exit-left','왼쪽'), ('exit-right','오른쪽'),
+                                              ('pair-left','A 왼쪽 소매 근접 협업'), ('pair-right','A 오른쪽 소매 근접 협업'),
+                                              ('grip-left','B 왼쪽 소매 재파지 연습'), ('grip-right','B 오른쪽 소매 재파지 연습')])
 def test_sleeve_advance_excludes_preparation_clock(tmp_path, variant, expected):
     run = branch(tmp_path, 'complete', 1240, 40, variant)
     info = read(run/'launch.json')
