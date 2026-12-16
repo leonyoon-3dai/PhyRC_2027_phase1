@@ -80,12 +80,16 @@ def validate_launch(run, launch):
     seed, steps = launch.get("seed"), launch.get("steps")
     review = launch.get("review_wrists", False)
     kind = launch.get("chunk")
-    if type(steps) is not int or steps not in (REVIEW, STEPS) or type(seed) is not int:
+    s01 = "release" in launch or "wrist_control/submission_entry.py" in launch.get("files", {})
+    if type(steps) is not int or type(seed) is not int or not s01 and steps not in (REVIEW, STEPS):
         raise ValueError("Invalid offline launch steps or seed")
     if "review_wrists" in launch and (review is not True or steps != STEPS or "chunk" in launch
                                       or "checkpoint" in launch or not isinstance(launch.get("files"), dict)):
         raise ValueError("Invalid offline horizon or wrist review")
-    if "ordinal" in launch or "wrist_control/measured_entry.py" in launch.get("files", {}):
+    if s01:
+        from . import s01_trial
+        s01_trial.validate(launch)
+    elif "ordinal" in launch or "wrist_control/measured_entry.py" in launch.get("files", {}):
         from .measured_trial import validate
         validate(launch, practice=False)
     name, template = pilot.runner_args(seed, steps)
@@ -170,9 +174,15 @@ def checked_timing(run, launch, *, required=True):
 
 
 def reserve(root, peer, archive, seed, *, chunk=None, checkpoint=None, steps=STEPS, review_wrists=False,
-            comparison=None):
+            comparison=None, s01=None):
     """Freeze the extracted files and check both pilot ledgers before launching."""
-    if (type(steps) is not int or steps not in (REVIEW, STEPS) or type(review_wrists) is not bool
+    if s01 is not None:
+        from . import s01_trial
+        if (not peer or (root / "output").samefile(peer / "output") or type(seed) is not int
+                or s01_trial.STEPS.get(seed) != steps or any(
+                    value is not None for value in (chunk, checkpoint, comparison)) or review_wrists):
+            raise ValueError("Expected an independent fixed S01 pilot")
+    if (type(steps) is not int or s01 is None and steps not in (REVIEW, STEPS) or type(review_wrists) is not bool
             or review_wrists and (steps != STEPS or chunk is not None or checkpoint is not None)):
         raise ValueError("Wrist review requires 3000 steps and a model-free policy")
     name, command = pilot.runner_args(seed, steps)
@@ -187,7 +197,10 @@ def reserve(root, peer, archive, seed, *, chunk=None, checkpoint=None, steps=STE
         sha = digest(archive)
         image = check_zip.BASE
         candidate = archive
-        if comparison is not None:
+        if s01 is not None:
+            candidate = Path(tmp) / "rebuilt.zip"
+            release = s01_trial.rebuild(candidate, archive, *s01)
+        elif comparison is not None:
             if seed != 18207 or steps != REVIEW or not peer or chunk or checkpoint or review_wrists:
                 raise ValueError("Fixed comparison requires a 90 second reset and a peer tree")
             candidate = Path(tmp) / "rebuilt.zip"
@@ -205,6 +218,8 @@ def reserve(root, peer, archive, seed, *, chunk=None, checkpoint=None, steps=STE
         if digest(archive) != sha:
             raise ValueError("Candidate ZIP changed during extraction")
         files = {p.relative_to(bundle).as_posix(): digest(p) for p in sorted(bundle.rglob("*")) if p.is_file()}
+        if ("wrist_control/submission_entry.py" in files) != (s01 is not None):
+            raise ValueError("S01 requires the verified release and dedicated launcher")
         if chunk is None and any(not path.endswith(".py") or path.startswith("checkpoint.") for path in files):
             raise ValueError("Expected a Python-only policy ZIP without checkpoints or Dockerfile")
         if review_wrists:
@@ -218,6 +233,8 @@ def reserve(root, peer, archive, seed, *, chunk=None, checkpoint=None, steps=STE
             fcntl.flock(guard, fcntl.LOCK_EX)
         if comparison is not None:
             comparison.check_ledgers(trees, sha)
+        if s01 is not None:
+            s01_trial.check_ledgers(trees, release, sha, seed)
         for tree in trees:
             for path in (tree / "output/score-first").glob(f"dev{seed}_*/launch.json"):
                 previous = read(path)
@@ -247,6 +264,9 @@ def reserve(root, peer, archive, seed, *, chunk=None, checkpoint=None, steps=STE
             launch["slot_helper_sha256"] = digest(helper)
         if comparison is not None:
             launch.update(comparison.metadata())
+        if s01 is not None:
+            launch.update(release)
+        if comparison is not None or s01 is not None:
             validate_launch(run, launch)
         pending = run / "launch.json.tmp"
         write(pending, launch)
@@ -269,7 +289,10 @@ def execute(root, run, command, *, chunk=None):
                     or launch["image"] != image or not launch["image_id"]):
                 raise ValueError("Chunk launch image changed")
             status.update(chunk=chunk, image=image, image_id=launch["image_id"])
-        if "ordinal" in launch and check_zip.capture(
+        if "release" in launch:
+            from . import s01_trial
+            s01_trial.check_bundle(root / "participant" / run.name, launch)
+        if ("ordinal" in launch or "release" in launch) and check_zip.capture(
                 root, "docker", "image", "inspect", "--format", "{{.Id}}", image) != launch["image_id"]:
             raise ValueError("Comparison image changed before execution")
         # sampler expects a mailbox to count actor requests. Use an empty,
@@ -281,7 +304,7 @@ def execute(root, run, command, *, chunk=None):
             (scratch / ("v9port-" + token)).mkdir()
             with sampler.monitor(run, scratch, scratch):
                 pilot.simulate(root, run, command, image)
-        if (chunk is not None or "ordinal" in launch) and check_zip.capture(
+        if (chunk is not None or "ordinal" in launch or "release" in launch) and check_zip.capture(
                 root, "docker", "image", "inspect", "--format", "{{.Id}}", image) != launch["image_id"]:
             raise ValueError("Chunk image changed during execution")
         # pilot.simulate has checked every action, frame index and RGB-D boundary.
@@ -295,6 +318,10 @@ def execute(root, run, command, *, chunk=None):
         if "ordinal" in launch:
             from .measured_trial import evidence
             status.update(evidence(run))
+        if "release" in launch:
+            if read(run / "launch.json") != launch:
+                raise ValueError("S01 launch changed during execution")
+            status.update(s01_trial.evidence(run))
         status.update(complete=True, steps=steps, sim_s=steps / 20,
                       inference_s=performance.summary(map(float, inference)),
                       inference_total_s=total, sim_plus_inference_s=steps / 20 + total,

@@ -351,6 +351,12 @@ def prepare(run, *, revision, source_archive, candidate, version, checkpoint=Non
         row["title"] = "오프라인 12 · 회전 후 양쪽 집게를 함께 기울여 접근"
     elif version == "offline-11":
         row["title"] = "오프라인 11 · 성공 시연의 손끝 기준 자세와 RGB-D 보정"
+    return render_publication(run, row, steps)
+
+
+def render_publication(run, row, steps):
+    """Render a verified reset run once, or compare an existing export with its evidence."""
+    key = row["id"]
     out = run / "publication"
     video, poster = out / row["video"], out / f"media/{key}-poster.jpg"
     count = steps // publish.FRAME_STRIDE + 1
