@@ -35,12 +35,13 @@ nav{margin:12px 0 4px}
 nav b{margin-right:auto}
 nav button{font-size:20px;padding:0 12px;border:1px solid var(--line)}
 #list{display:flex;gap:10px;overflow-x:auto;padding:3px 2px 8px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-.tile{flex:0 0 142px;text-align:left;padding:4px;border:2px solid transparent;border-radius:9px;background:#131e29}
+.tile{flex:0 0 142px;min-width:0;text-align:left;padding:4px;border:2px solid transparent;border-radius:9px;background:#131e29}
 .tile[aria-current]{border-color:var(--mint);color:var(--mint)}
 .tile img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:#0a1016}
 .tile span{display:flex;justify-content:space-between;align-items:baseline;padding:4px 3px 0;gap:4px}
 .tile b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.tile small{font-size:12px}
+.tile small{font-size:12px;white-space:nowrap}
+.tile time{display:block;color:var(--sub);font-size:12px;padding:1px 3px 0;white-space:nowrap;font-variant-numeric:tabular-nums}
 #alert{color:#ffd694;padding:8px 0}
 #alert:empty{display:none}
 #review{margin-top:9px}
@@ -109,6 +110,7 @@ if (archived) {
 }
 const scale = 3; // 5 simulation frames per second, encoded at 15 fps.
 let historyRows = [], rows = [], current, lastUpdate = '', loading = false;
+const stamp = r => typeof r.finished_kst === 'string' ? r.finished_kst.slice(5,16).replace('T',' ') : '';
 const label = r => r.title.replace(/^v(?=\d)/,'V').replace(/\s*\/\s*/g,' · ');
 const poster = r => r.video.replace(/\.mp4$/, '-poster.jpg');
 
@@ -189,8 +191,8 @@ function caption() {
   $('title').textContent = label(current);
   const score = current.scored === false ? '개발 연습 · 채점 없음' :
     Number.isFinite(current.raw_points) ? current.raw_points + '/50점' : '채점 중';
-  const time = current.finished_kst?.slice(5,16).replace('T',' ');
-  $('info').textContent = (time ? time+' · ' : '') + '배치 ' + current.seed + ' · ' + score;
+  const time = stamp(current);
+  $('info').textContent = (time ? time+' KST · ' : '') + '배치 ' + current.seed + ' · ' + score;
   [...list.children].forEach((btn,i) => {
     if (rows[i].id === current.id) btn.setAttribute('aria-current','true');
     else btn.removeAttribute('aria-current');
@@ -234,11 +236,19 @@ function render() {
   list.replaceChildren(...rows.map(row => {
     const btn = document.createElement('button');
     btn.className = 'tile';
-    btn.title = label(row) + ' · 배치 ' + row.seed;
+    const when = stamp(row);
+    btn.title = label(row) + ' · 배치 ' + row.seed + (when ? ' · '+when+' KST' : '');
+    btn.setAttribute('aria-label',btn.title);
     btn.innerHTML = '<img alt="" loading="lazy"><span><b></b><small></small></span>';
     btn.querySelector('img').src = poster(row);
     btn.querySelector('b').textContent = label(row).split(' · ')[0];
     btn.querySelector('small').textContent = row.seed;
+    if (when) {
+      const time = document.createElement('time');
+      time.dateTime = row.finished_kst;
+      time.textContent = when + ' KST';
+      btn.append(time);
+    }
     btn.onclick = () => choose(row);
     return btn;
   }));
