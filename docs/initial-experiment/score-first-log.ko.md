@@ -608,6 +608,10 @@
 
 - [R88 · RGB-D + MLP v3 · 개발 18207 · R70 21초 왼손 지지 자세부터 60초 연습](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-a6d6f035d882) · `approach-a6d6f035d882` · `advance-26` · 목표는 R82 방식으로 오른손 진입 후 V9.29 방식으로 팔꿈치까지 전진하고 왼쪽 소매 조절. 연습 44.50초에 두 손목 시험 후 전진 단계로 전환. 집게 이동 시험 통과 왼쪽·오른쪽, 두 손목 동시 지지 최장 0.55초, 팔꿈치 접근 안정 미확인. 밑단과 파란 옷감 동시 이동 5회, 진행 중단 8회, 소매 조절 시도 3회. CP3 로컬 소매 진단은 복원 시점 0점, 추가 0점. 제출 점수에서 제외. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 29.0분, 추론 합계 81.16초. 비공개 백업 327개 파일 복원 일치.
 
+<a id="approach-2fa6bc00bb70"></a>
+
+- [R387 · RGB-D + MLP v3 · 개발 18207 · R82 40초 손목 지지 자세부터 60초 연습](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-2fa6bc00bb70) · `approach-2fa6bc00bb70` · `advance-08`. 두 집게 재시험 후 양손목 동시 지지 최장 0.00초, 팔꿈치 접근 안정 미확인. 두 색 추종 0회, 진행 중단 1회, 소매 시도 0회. CP3 로컬 소매 진단은 복원 시점 0점, 추가 0점. 제출 점수에서 제외. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 29.4분, 추론 합계 77.87초. 비공개 백업 327개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
