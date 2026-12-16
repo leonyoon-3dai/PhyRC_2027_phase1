@@ -612,6 +612,18 @@
 
 - [R387 · RGB-D + MLP v3 · 개발 18207 · R82 40초 손목 지지 자세부터 60초 연습](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-2fa6bc00bb70) · `approach-2fa6bc00bb70` · `advance-08`. 두 집게 재시험 후 양손목 동시 지지 최장 0.00초, 팔꿈치 접근 안정 미확인. 두 색 추종 0회, 진행 중단 1회, 소매 시도 0회. CP3 로컬 소매 진단은 복원 시점 0점, 추가 0점. 제출 점수에서 제외. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 29.4분, 추론 합계 77.87초. 비공개 백업 327개 파일 복원 일치.
 
+<a id="approach-86d755af6224"></a>
+
+- [R388 · 개발 18207 · R80 47.55초 복원 · 연습 중단](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-86d755af6224) · `approach-86d755af6224` · `advance-07`. 12월 16일 17시 20분 KST에 사용자 요청으로 중단했다. 영상은 복원 후 39.0초까지다. 채점·학습·제출에서 제외했다.
+
+<a id="approach-83b8f519c3b4"></a>
+
+- [R290 · 개발 18207 · R80 47.55초 복원 · 연습 중단](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-83b8f519c3b4) · `approach-83b8f519c3b4` · `advance-09`. 12월 16일 17시 20분 KST에 사용자 요청으로 중단했다. 영상은 복원 후 8.8초까지다. 채점·학습·제출에서 제외했다.
+
+<a id="approach-5836d55f7e24"></a>
+
+- [R190 · 개발 18207 · R82 40초 복원 · 연습 중단](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#approach-5836d55f7e24) · `approach-5836d55f7e24` · `advance-06`. 12월 16일 17시 20분 KST에 사용자 요청으로 중단했다. 영상은 복원 후 8.8초까지다. 채점·학습·제출에서 제외했다.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작

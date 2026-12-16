@@ -1027,6 +1027,57 @@
       "poster_sha256": "957f79047ccdffeaa890a103f0c9d7a0d01f88cf5d892386f0d3973b6f3620be",
       "finished_kst": "2026-12-16T17:19:26.036083+09:00",
       "scored": false
+    },
+    {
+      "id": "approach-86d755af6224",
+      "seed": 18207,
+      "sim_s": 39.0,
+      "video": "media/approach-86d755af6224.mp4",
+      "video_sha256": "d8f22c874bad05d73271164d5d1b6038172f1af21532de7a3e999a1dc58127ee",
+      "poster_sha256": "293f9738fc40548e069f268b22034f07c6ec95cba380632c46ac97675d8708d0",
+      "finished_kst": "2026-12-16T17:20:40.156696+09:00",
+      "scored": false,
+      "branch_status": "interrupted",
+      "complete": false,
+      "verified": false,
+      "release": "R388",
+      "last_frame_step": 780,
+      "eligible_for_training": false,
+      "eligible_for_submission": false
+    },
+    {
+      "id": "approach-83b8f519c3b4",
+      "seed": 18207,
+      "sim_s": 8.8,
+      "video": "media/approach-83b8f519c3b4.mp4",
+      "video_sha256": "13badd784fed4a64e9c4ea7656ed0da9e6a41aa8f1711fcb52eb662b235ba320",
+      "poster_sha256": "107bb7dd951ed3a0045afed8e7c08644df2411481d2f2395086cc555953e62f0",
+      "finished_kst": "2026-12-16T17:20:40.316758+09:00",
+      "scored": false,
+      "branch_status": "interrupted",
+      "complete": false,
+      "verified": false,
+      "release": "R290",
+      "last_frame_step": 176,
+      "eligible_for_training": false,
+      "eligible_for_submission": false
+    },
+    {
+      "id": "approach-5836d55f7e24",
+      "seed": 18207,
+      "sim_s": 8.8,
+      "video": "media/approach-5836d55f7e24.mp4",
+      "video_sha256": "524ddff977dcc0ece0c8bb7beae5318788d4fc5ab304b2227112f93492bcca45",
+      "poster_sha256": "8c7aaf914e55e374401ef640996090b5e8ab6b7cd6abbead41bb50cbc8aefca8",
+      "finished_kst": "2026-12-16T17:20:40.326816+09:00",
+      "scored": false,
+      "branch_status": "interrupted",
+      "complete": false,
+      "verified": false,
+      "release": "R190",
+      "last_frame_step": 176,
+      "eligible_for_training": false,
+      "eligible_for_submission": false
     }
   ]
 }

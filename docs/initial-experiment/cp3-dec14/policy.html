@@ -114,7 +114,9 @@ let rows = [], newest, active, busy = false, animation;
 const index = () => rows.findIndex(r => r.id === active?.id);
 const practice = r => /^approach-[0-9a-f]{12}$/.test(r.id);
 const fullStart = r => /^s(?:0[2-9]|1[0-6])-18207$/.test(r.id);
-const title = r => practice(r) ? '연습 ' + r.id.slice(-6) + ' · ' + r.sim_s + '초 · 채점 없음'
+const interrupted = r => r.branch_status === 'interrupted';
+const title = r => interrupted(r) ? r.release + ' · 연습 중단 · ' + r.sim_s + '초 · 채점 없음'
+                               : practice(r) ? '연습 ' + r.id.slice(-6) + ' · ' + r.sim_s + '초 · 채점 없음'
                                : fullStart(r) ? r.id.slice(0,3).toUpperCase() + ' · 배치 18207'
                                : r.id.startsWith('s01-') ? 'S01 · 배치 ' + r.seed
                                : '실험 ' + r.id.split('-')[1] + ' · 배치 ' + r.seed;
@@ -147,8 +149,8 @@ function draw() {
   }
   $('prev').disabled = i <= 0;
   $('next').disabled = i < 0 || i+1 >= rows.length;
-  $('preview').hidden = !active.preview;
-  $('preview').textContent = '진행 중 · 첫 ' + active.sim_s + '초';
+  $('preview').hidden = !active.preview && !interrupted(active);
+  $('preview').textContent = interrupted(active) ? '사용자 요청으로 중단' : '진행 중 · 첫 ' + active.sim_s + '초';
   $('update').hidden = rows[i]?.video === active.video;
   $('update').textContent = '전체 영상 보기';
 }
@@ -268,7 +270,7 @@ function render() {
     tile.innerHTML = '<img alt="" loading="lazy"><span><b></b><small></small></span>';
     tile.querySelector('img').src = poster(row);
     tile.querySelector('b').textContent = nameOf(row);
-    tile.querySelector('small').textContent = row.preview ? '진행 중' : practice(row) ? row.sim_s+'초' : row.seed;
+    tile.querySelector('small').textContent = interrupted(row) ? '중단' : row.preview ? '진행 중' : practice(row) ? row.sim_s+'초' : row.seed;
     if (when) {
       const time = document.createElement('time');
       time.dateTime = row.finished_kst;
@@ -291,6 +293,14 @@ async function read(url) {
   if (!Array.isArray(runs)) throw Error();
   return runs.filter(r => {
     if (!r || typeof r.id !== 'string' || !Number.isFinite(r.sim_s) || r.sim_s <= 0) return false;
+    if (interrupted(r)) {
+      return practice(r) && r.seed === 18207 && !r.preview && /^R[0-9]+$/.test(r.release) &&
+        r.complete === false && r.verified === false && r.scored === false &&
+        r.eligible_for_submission === false && r.eligible_for_training === false &&
+        r.raw_points == null && r.first_sleeve_points == null && r.success == null &&
+        Number.isInteger(r.last_frame_step) && r.last_frame_step % 4 === 0 &&
+        r.sim_s === r.last_frame_step / 20 && r.sim_s < 60 && r.video === 'media/'+r.id+'.mp4';
+    }
     if (practice(r)) {
       // The compact gallery index may omit the full completion record.
       return r.seed === 18207 && !r.preview && [30,45,60,75,90].includes(r.sim_s) &&
