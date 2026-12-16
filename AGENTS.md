@@ -15,6 +15,7 @@
 
 **[클린 서버 재개](docs/initial-experiment/score-first.ko.md) → [V9 동작·판정](docs/initial-experiment/v9.ko.md) → [실행 원장](docs/initial-experiment/score-first-log.ko.md#v9)**
 
+- 2026-12-16 17시 26분 KST에 [사용자 최종 검토용 네 시연](docs/initial-experiment/v9.ko.md#final51)을 시작했다. 기존 A·B는 R191·291, 신규 A·B는 R90·389를 각각 한 번 실행한다. 기존 연속 예약은 중단했다. 네 건의 영상과 기록을 남긴 뒤에는 사용자가 후속 실험 및 제출을 결정한다. 기존 S02를 유지한다.
 - 2026-12-16 17시 02분 KST에 [S02 접수 1115746](docs/initial-experiment/score-first-log.ko.md#codabench-1115746)을 확인했다. 채점 중이던 S01은 Codabench에서 S02로 대체되어 취소됐다. 후속 제출 전 현재 후보의 채점 완료와 결과 기록 여부를 확인한다. 아직 채점 중이라면 교체 시 취소될 수 있음을 사용자에게 먼저 알린다. 추가 제출은 별도 사용자 결정에 따른다.
 - 2026-12-16 16시 이후 [신규 A만 연속 착의](docs/initial-experiment/v9.ko.md#advance50)로 변경했다. R87을 마치고 R70 왼손 21초 자세에서 오른손 진입부터 시도한다. 새 양손 시험과 0.5초 동시 지지 확인 후 그 환경에서 팔꿈치와 한쪽 소매까지 이어간다. 기존 A·B 및 신규 B의 예약은 유지한다. 추가 제출은 별도 사용자 결정 전까지 하지 않는다.
 - 2026-12-16 오후 [두 서버의 네 정책 시연](docs/initial-experiment/v9.ko.md#quad47)을 승인했다. 기존 A·B의 GPT 직접 제어는 종료했다. 두 서버 모두 공개 RGB-D와 MLP v3 자동정책을 쓴다. 신규 A는 R85, B는 0초부터 150초인 S02를 마치고 단계 연습으로 전환한다. 한 시연의 종료나 판독이 다른 시연의 시작을 막지 않게 한다. 같은 저장점과 같은 정책 조합은 반복하지 않는다.
