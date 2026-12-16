@@ -9,10 +9,11 @@ import pytest
 from participant.score_first import advance_publish as export, advance_trial, publish
 from participant.score_first.check_zip import digest
 from test_advance_trial import CODE, closed, reserve, setup
+from test_continuous_trial import continuous
 
 
-def evidence(s, tmp_path, monkeypatch, accepted):
-    run = reserve(s)
+def evidence(s, tmp_path, monkeypatch, accepted, *, start=None):
+    run = reserve(s) if start is None else reserve(s, *start)
     closed(run, tmp_path, monkeypatch, accepted=accepted, elbows=accepted)
     source = tmp_path / "source.tar"
     with tarfile.open(source, "w", pax_headers={"comment": CODE}) as out:
@@ -63,3 +64,28 @@ def test_rejected_reset_stays_verifiable_without_a_video(setup, tmp_path, monkey
     (args["run"] / "sleeve-score.json").write_text("{}")
     with pytest.raises(ValueError, match="diagnosis"):
         export.verify(**args)
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_left_start_uses_r70_caption_and_never_publishes_local_score(continuous, tmp_path, monkeypatch, accepted):
+    monkeypatch.setattr(publish, "FONT", Path(ImageFont.truetype("DejaVuSans.ttf", 16).path))
+    args = evidence(continuous, tmp_path, monkeypatch, accepted, start=("r70", 88, "advance-26"))
+    proof = export.verify(**args)
+    assert proof["source"] == "r70" and not proof["diagnostic"]["leaderboard_eligible"]
+    assert proof["diagnostic"]["valid"] is accepted
+    if not accepted:
+        with pytest.raises(ValueError, match="no video"):
+            export.prepare(**args)
+        assert not (args["run"] / "publication").exists()
+        return
+    row, _, _ = export.prepare(**args)
+    assert row["title"] == "R88 · R70 21초 왼손 지지 · 왼쪽 소매 연습"
+    assert row["kind"] == "left" and row["parent_step"] == 420 and row["steps"] == 1200
+    assert row["sim_s"] == 60 and row["parent"] == "dev18207_56ad4fbf4e27"
+    gallery = tmp_path / "gallery"
+    (gallery / "media").mkdir(parents=True)
+    (gallery / "policy.json").write_text('{"runs":[]}')
+    item = export.stage(gallery=gallery, **args)
+    assert set(item) == set(export.PUBLIC) and item["id"] == row["id"]
+    assert not item["scored"] and item["seed"] == 18207 and item["sim_s"] == 60
+    assert not {"diagnostic", "score_sha256", "raw_points", "first_sleeve_points"} & item.keys()

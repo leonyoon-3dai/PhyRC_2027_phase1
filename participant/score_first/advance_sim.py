@@ -15,6 +15,9 @@ else:
 
 
 STEPS = 1200
+VARIANTS = tuple(f"advance-{i:02d}" for i in range(30))
+CONTINUOUS = VARIANTS[26:]
+LEFT_LAUNCH_SHA256 = "b5a8720c637d06e6222bf0d1c9670023e4bf83a1a5ff2de94c63babf04202eac"
 REFERENCE_SHA256 = "22d403b4693b0c98dc6a68a32fe9d3025daab313e66d2d0351a4c9174f80c45e"
 # Each manifest binds the public boundary, R12 calibration, trial launch, and
 # private slot receipt. The slot itself is hashed but only CP3 interprets it.
@@ -29,6 +32,18 @@ CONTEXT = ("ordinal", "variant", "source", "source_run", "kind", "parent", "pare
            "parent_launch_sha256", "manifest_sha256")
 
 
+def check_profile(meta):
+    """Continuous trials begin only at the R70 single-wrist boundary used by R82."""
+    active = meta["variant"] in CONTINUOUS
+    if active or meta["source"] == "r70" or meta["kind"] == "left":
+        if (not active or meta["source"] != "r70" or meta["kind"] != "left"
+                or meta["source_run"] != bridge.R70 or meta["source_variant"] != "bridge-twin1"
+                or meta["parent_step"] != 420 or meta["parent"] != bridge.milestone_parent(bridge.R70, "left")
+                or meta["parent_launch_sha256"] != LEFT_LAUNCH_SHA256
+                or meta["manifest_sha256"] != bridge.R70_LEFT or meta["reference_sha256"] != REFERENCE_SHA256):
+            raise ValueError("Expected the frozen R70 single-wrist practice input")
+
+
 def source_info(folder, source, slot, pilot):
     """Validate a milestone as recorded or as copied into the next run."""
     name = folder / "manifest.json"
@@ -37,14 +52,21 @@ def source_info(folder, source, slot, pilot):
     manifest = json.loads(name.read_bytes())
     run, step, kind = manifest["run"], manifest["step"], manifest["name"]
     digest = pilot.sha256(name)
-    if source in WRISTS:
+    if source == "r70":
+        if (kind != "left" or manifest["schema"] != "cp3-bridge-v1" or run != bridge.R70
+                or step != 420 or manifest["variant"] != "bridge-twin1" or manifest["source_step"] != 884
+                or digest != bridge.R70_LEFT or manifest["launch_sha256"] != LEFT_LAUNCH_SHA256):
+            raise ValueError("Changed R70 single-wrist source")
+        # Validate the observed left test but never import it as fresh evidence.
+        bridge._proof("left", step, manifest["proof"], None)
+    elif source in WRISTS:
         if (kind != "wrists" or manifest["schema"] != "cp3-bridge-v1"
                 or (run, step, digest) != WRISTS[source]):
             raise ValueError("Changed original wrist source")
         bridge._proof(kind, step, manifest["proof"], None)
     else:
         if (int(source[1:]) < 87 or kind != "elbows" or manifest["schema"] != "cp3-advance-v1"
-                or manifest["ordinal"] != int(source[1:]) or not re.fullmatch(r"advance-(0[0-9]|1[0-3])", manifest["variant"])):
+                or manifest["ordinal"] != int(source[1:]) or manifest["variant"] not in VARIANTS):
             raise ValueError("Expected a verified continuation elbow source")
         bridge._proof("wrists", manifest["wrists"]["step"], manifest["wrists"], None)
         bridge._proof(kind, step, manifest["proof"], manifest["wrists"]["step"])
@@ -96,10 +118,11 @@ def inputs(here, run, slot, pilot):
     meta = json.loads(setup.read_bytes())
     if (not re.fullmatch(r"approach-[0-9a-f]{12}", run.name) or run.name != here.name or meta["run"] != run.name
             or meta["local_sleeve_diagnostic"] is not True or meta["steps"] != STEPS
-            or not re.fullmatch(r"advance-(0[0-9]|1[0-3])", meta["variant"])
+            or meta["variant"] not in VARIANTS
             or any(p.is_symlink() or p.stat().st_mode & 0o222 for p in
                    (setup, run / "reference.npz", *(run / "slot" / k for k in SLOT_FILES)))):
         raise ValueError("Unsafe S02 continuation input")
+    check_profile(meta)
     reference, boundary = observations(run / "slot", run / "reference.npz", meta, slot, pilot)
     return meta, reference, boundary
 

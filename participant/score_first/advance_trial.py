@@ -1,8 +1,9 @@
-"""Fresh 18207 development continuations from pinned bilateral wrist or stable elbow poses.
+"""Fresh 18207 development continuations from pinned wrist or stable elbow poses.
 
 Launch with --official SECONDARY --peer-official PRIMARY --source r82 --ordinal 87
 --variant advance-00 --zip ZIP --weights NPZ --code REV. Use --verify RUN and
 the same --zip, --weights and --code for read-only local reanalysis.
+Use --source r70 with the practice-only advance-26 through advance-29 profiles.
 """
 import argparse
 from contextlib import ExitStack
@@ -41,6 +42,7 @@ RUNNERS = {"approach_sim.py": HERE / "advance_sim.py", "bridge_tools.py": HERE /
            "pilot.py": offline_trial.RUNNER, "wrist_slot.py": offline_trial.SLOT_HELPER}
 IMAGE_ID = "sha256:638bdac8d11519472c34d73ca4ad9cc2e978952ad2112504e05a0bde7c6ec57c"
 TRIAL_PINS = {
+    "r70": "e30e06c0e7b4510af24952dcd60f163eb985ec26b3fedc13877fbf7a9f174ed2",
     "r82": "1419379e2c117df774a65491183e0b14d39d6cfb959f1159114b2ff1f4df1fa7",
     "r80": "7b847fee682c028f398ee54ac446754ec824e2ef944696fbfb3a1d45b97675f5",
 }
@@ -82,7 +84,10 @@ def validate(launch):
            and type(launch["parent_step"]) is int and 0 < launch["parent_step"] < STEPS
            and launch["parent"] == approach_sim.milestone_parent(launch["source_run"], launch["kind"]),
            "Invalid continuation parent")
-    if source in advance_sim.WRISTS:
+    advance_sim.check_profile(launch)
+    if source == "r70":
+        _check(launch["kind"] == "left", "Wrong single-wrist start")
+    elif source in advance_sim.WRISTS:
         _check(launch["kind"] == "wrists" and advance_sim.WRISTS[source] == (
             launch["source_run"], launch["parent_step"], launch["manifest_sha256"]), "Wrong wrist start")
     else:
@@ -97,11 +102,19 @@ def validate(launch):
            and datetime.fromisoformat(launch["started_kst"]).utcoffset() == timedelta(hours=9),
            "Changed CP3 continuation command, model, image or launcher")
     files = launch["files"]
+    continuous = launch["variant"] in advance_sim.CONTINUOUS
+    reseat = continuous or launch["variant"] in advance_package.RESEAT_VARIANTS
     runners = {key: digest(path) for key, path in RUNNERS.items()}
     runners["setup.json"] = hashlib.sha256(approach_sim._encoded(_setup(launch))).hexdigest()
     _check(isinstance(files, dict) and {k: h for k, h in files.items() if not k.startswith("bundle/")} == runners
            and {"bundle/policy.py", "bundle/wrist_control/advance_entry.py",
                 "bundle/wrist_control/advisor_weights.py"} <= files.keys()
+           and ("bundle/wrist_control/cuff_entry.py" in files) == (reseat or launch["variant"] in advance_package.CUFF_VARIANTS)
+           and ("bundle/wrist_control/reseat_entry.py" in files) == reseat
+           and ("bundle/wrist_control/continuous_entry.py" in files) == continuous
+           and ("bundle/wrist_control/carry82.py" in files) == continuous
+           and files["bundle/policy.py"] == hashlib.sha256(
+               advance_package.loader(launch["variant"], practice=True).encode()).hexdigest()
            and all(re.fullmatch("[a-f0-9]{64}", h) for h in
                    (*files.values(), *(launch[k] for k in SETUP if k.endswith("_sha256")))),
            "Unexpected continuation files")
@@ -140,7 +153,10 @@ def _recorded(parent, source):
            and trial["launch_sha256"] == digest(parent / "launch.json"), "Changed continuation source")
     if source in TRIAL_PINS:
         _check(digest(parent / "trial.json") == TRIAL_PINS[source], "Changed wrist source trial")
-        kind = "wrists"
+        kind = "left" if source == "r70" else "wrists"
+        if kind == "left":
+            _check(trial["launch_sha256"] == advance_sim.LEFT_LAUNCH_SHA256,
+                   "Changed R70 single-wrist launch")
     else:
         validate(launch)
         proof = _closed(parent, launch)
@@ -158,10 +174,12 @@ def _recorded(parent, source):
 
 
 def _parent(peer, source, secondary):
+    if source == "r70":
+        return peer / RUNS / approach_sim.R70
     if source in advance_sim.WRISTS:
         return peer / RUNS / advance_sim.WRISTS[source][0]
     _check(re.fullmatch(r"r[1-9][0-9]{1,5}", source) and int(source[1:]) >= 87,
-           "Expected r80, r82 or a prior stable elbow trial")
+           "Expected r70, r80, r82 or a prior stable elbow trial")
     matches = [p.parent for p in ((secondary or peer) / RUNS).glob("approach-*/launch.json")
                if _read(p).get("ordinal") == int(source[1:])]
     _check(len(matches) == 1, "Expected exactly one prior continuation")
@@ -169,7 +187,7 @@ def _parent(peer, source, secondary):
 
 
 def check_source(peer, source, *, secondary=None):
-    """Read-only check of both original wrists or a previously closed elbow capture."""
+    """Read-only check of a pinned wrist pose or a previously closed elbow capture."""
     if secondary is not None:
         secondary = Path(secondary).resolve(strict=True)
     return _recorded(_parent(Path(peer).resolve(strict=True), source, secondary), source)
@@ -194,6 +212,8 @@ def _image(root):
 
 def reserve(root, peer, source, ordinal, variant, archive, weights, code):
     _identity(ordinal, variant, code)
+    _check((source == "r70") == (variant in advance_sim.CONTINUOUS),
+           "Only the continuous practice profiles start at R70")
     root, peer = root.resolve(strict=True), peer.resolve(strict=True)
     _check(not (root / "output").samefile(peer / "output"), "Two independent CP3 trees are required")
     parent = _parent(peer, source, root)

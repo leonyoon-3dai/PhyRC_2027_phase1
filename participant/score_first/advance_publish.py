@@ -1,4 +1,4 @@
-"""Verify restored forearm practice and stage only its five public camera views.
+"""Verify restored left-hand, forearm or elbow practice and stage only its five public camera views.
 
 The local diagnostic stays private. A rejected reset has evidence for the
 archive but no actions or gallery item.
@@ -46,6 +46,11 @@ def prepare(run, *, revision, source_archive, candidate, checkpoint):
     release = f"R{proof['ordinal']}"
     aim = "팔꿈치 접근 연습" if int(launch["variant"][-2:]) < 10 else "한쪽 소매 연습"
     title = f"{release} · {proof['source'].upper()} 복원 · {aim}"
+    if launch["kind"] == "left":
+        _check(launch["source"] == proof["source"] == "r70" and launch["parent_step"] == 420,
+               "Expected the R70 left-hand pose at 21 seconds")
+        side = "왼쪽" if int(launch["variant"][-2:]) % 2 == 0 else "오른쪽"
+        title = f"{release} · R70 21초 왼손 지지 · {side} 소매 연습"
     row = dict(id=key, run=key, seed=18207, title=title, release=release,
                ordinal=proof["ordinal"], model=proof["model"], variant=proof["variant"],
                source=proof["source"], kind=launch["kind"], parent=launch["parent"],

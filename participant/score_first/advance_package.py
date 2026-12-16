@@ -11,9 +11,14 @@ from zipfile import ZipFile
 from . import chunk_package, offline_package, recovery_package
 
 
-VARIANTS = tuple(f"advance-{i:02d}" for i in range(14))
+VARIANTS = tuple(f"advance-{i:02d}" for i in range(30))
+FULL_VARIANTS = VARIANTS[:26]
+CONTINUOUS_VARIANTS = VARIANTS[26:]
+CUFF_VARIANTS = VARIANTS[14:22]
+RESEAT_VARIANTS = VARIANTS[22:26]
 WEIGHTS_SHA256 = recovery_package.WEIGHTS_SHA256
 EXTRA = ("entry_carry", "advance_entry")
+CONTINUOUS = ("carry82", "continuous_entry")
 ENTRY = '''"""Public RGB-D controller."""
 from pathlib import Path
 import sys
@@ -29,26 +34,49 @@ def load_policy(checkpoint, observation_space, action_space):
     return {controller}(variant={variant!r}, model=WristMLP(*PARAMS))
 '''
 
+CUFF_ENTRY = ENTRY.replace("wrist_control.advance_entry", "wrist_control.cuff_entry")
+
+
+def loader(variant, *, practice):
+    """The existing profiles retain their exact ZIP entry points."""
+    if type(practice) is not bool or type(variant) is not str or variant not in VARIANTS:
+        raise ValueError("Expected a supported arm motion and an explicit boolean practice mode")
+    if variant in CONTINUOUS_VARIANTS:
+        if not practice:
+            raise ValueError("This profile is supported only in left-wrist continuation practice")
+        return ENTRY.replace("wrist_control.advance_entry", "wrist_control.continuous_entry").format(
+            controller="ContinuousPractice", variant=variant)
+    if variant in RESEAT_VARIANTS:
+        controller = "ReseatPractice" if practice else "ReseatPolicy"
+        return ENTRY.replace("wrist_control.advance_entry", "wrist_control.reseat_entry").format(
+            controller=controller, variant=variant)
+    cuff = variant in CUFF_VARIANTS
+    controller = ("Cuff" if cuff else "Advance") + ("Practice" if practice else "Policy")
+    return (CUFF_ENTRY if cuff else ENTRY).format(controller=controller, variant=variant)
+
 
 def sources():
     """Installed source paths used when rebuilding either kind of archive."""
     return sorted({*recovery_package.sources(), Path(__file__),
-                   *(offline_package.SOURCE / (name + ".py") for name in EXTRA)})
+                   *(offline_package.SOURCE / (name + ".py") for name in (*EXTRA, "cuff_entry", "reseat_entry", *CONTINUOUS))})
 
 
 def build(dest, weights, variant, *, practice=True):
     """Use the frozen S02 pickup and wrist modules. Never package a captured state."""
-    if type(practice) is not bool or type(variant) is not str or variant not in VARIANTS:
-        raise ValueError("Expected a supported arm motion and an explicit boolean practice mode")
+    entry = loader(variant, practice=practice)
     with TemporaryDirectory() as tmp:
         base = Path(tmp) / "s02.zip"
         recovery_package.build(base, weights)
         with ZipFile(base) as archive:
             files = {name: archive.read(name).decode("utf-8") for name in archive.namelist()}
-    for name in EXTRA:
+    modules = (*EXTRA, "cuff_entry") if variant in CUFF_VARIANTS else EXTRA
+    if variant in (*RESEAT_VARIANTS, *CONTINUOUS_VARIANTS):
+        modules = (*EXTRA, "cuff_entry", "reseat_entry")
+    if variant in CONTINUOUS_VARIANTS:
+        modules = (*modules, *CONTINUOUS)
+    for name in modules:
         files[f"wrist_control/{name}.py"] = offline_package.module(name)
-    controller = "AdvancePractice" if practice else "AdvancePolicy"
-    files["policy.py"] = ENTRY.format(controller=controller, variant=variant)
+    files["policy.py"] = entry
     compile(files["policy.py"], "policy.py", "exec")
     return chunk_package.write_archive(dest, files)
 

@@ -30,7 +30,8 @@ from .recovery_trial import _episode, _files, _image, _read, _summary, check_bun
 
 PRIMARY, SECONDARY = clean_host.PRIMARY, clean_host.SECONDARY
 STEPS = {18207: 3000}
-VARIANTS = advance_package.VARIANTS
+# Preserve the original S03–S16 candidate scope when new practice profiles are added.
+VARIANTS = advance_package.VARIANTS[:14]
 RELEASES = tuple(f"S{i:02d}" for i in range(3, 3+len(VARIANTS)))
 FIELDS = (recovery_trial.FIELDS - {"s02_sha256"}) | {"candidate_sha256"}
 REQUIRED = recovery_trial.REQUIRED | {"wrist_control/advance_entry.py", "wrist_control/entry_carry.py"}

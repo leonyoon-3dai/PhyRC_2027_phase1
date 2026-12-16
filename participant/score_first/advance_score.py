@@ -15,11 +15,12 @@ def _scope(run):
     launch, launch_sha = _read(run / "launch.json")
     trial, trial_sha = _read(run / "trial.json")
     end, end_sha = _read(run / "result/completion.json")
+    advance_sim.check_profile(launch)
     _check(launch["run"] == run.name and re.fullmatch(r"approach-[0-9a-f]{12}", run.name)
            and launch["purpose"] == "development-approach" and launch["cp3"] == CP3
-           and launch["kind"] in ("wrists", "elbows") and launch["local_sleeve_diagnostic"] is True
+           and launch["kind"] in ("left", "wrists", "elbows") and launch["local_sleeve_diagnostic"] is True
            and launch["steps"] == advance_sim.STEPS and launch["source_run"] != run.name
-           and re.fullmatch(r"advance-(0[0-9]|1[0-3])", launch["variant"])
+           and launch["variant"] in advance_sim.VARIANTS
            and re.fullmatch(r"dev18207_[0-9a-f]{12}", launch["parent"])
            and type(launch["parent_step"]) is int and 0 < launch["parent_step"] < advance_sim.STEPS,
            "Expected a restored 18207 policy continuation")
