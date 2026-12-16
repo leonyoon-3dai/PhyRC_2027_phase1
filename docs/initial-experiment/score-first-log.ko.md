@@ -539,6 +539,10 @@
 
 - [S01 · RGB-D + MLP v3 · 개발 26385 · 양쪽 파지 점검 · 0초부터 30초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#s01-26385) · `dev26385_980eddf76e3f` · CP3 로컬 파지 5점(14.90초), 첫 소매 0점, 총 5/50점. 착용자 접촉 전 종료로 속도 미산출. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 11.9분, 추론 합계 0.57초. 비공개 백업 169개 파일 복원 일치.
 
+<a id="s01-18207"></a>
+
+- [S01 · RGB-D + MLP v3 · 개발 18207 · 손목 지지와 팔꿈치 접근 · 0초부터 150초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/policy.html#s01-18207) · `dev18207_3e27421b3473` · CP3 로컬 파지 5점(14.90초), 첫 소매 0점, 총 5/50점. 파지 제외 0점/초. 제어기에서 양손목 지지 미확인, 팔꿈치 접근 미확인. 독립 영상 판독은 양손목 지지 미확인, 소매 통과 미확인. 실제 54.3분, 추론 합계 127.84초. 비공개 백업 769개 파일 복원 일치.
+
 <a id="v9"></a>
 
 ## V9 밑단 개방과 손목 진입 · 12월 14일 시작
