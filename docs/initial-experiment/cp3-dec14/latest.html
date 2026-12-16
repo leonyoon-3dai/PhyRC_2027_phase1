@@ -162,12 +162,13 @@ document.addEventListener('keydown', e => {
 });
 function assessment(row) {
   const id = row.id.match(/^(v9-[0-9]{2,})-[0-9]+$/);
-  $('review').hidden = !id;
-  if (!id) return;
+  const branch = /^wrist-(?:advance|capture)-[a-f0-9]{12}$/.test(row.id);
+  $('review').hidden = !id && !branch;
+  if (!id && !branch) return;
   const data = row.review;
-  $('outcome').textContent = data?.outcome || '영상 판독 중입니다.';
-  $('ledger').hidden = !data;
-  const multiple = rows.some(other => other.id !== row.id && other.review && other.id.startsWith(id[1] + '-'));
+  $('outcome').textContent = data?.outcome || (branch ? '' : '장면별 판독 기록이 없습니다.');
+  $('ledger').hidden = !data && !branch;
+  const multiple = branch || rows.some(other => other.id !== row.id && other.review && other.id.startsWith(id[1] + '-'));
   $('ledger').href = 'https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/main/docs/initial-experiment/score-first-log.ko.md#' + (multiple ? row.id : id[1]);
   $('scenes').replaceChildren(...(data?.scenes || []).map(([seconds, name]) => {
     const button = document.createElement('button'), mark = document.createElement('time');

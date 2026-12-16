@@ -691,6 +691,38 @@
 
 - [V10 B · 오른쪽 소매 재파지 · 18207 · 중도 종료](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-ef5f953553ca) · 12월 16일 13시 27분 KST. 양손의 집게를 풀고 오른쪽 소매를 재파지하려 했으나, 시야를 바꿔도 소매 가장자리와 손끝을 확인하기 어려워 분기 63.35초에 중단했다. 영상은 63.2초까지다. 공식 로컬 진단은 무효이며 채점, 학습과 제출에서 제외했다. 비공개 백업 329개 파일의 복원본이 원본과 일치했다.
 
+<a id="wrist-advance-219f02413daa"></a>
+
+### [V10 A · 왼쪽 소매 협업 재시도 · 시작 자세 미확인](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-219f02413daa)
+
+- 2026-12-16 11:42:53 KST 종료 · 개발 18207 · `wrist-advance-219f02413daa` · `pair-left` · 실제 31.4분 · GPT‑6.3 Astra Ultra 일반 모드 44회 · [실행 코드 1a40f33](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/1a40f33090cf85b53805e81e31e6c19e38e2902a)
+- [앞선 시도](#wrist-advance-b921b392ad7d)와 달리 [교대 전진 A](#wrist-advance-d30c664a9600)를 원본으로 삼았다. 1.30초 재생 후 20초 동안 자세를 다시 확인했다. 마지막 관측에서 왼손목 지지는 보였으나 오른손목 지지와 양팔의 시작 자세를 확인하지 못해 21.30초에 종료했다.
+- 60초 연습은 시작하지 않았다. 준비 구간의 CP3 로컬 진단은 0점이다. 연습 중 추가 소매 점수는 산출하지 않았다. 비공개 백업 목록에 168개 파일을 기록했다.
+
+<a id="wrist-advance-16f685101d7e"></a>
+
+### [V10 B · 오른쪽 소매 재파지 조건 확인](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-16f685101d7e)
+
+- 2026-12-16 11:36:50 KST 종료 · 개발 18207 · `wrist-advance-16f685101d7e` · `grip-right` · 실제 98.4분 · GPT‑6.3 Astra Ultra Fast 120회 · [실행 코드 59734ec](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/59734ec076ee914102c6ae0cf81d8c6eae68d9fe)
+- [소매 대각 정렬](#wrist-advance-a45ed1ea277e) 동작을 재생하다가 25.35초에 파지 상태가 달라져 재생을 멈췄다. 10.25초 동안 자세를 조정한 뒤 35.60초부터 95.60초까지 두 집게를 닫은 채 오른쪽 소매를 찾았다. 재파지 명령은 없었다.
+- 연습 56.55초에 소매 조작을 이어갈 근거가 부족해 연장하지 않았다. CP3 로컬 진단은 전체 0점, 추가 소매 0점이다. 비공개 백업 목록에 643개 파일을 기록했다.
+
+<a id="wrist-advance-b921b392ad7d"></a>
+
+### [V10 A · 왼쪽 소매 협업 · 시작 자세 미확인](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-b921b392ad7d)
+
+- 2026-12-16 11:10:26 KST 종료 · 개발 18207 · `wrist-advance-b921b392ad7d` · `pair-left` · 실제 31.0분 · GPT‑6.3 Astra Ultra 일반 모드 43회 · [실행 코드 1a40f33](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/1a40f33090cf85b53805e81e31e6c19e38e2902a)
+- [소매 정렬](#wrist-advance-c15109b36c4d) 동작을 1.30초 재생한 뒤 두 손목 지지를 다시 시험했다. 20초 동안 자세를 조정했으나 마지막 관측에서 오른손목 지지가 확인되지 않아 21.30초에 종료했다. 다음에는 [교대 전진 동작으로 시작점을 바꿨다](#wrist-advance-219f02413daa).
+- 60초 연습은 시작하지 않았다. 준비 구간의 CP3 로컬 진단은 0점이다. 연습 중 추가 소매 점수는 산출하지 않았다. 비공개 백업 목록에 167개 파일을 기록했다.
+
+<a id="wrist-advance-6a2a9a799ba8"></a>
+
+### [V10 B · 오른쪽 소매 통과 시도](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-advance-6a2a9a799ba8)
+
+- 2026-12-16 10:37:09 KST 종료 · 개발 18207 · `wrist-advance-6a2a9a799ba8` · `exit-right` · 실제 82.1분 · GPT‑6.3 Astra Ultra Fast 151회 · [실행 코드 caab4ee](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/commit/caab4ee07978943dba96fe4b65ca294b1c5a03df)
+- [소매 정렬](#wrist-advance-c15109b36c4d) 동작을 1.30초 재생하고 16초간 두 손목 지지와 시작 자세를 다시 확인했다. 17.30초부터 77.30초까지 오른쪽 소매를 주먹에 맞추려 했다. 연습 56.05초에 진전이 멎었다고 판단해 연장하지 않았다.
+- CP3 로컬 진단은 전체 0점, 추가 소매 0점이다. 비공개 백업 목록에 555개 파일을 기록했다.
+
 <a id="wrist-capture-79ec4d983d7b"></a>
 
 ### [손목 재구성 · V9.25 · 개발 18207 · 자세 저장](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#wrist-capture-79ec4d983d7b)
@@ -719,6 +751,7 @@
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 675개 파일 일치
 
 <a id="v9-28-18207"></a>
+<a id="v9-28"></a>
 
 ### [V9.28 소매 정렬 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#v9-28-18207)
 
@@ -751,6 +784,7 @@
 - [비공개 백업 복원 대조](score-first.ko.md#verify) 671개 파일 일치
 
 <a id="v9-29-18207"></a>
+<a id="v9-29"></a>
 
 ### [V9.29 소매 장력 완화 · 18207](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#v9-29-18207)
 
@@ -832,6 +866,7 @@
 - [비공개 복원 대조](score-first.ko.md#verify) 661개 · 실제 물리 상태를 복원해 수행하는 개발 연습에는 제출 점수를 부여하지 않는다.
 
 <a id="v9-26"></a>
+<a id="v9-26-18207"></a>
 
 ### [V9.26 · 왼손부터 양손목 지지 후 팔꿈치 접근 54.35초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/8d38def253cb0c2c3e1a72f781ca0ed1e6b6b04d/docs/initial-experiment/cp3-dec14/latest.html#v9-26-18207)
 

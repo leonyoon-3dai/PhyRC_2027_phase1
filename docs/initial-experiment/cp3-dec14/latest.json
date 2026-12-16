@@ -442,7 +442,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "6a936cbd943e32aef157ae07030ba3fcbde20d3b9b0e3c07003cace1fb7eb09c",
-      "poster_sha256": "d28dee587128be4326841b2e7842ec0f98fd65b1db74aeb514f087ec1fce750c"
+      "poster_sha256": "d28dee587128be4326841b2e7842ec0f98fd65b1db74aeb514f087ec1fce750c",
+      "review": {
+        "outcome": "두 손목을 지지한 뒤 94.15초에 팔꿈치 접근을 시작했습니다. 장력을 줄여 옷을 움직였지만 첫 소매 득점은 없었습니다.",
+        "scenes": [
+          [
+            61.8,
+            "왼손목 지지 시험"
+          ],
+          [
+            91.2,
+            "오른손목 지지 시험"
+          ],
+          [
+            94.2,
+            "팔꿈치 접근 시작 직후"
+          ],
+          [
+            149.8,
+            "마지막 자세"
+          ]
+        ]
+      }
     },
     {
       "id": "wrist-advance-a45ed1ea277e",
@@ -520,7 +541,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "7acfd2b9481158eb45caab35b835bea1e1caece691b5e5f75e18080ba877aabc",
-      "poster_sha256": "171669c5afe6e84d2a6bc4ad989432d9dc9b1fbd29342b1fdb2122403709b5fc"
+      "poster_sha256": "171669c5afe6e84d2a6bc4ad989432d9dc9b1fbd29342b1fdb2122403709b5fc",
+      "review": {
+        "outcome": "두 손목 지지를 확인하고 81.80초에 팔꿈치 접근을 시작했습니다. 소매를 두 차례 찾았지만 입구가 주먹에 가까워지지 않았고 밑단이 뒤로 밀렸습니다.",
+        "scenes": [
+          [
+            81.2,
+            "오른손목 지지 시험"
+          ],
+          [
+            81.8,
+            "팔꿈치 접근 시작"
+          ],
+          [
+            108.0,
+            "첫 소매 탐색"
+          ],
+          [
+            110.0,
+            "두 번째 소매 탐색"
+          ]
+        ]
+      }
     },
     {
       "id": "wrist-advance-c15109b36c4d",
@@ -568,7 +610,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "eeaf09a80b928561db08a04b5cffd434020f8394aa8059ad49b724a924bd4fa2",
-      "poster_sha256": "ffb82ad67d2d16f81447b50fe6861a0cda96e6c33f249a018f68294e27b6acf2"
+      "poster_sha256": "ffb82ad67d2d16f81447b50fe6861a0cda96e6c33f249a018f68294e27b6acf2",
+      "review": {
+        "outcome": "78.85초에 두 손목 지지를 확인하고 팔꿈치 쪽으로 옷을 당겼습니다. 소매 통과는 확인되지 않았습니다.",
+        "scenes": [
+          [
+            57.2,
+            "왼손목 지지 시험"
+          ],
+          [
+            77.8,
+            "오른손목 지지 시험"
+          ],
+          [
+            79.0,
+            "팔꿈치 접근 시작 직후"
+          ],
+          [
+            149.8,
+            "마지막 자세"
+          ]
+        ]
+      }
     },
     {
       "id": "wrist-advance-d30c664a9600",
@@ -646,7 +709,28 @@
       "success": false,
       "first_sleeve_points": 0.0,
       "video_sha256": "ba8bbe3886fdf559d22d4b844400805c51fb7b8e2adefdecba642b3f048c017e",
-      "poster_sha256": "25eea4bf95cb49c8f4c8169e35fc46c99b444ad7e3c87be4f332b8e3a337955e"
+      "poster_sha256": "25eea4bf95cb49c8f4c8169e35fc46c99b444ad7e3c87be4f332b8e3a337955e",
+      "review": {
+        "outcome": "두 손목의 지지 시험을 마치고 95.05초에 팔꿈치 접근을 시작했습니다. 이후 영상에서 두 아래팔은 밑단 안으로 이어졌지만 손목은 가려졌습니다. 소매 통과는 확인되지 않았습니다.",
+        "scenes": [
+          [
+            70.8,
+            "왼손목 지지 시험"
+          ],
+          [
+            94.4,
+            "오른손목 지지 시험"
+          ],
+          [
+            95.2,
+            "팔꿈치 접근 시작 직후"
+          ],
+          [
+            149.8,
+            "두 아래팔과 밑단"
+          ]
+        ]
+      }
     },
     {
       "id": "wrist-capture-79ec4d983d7b",
