@@ -124,3 +124,45 @@ h2{font-size:21px}#lanes{gap:12px;grid-template-columns:1fr}.lane header{padding
 .item{grid-template-columns:1fr auto auto;gap:6px 12px;padding:14px 0}.item .id{grid-column:1/4}.item .note{grid-area:3/1/4/4;font-size:13px}.item strong,.item button,.item a{font-size:14px}
 .footnote{font-size:12px}#both{margin:4px 0 0}
 }
+
+#ticks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;border-top:1px solid var(--edge);padding-top:14px;margin-top:14px}
+.tick{min-width:0}
+.tickHeading{display:flex;gap:8px;align-items:center;font-size:14px}
+.tickHeading b{color:var(--blue)}
+.tickHeading strong{margin-left:auto;font-variant-numeric:tabular-nums}
+.tick progress{height:9px;margin:7px 0 3px;border:0;border-radius:12px;overflow:hidden;background:#e9edf4;appearance:none}
+.tick progress::-webkit-progress-bar{background:#e9edf4}
+.tick progress::-webkit-progress-value{background:var(--blue);border-radius:12px}
+.tick progress::-moz-progress-bar{background:var(--blue)}
+.tick:nth-child(2) progress::-webkit-progress-value{background:#edb004}
+.tick:nth-child(2) progress::-moz-progress-bar{background:#edb004}
+#ticks small{font-size:12px;font-variant-numeric:tabular-nums}
+#compare,#timeline{scroll-margin-top:16px}
+footer{flex-wrap:wrap}
+@media(max-width:650px){
+ #ticks{grid-template-columns:1fr;gap:10px;margin-top:10px;padding-top:10px}
+ .tickHeading{font-size:13px}
+ .tick progress{margin:5px 0 0;height:7px}
+ #ticks small{font-size:11px}
+ .item button,.filters button,#close{min-height:36px}
+ .item button{padding:0 3px}
+ .item{grid-template-columns:minmax(0,1fr) auto auto;column-gap:8px}
+ .item strong{overflow-wrap:anywhere}
+ .item .tag{padding:2px 6px;font-size:11px}
+ .filters{row-gap:5px}
+ .filters button{font-size:12px}
+ .compact h1{font-size:22px}
+ dialog{padding:14px}
+ .metrics strong{font-size:13px}
+ h3{gap:7px}
+ .nav,.group{row-gap:5px}
+}
+@media(max-width:370px){
+ nav{gap:8px;font-size:12px}
+ .wrap{padding:0 10px}
+ .nav{gap:6px}
+ .brand{font-size:13px}
+ .compact>div{padding:12px}
+ .metrics strong{font-size:12px}
+ .filters button{padding:5px 6px}
+}

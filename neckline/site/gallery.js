@@ -1,7 +1,12 @@
 "use strict";
 const $ = id => document.getElementById(id);
+const remote=/(^|\.)(hf\.space|githack\.com|github\.io)$/.test(location.hostname);
+const feed="https://huggingface.co/buckets/leonayoon/phyrc-2027-rsi/resolve/";
+const refreshMs=remote?30000:5000;
+const staleSeconds=remote?150:60;
+if(location.hostname.endsWith(".hf.space")&&$("direct"))$("direct").hidden=true;
 const repo = "https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/";
-const archive = repo+"5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/media/";
+const archive = remote?feed+"reference/":repo+"5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/media/";
 const reels = [
   ["12.15  17:12", "V9.26 양쪽 손목 지지", "95.65초에 양쪽 지지 확인. 첫 소매 0점", "v9-26-18207"],
   ["12.15  20:22", "V10 팔꿈치 접근", "이번 시연의 공통 출발점은 767스텝", "wrist-advance-58a8e35f0fc6"],
@@ -12,7 +17,7 @@ const directions = {
  flat:["가슴 쪽 당김",5,0],down:["가슴 아래쪽 당김",4,3],
  shallow:["아래로 살짝 당김",4.8,1.4],steep:["아래로 깊게 당김",3,4]
 };
-const runStates = {checking:"사전 점검",running:"실행 중",analyzing:"Ultra 분석 중",finished:"완료",stopped:"중지",error:"오류"};
+const runStates = {retrying:"재시도 대기",checking:"사전 점검",running:"실행 중",analyzing:"Ultra 분석 중",finished:"완료",stopped:"중지",error:"오류"};
 const runReasons = {all_awards:"착의 득점 항목 45점 확인",prefix_blocked:"공통 동작 재현 실패가 반복됨",time_limit:"시간 한도 도달",pair_limit:"실험 횟수 한도 도달",goal_repeated:"목표 득점 재현",
  no_new_plan:"새로 시험할 조건 없음",stop_requested:"중지 요청",low_disk:"디스크 여유 공간 부족",
  worker_error:"시연 프로세스 오류",model_error:"GPT 응답 또는 검증 오류",interrupted:"실행 중단",
@@ -47,6 +52,7 @@ const decisions = {waiting:"양쪽 손목의 지지 상태를 확인하고 두 �
  A:"A에서 더 많은 점수를 얻었습니다.",
  B:"B에서 더 많은 점수를 얻었습니다."};
 function verdict(p){
+ if(p.pending)return p.lanes.A.status==="error"||p.lanes.B.status==="error"?"실행 오류로 영상 공개를 보류했습니다.":"검증된 영상과 결과만 공개합니다. 아직 공개된 영상이 없습니다.";
  if(p.plan?.parent)return decisions[p.decision];
  const sleeve={A:"A의 추가 소매 점수가 높습니다.",B:"B의 추가 소매 점수가 높습니다.",
   no_gain:"두 조건 모두 추가 소매 점수가 없습니다.",tie:"두 조건의 추가 소매 점수가 같습니다."};
@@ -139,13 +145,33 @@ function renderRun(){
  $("intro").classList.toggle("compact",!!r);
  if(!r)return;
  const closed=terminal(r);
- const stale=!closed&&Date.now()/1000-Math.max(r.updated||0,data.updated||0)>600;
+ const stale=!closed&&Date.now()/1000-Math.max(r.updated||0,data.updated||0)>staleSeconds;
  $("runStatus").className="tag "+(stale||r.status==="error"?"issue":closed?"done":"active");
  $("runStatus").textContent=stale?"갱신 지연":runStates[r.status]||r.status;
  $("runClock").textContent=[r.started&&"시작 "+kst(r.started),
-   closed&&r.updated?"종료 "+kst(r.updated):r.deadline&&"한도 "+kst(r.deadline)].filter(Boolean).join("  /  ")+" KST";
+   r.retry_at&&!closed?"재시도 "+kst(r.retry_at):closed&&r.updated?"종료 "+kst(r.updated):r.deadline&&"한도 "+kst(r.deadline)].filter(Boolean).join("  /  ")+" KST";
  $("runPair").textContent=r.pair?r.pair+"　"+(goals[r.objective?.stage]||goals.first):"준비 중";
- $("runCount").textContent=r.completed+" / "+r.limit+"쌍";
+ $("runCount").textContent=r.limit?r.completed+" / "+r.limit+"쌍":r.completed+"쌍 · 계속";
+ const now=data.pairs.find(row=>row.id===r.pair), ticks=$("ticks");
+ if(ticks){
+  ticks.hidden=!now||!!now.finished;
+  ticks.replaceChildren();
+  if(!ticks.hidden){
+   const n=now.plan?.parent?.step||3692;
+   for(const k of lanes){
+    const l=now.lanes[k],step=l.step||0;
+    const block=make("div","tick"), heading=make("div","tickHeading");
+    heading.append(make("b","",k),make("span","",note(l)),make("strong","",step.toLocaleString("ko-KR")+"틱"));
+    block.append(heading);
+    if(step<n&&l.status==="running"){
+     const bar=make("progress");bar.max=n;bar.value=step;
+     bar.setAttribute("aria-label",k+" 공통 동작 재생");
+     block.append(bar,make("small","","공통 동작 "+Math.floor(step/n*100)+"% · "+(step/20).toFixed(1)+" / "+(n/20).toFixed(1)+"초"));
+    }
+    ticks.append(block);
+   }
+  }
+ }
  const best=$("best");
  best.replaceChildren();
  if(r.best){
@@ -161,6 +187,7 @@ function renderRun(){
  $("runNote").textContent=info;
 }
 function localPath(v) {
+ if(remote)return /^media\/n[0-9]{2,10}\/[AB]\.mp4$/.test(v)?feed+v:"";
  return /^media\/[A-Za-z0-9_-]+\/[AB]\.(mp4|jpg)$/.test(v)?v:"";
 }
 function kst(epoch){
@@ -172,6 +199,7 @@ function state(lane){
 }
 function note(lane){
  if(lane.stale)return "관측 갱신 지연. 서버 상태 확인";
+ if(remote&&lane.status==="done"&&!lane.video)return "검증 대기";
  if(lane.status==="queued")return "실행 대기";
  if(lane.status==="running")return lane.max?.action==="thinking"?"Max 판단 중":stages[lane.stage]||"시작 준비";
  const outcome=score(lane)?(lane.retained===false?"이전 득점 재현 실패":""):
@@ -207,7 +235,7 @@ function targetGraphic(p){
  return box;
 }
 function renderLane(key,lane,p){
- const move=condition(p,key),m=lane.max;
+ const move=condition(p,key),m=remote?null:lane.max;
  renderScore(key,lane,p);
  $("title"+key).textContent=move.title;
  $("move"+key).textContent=move.vectorLabel;
@@ -218,7 +246,7 @@ function renderLane(key,lane,p){
   const label=["Max",phases[m.phase]||m.phase,lane.status==="error"&&m.action==="thinking"?"확인 실패":actions[m.action]||m.action].join("  /  ");
   $("max"+key).replaceChildren(make("strong","",label),make("span","",m.count+"회"),make("p","",m.note||""));
  }
- const panel=$("panel"+key), path=localPath(lane.video), preview=localPath(lane.preview);
+ const panel=$("panel"+key), path=localPath(lane.video), preview=remote?"":localPath(lane.preview);
  const kind=p.id+":"+ (path||preview||move.vectorLabel);
  if(panel.dataset.kind!==kind){
   panel.dataset.kind=kind;
@@ -240,10 +268,10 @@ function renderLane(key,lane,p){
  $("tag"+key).className="tag "+s;
  $("tag"+key).textContent=stateText[s];
  const parts=[note(lane)];
- if(lane.step>0)parts.push((lane.step/20).toFixed(1)+"초");
+ if(lane.step>0)parts.push(lane.step.toLocaleString("ko-KR")+"틱 · "+(lane.step/20).toFixed(1)+"초");
  if(lane.pull_sets)parts.push(move.follow?"경유점 "+lane.pull_sets+"개":"당김 "+lane.pull_sets+"세트");
  $("detail"+key).textContent=parts.join("  /  ");
- const bar=$("bar"+key);bar.hidden=s!=="active";
+ const bar=$("bar"+key);bar.hidden=remote||s!=="active";
  bar.max=p.plan?.parent?p.plan.parent.step+1200:5292;
  bar.value=lane.step||0;
 }
@@ -279,7 +307,7 @@ function renderList(){
    row("분석 중",p.id+"　Ultra 분석","두 시연의 차이와 다음 실험 조건 검토","active","비교 보기",()=>showPair(p.id));
   }
  }
- if(data.rsi&&!terminal(data.rsi)&&data.rsi.completed+Number(data.rsi.status==="running")<data.rsi.limit){
+ if(data.rsi&&!terminal(data.rsi)&&(!data.rsi.limit||data.rsi.completed+Number(data.rsi.status==="running")<data.rsi.limit)){
   const last=data.pairs.at(-1);
   row("다음 단계","다음 A/B 실험",last?.review?.hypothesis||"분석 결과를 바탕으로 다음 조건 선택","next");
  }
@@ -289,10 +317,10 @@ function renderList(){
 }
 function render(){
  renderRun();
- const p=current(),live=data.live,stale=live&&p.started&&data.updated&&Date.now()/1000-data.updated>60&&p.decision==="waiting";
+ const p=current(),live=data.live,stale=live&&p.started&&data.updated&&Date.now()/1000-data.updated>staleSeconds&&p.decision==="waiting";
  renderOrigin(p);
  $("compareTitle").textContent=p.id+"　"+compareTitle(p);
- const fallback=p.plan?.parent?"이전 득점 동작을 재현한 뒤 두 조건을 비교합니다.":p.plan?"R0가 목둘레 옆을 잡고 0.5초에 5 mm씩 당깁니다.":"R0가 목둘레 옆을 잡고 0.5초에 5 mm씩 당겨 첫 소매 5점을 목표로 합니다.";
+ const fallback=remote?"A와 B는 같은 출발점에서 한 가지 조건만 바꿉니다. 영상은 두 시연의 검증이 끝나면 표시됩니다.":p.plan?.parent?"이전 득점 동작을 재현한 뒤 두 조건을 비교합니다.":p.plan?"R0가 목둘레 옆을 잡고 0.5초에 5 mm씩 당깁니다.":"R0가 목둘레 옆을 잡고 0.5초에 5 mm씩 당겨 첫 소매 5점을 목표로 합니다.";
  $("explain").textContent=p.plan?.hypothesis||fallback;
  $("review").hidden=!p.review;
  $("lesson").textContent=p.review?.lesson||"";
@@ -307,7 +335,7 @@ function render(){
  }
  options.value=chosen;
  const updated=Math.max(data.updated||0,data.rsi?.updated||0);
- $("connection").textContent=(live?"서버 화면":"저장소 공개 기록")+(updated?" / "+kst(updated)+" KST":"");
+ $("connection").textContent=(remote?"최근 갱신":live?"서버 화면":"저장소 공개 기록")+(updated?" / "+kst(updated)+" KST":"");
  const both=p.lanes, sts=lanes.map(k=>state(both[k]));
  const finished=p.decision!=="waiting", ok=["A","B","tie","no_gain"].includes(p.decision);
  const s=stale?"issue":finished?ok?"done":"issue":sts.includes("active")?"active":sts.includes("issue")?"issue":"next";
@@ -319,7 +347,7 @@ function render(){
  $("verdict").textContent=(stale?"마지막 연결 상태입니다. 서버를 확인하세요.":msg)+(p.max_delta_mm!==undefined?" 최대 위치 차이 "+p.max_delta_mm+" mm":"");
  $("both").hidden=!lanes.every(k=>localPath(both[k].video)&&Number.isInteger(boundary(p,k)));
  $("mode").textContent="착의 점수는 픽업 5점을 제외한 로컬 평가입니다. "+(p.mode==="memory_wait"?"GPU 여유 부족으로 B는 A 종료 후 실행합니다. ":p.mode==="serial"?"순차 실행. ":"")+
-  (live?"서버 로컬 화면은 5초마다 갱신됩니다. 영상은 3배속입니다.":"서버에서 진행 상황을 확인하고, 검토를 마친 영상만 이곳에 공개합니다.");
+  (remote?"진행 수치는 약 30초마다 갱신됩니다. 영상은 3배속입니다.":live?"서버 로컬 화면은 5초마다 갱신됩니다. 영상은 3배속입니다.":"서버에서 진행 상황을 확인하고, 검토를 마친 영상만 이곳에 공개합니다.");
  renderList();
 }
 for(const k of lanes){
@@ -351,16 +379,29 @@ document.querySelector(".reference").onclick=()=>reel(2);
 document.querySelectorAll(".filters button").forEach(b=>b.onclick=()=>{
  filter=b.dataset.key;document.querySelectorAll(".filters button").forEach(e=>e.setAttribute("aria-pressed",String(e===b)));renderList();
 });
+let timer,loading=false;
 async function refresh(){
+ if(loading)return;
+ clearTimeout(timer);
+ loading=true;
  try{
-  const response=await fetch("gallery.json",{cache:"no-store"});
+  const url=remote?feed+"gallery.json?t="+Date.now():"gallery.json";
+  const response=await fetch(url,{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout?.(15000)});
   if(!response.ok)throw Error();
   const body=await response.text();
-  if(last!==body||$("connection").textContent.startsWith("기록 불러오기 실패")){data=JSON.parse(body);render();last=body}
-  else if(data.live && data.updated && Date.now()/1000-data.updated>60)render();
+  const next=JSON.parse(body);
+  if(!Array.isArray(next.pairs))throw Error();
+  if(last!==body||$("connection").textContent.startsWith("기록 불러오기 실패")||
+      (data.live&&data.updated&&Date.now()/1000-data.updated>staleSeconds)){
+   data=next;render();last=body;
+  }
  }catch{
-  $("connection").textContent="기록 불러오기 실패 / 이전 화면 유지";
+  $("connection").textContent="기록 불러오기 실패 / "+(last?"이전 화면 유지":"재시도 중");
+ }finally{
+  loading=false;
+  if(!document.hidden&&(remote||data.live||!last))timer=setTimeout(refresh,refreshMs);
  }
- if(data.live||!last)setTimeout(refresh,5000);
 }
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(timer);else refresh()});
+window.addEventListener("online",refresh);
 render();refresh();

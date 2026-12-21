@@ -1,6 +1,10 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
-[![착의 RSI 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![착의 시연 갤러리](neckline/gallery.svg)](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
+[![착의 RSI 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![착의 시연 갤러리](neckline/gallery.svg)](https://leonayoon-phyrc-2027-rsi.static.hf.space/)
+
+**[모바일·PC 공개 갤러리](https://leonayoon-phyrc-2027-rsi.static.hf.space/)**　·　[GitHub 갤러리](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
+
+휴대폰과 PC에서 로그인이나 포트 전달 없이 볼 수 있다. 진행 단계와 수치는 약 30초마다 갱신된다. A/B 검증이 끝나면 시연 영상과 착의 점수를 공개한다. 실시간 카메라 미리보기와 모델 응답은 공개하지 않는다.
 
 **[야간 RSI 실행 안내](neckline/README.ko.md#start)**　L40S 또는 L40 한 대에서 두 시연을 병렬 실행한다. GPT-6.3 Astra Max가 조작을 판단하고 Ultra가 다음 A/B 조건을 선택한다. 첫 소매 5점이 확인되면 성공 시점까지의 동작을 두 환경에서 재생한다. 반대 소매, 목, 어깨와 위팔, V넥 앞면 정렬까지 추가 득점을 이어간다.
 
@@ -8,7 +12,7 @@
 bash neckline/start.sh overnight
 ```
 
-Codex와 비공개 HF 보관함에 로그인한 서버에서 실행한다. 기본 한도는 준비 포함 8시간 또는 12쌍이다. [실시간 갤러리](http://127.0.0.1:8770/)는 서버의 8770 포트를 비공개로 전달해 확인한다. 위 공개 갤러리에는 검토한 기록만 반영한다.
+Codex와 비공개 HF 보관함에 로그인한 서버에서 실행한다. 기본 한도는 준비 포함 8시간 또는 12쌍이다. 실시간 카메라 화면이 포함된 [서버 전용 갤러리](http://127.0.0.1:8770/)는 8770 포트를 비공개로 전달해 확인한다.
 
 ## Phase 1 보관 기록
 
