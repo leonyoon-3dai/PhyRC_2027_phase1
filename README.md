@@ -1,10 +1,16 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
+[![목둘레 A/B 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![목둘레 시연 갤러리](neckline/gallery.svg)](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
+
+**다음 실험**  양쪽 손목을 지지한 뒤 목둘레 옆을 다시 잡는다. L40S 또는 L40 한 대에서 A는 가슴 쪽으로, B는 가슴 아래쪽으로 당긴다. [클린 서버 시작 안내](neckline/README.ko.md#start)
+
+## Phase 1 보관 기록
+
 **[▶ 시연 영상 갤러리 · 73개](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[▶ 정책 실험 영상 갤러리 · 113개](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/policy.html)**
 
 **[S02 최종 제출과 실험 요약](docs/initial-experiment/final.ko.md)**　·　[실행별 기록](docs/initial-experiment/score-first-log.ko.md)　·　[S02 개발 영상](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/policy.html#s02-18207)
 
-2026년 12월 16일 실험을 종료했다. 최종 제출은 **S02 · 접수 1115746**이다. 개발 배치 18207에서 파지 5점을 얻고 왼손 재진입을 확인했다. 소매 통과에 따른 추가 득점은 없었다. 대회 최종 점수는 이 기록에 포함하지 않았다.
+2026년 12월 16일 대회 제출 실험을 종료했다. 최종 제출은 **S02 · 접수 1115746**이다. 개발 배치 18207에서 파지 5점을 얻고 왼손 재진입을 확인했다. 소매 통과에 따른 추가 득점은 없었다. 대회 최종 점수는 이 기록에 포함하지 않았다.
 
 두 갤러리는 실험 서버가 종료된 뒤에도 공개 저장소의 고정 버전에서 재생된다. 첫 화면에 외부 콘텐츠 안내가 뜨면 **Open the page**를 선택한다.
 

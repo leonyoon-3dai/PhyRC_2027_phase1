@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="158" height="40" viewBox="0 0 158 40" role="img" aria-label="시연 갤러리">
+  <rect width="158" height="40" rx="7" fill="#2348cc"/>
+  <path fill="#fff" d="M17 12v16l13-8z"/>
+  <text x="42" y="26" font-family="Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif" font-size="15" font-weight="700" fill="#fff">시연 갤러리</text>
+  <path d="M133 16h8v8m0-8-9 9" stroke="#fff" stroke-width="1.6" fill="none"/>
+</svg>

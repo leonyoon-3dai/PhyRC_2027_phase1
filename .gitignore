@@ -34,3 +34,7 @@ __pycache__/
 !docs/table-pickup-pilot/media/*.mp4
 !docs/initial-experiment/media/*.mp4
 !docs/initial-experiment/cp3-dec14/media/*.mp4
+
+# Only reviewed RGB montages from the paired neckline gallery
+!neckline/site/media/*/A.mp4
+!neckline/site/media/*/B.mp4
