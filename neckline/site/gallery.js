@@ -13,16 +13,22 @@ const directions = {
  shallow:["아래로 살짝 당김",4.8,1.4],steep:["아래로 깊게 당김",3,4]
 };
 const runStates = {checking:"사전 점검",running:"실행 중",analyzing:"Ultra 분석 중",finished:"완료",stopped:"중지",error:"오류"};
-const runReasons = {prefix_blocked:"공통 동작 재현 실패가 반복됨",time_limit:"시간 한도 도달",pair_limit:"실험 횟수 한도 도달",goal_repeated:"목표 득점 재현",
+const runReasons = {all_awards:"착의 득점 항목 45점 확인",prefix_blocked:"공통 동작 재현 실패가 반복됨",time_limit:"시간 한도 도달",pair_limit:"실험 횟수 한도 도달",goal_repeated:"목표 득점 재현",
  no_new_plan:"새로 시험할 조건 없음",stop_requested:"중지 요청",low_disk:"디스크 여유 공간 부족",
  worker_error:"시연 프로세스 오류",model_error:"GPT 응답 또는 검증 오류",interrupted:"실행 중단",
  preflight_error:"사전 점검 실패",setup_error:"환경 준비 실패"};
-const phases = {release:"집게 해제",grasp:"목둘레 파지",pull:"당김"};
+const goals = {first:"첫 소매",opposite:"반대 소매",neck:"목 통과",shoulders:"어깨와 위팔",front:"V넥 앞면 정렬"};
+const sides = {left:"왼쪽",right:"오른쪽",both:"양쪽"};
+const awards = {first_sleeve:"첫 소매",second_sleeve:"두 번째 소매",opposite_shoulder:"반대 어깨",neck:"목",
+ left_upper_arm:"왼쪽 위팔",right_upper_arm:"오른쪽 위팔",front_orientation:"V넥 앞면"};
+const phases = {...goals,release:"집게 해제",grasp:"옷감 파지",pull:"당김"};
 const actions = {wait:"추가 관찰",thinking:"판단 중",stop:"중단",proceed:"진행",rescan:"다시 관찰",retry:"다시 시도"};
-const stages = {awaiting_max:"Max 판단 중",retry:"당김 후 재확인",reset_settle:"두 구간 사이 안정화",startup:"시뮬레이터 준비",approach:"기록 동작 재생",settle:"옷 안정화",elbow_replay:"팔꿈치 접근",
- recheck:"두 손목 재확인",release:"두 집게 열기",resettle:"밀림 재확인",seek:"목둘레 찾기",inspect:"시야 변경",
+const stages = {...goals,check:"시작 자세 확인",parent_replay:"이전 득점 동작 재생",replay_success:"이전 득점 동작 재생",awaiting_max:"Max 판단 중",retry:"당김 후 재확인",reset_settle:"두 구간 사이 안정화",startup:"시뮬레이터 준비",approach:"기록 동작 재생",settle:"옷 안정화",elbow_replay:"팔꿈치 접근",
+ recheck:"두 손목 재확인",release:"집게 열기",resettle:"밀림 재확인",seek:"파지 위치 찾기",inspect:"시야 변경",
  close:"다시 잡기",test_lift:"천이 따라오는지 확인",pull:"당김 방향 시험",verify:"채점과 영상 검증"};
 const reasons = {max_timeout:"Max 응답 시간 초과",max_error:"Max 응답 검증 실패",decision_stop:"Max가 중단 선택",invalid_decision:"허용 범위 밖의 응답",grip_lost:"재생 중 집게가 풀림",grasp_diverged:"원본과 집게 위치 또는 명령 불일치",
+ followup_complete:"후속 동작 종료",head_unresolved:"머리 위치 미확인",cloth_unobserved:"옷감 관찰 실패",collar_unobserved:"목둘레 관찰 실패",
+ followup_timeout:"후속 동작 시간 초과",reach_stalled:"목표에 접근하지 못함",decision_budget:"판단 횟수 한도 도달",
  calibration_unresolved:"손 위치를 보정하지 못함",wrist_tests_unconfirmed:"두 손목 지지 시험 미통과",wrist_support_lost:"손목에서 옷이 빠짐",
  grip_lost_before_release:"해제 전 잡은 옷을 놓침",probe_out_of_range:"지지 시험 이동 범위 초과",release_unconfirmed:"집게 열림 미확인",
  release_lost:"해제 상태 유지 실패",release_unobserved:"해제 후 손목이 가려짐",continued_retreat:"옷이 계속 손쪽으로 밀림",
@@ -32,21 +38,78 @@ const reasons = {max_timeout:"Max 응답 시간 초과",max_error:"Max 응답 �
  arm_support_unobserved:"한쪽 팔의 지지를 볼 수 없음",observer_closed:"관찰 중인 집게가 닫힘",base_clearance:"두 로봇 간격 부족",
  path_blocked:"팔이나 다른 집게가 경로를 가림",worker_error:"실행 로그 확인",error:"실행 로그 확인",interrupted:"실행 중단",skipped:"첫 환경의 시작 오류"};
 const decisions = {waiting:"양쪽 손목의 지지 상태를 확인하고 두 집게를 엽니다.",
- incomplete:"두 시연 중 하나 이상이 당김을 마치지 못했습니다.",
- unmeasured:"비교할 위치 측정이나 당김 기록이 부족합니다.",prior:"당기기 전에 소매 점수가 발생해 비교에서 제외했습니다.",
+ diverged:"이전 득점 항목이나 첫 소매를 통과한 팔이 달라 비교에서 제외했습니다.",
+ incomplete:"두 시연 중 하나 이상이 끝까지 진행되지 않았습니다.",
+ unmeasured:"비교할 측정값이나 동작 기록이 부족합니다.",prior:"당기기 전에 소매 점수가 발생해 비교에서 제외했습니다.",
  unverified:"점수와 실행 기록을 다시 확인하세요.",mismatch:"두 시작 자세의 차이가 30 mm를 넘었습니다. 자세를 다시 맞춰야 합니다.",
- no_gain:"두 조건 모두 새 소매 점수는 0점입니다.",
- tie:"두 조건의 새 소매 점수가 같습니다.",
- A:"A에서 더 많은 소매 점수를 얻었습니다. 다른 시작 자세의 결과도 확인해야 합니다.",
- B:"B에서 더 많은 소매 점수를 얻었습니다. 다른 시작 자세의 결과도 확인해야 합니다."};
+ no_gain:"두 조건 모두 분기 후 추가 득점이 없습니다.",
+ tie:"두 조건의 추가 점수가 같습니다.",
+ A:"A에서 더 많은 점수를 얻었습니다.",
+ B:"B에서 더 많은 점수를 얻었습니다."};
+function verdict(p){
+ if(p.plan?.parent)return decisions[p.decision];
+ const sleeve={A:"A의 추가 소매 점수가 높습니다.",B:"B의 추가 소매 점수가 높습니다.",
+  no_gain:"두 조건 모두 추가 소매 점수가 없습니다.",tie:"두 조건의 추가 소매 점수가 같습니다."};
+ return sleeve[p.decision]||decisions[p.decision];
+}
 let data = {pairs:[]}, chosen="", filter="all", last="";
 const plan = {id:"n01",decision:"waiting",lanes:{A:{status:"queued"},B:{status:"queued"}}};
 const lanes=["A","B"];
 const make=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
 const current=()=>data.pairs.find(p=>p.id===chosen)||data.pairs.at(-1)||plan;
 const terminal=r=>["finished","stopped","error"].includes(r.status);
+function objective(target){
+ const name=goals[target?.stage]||goals.first;
+ if(["neck","front"].includes(target?.stage))return name;
+ return target?.side&&sides[target.side]?name+" / 착용자 "+sides[target.side]:name;
+}
+function renderOrigin(p){
+ const parent=p.plan?.parent,el=$("origin");
+ el.hidden=!parent&&!p.plan?.objective;
+ el.replaceChildren(make("strong","",objective(p.plan?.objective)));
+ if(!parent)return;
+ const label=parent.pair+" "+parent.lane+" "+(parent.step/20).toFixed(2)+"초에서 분기";
+ if(data.pairs.some(row=>row.id===parent.pair)){
+  const jump=make("button","jump",label+" ↗");
+  jump.onclick=()=>showPair(parent.pair);
+  el.append(jump);
+ }else el.append(make("span","",label));
+}
+function score(lane){
+ if(!Number.isInteger(lane.dressing_points))return "";
+ const base="착의 "+lane.dressing_points+" / 45점";
+ const compared=lane.retained!==false&&Number.isInteger(lane.branch_at);
+ return compared&&Number.isInteger(lane.added_points)?base+"　분기 후 +"+lane.added_points+"점":base;
+}
+function renderScore(key,lane,p){
+ const label=score(lane),box=$("score"+key);
+ box.hidden=!label;
+ if(!label)return;
+ box.replaceChildren(make("strong","",label));
+ if(typeof lane.cp3_success==="boolean"){
+  box.append(make("span","tag "+(lane.cp3_success?"done":"next"),lane.cp3_success?"CP3 착의 성공":"CP3 성공 조건 미충족"));
+ }
+ if(p.plan?.parent&&typeof lane.retained==="boolean"){
+  box.append(make("span","tag "+(lane.retained?"done":"issue"),lane.retained?"이전 득점 재현":"재현 실패"));
+ }
+ const items=(lane.items||[]).filter(item=>Object.hasOwn(awards,item)).map(item=>{
+  const added=lane.added_items?.includes(item)?"+ ":"";
+  const hand=item==="first_sleeve"&&sides[lane.first_arm]?"("+sides[lane.first_arm]+")":"";
+  return added+awards[item]+hand;
+ }).filter(Boolean);
+ if(items.length)box.append(make("p","",items.join(" / ")));
+}
+function boundary(p,key){
+ const lane=p.lanes[key];
+ const at=p.plan?.parent?lane.branch_at:lane.branch_at??lane.pull_at;
+ return Number.isInteger(lane.step)&&at>=lane.step?null:at;
+}
 function condition(pair,key){
  const cfg=pair.plan?.lanes?.[key];
+ if(pair.plan?.parent){
+  const settings=cfg?["angle "+cfg.angle,"offset "+cfg.offset+" mm","lift "+cfg.lift+" mm"].join(" / "):"";
+  return {title:goals[pair.plan.objective?.stage]||"후속 조작",vectorLabel:settings,extra:"",follow:true};
+ }
  const [direction,chest,down]=directions[cfg?.angle]||directions[key==="A"?"flat":"down"];
  const vectorLabel="가슴 쪽 "+chest+" mm"+(down?" + 아래 "+down+" mm":"");
  if(!cfg)return {title:direction,chest,down,vectorLabel,extra:""};
@@ -58,6 +121,7 @@ function condition(pair,key){
  return {title,chest,down,vectorLabel,extra};
 }
 function compareTitle(p){
+ if(p.plan?.parent)return "후속 조작 비교";
  if(!p.plan)return "당김 방향 비교";
  const {A,B}=p.plan.lanes;
  const changes=[["angle","당김 방향"],["offset","파지 위치"],["lift","시험 상승폭"]]
@@ -80,12 +144,12 @@ function renderRun(){
  $("runStatus").textContent=stale?"갱신 지연":runStates[r.status]||r.status;
  $("runClock").textContent=[r.started&&"시작 "+kst(r.started),
    closed&&r.updated?"종료 "+kst(r.updated):r.deadline&&"한도 "+kst(r.deadline)].filter(Boolean).join("  /  ")+" KST";
- $("runPair").textContent=r.pair||"준비 중";
+ $("runPair").textContent=r.pair?r.pair+"　"+(goals[r.objective?.stage]||goals.first):"준비 중";
  $("runCount").textContent=r.completed+" / "+r.limit+"쌍";
  const best=$("best");
  best.replaceChildren();
  if(r.best){
-  const label=r.best.pair+" "+r.best.lane+"　+"+r.best.points+"점";
+  const label=r.best.pair+" "+r.best.lane+"　"+r.best.points+"점";
   if(data.pairs.some(p=>p.id===r.best.pair)){
    const jump=make("button","jump",label+" ↘");
    jump.onclick=()=>showPair(r.best.pair);
@@ -103,16 +167,17 @@ function kst(epoch){
  return new Date((epoch+9*3600)*1000).toISOString().slice(5,16).replace("-",".").replace("T"," ");
 }
 function state(lane){
- if(lane.stale)return "issue";
+ if(lane.stale||lane.retained===false)return "issue";
  return ({running:"active",done:"done",queued:"next"})[lane.status]||"issue";
 }
 function note(lane){
  if(lane.stale)return "관측 갱신 지연. 서버 상태 확인";
  if(lane.status==="queued")return "실행 대기";
  if(lane.status==="running")return lane.max?.action==="thinking"?"Max 판단 중":stages[lane.stage]||"시작 준비";
- const outcome = (lane.status==="done" && Number.isInteger(lane.new_sleeve)) ? "새 소매 점수 "+lane.new_sleeve+"점" : "";
+ const outcome=score(lane)?(lane.retained===false?"이전 득점 재현 실패":""):
+  (lane.status==="done" && Number.isInteger(lane.new_sleeve)) ? "새 소매 점수 "+lane.new_sleeve+"점" : "";
  const reason=reasons[lane.reason]||reasons[lane.status]||lane.reason||"";
- return [outcome,reason].filter(Boolean).join(" / ")||"검증 기록 확인";
+ return [outcome,reason].filter(Boolean).join(" / ")||(score(lane)?"검증 완료":"검증 기록 확인");
 }
 function vector(key,move){
  const {chest,down,vectorLabel}=move;
@@ -134,8 +199,16 @@ function vector(key,move){
   svg("circle",{cx:128,cy:50,r:7,fill:"white"}));
  return chart;
 }
+function targetGraphic(p){
+ const target=p.plan.objective,box=make("div","targetGraphic");
+ const detail={opposite:"반대편 소매를 가슴 쪽으로 당김",neck:"옷깃을 들어 머리 뒤로 넘김",
+  shoulders:"옷이 덜 올라간 쪽의 어깨와 위팔을 덮음",front:"앞면을 펼치고 V넥 방향을 확인"};
+ box.append(make("small","","조작 목표"),make("strong","",objective(target)),make("p","",detail[target?.stage]||"이전 득점 동작부터 재현"));
+ return box;
+}
 function renderLane(key,lane,p){
  const move=condition(p,key),m=lane.max;
+ renderScore(key,lane,p);
  $("title"+key).textContent=move.title;
  $("move"+key).textContent=move.vectorLabel;
  $("target"+key).hidden=!move.extra;
@@ -157,7 +230,7 @@ function renderLane(key,lane,p){
    panel.append(v);
   } else if(preview) {
    let img=make("img");img.alt=key+" 최근 관측";panel.append(img);
-  } else panel.append(vector(key,move));
+  } else panel.append(move.follow?targetGraphic(p):vector(key,move));
  }
  if(!path&&preview){
   const img=panel.querySelector("img"), stamp=preview+"?s="+lane.step;
@@ -168,9 +241,11 @@ function renderLane(key,lane,p){
  $("tag"+key).textContent=stateText[s];
  const parts=[note(lane)];
  if(lane.step>0)parts.push((lane.step/20).toFixed(1)+"초");
- if(lane.pull_sets)parts.push("당김 "+lane.pull_sets+"세트");
+ if(lane.pull_sets)parts.push(move.follow?"경유점 "+lane.pull_sets+"개":"당김 "+lane.pull_sets+"세트");
  $("detail"+key).textContent=parts.join("  /  ");
- const bar=$("bar"+key);bar.hidden=s!=="active";bar.value=lane.step||0;
+ const bar=$("bar"+key);bar.hidden=s!=="active";
+ bar.max=p.plan?.parent?p.plan.parent.step+1200:5292;
+ bar.value=lane.step||0;
 }
 function openVideo(title,path){
  $("warn").hidden=true;$("filmTitle").textContent=title;
@@ -191,12 +266,13 @@ function renderList(){
  for(const p of data.pairs.length?data.pairs:[plan]){
   for(const k of lanes){
    const l=p.lanes[k], path=localPath(l.video), move=condition(p,k), title=p.id+" "+k+"　"+move.title;
-   row(l.started?kst(l.started):p.started?"대기":"다음 실행",title,[l.status==="queued"?move.vectorLabel:note(l),move.extra].filter(Boolean).join(" / "),state(l),path?"▶ 재생":"비교 보기",()=>{
+   const details=[score(l),l.status==="queued"?move.vectorLabel:note(l),move.extra];
+   row(l.started?kst(l.started):p.started?"대기":"다음 실행",title,details.filter(Boolean).join(" / "),state(l),path?"▶ 재생":"비교 보기",()=>{
     if(path)openVideo(title,path);else showPair(p.id);
    });
   }
   const status=p.decision==="waiting"?"next":["A","B","tie","no_gain"].includes(p.decision)?"done":"issue";
-  row(p.finished?kst(p.finished):"실행 후",p.id+"　시작 자세와 득점 비교",status==="next"?"두 자세의 차이와 새 소매 점수 확인":decisions[p.decision],status,"비교 보기",()=>showPair(p.id));
+  row(p.finished?kst(p.finished):"실행 후",p.id+"　시작 자세와 득점 비교",status==="next"?"두 자세의 차이와 추가 점수 확인":verdict(p),status,"비교 보기",()=>showPair(p.id));
   if(p.review){
    row("분석 완료",p.id+"　Ultra 분석",p.review.lesson,"done","가설 확인",()=>showPair(p.id));
   }else if(data.rsi?.pair===p.id&&data.rsi.status==="analyzing"){
@@ -207,15 +283,17 @@ function renderList(){
   const last=data.pairs.at(-1);
   row("다음 단계","다음 A/B 실험",last?.review?.hypothesis||"분석 결과를 바탕으로 다음 조건 선택","next");
  }
- row("후속 검증","처음부터 재현","재생 없이 픽업과 첫 소매 달성. 이번 실행 범위 밖","next");
+ row("후속 검증","처음부터 재현","기록 동작을 재생하지 않고 픽업부터 검증하는 별도 실험","next");
  if(!frag.childNodes.length)frag.append(make("p","none","해당 상태의 기록이 없습니다."));
  list.replaceChildren(frag);
 }
 function render(){
  renderRun();
  const p=current(),live=data.live,stale=live&&p.started&&data.updated&&Date.now()/1000-data.updated>60&&p.decision==="waiting";
+ renderOrigin(p);
  $("compareTitle").textContent=p.id+"　"+compareTitle(p);
- $("explain").textContent=p.plan?.hypothesis||"두 시연 모두 R0가 목둘레 옆을 잡습니다. 0.5초에 5 mm씩, 당기는 각도만 바꿉니다.";
+ const fallback=p.plan?.parent?"이전 득점 동작을 재현한 뒤 두 조건을 비교합니다.":p.plan?"R0가 목둘레 옆을 잡고 0.5초에 5 mm씩 당깁니다.":"R0가 목둘레 옆을 잡고 0.5초에 5 mm씩 당겨 첫 소매 5점을 목표로 합니다.";
+ $("explain").textContent=p.plan?.hypothesis||fallback;
  $("review").hidden=!p.review;
  $("lesson").textContent=p.review?.lesson||"";
  $("next").textContent=p.review?.hypothesis||"";
@@ -237,10 +315,10 @@ function render(){
  $("status").textContent=stale?"갱신 지연":s==="next"?"실행 전":stateText[s];
  for(const k of lanes)renderLane(k,both[k],p);
  $("outcome").querySelector("strong").textContent=finished?"비교 결과":p.started?"진행 상황":"다음 단계";
- const msg=finished?decisions[p.decision]:p.started?"두 시연이 종료되면 시작 자세와 새 소매 점수를 비교합니다.":decisions.waiting;
+ const msg=finished?verdict(p):p.started?"두 시연이 종료되면 시작 자세와 분기 이후 추가 점수를 비교합니다.":decisions.waiting;
  $("verdict").textContent=(stale?"마지막 연결 상태입니다. 서버를 확인하세요.":msg)+(p.max_delta_mm!==undefined?" 최대 위치 차이 "+p.max_delta_mm+" mm":"");
- $("both").hidden=!lanes.every(k=>localPath(both[k].video)&&Number.isInteger(both[k].pull_at));
- $("mode").textContent= (p.mode==="memory_wait"?"GPU 여유 부족으로 B는 A 종료 후 실행합니다. ":p.mode==="serial"?"순차 실행. ":"")+
+ $("both").hidden=!lanes.every(k=>localPath(both[k].video)&&Number.isInteger(boundary(p,k)));
+ $("mode").textContent="착의 점수는 픽업 5점을 제외한 로컬 평가입니다. "+(p.mode==="memory_wait"?"GPU 여유 부족으로 B는 A 종료 후 실행합니다. ":p.mode==="serial"?"순차 실행. ":"")+
   (live?"서버 로컬 화면은 5초마다 갱신됩니다. 영상은 3배속입니다.":"서버에서 진행 상황을 확인하고, 검토를 마친 영상만 이곳에 공개합니다.");
  renderList();
 }
@@ -253,7 +331,7 @@ for(const k of lanes){
  bar.setAttribute("aria-label","최대 시뮬레이션 스텝 대비 진행");bar.max=5292;bar.hidden=true;
  h.append(make("b","",k),field("span","title"));
  header.append(h,field("span","tag"));
- desc.append(field("div","move"),field("div","target","details"),field("div","detail","details"),bar,field("div","max","max"));
+ desc.append(field("div","score","score"),field("div","move"),field("div","target","details"),field("div","detail","details"),bar,field("div","max","max"));
  e.append(header,field("div","panel","panel"),desc);
  $("lanes").append(e);
 }
@@ -261,7 +339,7 @@ $("both").onclick=()=>{
  const p=current();
  for(const k of lanes){
   const v=$("video"+k);
-  v.currentTime=p.lanes[k].pull_at/60;
+  v.currentTime=boundary(p,k)/60;
   v.play().catch(()=>{$("mode").textContent="자동 재생이 제한된 경우 각 영상에서 재생을 눌러주세요."});
  }
 };

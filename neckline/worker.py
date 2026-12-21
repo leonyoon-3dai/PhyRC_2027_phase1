@@ -113,7 +113,7 @@ def with_settle(arrays):
     return out
 
 
-def preflight(base, lane):
+def preflight(base, lane, parent=None):
     from .controller import Controller  # fail before launching Isaac
     root = base / lane
     for key in ('A', 'B'):
@@ -135,6 +135,13 @@ def preflight(base, lane):
         raise ValueError('CP3 or Docker image changed since preparation')
     if digest(root / sleeve_score.SCORER) != sleeve_score.SCORER_SHA256:
         raise ValueError('Unexpected CP3 scorer')
+    if parent is not None:
+        from .continuation import Followup
+        from .lineage import load_prefix
+        arrays = load_prefix(base, parent)
+        if len(arrays['actions']) != parent['step']:
+            raise ValueError('Prefix length differs from the approved parent')
+        return root, image, (arrays, {}, parent['sha256'])
     return root, image, load_replay(base)
 
 
@@ -161,7 +168,7 @@ def montage(rgb, lane, step, phase, *, live=False):
     return screen
 
 
-def encode(trace, total, lane, at, video):
+def encode(trace, total, lane, at, video, *, prefix=PREFIX, objective=None):
     """Render the HDF5 trace directly. The player runs three times faster."""
     tmp = video.with_suffix('.part.mp4')
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
@@ -172,6 +179,9 @@ def encode(trace, total, lane, at, video):
             phase = ('Approach' if step < APPROACH else 'Settle' if step < WRIST
                      else 'Elbow replay' if step < PREFIX
                      else 'Support check' if at is None or step < at else 'Neckline trial')
+            if objective is not None:
+                phase = ('Parent replay' if step < prefix else 'Handoff check' if at is None
+                         else f"{objective['stage'].title()} / {objective['side']}")
             pipe.stdin.write(montage(trace['rgb'][step], lane, step, phase).tobytes())
         pipe.stdin.close()
         if pipe.wait():
@@ -247,23 +257,49 @@ class Replay:
         return (None if step == PREFIX else rows[:1]), None
 
 
-def transfer_progress(info, step):
+class ParentReplay:
+    """Reproduce one verified trajectory from reset, including its own settles.
+
+    Recheck each jaw at 4 Hz, every grip transition and the exact handoff.
+    A released jaw is valid when the parent command also had that jaw open.
+    """
+    def __init__(self, arrays):
+        self.data = arrays
+        self.anchor = self.proof = None
+
+    def dispatch(self, obs, step):
+        if step == 0:
+            self.anchor = obs
+        ref = {key: self.data[key][step] for key in POSE_KEYS}
+        delta = np.linalg.norm(wrist_recheck._jaws(obs) - wrist_recheck._jaws(ref), axis=1)
+        grips = self.data['gripper_close_command']
+        if (not np.isfinite(delta).all() or delta.max() > .030
+                or not np.array_equal(obs['gripper_close_command'], grips[step])):
+            return None, 'grasp_diverged'
+        if step == len(self.data['actions']):
+            return None, None
+        changes = np.flatnonzero(np.any(grips[step+1:step+6] != grips[step], axis=(1, 2)))
+        length = int(changes[0]) + 1 if changes.size else 5
+        return self.data['actions'][step:step+length], None
+
+
+def transfer_progress(info, step, prefix=PREFIX):
     """Convert controller-local ticks to absolute simulation boundaries."""
     record = dict(info)
     for key in ('advance_at', 'pull_at'):
         value = info.get(key)
         if value is not None:
-            if type(value) is not int or not 0 <= value <= step - PREFIX:
+            if type(value) is not int or not 0 <= value <= step - prefix:
                 raise ValueError(f'Invalid {key}')
-            record[key] = PREFIX + value
+            record[key] = prefix + value
         else:
             record[key] = None
     at, pull = record['advance_at'], record['pull_at']
-    if (at is not None and at > PREFIX + CHECK
+    if (at is not None and at > prefix + CHECK
             or pull is not None and (at is None or at > pull)
-            or step > (PREFIX + CHECK if at is None else at + FOCUS)):
+            or step > (prefix + CHECK if at is None else at + FOCUS)):
         raise ValueError('Invalid trial clock')
-    return dict(record, step=step, sim_s=step/20, updated=time.time())
+    return dict(record, prefix_steps=prefix, step=step, sim_s=step/20, updated=time.time())
 
 
 def load_strategy(folder, lane):
@@ -275,7 +311,10 @@ def load_strategy(folder, lane):
     raw = path.read_bytes()
     plan = json.loads(raw)
     validate_plan(plan)  # Includes validate_strategy for both lanes and the one-variable rule.
-    return dict(strategy=plan['lanes'][lane], plan_sha256=hashlib.sha256(raw).hexdigest())
+    rsi = dict(strategy=plan['lanes'][lane], plan_sha256=hashlib.sha256(raw).hexdigest())
+    if plan.get('parent') is not None:
+        rsi.update(parent=plan['parent'], objective=plan['objective'])
+    return rsi
 
 
 def preview(folder, image):
@@ -285,9 +324,10 @@ def preview(folder, image):
 
 class MaxGate:
     """Bind one bounded choice to the public frame currently held by CP3."""
-    def __init__(self, operator, folder, lane, stop):
+    def __init__(self, operator, folder, lane, stop, prefix=PREFIX):
         self.operator, self.folder, self.lane = operator, folder, lane
         self.stop = operator.stop = stop
+        self.prefix = prefix
         self.deadline = self.step = self.decision = self.rgb = None
         self.count = 0
 
@@ -303,13 +343,13 @@ class MaxGate:
 
     def decide(self, phase, features, options):
         if (self.rgb is None or self.decision is not None or self.stop.is_set()
-                or features.get('tick') != self.step - PREFIX):
+                or features.get('tick') != self.step - self.prefix):
             raise ValueError('Stale or repeated RSI request')
         image = montage(self.rgb, self.lane, self.step, phase, live=True)
         preview(self.folder, image)
         write(self.folder / 'progress.json', dict(status='running', stage='awaiting_max',
               phase=phase, step=self.step, sim_s=self.step/20, updated=time.time(),
-              max_decisions=self.count))
+              max_decisions=self.count, prefix_steps=self.prefix))
         self.deadline = time.monotonic() + MAX_WAIT
         try:
             choice = self.operator.decide(phase, features, list(options), image)
@@ -324,11 +364,18 @@ class MaxGate:
             self.deadline = None
 
 
-def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None):
+def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None, objective=None):
     from .controller import Controller
     if (strategy is None) != (gate is None):
         raise ValueError('RSI requires both a frozen strategy and an operator')
-    replay = Replay(arrays, choices)
+    if objective is not None:
+        from .continuation import Followup
+        prefix = len(arrays['actions'])
+        if gate is None or gate.prefix != prefix:
+            raise ValueError('Parent trajectory and decision clock disagree')
+        limit, replay = prefix + FOCUS, ParentReplay(arrays)
+    else:
+        prefix, limit, replay = PREFIX, LIMIT, Replay(arrays, choices)
     controller = None
     step, previous = 0, {}
     sent = []
@@ -339,15 +386,22 @@ def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None
                 continue
             obs = _observation(v9_service.read_public(path))
             path.unlink()
-            if step <= PREFIX:
+            if step <= prefix:
                 rows, reason = replay.dispatch(obs, step)
-                stage = 'approach' if step < APPROACH else 'reset_settle' if step < WRIST else 'elbow_replay'
+                stage = ('parent_replay' if objective is not None else 'approach' if step < APPROACH
+                         else 'reset_settle' if step < WRIST else 'elbow_replay')
                 state = dict(stage=stage, reason=reason, pull_sets=0)
-                if step == PREFIX and not reason:
-                    controller = Controller(lane, replay.anchor, progress=replay.progress,
-                                            strategy=strategy, decide=gate.decide if gate else None)
+                if step == prefix and not reason:
+                    if objective is not None:
+                        controller = Followup(variant=lane, reference=replay.anchor,
+                                              strategy=strategy, objective=objective, decide=gate.decide)
+                    else:
+                        controller = Controller(lane, replay.anchor, progress=replay.progress,
+                                                strategy=strategy, decide=gate.decide if gate else None)
             if controller is not None:
                 action, state = gate.tick(controller, obs, step) if gate else controller.tick(obs)
+                if objective is not None and state.get('advance_at') != 0:
+                    raise ValueError('Followup must begin at the parent boundary')
                 if action is None:
                     rows = None
                 else:
@@ -355,7 +409,7 @@ def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None
                             or not np.isfinite(action).all() or np.abs(action).max() > 1):
                         raise ValueError('Invalid public action')
                     rows = action[None, :, :]
-            progress = transfer_progress(state, step)
+            progress = transfer_progress(state, step, prefix)
             for key in ('advance_at', 'pull_at'):
                 if previous.get(key) is not None and progress[key] != previous[key]:
                     raise ValueError('A previously measured start moved')
@@ -368,9 +422,9 @@ def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None
             if rows is None:
                 reply = dict(step=step, stop='complete' if progress['pull_at'] is not None else 'rejected')
             else:
-                if (not len(rows) or step + len(rows) > LIMIT or
-                        step >= PREFIX and step >= (progress['advance_at'] + FOCUS
-                        if progress['advance_at'] is not None else PREFIX + CHECK)):
+                if (not len(rows) or step + len(rows) > limit or
+                        step >= prefix and step >= (progress['advance_at'] + FOCUS
+                        if progress['advance_at'] is not None else prefix + CHECK)):
                     raise ValueError('Action past trial horizon')
                 sent.append(rows.copy())
                 reply = dict(step=step, rows=rows.tolist())
@@ -381,7 +435,8 @@ def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None
                 raise RuntimeError('Cancelled before dispatch')
             v9_service.atomic(path.with_suffix('.json'), dict(step=step, decision=reply))
             if rows is None:
-                return progress, np.concatenate(sent), frame_hash, replay.proof
+                actions = np.concatenate(sent) if sent else np.empty((0, 2, 9), np.float32)
+                return progress, actions, frame_hash, replay.proof
             step += len(rows)
     raise RuntimeError('Simulator exited before terminal boundary')
 
@@ -400,6 +455,10 @@ def reserve(root, folder, lane, image, sha, rsi=None):
         p.chmod(0o770)
     meta = dict(mode='replay', variant='neckline-' + lane, parent='dev18207_c48139b8bb64',
                 capture=CAPTURE, resume=ADVANCE, prefix_steps=PREFIX, limit=LIMIT)
+    if rsi and 'parent' in rsi:
+        parent = rsi['parent']
+        meta.update(resume=f"{parent['pair']}/{parent['lane']}", prefix_steps=parent['step'],
+                    limit=parent['step'] + FOCUS)
     for name_, path in BUNDLE.items():
         shutil.copyfile(path, entry / name_)
     write(entry / 'setup.json', meta)
@@ -459,15 +518,20 @@ def terminate(proc, launch, cid):
 def simulate(root, folder, port, launch, arrays, choices):
     stop, service = Event(), Future()
     gate = strategy = None
+    objective = None
     if launch.get('rsi'):
         from .advisor import Operator
         strategy = launch['rsi']['strategy'].copy()
-        gate = MaxGate(Operator(folder, launch['lane'], strategy.copy()), folder, launch['lane'], stop)
+        prefix = launch['meta']['prefix_steps']
+        if 'parent' in launch['rsi']:
+            objective = launch['rsi']['objective'].copy()
+        gate = MaxGate(Operator(folder, launch['lane'], strategy.copy()), folder, launch['lane'],
+                       stop, prefix=prefix)
 
     def dispatch():
         try:
             service.set_result(serve(port, folder, launch['lane'], arrays, choices, stop,
-                                     gate=gate, strategy=strategy))
+                                     gate=gate, strategy=strategy, objective=objective))
         except BaseException as error:
             service.set_exception(error)
 
@@ -508,7 +572,7 @@ def simulate(root, folder, port, launch, arrays, choices):
                 thread.join(timeout=12)
 
 
-def check_decisions(folder, trace, count, strategy):
+def check_decisions(folder, trace, count, strategy, prefix=PREFIX, objective=None):
     """Reconcile every Max decision with its exact recorded public observation."""
     seen = 0
     with (folder / 'events.jsonl').open() as source:
@@ -520,7 +584,7 @@ def check_decisions(folder, trace, count, strategy):
             step = row['step']
             obs = {key: values[step] for key, values in trace.items()}
             if (row['max_decisions'] != seen or row['obs_sha256'] != wrist_slot.obs_hash(obs)
-                    or row['tick'] != step - PREFIX):
+                    or row['tick'] != step - prefix):
                 raise ValueError('Max decision does not match the recorded observation')
             path = folder / 'max' / f'{seen:02d}'
             inputs = read(path / 'input.json')
@@ -531,6 +595,7 @@ def check_decisions(folder, trace, count, strategy):
             receipt = read(attempt / 'receipt.json')
             choice = accepted['reply']['action']
             if (inputs['sensors']['tick'] != row['tick'] or inputs['setting'] != strategy
+                    or inputs['sensors'].get('objective') != objective or row.get('objective') != objective
                     or choice not in inputs['options']
                     or row['decision'] != dict(phase=inputs['phase'], choice=choice)
                     or (receipt['model'], receipt['effort'], receipt['status']) !=
@@ -548,8 +613,12 @@ def check_decisions(folder, trace, count, strategy):
 
 
 def verify(root, folder, entry, run, launch, response):
+    from .lineage import annotate, load_prefix
     progress, actions, obs_hash, proof = response
     step, pull = progress['step'], progress['pull_at']
+    rsi = launch['rsi'] or {}
+    parent = rsi.get('parent')
+    prefix = launch['meta']['prefix_steps']
     write(folder / 'progress.json', dict(progress, stage='verify', updated=time.time()))
     check_zip.check_source(root)
     if (launch['rsi'] and load_strategy(folder, launch['lane']) != launch['rsi']):
@@ -565,33 +634,45 @@ def verify(root, folder, entry, run, launch, response):
         raise ValueError('Terminal state mismatch')
     trace_path = run / 'result/rgbd.hdf5'
     with h5py.File(trace_path, 'r') as trace:
-        fields, recorded = wrist_verify._trace(trace, step, LIMIT)
+        fields, recorded = wrist_verify._trace(trace, step, launch['meta']['limit'])
         final = {k: value[step] for k, value in fields.items()}
         if not np.array_equal(recorded, actions) or wrist_slot.obs_hash(final) != obs_hash:
             raise ValueError('Trace actions or terminal camera observation changed')
-        if launch['rsi']:
-            check_decisions(folder, fields, progress.get('max_decisions', 0), launch['rsi']['strategy'])
+        if parent:
+            source = load_prefix(root.parent, parent)
+            if (prefix != parent['step'] or launch['replay_sha256'] != parent['sha256']
+                    or not np.array_equal(recorded[:prefix], source['actions'][:step])):
+                raise ValueError('Recorded prefix differs from the verified parent')
+        if rsi:
+            check_decisions(folder, fields, progress.get('max_decisions', 0),
+                            rsi['strategy'], prefix, rsi.get('objective'))
         video = folder / 'video.mp4'
-        encode(trace, step, launch['lane'], progress['advance_at'], video)
+        encode(trace, step, launch['lane'], progress['advance_at'], video,
+               prefix=prefix, objective=rsi.get('objective'))
     # _scope in the legacy audit only permits restored slots. The checks above
     # bind this continuous replay to its own code, actions and terminal state.
-    # Score one uninterrupted session, charging only after the first pull.
-    diag = dict(run=run.name, status=status, steps=step, replay_steps=min(step, PREFIX),
-                advance_at=pull, target=None, diagnostic=True, leaderboard_eligible=False)
+    # Primary credit begins after the first pull. Later stages begin exactly
+    # after the verified parent observation, never during its replay.
+    at = progress['advance_at'] if parent else pull
+    diag = dict(run=run.name, status=status, steps=step, replay_steps=min(step, prefix),
+                advance_at=at, target=None, diagnostic=True, leaderboard_eligible=False)
     report, samples = sleeve_score._episode(run, launch['meta'], diag)
     awards = sleeve_score._replay(samples, report, diag, sleeve_score._official(run))
     sleeve_score._summarize(diag, report['result'], awards)
     diag.pop('target_sleeve_points')
     diag.pop('target')
-    diag.update(credit_boundary='first_pull', wrist_proof=proof,
+    official = report['result'] or {}
+    success = official['success'] if official.get('success_evaluated') else None
+    diag.update(cp3_success=success, credit_boundary='verified_parent' if parent else 'first_pull', wrist_proof=proof,
                 release_at=progress['advance_at'], trace_sha256=digest(trace_path),
                 events_sha256=digest(folder / 'events.jsonl'), launch_sha256=digest(folder / 'launch.json'))
     write(folder / 'diagnostic.json', diag)
-    result = dict(progress, **released_credit(diag), verified=True, leaderboard_eligible=False,
+    result = dict(progress, **released_credit(diag), verified=True, cp3_success=success, leaderboard_eligible=False,
                   status='done' if pull is not None else 'blocked', updated=time.time(),
                   video_sha256=digest(video), diagnostic_sha256=digest(folder / 'diagnostic.json'))
     if launch['rsi']:
         result.update(launch['rsi'])
+    annotate(folder, result, diag, trace_path, launch)
     write(folder / 'result.json', result)
     write(folder / 'progress.json', result)
 
@@ -606,14 +687,14 @@ def main(argv=None):
     parser.add_argument('--rsi', action='store_true', help='Use the frozen pair plan and Max decisions')
     args = parser.parse_args(argv)
     base = args.base.resolve(strict=True)
-    root, image, (arrays, choices, sha) = preflight(base, args.lane)
-    if args.check_only:
-        print(args.lane, 'Ready', PREFIX, 'steps before recheck', sha)
-        return
     folder = base / 'runs' / args.pair / args.lane
     if folder.resolve() != folder:
         raise ValueError('Unexpected run link')
     rsi = load_strategy(folder, args.lane) if args.rsi else None
+    root, image, (arrays, choices, sha) = preflight(base, args.lane, (rsi or {}).get('parent'))
+    if args.check_only:
+        print(args.lane, 'Ready', len(arrays['actions']), 'steps before handoff', sha)
+        return
     if not args.rsi and (folder.parent / 'plan.json').exists():
         raise ValueError('An existing RSI plan requires --rsi')
     with (root / 'output/score-first.lock').open('a') as lock:

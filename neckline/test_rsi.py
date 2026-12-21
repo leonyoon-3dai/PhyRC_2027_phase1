@@ -31,6 +31,24 @@ save('max.json', dict(count=1,phase='grasp',action='proceed',note='두 시야 �
 save('events.jsonl', dict(decision=dict(phase='grasp',choice='proceed'),pull_sets=1,
     gain_mm=[2,1],travel_mm=[1,1,15],seed=123456,command='never-share'))
 result = json.loads(sys.argv[2])
+plan = json.loads(settings)
+parent = plan.get("parent")
+if parent:
+    result.update(parent=parent, objective=plan["objective"])
+if result.pop("promote", False):
+    body = b"dummy validated trace for scheduler only"
+    (lane/"prefix.npz").write_bytes(body)
+    result.update(prefix=dict(pair=lane.parent.name, lane=lane.name, step=result["step"],
+                              sha256=hashlib.sha256(body).hexdigest()))
+    table = dict(first_sleeve=5, second_sleeve=5, left_upper_arm=5, right_upper_arm=5,
+                 opposite_shoulder=5, neck=10, front_orientation=10, pickup=5)
+    earned = result["items"]
+    diag = dict(valid=True, steps=result["step"], first_arm="left", raw_points=result["dressing_points"],
+                breakdown={k:v if k in earned else 0 for k,v in table.items()},
+                awards=[dict(item=k,points=table[k],step=result["step"] if k in result["added_items"]
+                        else parent["step"]) for k in earned])
+    save("diagnostic.json", diag)
+    result["diagnostic_sha256"]=hashlib.sha256((lane/"diagnostic.json").read_bytes()).hexdigest()
 time.sleep(.15)
 save('result.json',dict(result, video_sha256=hashlib.sha256(b'video').hexdigest(),
     plan_sha256=hashlib.sha256(settings).hexdigest(),
@@ -46,6 +64,27 @@ def offline(tmp_path, monkeypatch):
         mode = config["reason"]
         item = score(5 if (key == "B") == (name == "n01") else 0)
         item.update(max_decisions=1)
+        if mode in ("ok", "stuck", "peer_failed", "replay_failed"):
+            from .lineage import POINTS
+            parent = read(base / "runs" / name / "plan.json").get("parent")
+            old = [] if not parent else read(base / "runs" / parent["pair"] / parent["lane"] / "result.json")["items"]
+            cut = parent["step"] if parent else item["pull_at"]
+            additions = [[], ["first_sleeve"], ["second_sleeve"], ["neck"],
+                         ["opposite_shoulder", "left_upper_arm", "right_upper_arm"], ["front_orientation"]]
+            n = int(name[1:])
+            new = additions[n] if n < len(additions) and key == ("B" if n == 1 else "A") else []
+            if mode in ("stuck", "replay_failed") and parent:
+                new = []
+            if mode == "replay_failed" and n > 1:
+                new = []
+            if mode == "replay_failed" and parent:
+                item.update(status="blocked", max_decisions=0, reason="grasp_diverged")
+            if mode == "peer_failed" and not parent and key == "A":
+                item["status"] = "blocked"
+            item.update(step=cut+20, branch_at=cut, first_arm="left" if old or new else None,
+                        items=old+new, added_items=new, retained=True, promote=bool(new),
+                        added_points=sum(POINTS[k] for k in new),
+                        dressing_points=sum(POINTS[k] for k in old+new))
         if mode == "blocked":
             item.update(status="blocked", max_decisions=0, pull_sets=0, reason="grasp_diverged")
         if mode == "no_gain":
@@ -76,16 +115,23 @@ def offline(tmp_path, monkeypatch):
     return calls, config
 
 
-def test_night_returns_to_same_candidate_and_confirms(tmp_path, offline):
-    calls, _ = offline
+@pytest.mark.parametrize("mode", ["ok","peer_failed"])
+def test_night_progresses_to_opposite_neck_shoulders_and_front(tmp_path, offline, mode):
+    calls, config = offline
+    config["reason"] = mode
     end = rsi.run(tmp_path, 12, 8, interval=.01)
-    assert calls == ["max", "ultra", "ultra", "ultra"]
-    assert (end["completed"], end["reason"]) == (2, "goal_repeated")
-    assert end["best"] == dict(pair="n01", lane="B", points=5)
+    assert calls == ["max"] + ["ultra"] * 6
+    assert (end["completed"], end["reason"]) == (5, "all_awards")
+    assert end["best"] == dict(pair="n05", lane="A", points=45)
     pairs = tmp_path / "runs"
     first, second = (read(pairs / name / "plan.json") for name in ("n01", "n02"))
     assert second["lanes"]["A"] == first["lanes"]["B"]
-    assert second["lanes"]["B"] not in first["lanes"].values()
+    assert second["objective"] == dict(stage="opposite", side="right")
+    assert second["parent"]["pair"] == "n01" and second["parent"]["lane"] == "B"
+    assert second["parent"]["step"] == 3930
+    assert [read(pairs / name / "plan.json")["objective"]["stage"] for name in
+            ("n03", "n04", "n05")] == ["neck", "shoulders", "front"]
+    assert not (pairs / "n06").exists()
     assert second["lesson"] == "이전 결과" and second["cue"] == "slip"
     assert second == read(pairs / "n01/review.json")["next_plan"]
     doc = read(tmp_path / "gallery/gallery.json")
@@ -94,8 +140,52 @@ def test_night_returns_to_same_candidate_and_confirms(tmp_path, offline):
     assert "hidden" not in json.dumps(doc)
     # The following Max decision receives the allowlisted cue, never free review text.
     operator = advisor.Operator(pairs / "n02/A", "A", second["lanes"]["A"])
-    assert operator.decide("pull", {"tick":100}, ["retry", "stop"], Image.new("RGB",(8,8))) == "retry"
-    assert rsi.number(tmp_path) == 3
+    assert operator.decide("opposite", {"tick":100, "objective":second["objective"]},
+                           ["retry", "stop"], Image.new("RGB",(8,8))) == "retry"
+    assert rsi.number(tmp_path) == 6
+
+
+def test_persistent_parent_no_gain_and_repeated_first_do_not_stop(tmp_path, offline):
+    _, config = offline
+    config["reason"] = "stuck"
+    one = rsi.run(tmp_path, 1, 8, interval=.01)
+    assert one["reason"] == "pair_limit" and one["best"]["points"] == 5
+    pending = read(tmp_path / "rsi/leader.json")["next_plan"]
+    next_run = rsi.run(tmp_path, 4, 8, interval=.01)
+    assert next_run["reason"] == "pair_limit" and next_run["completed"] == 4
+    assert next_run["best"] == one["best"]
+    trial = tmp_path / "runs"
+    assert read(trial / "n02/plan.json") == pending
+    assert read(trial / "n03/plan.json")["parent"] == pending["parent"]
+    assert read(trial / "n04/plan.json")["objective"]["stage"] == "shoulders"
+    assert read(trial / "n05/plan.json")["objective"]["stage"] == "opposite"
+    assert read(trial / "n05/summary.json")["decision"] == "no_gain"
+    with pytest.raises(ValueError):
+        rsi.restart(tmp_path, "another-capture")
+
+
+def test_no_stop_on_double_failed_parent_after_success(tmp_path, offline):
+    _, config = offline
+    config["reason"] = "replay_failed"
+    # After two rejected branches reacquire from the original starting pose.
+    end = rsi.run(tmp_path, 4, 8, interval=.01)
+    assert end["completed"] == 4 and end["reason"] == "pair_limit"
+    assert not read(tmp_path / "runs/n04/plan.json").get("parent")
+    assert end["best"]["points"] >= 5
+
+
+def test_followup_comparison_never_counts_the_replay():
+    a = dict(score(), parent=dict(step=4000), objective=dict(stage="neck", side="both"),
+             step=4200, retained=True, first_arm="right", branch_at=4000,
+             items=["first_sleeve", "second_sleeve", "neck"], added_items=["neck"],
+             added_points=10, dressing_points=20)
+    b = dict(a, items=["first_sleeve", "second_sleeve"], added_items=[], added_points=0,
+             dressing_points=10)
+    assert compare(dict(A=a, B=b))["decision"] == "A"
+    assert compare(dict(A=a, B=dict(b, added_points=5)))["decision"] == "unverified"
+    assert compare(dict(A=a, B=dict(b, retained=False)))["decision"] == "diverged"
+    assert compare(dict(A=a, B=dict(b, first_arm="left")))["decision"] == "diverged"
+    assert compare(dict(A=a, B=dict(b, parent=dict(step=4100))))["decision"] == "unverified"
 
 
 @pytest.mark.parametrize("kind,expected,count", [("blocked","prefix_blocked",2),("no_gain","pair_limit",3)])

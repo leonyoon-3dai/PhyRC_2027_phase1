@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="211" height="40" viewBox="0 0 211 40" role="img" aria-label="목둘레 A/B 실험 계획">
+<svg xmlns="http://www.w3.org/2000/svg" width="211" height="40" viewBox="0 0 211 40" role="img" aria-label="착의 RSI 실험 계획">
   <rect width="211" height="40" rx="7" fill="#10192b"/>
   <path d="M17 14h13m-13 6h13m-13 6h8" stroke="#ffdb44" stroke-width="2.4"/>
-  <text x="42" y="26" font-family="Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif" font-size="15" font-weight="700" fill="#fff">목둘레 A/B 실험 계획</text>
+  <text x="42" y="26" font-family="Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif" font-size="15" font-weight="700" fill="#fff">착의 RSI 실험 계획</text>
   <path d="M186 16h8v8m0-8-9 9" stroke="#fff" stroke-width="1.6" fill="none"/>
 </svg>

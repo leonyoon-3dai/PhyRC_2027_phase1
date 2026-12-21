@@ -12,7 +12,7 @@ import signal
 import sys
 import time
 
-from . import advisor, pair
+from . import advisor, lineage, pair
 from .results import BASE, LANES, init_gallery, read, sha, update, write
 
 
@@ -36,9 +36,11 @@ class Budget:
             return "low_disk"
         return ""
 
-    def guard(self, new=False):
+    def guard(self, new=False, prefix=0):
         reason = self.reason()
-        if not reason and new and shutil.disk_usage(self.base).free < 32 * 2**30:
+        # Reserve both RGB-D traces and an overhead margin as prefixes grow.
+        reserve = max(32 * 2**30, (prefix+1201) * 2 * 3_200_000)
+        if not reason and new and shutil.disk_usage(self.base).free < reserve:
             reason = "low_disk"
         if reason:
             raise Halt(reason)
@@ -74,6 +76,8 @@ def summarize(folder, plan):
     candidates = []
     record = dict(pair=folder.name, lanes=plan["lanes"], hypothesis=plan["hypothesis"],
                   cue=plan["cue"], observed={})
+    if "parent" in plan:
+        record.update(objective=plan["objective"], from_trial=ref_of(plan["parent"]))
     for key, r in results.items():
         if (r.get("verified") is not True or r.get("plan_sha256") != sha(folder / "plan.json")
                 or r["strategy"] != plan["lanes"][key]
@@ -81,16 +85,55 @@ def summarize(folder, plan):
             raise ValueError("Unverified lane or changed evidence")
         record["observed"][key] = {k: r.get(k) for k in
                                    ("reason", "pull_sets", "gain_mm", "travel_mm", "max_decisions")}
-        if verdict in ("A", "B", "tie") and r["new_sleeve"] >= 5:
-            candidates.append(dict(pair=folder.name, lane=key, points=r["new_sleeve"],
-                                   setting=plan["lanes"][key]))
+        if r.get("prefix"):
+            if (r["prefix"]["pair"], r["prefix"]["lane"]) != (folder.name, key):
+                raise ValueError("Branch belongs to a different lane")
+            candidates.append(lineage.candidate(folder.parents[1], r["prefix"]))
     return row, record, candidates
 
 
-def goal(hits):
-    """Two separate valid comparisons must earn a first sleeve with the same controls."""
-    return any(a["pair"] != b["pair"] and a["setting"] == b["setting"]
-               for i, a in enumerate(hits) for b in hits[:i])
+def ref_of(parent):
+    return {k: parent[k] for k in ("pair", "lane")}
+
+
+def rank(hit):
+    return (hit["points"], "second_sleeve" in hit["items"], "neck" in hit["items"],
+            -hit["parent"]["step"])
+
+
+def route(hit, history):
+    if not hit:
+        return None
+    count = sum(h.get("from_trial") == ref_of(hit["parent"]) for h in history)
+    return lineage.objective(hit["items"], hit["first_arm"], count)
+
+
+def restart(base, source):
+    """Recover a verified handoff even if the previous night ended during review."""
+    saved = read(base / "rsi" / "leader.json", {})
+    if not saved:
+        return None, advisor.first_plan(), []
+    if saved["source"] != source:
+        raise ValueError("The saved branch uses a different initial replay")
+    best = lineage.candidate(base, saved["parent"])
+    history = saved["history"][-48:]
+    pending = saved.get("next_plan")
+    if pending and pending.get("parent") == best["parent"]:
+        advisor.validate_plan(pending)
+        if pending["objective"] != route(best, history):
+            raise ValueError("Wrong next objective")
+        return best, pending, history
+    target = route(best, history)
+    if not target:
+        return best, None, history
+    # The last review may have timed out. Use one bounded comparison from
+    # the saved posture until the next Ultra review.
+    a = best["setting"]
+    b = dict(a, angle="flat" if a["angle"] != "flat" else "down")
+    plan = dict(lanes=dict(A=a, B=b), parent=best["parent"], objective=target,
+                hypothesis="저장한 자세를 재현한 뒤 다음 착의 동작의 방향 비교",
+                lesson="", cue="support")
+    return best, plan, history
 
 
 def run(base, limit, hours, *, interval=3, budget=None):
@@ -102,7 +145,7 @@ def run(base, limit, hours, *, interval=3, budget=None):
     root.mkdir(mode=0o700, exist_ok=True)
     campaign = root / str(time.time_ns())
     campaign.mkdir(mode=0o700)
-    target = init_gallery(base)
+    site = init_gallery(base)
     status = dict(status="checking", reason="", pair="", best=None, lesson="", completed=0,
                   limit=limit, started=started, deadline=budget.deadline)
     history, hits = [], []
@@ -112,12 +155,15 @@ def run(base, limit, hours, *, interval=3, budget=None):
         status.update(status=stage, updated=time.time(), reason=reason)
         write(campaign / "status.json", status)
         write(root / "status.json", status)
-        doc = read(target / "gallery.json")
-        write(target / "gallery.json", dict(doc, rsi=status, updated=status["updated"]))
+        doc = read(site / "gallery.json")
+        write(site / "gallery.json", dict(doc, rsi=status, updated=status["updated"]))
         print(stage, status["pair"], reason, flush=True)
 
     def save():
         write(campaign / "memory.json", dict(history=history, hits=hits, next_plan=plan))
+        if best:
+            write(root / "leader.json", dict(parent=best["parent"], history=history[-48:],
+                                              source=hardware.get("source"), next_plan=plan))
 
     first = number(base)
     blocked = 0
@@ -126,11 +172,18 @@ def run(base, limit, hours, *, interval=3, budget=None):
         publish("checking")
         budget.guard(new=True)
         hardware = pair.check(base, f"n{first:02d}")
+        best, plan, history = restart(base, hardware.get("source"))
+        if best:
+            hits.append(best)
+            status["best"] = {k: best[k] for k in ("pair", "lane", "points")}
+            if plan is None:
+                raise Halt("all_awards")
         version = advisor.probe(campaign, budget)
         write(campaign / "setup.json", dict(hardware=hardware, cli=version, pid=os.getpid(),
                                             started=started, deadline=budget.deadline))
         for i in range(limit):
-            budget.guard(new=True)
+            budget.guard(new=True, prefix=plan.get("parent", {}).get("step", 0))
+            status["objective"] = plan.get("objective")
             name = f"n{first+i:02d}"
             folder = base / "runs" / name
             status["pair"] = name
@@ -145,33 +198,47 @@ def run(base, limit, hours, *, interval=3, budget=None):
             row, record, wins = summarize(folder, plan)
             history.append(record)
             hits.extend(wins)
-            best = max(hits, key=lambda h: h["points"], default=None)
+            best = max(hits, key=rank, default=None)
             if best:
                 status["best"] = {k: best[k] for k in ("pair", "lane", "points")}
             status["completed"] += 1
-            blocked = (blocked + 1 if all(not r["max_decisions"]
+            # One peer can supply a verified branch even if its partner failed.
+            # Keep the strongest trajectory when a continuation makes no progress.
+            blocked = (blocked + 1 if not wins and all(not r["max_decisions"]
                                          for r in record["observed"].values()) else 0)
-            terminal = ("goal_repeated" if goal(hits) else "prefix_blocked" if blocked >= 2
+            target_hit = best
+            if best and blocked >= 2 and plan.get("parent"):
+                # Try a different verified seed if this one can no longer be replayed.
+                others = [h for h in hits if h["parent"] != plan["parent"]]
+                # If there is no alternate prefix, generate a fresh first
+                # sleeve experiment without discarding the previous high score.
+                target_hit = max(others, key=rank, default=None)
+                blocked = 0
+            target = route(target_hit, history)
+            complete = best and best["points"] == lineage.TOTAL
+            terminal = ("all_awards" if complete else "prefix_blocked" if blocked >= 2
                         else "pair_limit" if i+1 == limit else "")
             plan = None
             save()
             budget.guard()
             publish("analyzing")
             failure = "model_error"
-            review, plan = advisor.review(folder, history, best["setting"] if best else None,
-                                          budget, final=bool(terminal))
+            review, plan = advisor.review(folder, history, target_hit["setting"] if target_hit else None,
+                                          budget, final=bool(complete or terminal == "prefix_blocked"),
+                                          parent=target_hit["parent"] if target_hit else None,
+                                          objective=target)
             record.update(lesson=review["lesson"])
             status.update(lesson=review["lesson"])
             row["review"] = {k: review[k] for k in ("lesson", "hypothesis")}
             write(folder / "summary.json", row)
-            update(target, row)
+            update(site, row)
             save()
-            if not plan:
+            if terminal or not plan:
                 raise Halt(terminal or "no_new_plan")
         raise Halt("pair_limit")
     except (Halt, KeyboardInterrupt) as exc:
         reason = str(exc) if isinstance(exc, Halt) else "interrupted"
-        publish("finished" if reason in ("time_limit", "pair_limit", "goal_repeated",
+        publish("finished" if reason in ("time_limit", "pair_limit", "all_awards",
                                          "no_new_plan") else "stopped", reason)
     except Exception:
         if budget.reason():

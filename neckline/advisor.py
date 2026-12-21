@@ -6,7 +6,7 @@ from threading import Event
 
 from jsonschema import Draft202012Validator
 
-from . import astra
+from . import astra, lineage
 from .controller import ANGLES, validate_strategy
 from .results import LANES, SITE, read, sha, write
 
@@ -78,15 +78,33 @@ Images in time order, current last. Give one short Korean note about visible evi
 """
 
 
+FOLLOWUP = """You are the live operator of a two-robot simulated T-shirt dressing continuation.
+Use only current public evidence. The prior action sequence was replayed and may have drifted.
+R1 is at screen left, R0 at screen right. Jaw order is R0 then R1. Side always means wearer side.
+A bare hand outside a cuff may be normal. Check proximal fabric support rather than hiding the hand.
+The motion field describes exactly the proposed primitive. Proceed authorizes that motion only.
+R0 alone may open for a regrasp. Stop for clear slip, a trapped arm, wrong layer or unsafe direction.
+Opposite: guide the remaining sleeve toward the target hand without losing the other.
+Neck: require the short curved neckline, lift above the head before crossing, then lower behind it.
+Shoulders: ease the side seam outboard to cover the upper arm. Front: settle with V on the chest.
+Use retry only if progress is plausible. The controller enforces geometry and action limits.
+Images are in time order, current last. Do not call tools or request input. Return one allowed
+choice and a short Korean note on the evidence. Never infer points from visibility alone.
+"""
+
+
 class Operator:
     def __init__(self, folder, lane, strategy):
         validate_strategy(strategy)
         self.folder, self.lane, self.strategy = folder, lane, strategy
         self.stop, self.count, self.previous = Event(), 0, None
-        self.cue = read(folder.parent / "plan.json").get("cue", "support")
+        plan = read(folder.parent / "plan.json")
+        self.cue = plan.get("cue", "support")
+        self.objective = plan.get("objective")
 
     def decide(self, phase, features, options, image):
-        if phase not in ("release", "grasp", "pull") or self.count >= 12:
+        phases = ("release", "grasp", self.objective["stage"] if self.objective else "pull")
+        if features.get("objective") != self.objective or phase not in phases or self.count >= 12:
             raise ValueError("Out of decision budget or unexpected stage")
         self.count += 1
         path = self.folder / "max" / f"{self.count:02d}"
@@ -98,7 +116,7 @@ class Operator:
         write(path / "input.json", data)
         status = dict(phase=phase, action="thinking", count=self.count, note="")
         write(self.folder / "max.json", status)
-        prompt = OPERATOR + CUES[self.cue] + "\n" + json.dumps(data, allow_nan=False)
+        prompt = (FOLLOWUP if self.objective else OPERATOR) + CUES[self.cue] + "\n" + json.dumps(data, allow_nan=False)
         reply = request(path, "max", prompt, schema(action=options, note=None),
                         pictures, self.stop, 165)
         self.previous = current
@@ -113,6 +131,11 @@ def first_plan():
 
 
 def validate_plan(plan):
+    if "parent" in plan or "objective" in plan:
+        if not plan.get("parent") or not plan.get("objective"):
+            raise ValueError("A continuation requires both a parent and an objective")
+        lineage.validate_parent(plan["parent"])
+        lineage.validate_objective(plan["objective"])
     if set(plan["lanes"]) != set(LANES) or plan["cue"] not in CUES:
         raise ValueError("Unexpected lanes or cue")
     a, b = (plan["lanes"][key] for key in LANES)
@@ -133,6 +156,8 @@ def evidence(folder):
         record = {k: result.get(k) for k in ("stage", "reason", "pull_sets", "pre_release_mm",
                                              "post_release_mm", "coverage_mm", "support", "measured_lift_mm")}
         record["actions"], record["effects"] = [], []
+        if result.get("objective"):
+            record["objective"] = result["objective"]
         frames = []
         # Post-run input is deliberately narrow. No score, seed, audit or raw prompt.
         with (lane / "events.jsonl").open() as events:
@@ -144,13 +169,17 @@ def evidence(folder):
                         movement["observed_patch_mm"] = event.get("candidate_mm")
                     record["actions"].append(movement)
                 if event.get("pull_sets", 0) > len(record["effects"]):
-                    record["effects"].append(dict(target_mm=15, jaw_delta_mm=event["travel_mm"],
-                                                  coverage_gain_mm=event["gain_mm"]))
+                    record["effects"].append(dict(target_mm=None if result.get("objective") else 15,
+                                                  jaw_delta_mm=event.get("travel_mm"),
+                                                  coverage_gain_mm=event.get("gain_mm")))
         for frame in sorted((lane / "max").glob("*/frame.png")):
-            if read(frame.parent / "input.json")["phase"] == "grasp":
+            entry = read(frame.parent / "input.json")
+            if entry["phase"] == "grasp" or entry["phase"] in lineage.STAGES:
                 frames.append(frame)
+            if entry["phase"] in lineage.STAGES:
+                record.setdefault("motions", []).append(entry["sensors"].get("motion"))
         images += frames[-1:] + [lane / "preview.jpg"]
-        record["images"] = "last candidate then final" if frames else "final"
+        record["images"] = "last proposal then final" if frames else "final"
         out[key] = record
     return out, images
 
@@ -161,6 +190,8 @@ def recommendations(history, anchor):
     # If a baseline scored, reserve it for an independent reproduction even if
     # the immediate comparison ran out of new neighbours.
     parents = [anchor] if anchor else list(reversed(seen))
+    if anchor and anchor not in seen:
+        seen.append(anchor)
     options = {}
     for parent in parents:
         if any(pair["A"] == parent for pair in options.values()):
@@ -188,20 +219,39 @@ and next hypothesis in Korean, one short line each under 80 characters. If only 
 report a future research direction. You may delegate separate A and B reviews. No other tools, requests for user input or code."""
 
 
-def review(folder, history, anchor, stop, final=False):
+def review(folder, history, anchor, stop, final=False, *, parent=None, objective=None):
     evidence_ab, images = evidence(folder)
-    options = {} if final else recommendations(history, anchor)
+    ref = {k: parent[k] for k in ("pair", "lane")} if parent else None
+    # The same geometry tests a different physical hypothesis at the next stage.
+    local = [h for h in history if h.get("from_trial") == ref and h.get("objective") == objective]
+    options = {} if final else recommendations(local, anchor)
+    if not options and not final and anchor:
+        options = recommendations(local, None)
     spec = schema(choice=list(options) or ["end"], cue=list(CUES), lesson=None, hypothesis=None)
-    data = dict(angles=ANGLES, cues=CUES, history=history, evidence=evidence_ab, options=options)
+    data = dict(angles=ANGLES, cues=CUES, history=history, evidence=evidence_ab, options=options,
+                next_target=objective or "first sleeve", source_trial=ref)
     path = folder / "ultra"
     path.mkdir(mode=0o700)
     write(path / "evidence.json", data)
-    decision = request(path, "ultra", ANALYST + "\n" + json.dumps(data, ensure_ascii=False,
+    instructions = ANALYST
+    if objective:
+        instructions += """
+Design the next comparison for next_target, using the accepted pose from source_trial.
+Both A and B replay the exact same parent actions before trying these new settings.
+Opposite targets the wearer's remaining sleeve. Neck lifts the collar, crosses above the
+crown and lowers it behind the head. Shoulders draws outward then down. Front eases tension
+and settles. The angle defines a direction for opposite, a depth bias for the other stages.
+Offset controls lateral preference and lift controls the grip test. Give one testable change
+for this target even if the last trial addressed an earlier stage. Prior actions do not
+prove a successful replay. Do not ask to repeat the original pickup as the new intervention."""
+    decision = request(path, "ultra", instructions + "\n" + json.dumps(data, ensure_ascii=False,
                        allow_nan=False), spec, images, stop, 360)
     plan = None
     if options:
         plan = dict(lanes=options[decision["choice"]], cue=decision["cue"],
                     lesson=decision["lesson"], hypothesis=decision["hypothesis"])
+        if objective:
+            plan.update(parent=parent, objective=objective)
         validate_plan(plan)
     write(folder / "review.json", dict(decision, next_plan=plan))
     return decision, plan

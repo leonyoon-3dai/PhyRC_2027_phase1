@@ -15,7 +15,7 @@ import time
 SITE = Path(__file__).parent / "site"
 BASE = Path("/data/phyrc-neckline")
 LANES = "AB"
-POINTS = ("pre_release_mm", "post_release_mm")
+CHECKPOINTS = ("pre_release_mm", "post_release_mm")
 
 
 def pair_name(value):
@@ -50,6 +50,28 @@ def compare(lanes):
     a, b = (lanes[k] for k in LANES)
     if a.get("plan_sha256") != b.get("plan_sha256"):
         return {"decision": "unverified"}
+    if a.get("parent") or b.get("parent"):
+        from .lineage import POINTS
+        if not a.get("parent") or a["parent"] != b.get("parent") or a["objective"] != b["objective"]:
+            return {"decision": "unverified"}
+        for r in (a, b):
+            if r.get("verified") is not True:
+                return {"decision": "incomplete"}
+            if r.get("retained") is not True:
+                return {"decision": "diverged"}
+            if (r.get("branch_at") != r["parent"]["step"] or r.get("step", 0) <= r["branch_at"]
+                    or r.get("status") != "done"):
+                return {"decision": "incomplete"}
+            if (not set(r["added_items"]) <= set(r["items"]) <= POINTS.keys()
+                    or r["added_points"] != sum(POINTS[k] for k in set(r["added_items"]))
+                    or r["dressing_points"] != sum(POINTS[k] for k in set(r["items"]))):
+                return {"decision": "unverified"}
+        if (a["first_arm"] != b["first_arm"] or
+                set(a["items"])-set(a["added_items"]) != set(b["items"])-set(b["added_items"])):
+            return {"decision": "diverged"}
+        left, right = a["added_points"], b["added_points"]
+        return {"decision": ("tie" if left else "no_gain") if left == right else
+                            ("A" if left > right else "B")}
     for r in (a, b):
         if r.get("status") != "done" or r.get("verified") is not True:
             return {"decision": "incomplete"}
@@ -63,7 +85,7 @@ def compare(lanes):
                 or r["new_first"] != min(5, r["new_sleeve"])):
             return {"decision": "unverified"}
     gaps = []
-    for phase in POINTS:
+    for phase in CHECKPOINTS:
         for hand in ("left", "right"):
             for region in ("rim_mm", "blue_mm"):
                 try:
@@ -111,6 +133,9 @@ def snapshot(folder, target, state, *, final=False, reviewed=False):
         plan = read(folder / "plan.json")
         row["plan"] = {"lanes": {k: {x: plan["lanes"][k][x] for x in ("angle", "offset", "lift")}
                                  for k in LANES}}
+        if plan.get("parent"):
+            row["plan"]["parent"] = {k: plan["parent"][k] for k in ("pair", "lane", "step")}
+            row["plan"]["objective"] = {k: plan["objective"][k] for k in ("stage", "side")}
         if not reviewed:
             row["plan"].update(hypothesis=plan["hypothesis"], lesson=plan["lesson"])
     finished = {}
@@ -141,8 +166,16 @@ def snapshot(folder, target, state, *, final=False, reviewed=False):
             view["preview"] = preview.relative_to(target).as_posix()
         if result.get("verified") is True:
             for key in ("new_first", "new_sleeve", "advance_at", "pull_at", "pull_sets", "before_sleeve"):
-                if type(result.get(key)) is int:
+                if type(result.get(key)) in (int, float):
                     view[key] = result[key]
+            if "items" in result:
+                from .lineage import POINTS
+                if type(result.get("cp3_success")) is bool:
+                    view["cp3_success"] = result["cp3_success"]
+                for key in ("dressing_points", "added_points", "branch_at", "retained", "first_arm"):
+                    view[key] = result[key]
+                for key in ("items", "added_items"):
+                    view[key] = [item for item in result[key] if item in POINTS]
             video = lane / "video.mp4"
             dest = out / f"{label}.mp4"
             if video.is_symlink() or not video.is_file():

@@ -1,8 +1,8 @@
 # PhyRC 2027 · 두 로봇의 티셔츠 착의
 
-[![목둘레 A/B 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![목둘레 시연 갤러리](neckline/gallery.svg)](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
+[![착의 RSI 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![착의 시연 갤러리](neckline/gallery.svg)](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
 
-**[야간 RSI 실행 안내](neckline/README.ko.md#start)**　L40S 또는 L40 한 대에서 두 시연을 병렬 실행한다. GPT-6.3 Astra Max가 조작을 판단하고 Ultra가 다음 A/B 조건을 선택한다. 목표는 양팔 지지를 유지하며 첫 소매 5점을 추가하고 같은 조건에서 한 번 더 확인하는 것이다.
+**[야간 RSI 실행 안내](neckline/README.ko.md#start)**　L40S 또는 L40 한 대에서 두 시연을 병렬 실행한다. GPT-6.3 Astra Max가 조작을 판단하고 Ultra가 다음 A/B 조건을 선택한다. 첫 소매 5점이 확인되면 성공 시점까지의 동작을 두 환경에서 재생한다. 반대 소매, 목, 어깨와 위팔, V넥 앞면 정렬까지 추가 득점을 이어간다.
 
 ```bash
 bash neckline/start.sh overnight

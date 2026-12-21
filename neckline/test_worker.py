@@ -56,7 +56,7 @@ def test_continuation_clock_and_credit():
 
 
 def test_check_only_does_not_start_or_reserve(tmp_path, monkeypatch):
-    monkeypatch.setattr(w, 'preflight', lambda base, lane: (base, 'image', ({}, {}, 'sha')))
+    monkeypatch.setattr(w, 'preflight', lambda base, lane, parent: (base, 'image', (fixture(), {}, 'sha')))
     w.main(['--lane', 'A', '--base', str(tmp_path), '--pair', 'pair1', '--check-only'])
     assert not list(tmp_path.iterdir())
 
@@ -176,12 +176,18 @@ def test_recompute_opposite_jaw_tests_from_live_frames(tmp_path, monkeypatch, mo
         assert rows is None and reason == 'wrist_tests_unconfirmed'
 
 
-def test_max_is_bound_to_each_current_frame_and_bounded_options(tmp_path, monkeypatch):
+@pytest.mark.parametrize('prefix', [w.PREFIX, 10001])
+def test_max_is_bound_to_each_current_frame_and_bounded_options(tmp_path, monkeypatch, prefix):
     from neckline import advisor
     seen = []
     folder = tmp_path / 'B'
     folder.mkdir()
     plan = advisor.first_plan()
+    if prefix != w.PREFIX:
+        plan.update(parent=dict(pair='n01', lane='A', step=prefix, sha256='f'*64),
+                    objective=dict(stage='neck', side='both'))
+    objective = plan.get('objective')
+    phase = 'neck' if objective else 'release'
     strategy = plan['lanes']['B']
     w.write(tmp_path / 'plan.json', plan)
 
@@ -201,15 +207,16 @@ def test_max_is_bound_to_each_current_frame_and_bounded_options(tmp_path, monkey
     class Control:
         def tick(self, obs):
             tick = obs['tick']
-            choice = gate.decide('release', dict(tick=tick), ['proceed', 'stop'])
-            return None, dict(tick=tick, decision=dict(phase='release', choice=choice))
+            features = dict(tick=tick, objective=objective)
+            choice = gate.decide(phase, features, ['proceed', 'stop'])
+            return None, dict(features, decision=dict(phase=phase, choice=choice))
 
     operator, stop = advisor.Operator(folder, 'B', strategy), Event()
-    gate = w.MaxGate(operator, folder, 'B', stop)
+    gate = w.MaxGate(operator, folder, 'B', stop, prefix=prefix)
     trace = {key: {} for key in pilot.RGBD_FIELDS}
     with (folder / 'events.jsonl').open('x') as log:
         for i in (15, 45):
-            step = w.PREFIX + i
+            step = prefix + i
             rgb = np.full((5, 256, 256, 3), i, np.uint8)
             obs = {k: np.zeros(shape, dtype) for k, (dtype, shape) in pilot.RGBD_FIELDS.items()}
             obs['rgb'] = rgb
@@ -222,16 +229,21 @@ def test_max_is_bound_to_each_current_frame_and_bounded_options(tmp_path, monkey
     assert gate.deadline is None and operator.stop is stop
     with pytest.raises(ValueError, match='Stale'):
         gate.decide('release', dict(tick=45), ['stop'])
-    w.check_decisions(folder, trace, 2, strategy)
+    w.check_decisions(folder, trace, 2, strategy, prefix, objective)
+    if objective:
+        with pytest.raises(ValueError, match='inconsistent Max'):
+            w.check_decisions(folder, trace, 2, strategy, prefix, dict(stage='front', side='both'))
+    with pytest.raises(ValueError, match='recorded observation'):
+        w.check_decisions(folder, trace, 2, strategy, prefix+1, objective)
     receipt = folder / 'max/02/try-1/receipt.json'
     content = receipt.read_bytes()
     receipt.write_bytes(content + b' ')
     with pytest.raises(ValueError, match='inconsistent Max'):
-        w.check_decisions(folder, trace, 2, strategy)
+        w.check_decisions(folder, trace, 2, strategy, prefix, objective)
     receipt.write_bytes(content)
     trace['rgb'][step][0, 0, 0, 0] = 1
     with pytest.raises(ValueError, match='recorded observation'):
-        w.check_decisions(folder, trace, 2, strategy)
+        w.check_decisions(folder, trace, 2, strategy, prefix, objective)
 
 
 @pytest.mark.parametrize('mode', ['invalid', 'timeout', 'cancel'])
@@ -299,10 +311,10 @@ def test_deadline_stops_only_own_simulation_and_active_operator(tmp_path, monkey
     private.mkdir()
     launch = dict(run='synthetic', image_id='test', lane='A', command=[
         sys.executable, '-c', 'import time; time.sleep(25)'],
-        rsi=dict(strategy=plan['lanes']['A']))
+        rsi=dict(strategy=plan['lanes']['A']), meta=dict(prefix_steps=w.PREFIX))
     ended = Event()
 
-    def busy(port, folder, lane, arrays, choices, stop, *, gate, strategy):
+    def busy(port, folder, lane, arrays, choices, stop, *, gate, strategy, objective):
         gate.deadline = w.time.monotonic() - 1.
         if gate.operator.stop.wait(3):
             ended.set()
@@ -315,3 +327,172 @@ def test_deadline_stops_only_own_simulation_and_active_operator(tmp_path, monkey
     pid = w.read(private / 'runtime.json')['pid']
     with pytest.raises(ChildProcessError):
         w.os.waitpid(pid, w.os.WNOHANG)
+
+
+def test_parent_clock_and_manifest(tmp_path, monkeypatch):
+    from neckline import advisor
+    plan = advisor.first_plan()
+    plan.update(parent=dict(pair='n01', lane='B', step=10001, sha256='f'*64),
+                objective=dict(stage='opposite', side='left'))
+    folder = tmp_path / 'runs' / 'n02' / 'A'
+    folder.mkdir(parents=True)
+    w.write(folder.parent / 'plan.json', plan)
+    rsi = w.load_strategy(folder, 'A')
+    assert rsi['parent'] == plan['parent'] and rsi['objective'] == plan['objective']
+    root = tmp_path / 'A'
+    monkeypatch.setattr(w, 'capture', lambda *_: 'test')
+    entry, _, _, launch = w.reserve(root, folder, 'A', 'image', 'f'*64, rsi)
+    meta = w.read(entry / 'setup.json')
+    assert launch['rsi'] == rsi and launch['meta'] == meta
+    assert (meta['prefix_steps'], meta['limit']) == (10001, 11201)
+    progress = w.transfer_progress(dict(advance_at=0, pull_at=12), 11201, 10001)
+    assert (progress['advance_at'], progress['pull_at']) == (10001, 10013)
+    with pytest.raises(ValueError, match='trial clock'):
+        w.transfer_progress(dict(advance_at=0, pull_at=12), 11202, 10001)
+
+
+@pytest.mark.parametrize('drift', ['initial', 'grip', 'last', None])
+def test_parent_replay_exact_handoff_without_extra_settle(tmp_path, monkeypatch, drift):
+    """Exercise host and CP3 port across a synthetic release and followup."""
+    from neckline import continuation
+    port = tmp_path / 'port'
+    port.mkdir()
+    stop = Event()
+    data = fixture()
+    cut = 9
+    data = {k: data[k][:cut+1] for k in w.POSE_KEYS} | {'actions': data['actions'][:cut]}
+    data['gripper_close_command'][3:, 0, 0] = False
+    objective = dict(stage='opposite', side='right')
+    strategy = dict(angle='flat', offset=0, lift=6)
+    passed = []
+
+    class Operator:
+        def decide(self, phase, features, options, image):
+            assert phase == 'opposite' and features['tick'] == 0 and options == ['proceed', 'stop']
+            assert image.getpixel((280, 40))[0] == cut
+            return 'proceed'
+
+    gate = w.MaxGate(Operator(), tmp_path, 'B', stop, prefix=cut)
+
+    class Followup:
+        def __init__(self, **kw):
+            assert set(kw) == {'variant', 'strategy', 'objective', 'reference', 'decide'}
+            assert kw['objective'] == objective and kw['strategy'] == strategy and kw['variant'] == 'B'
+            assert kw['reference']['simulation_time_s'] == 0
+            self.decide = kw['decide']
+
+        def tick(self, obs):
+            tick = len(passed)
+            passed.append(obs['simulation_time_s'])
+            info = dict(tick=tick, stage='opposite', advance_at=0, pull_at=0, pull_sets=tick)
+            if tick:
+                return None, info
+            choice = self.decide('opposite', dict(tick=0), ['proceed', 'stop'])
+            info['decision'] = dict(phase='opposite', choice=choice)
+            return np.ones((2, 9), np.float32), info
+
+    monkeypatch.setattr(continuation, 'Followup', Followup)
+
+    def host():
+        try:
+            return w.serve(port, tmp_path, 'B', data, {}, stop, gate=gate,
+                           strategy=strategy, objective=objective)
+        finally:
+            (port / 'failed').touch()
+
+    requests = []
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        task = pool.submit(host)
+        step = 0
+        try:
+            while step <= cut + 1:
+                requests.append(step)
+                obs = {k: np.zeros(shape, dtype) for k, (dtype, shape) in pilot.RGBD_FIELDS.items()}
+                obs.update({k: data[k][min(step, cut)].copy() for k in w.POSE_KEYS})
+                obs['rgb'].fill(step)
+                obs['simulation_time_s'] = np.float64(step/20)
+                if drift == 'initial' and step == 0 or drift == 'last' and step == cut:
+                    obs['grasp_pose_base'][0, 0] = .031
+                if drift == 'grip' and step == 3:
+                    obs['gripper_close_command'][0, 0] = True
+                reply = v9_port.exchange(port, obs, step)
+                if 'stop' in reply:
+                    break
+                step += len(reply['rows'])
+        finally:
+            stop.set()
+        progress, sent, _, proof = task.result()
+    assert np.array_equal(sent[:cut], data['actions'][:step])
+    assert proof is None and progress['prefix_steps'] == cut
+    if drift:
+        assert step == {'initial': 0, 'grip': 3, 'last': 9}[drift]
+        assert reply['stop'] == 'rejected' and not passed and gate.count == 0
+        assert progress['reason'] == 'grasp_diverged' and progress['advance_at'] is None
+    else:
+        assert requests == [0, 3, 8, 9, 10] and reply['stop'] == 'complete'
+        assert passed == [cut/20, (cut+1)/20] and gate.count == 1
+        assert progress['advance_at'] == progress['pull_at'] == cut
+        assert sent.shape == (cut+1, 2, 9) and sent[-1].all()
+
+
+def test_verified_handoff_never_credits_a_replayed_sleeve(tmp_path, monkeypatch):
+    """Run the real offline scorer and trace verifier across two synthetic generations."""
+    from neckline import advisor, lineage
+    repo = Path(__file__).resolve().parents[1]
+    if not (repo / w.sleeve_score.SCORER).is_file():
+        pytest.skip('sparse checkout omits official scorer')
+    trial = runpy.run_path(str(repo / 'tests/test_score_sleeve_score.py'))['trial']
+    monkeypatch.setattr(w.check_zip, 'check_source', lambda _: None)
+    monkeypatch.setattr(w, 'encode', lambda *args, **kw: args[4].touch())
+    parent = None
+    events = {3700: ['left.through']}
+    for lane in ('A', 'B'):
+        root = tmp_path / lane
+        plan = advisor.first_plan()
+        if parent:
+            plan.update(parent=parent, objective=dict(stage='opposite', side='right'))
+            events[3705] = ['right.through']
+        folder = tmp_path / 'runs' / ('n02' if parent else 'n01') / lane
+        folder.mkdir(parents=True)
+        w.write(folder.parent / 'plan.json', plan)
+        rsi = w.load_strategy(folder, lane)
+        prefix = parent['step'] if parent else w.PREFIX
+        limit = prefix + w.FOCUS if parent else w.LIMIT
+        step = 3710
+        run, episode = trial(root, duration=step-100, events=events)
+        launch = w.read(run / 'launch.json')
+        launch.update(rsi=rsi, lane=lane, files={}, sources={},
+                      replay_sha256=parent['sha256'] if parent else 'f'*64)
+        launch['meta'].update(prefix_steps=prefix, limit=limit)
+        report = w.read(episode / 'result.json')
+        report['metadata']['prefix_steps'] = prefix
+        w.write(episode / 'result.json', report)
+        for path in (folder, run):
+            w.write(path / 'launch.json', launch)
+        (folder / 'events.jsonl').touch()
+        with w.h5py.File(run / 'result/rgbd.hdf5', 'w') as trace:
+            trace.attrs.update(branch=True, complete=True, capacity=limit, n_obs=step+1,
+                               n_actions=step, policy_hz=20)
+            for key, (dtype, shape) in pilot.RGBD_FIELDS.items():
+                trace.create_dataset(key, shape=(step+1, *shape), dtype=dtype, chunks=True)
+            trace['simulation_time_s'][:] = np.arange(step+1)/20
+            actions = np.zeros((step, 2, 9), np.float32)
+            actions[3699, 0, 0] = .5
+            trace['actions'] = actions
+            trace['previous_action'][1:] = actions
+            obs_hash = w.wrist_slot.obs_hash({k: trace[k][step] for k in pilot.RGBD_FIELDS})
+        end = run / 'result/completion.json'
+        w.write(end, dict(w.read(end), observation_sha256=obs_hash))
+        progress = dict(step=step, advance_at=prefix, pull_at=prefix+1)
+        w.verify(root, folder, root, run, launch, (progress, actions, obs_hash, None))
+        result = w.read(folder / 'result.json')
+        diag = w.read(folder / 'diagnostic.json')
+        assert result['verified'] and result['retained'] and result['added_points'] == 5
+        assert result['cp3_success'] is False and diag['cp3_success'] is False
+        assert result['added_items'] == (['second_sleeve'] if parent else ['first_sleeve'])
+        assert diag['replay_steps'] == prefix
+        assert diag['advance_at'] == (prefix if parent else prefix+1)
+        assert result['before_sleeve'] == (5 if parent else 0)
+        parent = result['prefix']
+        assert parent['step'] == max(events)
+        assert np.array_equal(lineage.load_prefix(tmp_path, parent)['actions'], actions[:max(events)])
