@@ -28,7 +28,15 @@ def main():
     result = Path('/output/wrist-branches') / here.name / 'result'
 
     class Port:
-        request = staticmethod(v9_port.request)
+        # Keep the simulator on this exact observation during a Max decision.
+        # v9_port.exchange times out at 475 s. The worker cancels at 400 s
+        # and sets "failed", with no synthetic actions while a call is pending.
+        @staticmethod
+        def request(obs, step):
+            port = v9_port.directory()
+            if (port / 'failed').exists():
+                raise RuntimeError('Host cancelled the current lane')
+            return v9_port.exchange(port, obs, step)
 
         @staticmethod
         def sample(obs, step):

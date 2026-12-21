@@ -174,3 +174,144 @@ def test_recompute_opposite_jaw_tests_from_live_frames(tmp_path, monkeypatch, mo
         assert rows.shape == (1, 2, 9) and set(replay.proof['tests']) == {'left', 'right'}
     else:
         assert rows is None and reason == 'wrist_tests_unconfirmed'
+
+
+def test_max_is_bound_to_each_current_frame_and_bounded_options(tmp_path, monkeypatch):
+    from neckline import advisor
+    seen = []
+    folder = tmp_path / 'B'
+    folder.mkdir()
+    plan = advisor.first_plan()
+    strategy = plan['lanes']['B']
+    w.write(tmp_path / 'plan.json', plan)
+
+    def fake_call(path, effort, prompt, schema, pictures, **kwargs):
+        path.mkdir()
+        assert effort == 'max' and not kwargs['stop'].is_set()
+        with w.Image.open(pictures[-1]) as picture:
+            seen.append(picture.getpixel((280, 40))[0])
+        reply = dict(action='proceed', note='Synthetic.')
+        w.write(path / 'response.json', reply)
+        w.write(path / 'receipt.json', dict(model='gpt-6.3-astra', effort=effort,
+                usage={'input_tokens': 1}, status='verified'))
+        return reply
+
+    monkeypatch.setattr(advisor.astra, 'ask', fake_call)
+
+    class Control:
+        def tick(self, obs):
+            tick = obs['tick']
+            choice = gate.decide('release', dict(tick=tick), ['proceed', 'stop'])
+            return None, dict(tick=tick, decision=dict(phase='release', choice=choice))
+
+    operator, stop = advisor.Operator(folder, 'B', strategy), Event()
+    gate = w.MaxGate(operator, folder, 'B', stop)
+    trace = {key: {} for key in pilot.RGBD_FIELDS}
+    with (folder / 'events.jsonl').open('x') as log:
+        for i in (15, 45):
+            step = w.PREFIX + i
+            rgb = np.full((5, 256, 256, 3), i, np.uint8)
+            obs = {k: np.zeros(shape, dtype) for k, (dtype, shape) in pilot.RGBD_FIELDS.items()}
+            obs['rgb'] = rgb
+            for key in trace:
+                trace[key][step] = obs[key]
+            _, state = gate.tick(Control(), dict(rgb=rgb, tick=i), step)
+            event = dict(state, step=step, obs_sha256=w.wrist_slot.obs_hash(obs))
+            log.write(w.json.dumps(event) + '\n')
+    assert seen == [15, 45]
+    assert gate.deadline is None and operator.stop is stop
+    with pytest.raises(ValueError, match='Stale'):
+        gate.decide('release', dict(tick=45), ['stop'])
+    w.check_decisions(folder, trace, 2, strategy)
+    receipt = folder / 'max/02/try-1/receipt.json'
+    content = receipt.read_bytes()
+    receipt.write_bytes(content + b' ')
+    with pytest.raises(ValueError, match='inconsistent Max'):
+        w.check_decisions(folder, trace, 2, strategy)
+    receipt.write_bytes(content)
+    trace['rgb'][step][0, 0, 0, 0] = 1
+    with pytest.raises(ValueError, match='recorded observation'):
+        w.check_decisions(folder, trace, 2, strategy)
+
+
+@pytest.mark.parametrize('mode', ['invalid', 'timeout', 'cancel'])
+def test_no_late_rsi_action(tmp_path, monkeypatch, mode):
+    class Operator:
+        def decide(self, phase, features, options, image):
+            if mode == 'cancel':
+                self.stop.set()
+            return 'regrasp' if mode == 'invalid' else 'proceed'
+
+    class Control:
+        def tick(self, obs):
+            return gate.decide('grasp', dict(tick=10), ['proceed', 'stop'])
+
+    gate = w.MaxGate(Operator(), tmp_path, 'A', Event())
+    if mode == 'timeout':
+        monkeypatch.setattr(w, 'MAX_WAIT', 0)
+    with pytest.raises(ValueError if mode == 'invalid' else TimeoutError):
+        gate.tick(Control(), dict(rgb=np.zeros((5, 256, 256, 3), np.uint8)), w.PREFIX + 10)
+    assert gate.count == 0 and gate.rgb is None and gate.deadline is None
+
+
+def test_find_only_current_container(monkeypatch):
+    script = '/project/participant/neckline-0123456789ab/worker_sim.py'
+    launch = dict(command=['./run.sh', 'python', script], image_id='sha256:abc')
+    right = 'a' * 64
+    other = 'b' * 64
+
+    def output(cmd, **kwargs):
+        if cmd[1] == 'ps':
+            return f'{other} path/to/old/new.py\n{right} {script}\n'
+        assert cmd[1] == 'inspect' and cmd[-1] == right
+        return 'sha256:abc ' + w.json.dumps([script])
+    monkeypatch.setattr(w.subprocess, 'check_output', output)
+    assert w.container_id(launch) == right
+    assert w.container_id(dict(launch, image_id='changed')) is None
+
+
+def test_two_pair_plans_are_isolated(tmp_path):
+    data = {'A': dict(angle='shallow', offset=-22, lift=6),
+            'B': dict(angle='down', offset=-22, lift=6)}
+    p1, p2 = tmp_path / 'first', tmp_path / 'next'
+    for n, path in enumerate((p1, p2)):
+        path.mkdir()
+        w.write(path / 'plan.json', dict(lanes=data, cue='support', hypothesis='study', lesson=str(n)))
+    plan = w.load_strategy(p1 / 'A', 'A')
+    assert plan['strategy'] == data['A']
+    assert w.load_strategy(p1 / 'B', 'B')['plan_sha256'] == plan['plan_sha256']
+    assert w.load_strategy(p2 / 'A', 'A')['plan_sha256'] != plan['plan_sha256']
+    data['B']['offset'] = 80
+    w.write(p2 / 'plan.json', dict(lanes=data, cue='support'))
+    with pytest.raises(ValueError):
+        w.load_strategy(p2 / 'A', 'A')
+
+
+def test_deadline_stops_only_own_simulation_and_active_operator(tmp_path, monkeypatch):
+    """Real local child process, synthetic waiting model, no Docker or network."""
+    import sys
+    from neckline import advisor
+    port = tmp_path / 'port'
+    port.mkdir()
+    plan = advisor.first_plan()
+    w.write(tmp_path / 'plan.json', plan)
+    private = tmp_path / 'A'
+    private.mkdir()
+    launch = dict(run='synthetic', image_id='test', lane='A', command=[
+        sys.executable, '-c', 'import time; time.sleep(25)'],
+        rsi=dict(strategy=plan['lanes']['A']))
+    ended = Event()
+
+    def busy(port, folder, lane, arrays, choices, stop, *, gate, strategy):
+        gate.deadline = w.time.monotonic() - 1.
+        if gate.operator.stop.wait(3):
+            ended.set()
+
+    monkeypatch.setattr(w, 'serve', busy)
+    monkeypatch.setattr(w, 'container_id', lambda _: None)
+    with pytest.raises(TimeoutError, match='Max decision timed out'):
+        w.simulate(tmp_path, private, port, launch, {}, {})
+    assert ended.is_set() and (port / 'failed').exists()
+    pid = w.read(private / 'runtime.json')['pid']
+    with pytest.raises(ChildProcessError):
+        w.os.waitpid(pid, w.os.WNOHANG)

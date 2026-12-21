@@ -93,11 +93,13 @@ def _arcs(scene, views):
         yield scene.center+part/1000
 
 
-def target(scene, views, eyes, previous=None):
+def target(scene, views, eyes, previous=None, offset_mm=0):
     """Jointly observed central trim AND immediately adjacent blue cloth.
 
     An arc is a neckline hypothesis. Require a separate rim near each elbow
     at the controller gate. Refuse competing arcs and disconnected folds.
+    The signed preference (positive toward the wearer's left) only ranks
+    observed patches on acquisition. It never moves a point off the cloth.
     """
     candidates = []
     eyes_mm = {k: v*1000 for k, v in eyes.items()}
@@ -122,7 +124,7 @@ def target(scene, views, eyes, previous=None):
                             or tree.query(pt)[0] > .028):
                         continue
                     score = (np.linalg.norm(pt-previous) if previous is not None else
-                             abs((pt-scene.center) @ scene.across)-.0001*angle)
+                             abs((pt-scene.center) @ scene.across-offset_mm/1000)-.0001*angle)
                     matches.append((score, pt, sorted(seen)))
         if matches:
             candidates.append(min(matches, key=lambda x: x[0]))
@@ -134,7 +136,7 @@ def target(scene, views, eyes, previous=None):
     return point, cameras
 
 
-def observe(scene, obs, seek=False, previous=None):
+def observe(scene, obs, seek=False, previous=None, offset_mm=0):
     views = list(_views(obs))
     bases, grips = (obs[key].astype(float) for key in ("base_pose_world", "grasp_pose_base"))
     jaws = np.array([policy.world(g[:3], b) for g, b in zip(grips, bases)])
@@ -145,5 +147,5 @@ def observe(scene, obs, seek=False, previous=None):
     point, cameras = None, []
     if seek and all(support.values()):
         eyes = {i: sleeve_views._lens(i, bases, grips)[1] for i in range(1, 5)}
-        point, cameras = target(scene, views, eyes, previous)
+        point, cameras = target(scene, views, eyes, previous, offset_mm)
     return jaws, rows, support, near, cloth, point, cameras

@@ -1,6 +1,6 @@
 # L40S / L40 클린 서버 준비
 
-이 절차는 **목둘레 재파지 A/B 시연 두 건**만 준비한다. 작업 끝에 `ready.json`이 생긴다. 준비 명령은 시연이나 제출을 시작하지 않는다.
+이 절차는 RSI가 여러 쌍에 재사용할 **두 개의 독립 CP3 환경**을 준비한다. [야간 실행](README.ko.md#start)은 이 단계를 포함한다. 작업 끝에 `ready.json`이 생긴다. 준비 명령은 시연이나 제출을 시작하지 않는다.
 
 ## 필요한 자료
 
@@ -29,12 +29,12 @@ PY="$BASE/.venv/bin/python"
 uv pip install --python "$PY" -r neckline/requirements.txt
 "$PY" -m pytest -q -p no:cacheprovider neckline
 if [ ! -f "$BASE/recovery.json" ]; then
-    "$BASE/.venv/bin/hf" auth whoami || "$BASE/.venv/bin/hf" auth login
+    "$BASE/.venv/bin/hf" auth whoami
 fi
 "$PY" -m neckline.prepare --base "$BASE"
 ```
 
-- 비공개 [보관함](../README.md#새-서버에서-자료-확인) **읽기 권한**이 필요하다. 로그인은 서버 터미널에서 진행한다. 토큰을 명령줄, 저장소, 갤러리에 넣지 않는다.
+- 비공개 [보관함](../README.md#새-서버에서-자료-확인) **읽기 권한**이 필요하다. 인증이 없다면 야간 실행 전에 서버 터미널에서 `hf auth login`으로 로그인한다. 이미 서버에 설정된 읽기용 HF_TOKEN도 사용할 수 있다. 토큰을 명령줄, 저장소, 갤러리에 넣지 않는다.
 - 원본만 먼저 점검하려면 마지막 명령에 `--records-only`를 붙인다. 완료 후 같은 명령에서 이 옵션을 빼면 원본을 재사용한다.
 - 최초 호출 시 HF revision을 고정하고 공개 갤러리에 기록된 두 `verified.json`의 SHA-256으로 원본을 찾는다. 전체 추적 파일 2개, 실행 정보와 필요한 동작 기록만 꺼낸다. 압축 객체 안의 다른 파일은 저장하지 않는다. V8 전체 백업, 모델, 영상 ZIP은 필요 없다.
 - `A/`와 `B/`에 공식 CP3 `2d949c3`를 별도로 준비한다. 기본 이미지 `phyrc-2027:isaac-6.0.1`가 없으면 한 번 빌드한다. 공식 준비 스크립트가 내려받은 assets는 두 번째 환경에서 해시를 다시 확인한다.

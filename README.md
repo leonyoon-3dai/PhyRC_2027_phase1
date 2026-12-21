@@ -2,7 +2,13 @@
 
 [![목둘레 A/B 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![목둘레 시연 갤러리](neckline/gallery.svg)](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
 
-**다음 실험**  양쪽 손목을 지지한 뒤 목둘레 옆을 다시 잡는다. L40S 또는 L40 한 대에서 A는 가슴 쪽으로, B는 가슴 아래쪽으로 당긴다. [클린 서버 시작 안내](neckline/README.ko.md#start)
+**[야간 RSI 실행 안내](neckline/README.ko.md#start)**　L40S 또는 L40 한 대에서 두 시연을 병렬 실행한다. GPT-6.3 Astra Max가 조작을 판단하고 Ultra가 다음 A/B 조건을 선택한다. 목표는 양팔 지지를 유지하며 첫 소매 5점을 추가하고 같은 조건에서 한 번 더 확인하는 것이다.
+
+```bash
+bash neckline/start.sh overnight
+```
+
+Codex와 비공개 HF 보관함에 로그인한 서버에서 실행한다. 기본 한도는 준비 포함 8시간 또는 12쌍이다. [실시간 갤러리](http://127.0.0.1:8770/)는 서버의 8770 포트를 비공개로 전달해 확인한다. 위 공개 갤러리에는 검토한 기록만 반영한다.
 
 ## Phase 1 보관 기록
 

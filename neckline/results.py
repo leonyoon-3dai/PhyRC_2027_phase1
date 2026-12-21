@@ -48,6 +48,8 @@ def compare(lanes):
     if set(lanes) != set(LANES):
         return {"decision": "waiting"}
     a, b = (lanes[k] for k in LANES)
+    if a.get("plan_sha256") != b.get("plan_sha256"):
+        return {"decision": "unverified"}
     for r in (a, b):
         if r.get("status") != "done" or r.get("verified") is not True:
             return {"decision": "incomplete"}
@@ -105,6 +107,12 @@ def snapshot(folder, target, state, *, final=False, reviewed=False):
            "lanes": {}, "decision": "waiting"}
     if state.get("finished"):
         row["finished"] = state["finished"]
+    if (folder / "plan.json").exists():
+        plan = read(folder / "plan.json")
+        row["plan"] = {"lanes": {k: {x: plan["lanes"][k][x] for x in ("angle", "offset", "lift")}
+                                 for k in LANES}}
+        if not reviewed:
+            row["plan"].update(hypothesis=plan["hypothesis"], lesson=plan["lesson"])
     finished = {}
     for label in LANES:
         lane = folder / label
@@ -117,6 +125,9 @@ def snapshot(folder, target, state, *, final=False, reviewed=False):
         status = result.get("status", "error") if lifecycle == "closed" else lifecycle
         view = {"status": status, "stage": safe_code(data.get("stage")),
                 "reason": safe_code(data.get("reason")), "step": int(data.get("step") or 0)}
+        if not reviewed and (lane / "max.json").is_file():
+            live = read(lane / "max.json")
+            view["max"] = {k: live[k] for k in ("phase", "action", "count", "note")}
         if state.get(f"start_{label}"):
             view["started"] = state[f"start_{label}"]
         if status == "running" and time.time() - (progress.get("updated") or state["started"]) > 600:

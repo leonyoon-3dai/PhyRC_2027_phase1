@@ -1,0 +1,207 @@
+"""Bounded Astra decisions. The live operator never receives outcomes or review text."""
+from __future__ import annotations
+
+import json
+from threading import Event
+
+from jsonschema import Draft202012Validator
+
+from . import astra
+from .controller import ANGLES, validate_strategy
+from .results import LANES, SITE, read, sha, write
+
+
+class ModelError(RuntimeError):
+    pass
+
+
+def schema(**fields):
+    return {"type": "object", "required": list(fields), "additionalProperties": False,
+            "properties": {key: {"type": "string", **({"enum": values} if values else {})}
+                           for key, values in fields.items()}}
+
+
+def request(path, effort, instruction, spec, pictures, stop, timeout):
+    """One retry with identical evidence and profile. No actions on missing provenance."""
+    validator = Draft202012Validator(spec)
+    for attempt in (1, 2):
+        if stop.is_set():
+            raise ModelError("Cancelled")
+        call = path / f"try-{attempt}"
+        try:
+            reply = astra.ask(call, effort, instruction, spec, pictures, timeout=timeout, stop=stop)
+            receipt = read(call / "receipt.json")
+            if (receipt["status"], receipt["model"], receipt["effort"]) != (
+                    "verified", "gpt-6.3-astra", effort) or not receipt["usage"]:
+                raise ValueError("Missing matching model usage")
+            validator.validate(reply)
+            if any(not value.strip() or len(value) > 240 or not value.isprintable()
+                   for value in reply.values()):
+                raise ValueError("Expected compact single-line output")
+            write(path / "accepted.json", {"attempt": attempt, "reply": reply,
+                                           "receipt_sha256": sha(call / "receipt.json")})
+            return reply
+        except Exception as exc:
+            if attempt == 2 or stop.wait(2):
+                raise ModelError(f"Astra {effort} failed. Inspect {call}") from exc
+            instruction += "\nRetry. Follow the schema exactly. Keep each text field under 80 characters."
+
+
+def probe(folder, stop):
+    """Test the installed client's access before spending hours in CP3."""
+    version = astra.preflight()
+    for effort in ("max", "ultra"):
+        path = folder / f"check-{effort}"
+        path.mkdir()
+        request(path, effort, 'Compatibility check only. Return {"check":"ready"}. No tools.',
+                schema(check=["ready"]), [SITE / "reference.jpg"], stop, 165)
+    return version
+
+
+# The review can select an attention cue. Only these fixed instructions reach Max.
+CUES = {
+    "support": "Check both forearms again. Occlusion alone is not evidence of support.",
+    "edge": "Distinguish the curved neck trim from the two long parallel hem stripes.",
+    "fold": "Look for a disconnected fold between the blue patch and yellow trim.",
+    "slip": "Compare cloth movement against jaw travel. Watch for asymmetric retreat.",
+}
+OPERATOR = """You control a simulated two-robot dressing trial from public observations only.
+R1 is left in each montage, R0 right. R0 will grasp blue cloth beside a central curved yellow
+neckline. Preserve support on BOTH wrists. Select one available action now, without asking anyone.
+Jaw order is R0, R1. Coverage, gain and stability rows are wearer left, right. gain_mm is blue coverage change, not actual sleeve entry.
+Release: proceed opens both after verified support, wait briefly if still settling.
+Grasp: proceed pinches at the observed candidate. Rescan a doubtful view when available.
+Pull: proceed authorizes three 5 mm strokes. At zero sets check the test lift before the first pull. Retry only if one weak set is plausibly
+recoverable. Stop for clear support loss, wrong garment layer, obstruction or slip.
+The servo enforces all geometric gates. Do not call tools or issue coordinates.
+Images in time order, current last. Give one short Korean note about visible evidence (under 80 characters).
+"""
+
+
+class Operator:
+    def __init__(self, folder, lane, strategy):
+        validate_strategy(strategy)
+        self.folder, self.lane, self.strategy = folder, lane, strategy
+        self.stop, self.count, self.previous = Event(), 0, None
+        self.cue = read(folder.parent / "plan.json").get("cue", "support")
+
+    def decide(self, phase, features, options, image):
+        if phase not in ("release", "grasp", "pull") or self.count >= 12:
+            raise ValueError("Out of decision budget or unexpected stage")
+        self.count += 1
+        path = self.folder / "max" / f"{self.count:02d}"
+        path.mkdir(mode=0o700, parents=True)
+        current = path / "frame.png"
+        image.save(current)
+        pictures = ([self.previous] if self.previous else []) + [current]
+        data = dict(phase=phase, options=options, setting=self.strategy, sensors=features)
+        write(path / "input.json", data)
+        status = dict(phase=phase, action="thinking", count=self.count, note="")
+        write(self.folder / "max.json", status)
+        prompt = OPERATOR + CUES[self.cue] + "\n" + json.dumps(data, allow_nan=False)
+        reply = request(path, "max", prompt, schema(action=options, note=None),
+                        pictures, self.stop, 165)
+        self.previous = current
+        write(self.folder / "max.json", {**status, **reply})
+        return reply["action"]
+
+
+def first_plan():
+    a = dict(angle="flat", offset=0, lift=7.5)
+    return dict(lanes={"A": a, "B": dict(a, angle="down")}, cue="support",
+                hypothesis="양팔을 지지한 채 아래로 기울여 당기면 소매가 더 전진하는지 비교", lesson="")
+
+
+def validate_plan(plan):
+    if set(plan["lanes"]) != set(LANES) or plan["cue"] not in CUES:
+        raise ValueError("Unexpected lanes or cue")
+    a, b = (plan["lanes"][key] for key in LANES)
+    for setting in (a, b):
+        validate_strategy(setting)
+    if sum(a[k] != b[k] for k in a) != 1:
+        raise ValueError("Change exactly one experimental variable")
+
+
+def evidence(folder):
+    """Public evidence alone, including commanded versus observed movement per set."""
+    out, images = {}, []
+    for key in LANES:
+        lane = folder / key
+        result = read(lane / "result.json")
+        if result["verified"] is not True or result["plan_sha256"] != sha(folder / "plan.json"):
+            raise ValueError("Unverified run or plan")
+        record = {k: result.get(k) for k in ("stage", "reason", "pull_sets", "pre_release_mm",
+                                             "post_release_mm", "coverage_mm", "support", "measured_lift_mm")}
+        record["actions"], record["effects"] = [], []
+        frames = []
+        # Post-run input is deliberately narrow. No score, seed, audit or raw prompt.
+        with (lane / "events.jsonl").open() as events:
+            for line in events:
+                event = json.loads(line)
+                if event.get("decision"):
+                    movement = dict(event["decision"])
+                    if movement["phase"] == "grasp":
+                        movement["observed_patch_mm"] = event.get("candidate_mm")
+                    record["actions"].append(movement)
+                if event.get("pull_sets", 0) > len(record["effects"]):
+                    record["effects"].append(dict(target_mm=15, jaw_delta_mm=event["travel_mm"],
+                                                  coverage_gain_mm=event["gain_mm"]))
+        for frame in sorted((lane / "max").glob("*/frame.png")):
+            if read(frame.parent / "input.json")["phase"] == "grasp":
+                frames.append(frame)
+        images += frames[-1:] + [lane / "preview.jpg"]
+        record["images"] = "last candidate then final" if frames else "final"
+        out[key] = record
+    return out, images
+
+
+def recommendations(history, anchor):
+    """Keep a confirmed candidate in A, explore an unseen one-variable neighbour in B."""
+    seen = [s for h in history for s in h["lanes"].values()]
+    # If a baseline scored, reserve it for an independent reproduction even if
+    # the immediate comparison ran out of new neighbours.
+    parents = [anchor] if anchor else list(reversed(seen))
+    options = {}
+    for parent in parents:
+        if any(pair["A"] == parent for pair in options.values()):
+            continue
+        for field, values in (("angle", ANGLES), ("offset", [-22, 0, 22]), ("lift", [6, 7.5, 9])):
+            for value in values:
+                candidate = dict(parent, **{field: value})
+                if candidate not in seen:
+                    options[f"p{len(options)+1}"] = dict(A=parent, B=candidate)
+        if len(options) >= 12:
+            break
+    return options
+
+
+ANALYST = """You are the offline analyst for a simulated two-robot T-shirt dressing experiment.
+Review public A and B evidence separately, then compare move intent, measured effect and failure stage.
+R1 is on the left in the montage and R0 on the right. Images grouped A then B, in listed order.
+Do not equate visibility, blue coverage or crossing a hem with sleeve passage. If a gate blocked
+a trial before an intervention, do not attribute it to an untested parameter. Choose exactly one
+listed next pair, retaining the parent in A and changing one parameter in B. Angle values specify
+chest/down mm per 0.5 s, offset is preferred grasp location in mm toward wearer left, lift is the
+test height in mm. For a wrong grasp prefer a different offset. For lost purchase consider lift.
+Choose a cue for both live operators. Use prior measured failures and lessons. Give the lesson
+and next hypothesis in Korean, one short line each under 80 characters. If only 'end' is offered,
+report a future research direction. You may delegate separate A and B reviews. No other tools, requests for user input or code."""
+
+
+def review(folder, history, anchor, stop, final=False):
+    evidence_ab, images = evidence(folder)
+    options = {} if final else recommendations(history, anchor)
+    spec = schema(choice=list(options) or ["end"], cue=list(CUES), lesson=None, hypothesis=None)
+    data = dict(angles=ANGLES, cues=CUES, history=history, evidence=evidence_ab, options=options)
+    path = folder / "ultra"
+    path.mkdir(mode=0o700)
+    write(path / "evidence.json", data)
+    decision = request(path, "ultra", ANALYST + "\n" + json.dumps(data, ensure_ascii=False,
+                       allow_nan=False), spec, images, stop, 360)
+    plan = None
+    if options:
+        plan = dict(lanes=options[decision["choice"]], cue=decision["cue"],
+                    lesson=decision["lesson"], hypothesis=decision["hypothesis"])
+        validate_plan(plan)
+    write(folder / "review.json", dict(decision, next_plan=plan))
+    return decision, plan

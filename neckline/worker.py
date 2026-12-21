@@ -5,15 +5,17 @@ The controller sees public observations and fresh checks. Only after the
 simulator exits do we replay the scorer and make an RGB-only review montage.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import shutil
 import subprocess
-from threading import Event
+from threading import Event, Thread
 import time
 from uuid import uuid4
 
@@ -36,6 +38,7 @@ WRIST = APPROACH + SETTLE
 PREFIX = WRIST + 767
 STORED = PREFIX - SETTLE
 CHECK, FOCUS = 400, 1200
+MAX_WAIT = 400  # seconds, less than the CP3 exchange deadline of 475 s
 LIMIT = PREFIX + CHECK + FOCUS
 BUNDLE = {**wrist_branch.BUNDLE, 'worker_sim.py': HERE / 'worker_sim.py'}
 POSE_KEYS = ('base_pose_world', 'grasp_pose_base', 'gripper_close_command')
@@ -135,7 +138,7 @@ def preflight(base, lane):
     return root, image, load_replay(base)
 
 
-def montage(rgb, lane, step, phase):
+def montage(rgb, lane, step, phase, *, live=False):
     """Public RGB only. R1 on the left, R0 on the right."""
     if rgb.shape != (5, 256, 256, 3) or rgb.dtype != np.uint8:
         raise ValueError('Expected exactly five public RGB images')
@@ -154,7 +157,7 @@ def montage(rgb, lane, step, phase):
     draw.text((14, 319), f'NECKLINE   /   {lane}', fill='#ffdb37', font=bold)
     draw.text((14, 364), f'{step / 20:.2f} s', fill='white', font=bold)
     draw.text((14, 410), phase, fill='white', font=face)
-    draw.text((14, 505), 'CP3    /    3x replay', fill='#cbd5e1', font=face)
+    draw.text((14, 505), 'CP3    /    LIVE' if live else 'CP3    /    3x replay', fill='#cbd5e1', font=face)
     return screen
 
 
@@ -263,8 +266,68 @@ def transfer_progress(info, step):
     return dict(record, step=step, sim_s=step/20, updated=time.time())
 
 
-def serve(port, folder, lane, arrays, choices, stop):
+def load_strategy(folder, lane):
+    """The plan is a frozen, lane-specific input. Never accept paths or code from it."""
+    from .advisor import validate_plan
+    path = folder.parent / 'plan.json'
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('RSI needs a local plan.json for this new pair')
+    raw = path.read_bytes()
+    plan = json.loads(raw)
+    validate_plan(plan)  # Includes validate_strategy for both lanes and the one-variable rule.
+    return dict(strategy=plan['lanes'][lane], plan_sha256=hashlib.sha256(raw).hexdigest())
+
+
+def preview(folder, image):
+    image.save(folder / 'preview.tmp', 'JPEG', quality=90)
+    (folder / 'preview.tmp').replace(folder / 'preview.jpg')
+
+
+class MaxGate:
+    """Bind one bounded choice to the public frame currently held by CP3."""
+    def __init__(self, operator, folder, lane, stop):
+        self.operator, self.folder, self.lane = operator, folder, lane
+        self.stop = operator.stop = stop
+        self.deadline = self.step = self.decision = self.rgb = None
+        self.count = 0
+
+    def tick(self, controller, obs, step):
+        self.step, self.rgb, self.decision = step, obs['rgb'], None
+        try:
+            action, info = controller.tick(obs)
+            if info.get('decision') != self.decision:
+                raise ValueError('Operator and controller decisions disagree')
+            return action, dict(info, max_decisions=self.count)
+        finally:
+            self.rgb = None
+
+    def decide(self, phase, features, options):
+        if (self.rgb is None or self.decision is not None or self.stop.is_set()
+                or features.get('tick') != self.step - PREFIX):
+            raise ValueError('Stale or repeated RSI request')
+        image = montage(self.rgb, self.lane, self.step, phase, live=True)
+        preview(self.folder, image)
+        write(self.folder / 'progress.json', dict(status='running', stage='awaiting_max',
+              phase=phase, step=self.step, sim_s=self.step/20, updated=time.time(),
+              max_decisions=self.count))
+        self.deadline = time.monotonic() + MAX_WAIT
+        try:
+            choice = self.operator.decide(phase, features, list(options), image)
+            if self.stop.is_set() or time.monotonic() >= self.deadline:
+                raise TimeoutError('No action may follow a cancelled or late decision')
+            if type(choice) is not str or choice not in options:
+                raise ValueError('Decision outside the current controller options')
+            self.decision = dict(phase=phase, choice=choice)
+            self.count += 1
+            return choice
+        finally:
+            self.deadline = None
+
+
+def serve(port, folder, lane, arrays, choices, stop, *, gate=None, strategy=None):
     from .controller import Controller
+    if (strategy is None) != (gate is None):
+        raise ValueError('RSI requires both a frozen strategy and an operator')
     replay = Replay(arrays, choices)
     controller = None
     step, previous = 0, {}
@@ -281,9 +344,10 @@ def serve(port, folder, lane, arrays, choices, stop):
                 stage = 'approach' if step < APPROACH else 'reset_settle' if step < WRIST else 'elbow_replay'
                 state = dict(stage=stage, reason=reason, pull_sets=0)
                 if step == PREFIX and not reason:
-                    controller = Controller(lane, replay.anchor, progress=replay.progress)
+                    controller = Controller(lane, replay.anchor, progress=replay.progress,
+                                            strategy=strategy, decide=gate.decide if gate else None)
             if controller is not None:
-                action, state = controller.tick(obs)
+                action, state = gate.tick(controller, obs, step) if gate else controller.tick(obs)
                 if action is None:
                     rows = None
                 else:
@@ -296,11 +360,9 @@ def serve(port, folder, lane, arrays, choices, stop):
                 if previous.get(key) is not None and progress[key] != previous[key]:
                     raise ValueError('A previously measured start moved')
             progress.update(status='running')
-            if (step < WRIST or step % 4 == 0 or rows is None
+            if (step < WRIST or step % 4 == 0 or rows is None or 'decision' in state
                     or progress['stage'] != previous.get('stage')):
-                image = montage(obs['rgb'], lane, step, state['stage'])
-                image.save(folder / 'preview.tmp', 'JPEG', quality=90)
-                (folder / 'preview.tmp').replace(folder / 'preview.jpg')
+                preview(folder, montage(obs['rgb'], lane, step, state['stage'], live=True))
                 write(folder / 'progress.json', progress)
             previous = progress
             if rows is None:
@@ -315,6 +377,8 @@ def serve(port, folder, lane, arrays, choices, stop):
             frame_hash = wrist_slot.obs_hash(obs)
             journal.write(json.dumps(dict(progress, obs_sha256=frame_hash, command=reply), allow_nan=False) + '\n')
             journal.flush()
+            if stop.is_set():
+                raise RuntimeError('Cancelled before dispatch')
             v9_service.atomic(path.with_suffix('.json'), dict(step=step, decision=reply))
             if rows is None:
                 return progress, np.concatenate(sent), frame_hash, replay.proof
@@ -322,7 +386,7 @@ def serve(port, folder, lane, arrays, choices, stop):
     raise RuntimeError('Simulator exited before terminal boundary')
 
 
-def reserve(root, folder, lane, image, sha):
+def reserve(root, folder, lane, image, sha, rsi=None):
     name, token = 'neckline-' + uuid4().hex[:12], uuid4().hex
     entry = root / 'participant' / name
     (entry / 'bundle').mkdir(parents=True)
@@ -350,48 +414,137 @@ def reserve(root, folder, lane, image, sha):
                   sources={p.name: digest(p) for p in HERE.glob('*.py')},
                   replay_sha256=sha, approach_steps=APPROACH, synthetic_hold_steps=SETTLE,
                   started=time.time(), purpose='continuous_replay_diagnostic', leaderboard_eligible=False)
+    launch.update(pair=folder.parent.name, rsi=rsi)
     write(folder / 'launch.json', launch)
     write(run / 'launch.json', launch)
     return entry, port, run, launch
 
 
+def container_id(launch):
+    """Match only this random CP3 command, project label and pinned image."""
+    script = launch['command'][-1]
+    live = subprocess.check_output(['docker', 'ps', '--no-trunc', '--filter',
+              'label=phyrc.project=PhyRC_2027', '--format', '{{.ID}} {{.Command}}'],
+              text=True, timeout=5)
+    for line in live.splitlines():
+        cid, _, command = line.partition(' ')
+        if script in command and re.fullmatch('[a-f0-9]{64}', cid):
+            data = subprocess.check_output(['docker', 'inspect', '--format',
+                    '{{.Image}} {{json .Config.Cmd}}', cid], text=True, timeout=5)
+            image, _, args = data.partition(' ')
+            if image == launch['image_id'] and json.loads(args) == [script]:
+                return cid
+    return None
+
+
+def terminate(proc, launch, cid):
+    """Stop only this run's container, even if the docker client died first."""
+    try:
+        owned = cid or container_id(launch)
+        if owned:
+            subprocess.run(['docker', 'stop', '--time', '6', owned], timeout=12, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        print('Check CP3 cleanup for', launch['run'], error, flush=True)
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=5)
+        except ProcessLookupError:
+            pass
+
+
 def simulate(root, folder, port, launch, arrays, choices):
-    stop = Event()
+    stop, service = Event(), Future()
+    gate = strategy = None
+    if launch.get('rsi'):
+        from .advisor import Operator
+        strategy = launch['rsi']['strategy'].copy()
+        gate = MaxGate(Operator(folder, launch['lane'], strategy.copy()), folder, launch['lane'], stop)
 
     def dispatch():
         try:
-            return serve(port, folder, launch['lane'], arrays, choices, stop)
-        except BaseException:
-            (port / 'failed').touch()
-            raise
+            service.set_result(serve(port, folder, launch['lane'], arrays, choices, stop,
+                                     gate=gate, strategy=strategy))
+        except BaseException as error:
+            service.set_exception(error)
 
-    with ThreadPoolExecutor(max_workers=1) as pool, (folder / 'sim.log').open('x') as log:
-        service = pool.submit(dispatch)
-        proc = None
+    with (folder / 'sim.log').open('x') as log:
+        proc = subprocess.Popen(launch['command'], cwd=root, start_new_session=True, stdout=log,
+                                stderr=subprocess.STDOUT, env=dict(os.environ, PHYRC_IMAGE=check_zip.BASE))
+        thread = Thread(target=dispatch, daemon=True)
+        cid, next_check = None, time.monotonic() + 2
         try:
-            proc = subprocess.Popen(launch['command'], cwd=root, start_new_session=True, stdout=log,
-                                    stderr=subprocess.STDOUT, env=dict(os.environ, PHYRC_IMAGE=check_zip.BASE))
+            thread.start()
+            runtime = dict(run=launch['run'], pid=proc.pid, image_id=launch['image_id'], docker_id=None)
+            write(folder / 'runtime.json', runtime)
             while proc.poll() is None:
                 if service.done() and service.exception():
                     service.result()
+                now = time.monotonic()
+                deadline = gate.deadline if gate else None
+                if deadline is not None and now >= deadline:
+                    raise TimeoutError('Max decision timed out')
+                if not cid and now >= next_check:
+                    cid = container_id(launch)
+                    if cid:
+                        write(folder / 'runtime.json', dict(runtime, docker_id=cid))
+                    next_check = now + 5
                 time.sleep(.2)
             stop.set()
-            data = service.result()
             if proc.returncode:
                 raise RuntimeError(f'CP3 exited with {proc.returncode}. Inspect {log.name}')
-            return data
+            return service.result(timeout=10)
+        except BaseException:
+            stop.set()
+            (port / 'failed').touch()
+            terminate(proc, launch, cid)
+            raise
         finally:
             stop.set()
-            if proc is not None and proc.poll() is None:
-                (port / 'failed').touch()
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                    proc.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
-                except ProcessLookupError:
-                    pass
+            if thread.is_alive():
+                thread.join(timeout=12)
+
+
+def check_decisions(folder, trace, count, strategy):
+    """Reconcile every Max decision with its exact recorded public observation."""
+    seen = 0
+    with (folder / 'events.jsonl').open() as source:
+        for line in source:
+            row = json.loads(line)
+            if 'decision' not in row:
+                continue
+            seen += 1
+            step = row['step']
+            obs = {key: values[step] for key, values in trace.items()}
+            if (row['max_decisions'] != seen or row['obs_sha256'] != wrist_slot.obs_hash(obs)
+                    or row['tick'] != step - PREFIX):
+                raise ValueError('Max decision does not match the recorded observation')
+            path = folder / 'max' / f'{seen:02d}'
+            inputs = read(path / 'input.json')
+            accepted = read(path / 'accepted.json')
+            if type(accepted['attempt']) is not int or accepted['attempt'] not in (1, 2):
+                raise ValueError('Unknown Max attempt')
+            attempt = path / f"try-{accepted['attempt']}"
+            receipt = read(attempt / 'receipt.json')
+            choice = accepted['reply']['action']
+            if (inputs['sensors']['tick'] != row['tick'] or inputs['setting'] != strategy
+                    or choice not in inputs['options']
+                    or row['decision'] != dict(phase=inputs['phase'], choice=choice)
+                    or (receipt['model'], receipt['effort'], receipt['status']) !=
+                       ('gpt-6.3-astra', 'max', 'verified')
+                    or accepted['receipt_sha256'] != digest(attempt / 'receipt.json')
+                    or accepted['reply'] != read(attempt / 'response.json')):
+                raise ValueError('Unverified or inconsistent Max decision')
+            image = montage(obs['rgb'], folder.name, step, inputs['phase'], live=True)
+            with Image.open(path / 'frame.png') as sent:
+                if (sent.size != image.size or sent.mode != 'RGB'
+                        or sent.tobytes() != image.tobytes()):
+                    raise ValueError('Max input differs from the recorded public frame')
+    if seen != count:
+        raise ValueError('Incomplete Max decision history')
 
 
 def verify(root, folder, entry, run, launch, response):
@@ -399,6 +552,8 @@ def verify(root, folder, entry, run, launch, response):
     step, pull = progress['step'], progress['pull_at']
     write(folder / 'progress.json', dict(progress, stage='verify', updated=time.time()))
     check_zip.check_source(root)
+    if (launch['rsi'] and load_strategy(folder, launch['lane']) != launch['rsi']):
+        raise ValueError('RSI plan changed during execution')
     if (read(run / 'launch.json') != launch or read(folder / 'launch.json') != launch
             or any(digest(entry / key) != sha for key, sha in launch['files'].items())
             or any(digest(HERE / key) != sha for key, sha in launch['sources'].items())):
@@ -414,6 +569,8 @@ def verify(root, folder, entry, run, launch, response):
         final = {k: value[step] for k, value in fields.items()}
         if not np.array_equal(recorded, actions) or wrist_slot.obs_hash(final) != obs_hash:
             raise ValueError('Trace actions or terminal camera observation changed')
+        if launch['rsi']:
+            check_decisions(folder, fields, progress.get('max_decisions', 0), launch['rsi']['strategy'])
         video = folder / 'video.mp4'
         encode(trace, step, launch['lane'], progress['advance_at'], video)
     # _scope in the legacy audit only permits restored slots. The checks above
@@ -433,6 +590,8 @@ def verify(root, folder, entry, run, launch, response):
     result = dict(progress, **released_credit(diag), verified=True, leaderboard_eligible=False,
                   status='done' if pull is not None else 'blocked', updated=time.time(),
                   video_sha256=digest(video), diagnostic_sha256=digest(folder / 'diagnostic.json'))
+    if launch['rsi']:
+        result.update(launch['rsi'])
     write(folder / 'result.json', result)
     write(folder / 'progress.json', result)
 
@@ -444,6 +603,7 @@ def main(argv=None):
     parser.add_argument('--lane', choices=('A', 'B'), required=True)
     parser.add_argument('--pair', type=pair_name, required=True)
     parser.add_argument('--check-only', action='store_true')
+    parser.add_argument('--rsi', action='store_true', help='Use the frozen pair plan and Max decisions')
     args = parser.parse_args(argv)
     base = args.base.resolve(strict=True)
     root, image, (arrays, choices, sha) = preflight(base, args.lane)
@@ -453,22 +613,29 @@ def main(argv=None):
     folder = base / 'runs' / args.pair / args.lane
     if folder.resolve() != folder:
         raise ValueError('Unexpected run link')
+    rsi = load_strategy(folder, args.lane) if args.rsi else None
+    if not args.rsi and (folder.parent / 'plan.json').exists():
+        raise ValueError('An existing RSI plan requires --rsi')
     with (root / 'output/score-first.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         folder.mkdir(mode=0o700, parents=True)
         write(folder / 'progress.json', dict(stage='startup', status='running', step=0, updated=time.time()))
         try:
-            entry, port, run, launch = reserve(root, folder, args.lane, image, sha)
+            entry, port, run, launch = reserve(root, folder, args.lane, image, sha, rsi)
             try:
                 response = simulate(root, folder, port, launch, arrays, choices)
             finally:
                 shutil.rmtree(port)
             verify(root, folder, entry, run, launch, response)
-        except BaseException:
+        except BaseException as error:
             last = read(folder / 'progress.json')
-            write(folder / 'progress.json', dict(last, status='error', reason='worker_error', updated=time.time()))
+            reason = 'worker_error'
+            if last.get('stage') == 'awaiting_max':
+                reason = 'max_timeout' if isinstance(error, TimeoutError) else 'max_error'
+            write(folder / 'progress.json', dict(last, status='error', reason=reason, updated=time.time()))
             raise
 
 
 if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     main()

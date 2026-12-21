@@ -57,12 +57,21 @@ def stop(children):
             proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
             proc.terminate()
-            proc.wait(timeout=30)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
-def run(base, name, hardware, *, serial=False, interval=3):
+def run(base, name, hardware, *, serial=False, interval=3, plan=None, guard=None):
     folder = base / "runs" / name
+    if plan is not None:
+        from .advisor import validate_plan
+        validate_plan(plan)
     folder.mkdir(parents=True, exist_ok=False)
+    if plan is not None:
+        write(folder / "plan.json", plan)
     target = init_gallery(base)
     state = {"started": time.time(), "mode": "serial" if serial else "parallel",
              "lanes": {"A": "queued", "B": "queued"}, "hardware": hardware,
@@ -79,14 +88,21 @@ def run(base, name, hardware, *, serial=False, interval=3):
     def launch(key):
         print(f"{name} / {key} starting", flush=True)
         with (folder / f"{key}.log").open("xb") as log:
-            children[key] = subprocess.Popen(command(base, name, key), stdout=log,
+            argv = command(base, name, key)
+            if plan is not None:
+                argv.append("--rsi")
+            children[key] = subprocess.Popen(argv, stdout=log,
                                              stderr=subprocess.STDOUT, start_new_session=True)
         lanes[key] = "running"
         state[f"start_{key}"] = time.time()
 
     try:
+        if guard:
+            guard()
         launch("A")
         while True:
+            if guard:
+                guard()
             for key, proc in children.items():
                 if lanes[key] == "running" and proc.poll() is not None:
                     lanes[key] = "closed" if proc.returncode == 0 and (
