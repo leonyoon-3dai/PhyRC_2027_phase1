@@ -1,88 +1,155 @@
-# PhyRC 2027 · 두 로봇의 티셔츠 착의
+# PhyRC 2027 Phase 1
 
-[![착의 RSI 실험 계획](neckline/plan.svg)](neckline/README.ko.md) [![착의 시연 갤러리](neckline/gallery.svg)](https://leonayoon-phyrc-2027-rsi.static.hf.space/)
+두 대의 Stretch 4로 앉은 마네킹에 티셔츠 입히기
 
-**[모바일·PC 공개 갤러리](https://leonayoon-phyrc-2027-rsi.static.hf.space/)**　·　[GitHub 갤러리](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/neckline/site/index.html)
+## 착의 RSI 시연 수집
 
-휴대폰과 PC에서 로그인이나 포트 전달 없이 볼 수 있다. 진행 단계와 수치는 약 30초마다 갱신된다. A/B 검증이 끝나면 시연 영상과 착의 점수를 공개한다. 실시간 카메라 미리보기와 모델 응답은 공개하지 않는다.
+**[A/B 실험 갤러리](https://leonayoon-phyrc-2027-rsi-50.static.hf.space/)**　현재 동작, 최근 5분할 사진, 분기와 소요 시간, 검증을 마친 회차별 영상
 
-**[야간 RSI 실행 안내](neckline/README.ko.md#start)**　L40S 또는 L40 한 대에서 두 시연을 병렬 실행한다. GPT-6.3 Astra Max가 조작을 판단하고 Ultra가 다음 A/B 조건을 선택한다. 첫 소매 5점이 확인되면 성공 시점까지의 동작을 두 환경에서 재생한다. 반대 소매, 목, 어깨와 위팔, V넥 앞면 정렬까지 추가 득점을 이어간다.
+**목표**　정상 초기화부터 한 회차에서 50/50점과 CP3 `success`를 얻고 종료 자세까지 검증한 시연 수집
 
-```bash
-bash neckline/start.sh overnight
+- 2026.12.22 시작. CP3 개발 시드 `18207`, 셔츠와 마네킹 사이 마찰계수 0.5. 과거 동작과 저장 상태를 가져오지 않고 두 환경을 0초부터 독립 실행
+- A는 관측 기반 기본 제어. B는 베이스 이동 오차가 반복되고 양손 정렬에 영향을 줄 때 추가 보정 검토. 실제 보정 유무와 출발 자세를 기록
+- GPT-6.3 Astra Max가 처음부터 장면과 다음 동작을 판단. Python이 카메라 5개의 RGB-D와 로봇 상태로 초당 20회 제어. 단계 전환은 실제 옷과 손의 위치로 결정
+
+| 단계 | 진행 근거 | 진행이 막힐 때 |
+|---|---|---|
+| 픽업과 운반 | 두 모서리가 집게를 따라 올라오고 밑단이 양손 앞에 위치 | 놓친 모서리만 다시 잡고 옷의 방향 확인 |
+| 양손 진입 | 같은 밑단의 위아래 두 겹 사이에 양쪽 손끝이 들어감 | 걸린 쪽의 높이와 집게 기울기 조정 |
+| 양손목 지지 | 두 시점에서 두 손목 위아래에 천이 보이고 반대 집게가 움직인 뒤에도 양쪽 지지 유지 | 가리면 시점 변경. 한쪽이 빠지면 지지된 쪽을 지키며 재진입 |
+| 팔꿈치와 재파지 | 양팔이 천을 받치면 집게 하나를 풀고 짧은 노란 목둘레와 이어진 파란 천을 잡아 작은 움직임으로 연결 확인 | 집게만 움직이면 당김을 멈추고 잡는 위치 변경 |
+| 소매와 목 | 서로 다른 소매 밖으로 양쪽 손목과 손끝이 나오고 목 구멍을 통해 머리와 목이 드러남 | 반대팔의 이탈을 살피며 장력 조절. 어깨, 위팔, V넥 방향 재확인 |
+
+CP3 `success`는 양손의 서로 다른 소매 통과, 목 구멍을 통한 머리와 목의 노출, V넥 정면 방향을 동시에 0.5초 유지했을 때 성립한다.
+
+**저장과 분기**　안정된 자세에서는 천이 가라앉을 시간을 주고 같은 시연을 계속한다. 위험한 동작 전후의 물리 상태와 관측, 부모 실행과 시점을 저장한다. 복원 후에는 저장본의 무결성, 현재 지지, 다음 동작에 대한 천의 반응을 다시 확인한다. 복원 연습의 점수는 합산하지 않는다.
+
+**전략 개선**　종료 후 Ultra가 예상과 실제 움직임을 대조하고, 처음 어긋난 장면과 다음에 바꿀 동작을 기록한다. 같은 실패가 예상되면 새 접근을 설계한다. 양쪽의 교훈을 공유하고 효과가 있었던 방법은 0초부터 재검증한다. 전체 실험에는 시간과 회차 상한을 두지 않는다.
+
+[EmbodiedRSI](https://arxiv.org/abs/2610.10498)의 가설 비교와 [SEEK](https://arxiv.org/abs/2611.33915)의 동작 효과 기록을 참고한다. [2위 ITU Aksoy Lab](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)의 [공개 장면](https://lnkd.in/p/g88XibhU)에서 본 중앙 재파지는 검증할 가설이다.
+
+---
+
+## 공식 제출까지의 개발 기록
+
+2026.10.22 ~ 2026.12.16 KST
+
+| 기간 | 수집과 제어 방식 | 관측 결과와 설계 변경 |
+|---|---|---|
+| 10.22~10.26 | Isaac Sim 구축, 키보드와 브라우저 조작 | 픽업과 운반 기록. RGB-D 변환 누락을 찾아 행동과 관측의 시점 대조 |
+| 11.03 | A10에서 L40S로 이전 | 텍스트 명령과 생중계 점검. 제어 명령과 로봇 상태를 따로 기록 |
+| 11.06~11.14 | E 계열. Astra가 공개 관측으로 두 로봇 제어 | E05 첫 픽업 5점, E07 공동 운반. E33~36에서 손목 접근 경로 분기 |
+| 11.16 | M1과 B. 사람이 방향을 지정하고 모델이 이동량 결정 | 정지 명령 중에도 로봇이 이동해 명령과 실측 변화 대조 |
+| 11.22~11.27 | Pilot. 새 초기화, 행동 재생, 저장 상태 복원 | 한 팔부터 입히다 반대팔 이탈. 양팔을 먼저 받치는 경로로 전환 |
+| 11.30~12.07 | Atlas. 병렬 분기와 독립 판독 | 팔꿈치에서 머리 뒤로 진행할 때 집게만 움직이는 현상 확인. 재파지 위치 변경 |
+| 12.07~12.09 | Episode Studio. 사람의 시연으로 행동 복제 | 정지 구간의 집게 오작동 확인. 첫 제출 후 픽업만 따로 평가 |
+| 12.09~12.13 | 첫 CNN, 선별 CNN, π0.5, SmolVLA | 시드 42의 첫 73초에 네 정책 모두 파지 실패. 영상에서 밑단을 찾아 직접 제어 |
+| 12.14 | V1~V8. 운반 중 회전과 집게 간격 보정 | V3에서 세 배치 모두 픽업. 손끝이 가려져도 소매 통과가 확인되지 않아 손목 시험 추가 |
+| 12.14~12.16 | V9, V10. 손목 진입과 팔꿈치 접근 | 두 손목 지지 뒤에도 첫 소매 0점. 손목 보정 학습과 저장 자세에서의 연습을 분리 |
+| 12.16 | S01에서 S02로 교체 | 왼손 끝에 밑단이 얕게 걸리면 시점을 바꿔 관측하고 마지막 진입 경로 수정 |
+
+**마찰계수**　[공식 설정](https://github.com/rirolab/PhyRC_2027_Challenge/blob/2d949c3addc9c224342bf4b9cafbf164d4dcc4cb/docs/competition/EVALUATION.md)에서 셔츠와 마네킹 사이의 마찰은 CP1의 0에서 [12월 1일 CP2](https://github.com/rirolab/PhyRC_2027_Challenge/commit/9afd513e926a82f1866a4b870135e33faba1358e) 0.35, 12월 4일 CP3 0.5로 변경됐다. 실제 수집은 Pilot과 Atlas 마감까지 0.35, 12월 7일 Studio부터 0.5를 사용했다. 초기 실행의 미확인 값은 비워 두었다.
+
+### Codabench 접수
+
+| 한국 시간 | 제출본 | 접수 번호 | 로컬 검증 |
+|---|---|---:|---|
+| 12.09 22:45 | BC-001 | 1095281 | 시드 42, 추론 포함 900초 예산. 천에 닿지 않아 0/50 |
+| 12.16 14:02 | S01 | 1115451 | 42와 26385에서 각 30초, 18207에서 150초. 모두 픽업 5/50. S02 접수로 취소 |
+| 12.16 17:02 | **S02 최종** | **1115746** | 18207에서 150초. 픽업 **5/50**, 첫 소매 0점, 착의 미완료 |
+
+[대회](https://www.codabench.org/competitions/18366/) 접수 확인 당시 S02는 채점 중이었다. 최종 순위 점수와 다른 배치의 S02 결과는 확인되지 않았다.
+
+### 수집 데이터
+
+[실행별 기록 CSV](phase1/runs.csv)　616행. `ref` 또는 `run_id`로 검색하고 `parent_run`과 `parent_step`으로 분기를 추적한다. `local_raw`는 당시 로컬 누적 점수다. 점수 공란은 미채점 또는 미확인이다.
+
+| 자료 | 범위 | 검증과 활용 |
+|---|---|---|
+| 초기 직접 조작 | 10월 23일 2,419전이, 26일 보존본 4개 수집 묶음 5,571전이 | RGB-D 내보내기 미완료. 두 집계는 별도 보존, CSV 제외 |
+| E, M1, B | E 33회 중 기록 검사 31회 통과 | 통과분 24,296전이에서 재생을 뺀 8,201전이. M1과 B는 별도 145전이 추가 |
+| Pilot | 본 실행 43회 중 42회 통과, 별도 중단 시도 2회 | 통과분 39,985전이 중 신규 23,184전이. 계획만 있던 33번과 34번 제외 |
+| Atlas | 350건 중 292건에 38,184전이 기록 | 새 시작 28회 중 5점 16회, 0점 12회. 나머지 322건은 분기와 시작 실패 포함 |
+| Studio | 6회 27,633전이 | 행동 복제 학습 5회 24,139전이, 검증 1회 3,494전이. 픽업 연구에는 닫기 명령이 있는 4회 선별 |
+| BC와 픽업 실험 | BC-001과 새 정책 3회 | BC-001의 첫 73초를 재채점해 네 조건 비교 |
+| 12.14~16 CP3 | S02 접수 전 종료된 시연 73건, 정책 실험 103건 | 새 실행 83건, 구간 진단 2건, 저장과 분기 연습 91건. 176개 영상과 실행 ID 대조 |
+
+1전이는 관측에서 명령을 한 번 적용해 다음 관측을 얻는 구간이다. `capture_qc`는 기록 검사 결과다. 같은 부모에서 나온 실행에는 공통 구간이 있어 독립 시연 수로 합산하지 않는다.
+
+**원본 보존**　Studio 6회 80.47 GB. Atlas 41,891개 경로에서 중복을 제외한 116.24 GB. CP3 보존본은 명세 172개와 고유 객체 910개, 345.64 GB. Atlas의 별도 복원용 압축본 19개는 중복 가능성이 있어 합산하지 않았다.
+
+### 대표 시연
+
+사진을 누르면 해당 영상이 열린다. 시간은 시뮬레이션 기준이다.
+
+| Pilot 02 | Pilot 25 |
+|:---:|:---:|
+| [![마네킹 왼손이 소매를 통과한 장면](phase1/media/pilot-02.jpg)][p02] | [![재파지 후 양팔에 걸린 밑단](phase1/media/pilot-25.jpg)][p25] |
+| 11.23 한 팔 우선. 누적 **20/50** | 11.26 왼쪽 밑단 재파지. 왼팔은 팔꿈치 부근, 오른팔은 그 아래. **5/50** |
+| **Atlas 069** | **V9.29** |
+| [![양팔을 따라 이동하는 밑단](phase1/media/atlas-69.jpg)][a69] | [![양손목 지지 뒤 팔꿈치 접근](phase1/media/v9-29.jpg)][v929] |
+| 12.02 복원 후 양쪽 밑단을 팔꿈치 방향으로 자동 이동 | 12.16 정상 시작. 두 손목 지지 후 94.15초부터 팔꿈치 접근. **5/50** |
+| **Atlas 261** | **Atlas 304** |
+| [![정수리에서 뒤쪽으로 집게를 이동](phase1/media/atlas-261.jpg)][a261] | [![머리 뒤쪽으로 노란 테두리를 내리는 장면](phase1/media/atlas-304.jpg)][a304] |
+| 12.04 R0가 정수리의 천을 뒤쪽으로 유도 | 12.05 R0를 내리고 R1을 올려 목 뒤로 천을 유도 |
+
+- **Pilot 02 득점**　161번째 전이에 픽업 5점, 661번째에 첫 소매와 반대 어깨로 10점, 698번째에 왼쪽 위팔로 5점 추가. 종료 전 위팔 지지가 풀렸고 목과 두 번째 소매는 미통과
+- **Atlas 분기 연습**　3편 모두 저장 자세에서 이어가 별도 점수 없음. 261번과 304번은 사람이 방향을 지정한 구간. 양팔꿈치까지의 완전한 착의와 목 구멍 통과는 검증 보류
+- **V9.29 팔꿈치 접근**　114.90~147.00초에 양쪽 노란 밑단은 팔꿈치 90 mm 이내, 파란 천은 130 mm 이내에 위치. 두 집게가 닫혀 있어 팔만으로 지탱하는지 미확인. 첫 소매 0점
+
+### S02 제출 정책
+
+**[S02 전체 영상][s02]**　시드 `18207`의 로컬 실행 `dev18207_50ebd787c5d8`. 시뮬레이션 150초를 3배속으로 재생
+
+| 14.90초 픽업 득점 | 40.30초 밑단 정렬 | 66.50초 왼손목 시험 |
+|---|---|---|
+| [![테이블 위 양쪽 모서리 들어 올리기](phase1/media/s02-pickup.jpg)][s02] | [![양손 앞으로 밑단 운반](phase1/media/s02-entry.jpg)][s02] | [![왼손목 지지 시험 직후](phase1/media/s02-test.jpg)][s02] |
+
+[제출 패키지][package]의 `load_policy()`가 `RecoveryPolicy(model=WristMLP(*PARAMS))`를 생성한다. 추론은 로컬 Python과 NumPy로 실행한다.
+
+| 처리 순서 | 코드와 수치 |
+|---|---|
+| [밑단 검출][pixels] | 256×256 RGB-D 5개에서 유효 깊이만 사용. 파란 몸판과 노란 테두리 분리. 픽셀 `(u,v)`와 깊이 `z`를 `((u−127.5)z/f, (v−127.5)z/f, z)`로 역투영. `f = 128/tan(35°)`. 카메라, 집게, 베이스 자세로 월드 좌표 계산 |
+| [운반과 회전][loop] | 양쪽 파지 확인 후 운반. 테이블에서 본 V넥의 방향에 따라 회전 경로 선택. 실제 집게 위치로 마네킹 좌우와 카메라를 다시 대응 |
+| [손목 특징][features] | 손마다 집게와 손끝 상대 위치, 닫기 명령, 회전, 간격, 천 두 겹의 위치와 가시성 등 15개. 양쪽 현재값 30개, 0.2초 전과의 차이 30개, 이력 유효 여부 1개 |
+| [MLP v3 학습][fit] | 시드 18207의 시연 13건, 원본 12그룹에서 판단 298개 선별. 정렬 53, 상승 88, 유지 114, 복구 43. 은닉층 8개를 학습해 나머지 8개는 0으로 채움. `tanh`와 4개 출력의 `softmax` 사용 |
+| [명령 보정][gate] | 단계 진입 후 첫 12틱에 목표 거리 9 mm 초과 100 mm 미만, 이력 유효, 예측 확률 0.60 이상, 허용된 동작인 경우에만 보정. 211회 호출 중 53회 적용 |
+| [왼손 재진입][recover] | 얕게 걸린 왼손의 접촉과 시야를 재검사. 최근 접촉 자세와 가까우면 `LEFT[18]`에서 재진입. 관측된 틈과 직전 실패 위치를 반영해 두 축 각각 ±21 mm 안에서 이동량 보정 |
+
+**20 Hz 제어 예시**　관측 3,001개에서 명령 3,000쌍을 생성했다. 출력은 유한한 `float32[2,9]`로 확인 후 `[-1,1]`로 제한한다. 각 행은 베이스 전진, 횡이동, 회전, 승강, 팔 신축, 손목 yaw, pitch, roll, 집게 순서다.
+
+```python
+# 단계별 허용 조건을 통과한 로봇의 기본 명령만 수정
+if intent == "align":
+    action[robot, :3] *= 0.85
+elif intent == "lift":
+    action[robot, 3] *= 1.12
+elif intent == "preserve":
+    action[robot, :4] *= 0.80
+elif intent == "recover" and self.pos[i, 2] > self.tip[i, 2] - 0.164:
+    action[robot, 3] -= 0.006
 ```
 
-Codex와 비공개 HF 보관함에 로그인한 서버에서 실행한다. 기본 한도는 준비 포함 8시간 또는 12쌍이다. 실시간 카메라 화면이 포함된 [서버 전용 갤러리](http://127.0.0.1:8770/)는 8770 포트를 비공개로 전달해 확인한다.
+- 30.25초 회전 시작, 44.25초 왼손 진입 시작. 62.70초 재검사 후 관측 시점 변경
+- 63.85초 `WristRecovery` 실행. 이동 보정 −6.3 mm와 −14.0 mm, 간격 +9 mm, 반대 손목 roll −53°
+- 66.20~66.50초 R1 집게가 안쪽으로 5.27 mm 이동. 70.35초 왼손목 지지 기록. 150초까지 양손목 동시 지지 기록 0초
+- 로컬 누적 원점수 5/50, 속도 점수 0점/초, `success=false`
 
-## Phase 1 보관 기록
+[제출 코드 17615ec](https://github.com/leonyoon-3dai/PhyRC_2027_phase1/tree/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first)　접수본과 검증본의 ZIP 일치. 29개 파일, 90,229바이트
 
-**[▶ 시연 영상 갤러리 · 73개](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/latest.html)**　·　**[▶ 정책 실험 영상 갤러리 · 113개](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/policy.html)**
+`SHA-256 cf426463283bd23847bf3386856da0e7f8d96e8b1c8ae62bc62ae8f94ff6c1f2`
 
-**[S02 최종 제출과 실험 요약](docs/initial-experiment/final.ko.md)**　·　[실행별 기록](docs/initial-experiment/score-first-log.ko.md)　·　[S02 개발 영상](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/5c15e416a686de33bcaca120326fe73fd32e7a36/docs/initial-experiment/cp3-dec14/policy.html#s02-18207)
-
-2026년 12월 16일 대회 제출 실험을 종료했다. 최종 제출은 **S02 · 접수 1115746**이다. 개발 배치 18207에서 파지 5점을 얻고 왼손 재진입을 확인했다. 소매 통과에 따른 추가 득점은 없었다. 대회 최종 점수는 이 기록에 포함하지 않았다.
-
-두 갤러리는 실험 서버가 종료된 뒤에도 공개 저장소의 고정 버전에서 재생된다. 첫 화면에 외부 콘텐츠 안내가 뜨면 **Open the page**를 선택한다.
-
-## 새 서버에서 자료 확인
-
-1. **코드·기록·영상**은 이 저장소와 위 두 갤러리에서 열 수 있다. 오프라인으로 보려면 아래 HF 보관함의 `cp3-gallery.zip`을 모두 풀고 `CP3/START.html`을 연다.
-2. **원본 관측·행동 로그·학습 모델·제출본**은 권한이 있는 Hugging Face 계정으로 로그인한 뒤 [비공개 보관함](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/tree/main/preservation/20261216)과 [복원 안내](https://huggingface.co/datasets/leonayoon/phyrc-2027-phase1-private-backup/blob/main/preservation/20261216/README.md)를 연다. 접근 권한이 없으면 페이지가 보이지 않을 수 있다.
-3. `catalog.csv`에서 영상 ID에 해당하는 스냅샷을 찾고 `snapshots.csv`에서 고정 버전을 확인한다. 복원 안내의 명령으로 필요한 항목부터 빈 폴더에 복원한다. 기본 복원 지점은 V8이며, 이후 기록은 각 스냅샷에 들어 있다.
-
-영상 열람과 파일 복원에는 기존 실험 서버가 필요 없다. 시뮬레이션을 다시 실행하려면 GPU와 Isaac Sim 실행 환경을 별도로 준비해야 한다. 자료 확인 중에는 과거의 자동 실행 명령을 사용하지 않는다.
-
-<a id="plan"></a>
-
-## V9에서 시험한 순서
-
-| 단계 | 할 일 | 영상에서 확인할 장면 |
-|---|---|---|
-| 01 | V넥을 아래로 정렬 | 길게 늘어진 노란 밑단 두 줄 사이의 공간 |
-| 02 | 첫 손목에 끼우기 | 손끝부터 손목까지 두 줄 사이로 진입 |
-| 03 | 반대 손목에 끼우기 | 먼저 걸친 손목을 유지하며 반대 손 진입 |
-| 04 | 양쪽을 조금씩 당기기 | 장력을 풀어도 양쪽 동시 유지 0.5초 이상 |
-
-- **[V6 · 33–37초](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#v6-18207)**　노란 밑단 두 줄이 함께 손목 위를 지나감 → 진입 실패
-- **[V8](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html#v8-18207)**　양손이 천에 가려짐 → 판정 보류
-- **[이후 단계](docs/initial-experiment/v9.ko.md#roadmap)**　팔꿈치 → 양손 소매 통과 → 머리와 목 → 로컬 정책 학습
-
-<a id="restart"></a>
-
-## 기록 열람과 복원
-
-두 서버의 시연과 자동 실행을 종료했다. 보존한 자료를 먼저 확인하고 새 실행이나 제출은 별도 결정이 있을 때만 진행한다. 복원 문서의 V9 작업 지시는 당시의 실험 절차다.
-
-[설치·로그인·복제](docs/codex-install.md)　·　[복원·검증 명령](docs/initial-experiment/score-first.ko.md#restore)　·　[작업 지침](AGENTS.md)
-
-<a id="videos"></a>
-<a id="results"></a>
-<a id="next-ultra-experiment"></a>
-<a id="73-second-table-pickup-pilot"></a>
-<a id="data"></a>
-<a id="dressing-atlas-collection"></a>
-<a id="atlas-control-room"></a>
-
-## 영상과 기록
-
-| 자료 | 바로가기 |
-|---|---|
-| 시연 | [최신순 재생](https://raw.githack.com/leonyoon-3dai/PhyRC_2027_phase1/main/docs/initial-experiment/cp3-dec14/latest.html) · [CP3 영상 18건](docs/initial-experiment/cp3-dec14/README.md#all) · [사람과 GPT의 시연](docs/gallery/README.ko.md) |
-| 실험 | [V1–V8 요약](docs/initial-experiment/from-demos-to-submission.ko.md) · [실행 원장](docs/initial-experiment/score-first-log.ko.md) · [첫 제출](docs/first-submission/results.ko.md#codabench-1095281) |
-| 데이터 | [수집 방식](docs/collection/README.ko.md) · [선별·학습](docs/data-pipeline/README.md) · [학습·검증 분할](docs/first-submission/data.ko.md) |
-| 개발 | [제어기](participant/score_first/) · [테스트](tests/) · [연구 문서](docs/README.md) · [보관 자료](docs/ARCHIVE.md) |
-
-<a id="공식-착의-데모"></a>
-
-<details>
-<summary>공식 착의 시연과 50점 채점표</summary>
-
-https://github.com/user-attachments/assets/bc0e85d1-e16e-48a9-892b-8e74f4c6172d
-
-[![픽업 5점, 소매와 양팔 25점, 목과 앞면 20점](docs/assets/score-summary.ko.png)](docs/project/assets/score-roadmap-20261104/score-roadmap.ko.svg)
-
-[대회 페이지](https://emprise.cs.cornell.edu/phyrc/challenge-2027/) · [공식 환경](docs/competition/SETUP.md) · [채점 기준](docs/competition/EVALUATION.md#score-items) · [정책 규칙](docs/competition/RULES.md)
-
-</details>
-
-[![Codex CLI 설치 명령 보기](docs/assets/codex-install-menu.svg)](docs/codex-install-npm.md)
+[p02]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/phase1/media/pilot-02.mp4
+[p25]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/phase1/media/pilot-25.mp4
+[a69]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/phase1/media/atlas-69.mp4
+[a261]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/phase1/media/atlas-261.mp4
+[a304]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/phase1/media/atlas-304.mp4
+[v929]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/docs/initial-experiment/cp3-dec14/media/v9-29-18207.mp4
+[s02]: https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/docs/initial-experiment/cp3-dec14/media/s02-18207.mp4
+[package]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/recovery_package.py#L17-L24
+[pixels]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/policy.py#L24-L64
+[loop]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/offline_policy.py#L50-L95
+[features]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/wrist_mlp.py#L28-L86
+[fit]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/wrist_prior_fit.py#L112-L132
+[gate]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/measured_entry.py#L266-L317
+[recover]: https://github.com/leonyoon-3dai/PhyRC_2027_phase1/blob/17615ec4a55a4005e0f1b1c9dfe1ec520093119e/participant/score_first/recovery_entry.py#L82-L120
