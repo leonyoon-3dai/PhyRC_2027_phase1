@@ -290,3 +290,261 @@ def update(p,obs,spots):
         # until the operator resolves the physical restore in this episode.
         return dict(result,phase='settle_lift',restore_pending=True)
     return result
+
+
+# Post-wrap HITL. The caller has authenticated the source slot. Nothing from
+# the parent can establish either current contact, wrist retention or load.
+_FIRST=('One closed paired vertical test now if both folds and the whole swept path are clear. '
+        'Use wrists, wrap_test lift, both enveloped on coverage. jaw_goal_W_mm=[0,0,dZ0,0,0,dZ1,travel,settle], '
+        'both dZ positive, segments empty, or one simultaneous manual lift and a neutral segment. '
+        'Keep span, avoid turns. Give wrap_evidence or a changed physical premise. '
+        'No helper, lift_probe, hold claim, opening or load credit.')
+_CONTINUE=('If both backed folds follow, lift together to clear the obstruction. '
+           'Compare both jaws, blue folds and the hanging edge through settling. '
+           'Once clear, preserve the gain and feed left toward its elbow with right slack.')
+_FEED=('Preserve the working lift. Feed left toward its elbow with a coordinated right follow, '
+       'wrap_test feed. Compare left blue and stripe motion, preserve the right gain. '
+       'If caught relieve tension. Use normal independent checks for any later handoff or release.')
+_CATCH=('Do not replay the pull. Inspect the lagging side, any recoil and the actual tool path. '
+        'Preserve the other return. Change the physical premise, ease closed tension or branch.')
+_PROTECT=('Protect both purchases. Resolve visibility or slip before motion, or change origin. '
+          'This observation does not authorize simultaneous motion.')
+
+
+def active(p):
+    """Restrict the new cue to an explicitly assigned, verified post-wrap lineage."""
+    head=(p.get('lessons') or [None])[0]
+    source=p.get('restore_from') or {}
+    return bool(p.get('lane') in ('A','B') and p.get('wrist_mode')=='adaptive'
+                and isinstance(head,dict) and all(head.get(k) is True
+                     for k in ('paired_lift','post_wrap_only','retain_wrap'))
+                and source.get('stage') in ('wrists','arms')
+                and type(source.get('parent_id')) is int and type(source.get('parent_step')) is int)
+
+
+def _scope(p):
+    bc=p.get('bilateral_check') or {}
+    return (active(p) and p.get('stage') in ('check','enter','wrists','arms')
+            and p.get('closed')==[[1],[1]] and not p.get('helper_available')
+            and not bc.get('upper_complete') and not (p.get('front_feed') or {}).get('active')
+            and not (p.get('rear_route') or {}).get('free_tool')
+            and (p.get('seated_capture') or {}).get('phase') in (None,'linked'))
+
+
+def _present(p):
+    """Visible material by EACH closed tool, independent of underside and load."""
+    data=p.get('actual') or {}
+    w=data.get('wearer') or {}
+    hem=p.get('upper_hem') or {}
+    views=data.get('wrist_view') or []
+    jaws=w.get('jaw_W') or []
+    gaps=data.get('finger_origin_spacing') or []
+    if (w.get('source')!='reset' or hem.get('at')!=p.get('step')
+            or len(jaws)!=2 or any(len(x)!=3 or not all(map(_number,x)) for x in jaws)
+            or len(gaps)!=2 or not all(_number(x) and x>0 for x in gaps)
+            or len(views)!=2 or not all((r.get('cloth_px_within63mm') or 0)>0 for r in views)
+            or any(not x for x in (p.get('memory') or {}).get('near_cloth') or [])):return
+    trims=[]
+    for tool,side in zip(TOOLS,SIDES):
+        h=hem.get(tool) or {}
+        y=h.get('yellow') or {}
+        # The opposing wrist camera often cannot see inside a closed R1.
+        # Local material is sufficient to attempt a CLOSED diagnostic only.
+        if (h.get('side')!=side or not _number(h.get('normal_mm')) or h['normal_mm']<=0
+                or not _number(h.get('inward_mm')) or h['inward_mm']<=0):return
+        trims.append(y.get('distance_mm'))
+    return dict(at=p['step'],height=[x[2] for x in jaws],gaps=gaps,trim=trims,
+                span=round(math.dist(*jaws),1))
+
+
+def _loss(p):
+    prev=(p.get('history') or [{}])[-1]
+    cue=str(p.get('event','')).lower()
+    return bool((p.get('wrap_context') or {}).get('exposed')
+            or any(word in cue for word in ('grip loss','support lost','peel','slip'))
+            or (p.get('last_translation') or {}).get('transfer_stop')
+            or prev.get('effect')=='slipped' or prev.get('restore_grips')=='lost'
+            or any(prev.get(s+'_wrap')=='outside' or prev.get(s+'_state')=='lost' for s in SIDES))
+
+
+def _paired_response(p,arm,now,out):
+    """Use one episode's actual, adjacent measurements. No accumulation across gaps."""
+    key=(p['lane'],p.get('job'),p['restore_from']['parent_id'],p['restore_from']['parent_step'])
+    state=getattr(arm,'paired_lift_state',None)
+    if not state or state['key']!=key or state['last']['at']>now['at']:
+        state=dict(key=key,origin=now,last=now)
+        if arm is not None:arm.paired_lift_state=state
+    prev=state['last']
+    hem=p['upper_hem']
+    origin=state['origin']
+    tip=_tip_height(p,now)
+    out.update(since=origin['at'],height_W_mm=now['height'],jaw_vs_origin_mm=_delta(now,origin,'height'),
+               gap_change_mm=_delta(now,origin,'gaps'),span_change_mm=round(now['span']-origin['span'],1),
+               trim_distance_mm=now['trim'],jaw_minus_tip_z_mm=tip)
+    if prev['at']==now['at']:
+        if state.get('result'):out.update(state['result'])
+        return
+    state['last']=now
+    prior=(p.get('history') or [{}])[-1]
+    linked=prior.get('at')==prev['at']==hem.get('previous_at')
+    z=_delta(now,prev,'height')
+    blue=[(hem.get(tool) or {}).get('blue_rise_mm') if linked else None for tool in TOOLS]
+    ledger=p.get('executed_motion') or {}
+    sent=(linked and prior.get('wrap_test')=='lift' and ledger.get('simultaneous') is True
+          and all(tool+'.lift+' in (ledger.get('last_sent') or ()) for tool in TOOLS))
+    raised=sent and min(z)>0 and max(z)>=VOXEL
+    follow=[None if not _number(b) or dz<VOXEL else b>0 and abs(b-dz)<abs(dz)
+            for dz,b in zip(z,blue)]
+    read=dict(previous_at=prev['at'],jaw_up_mm=z,blue_up_mm=blue,blue_follows=follow,
+              simultaneous_rise=raised,prior_test=prior.get('wrap_test'))
+    central=(p.get('elbow_transfer') or {}).get('center') or {}
+    lower=central.get('lower') or {}
+    if linked and not lower.get('conflict'):read['lower_change_mm']=lower.get('delta')
+    if raised:
+        state['moved_at']=now['at']
+        if all(follow):
+            state['supported_rise']=now
+        elif False in follow:
+            state.pop('supported_rise',None)
+    # Remember the witnessed co-rise through a quiet view, never across a
+    # grip change, lost purchase or a return to the pre-lift height.
+    witness=state.get('supported_rise')
+    if witness and (not linked or min(out['jaw_vs_origin_mm'])<=0 or
+            (prior.get('wrap_test')!='feed' and any(
+                _number(b) and b<=-VOXEL and b<dz-VOXEL for dz,b in zip(z,blue)))):
+        read['check_recoil']=True
+        state.pop('supported_rise')
+    if state.get('moved_at') is not None:read['moved_at']=state['moved_at']
+    if state.get('supported_rise'):read['co_rise_at']=state['supported_rise']['at']
+    read['inspect']=bool(read.get('check_recoil') or (sent and (not raised or False in follow))
+                         or ledger.get('blocked'))
+    if prior.get('wrap_test')=='feed' and linked and _commands(p) and not read['inspect']:
+        state['feeding']=True
+    read['feeding']=state.get('feeding',False)
+    state['result']=read
+    out.update(read)
+
+
+def prepare(p,arm=None):
+    """Fresh closed-pair guidance, independent of permission to open or claim support."""
+    p.pop('paired_lift',None)
+    if not _scope(p):
+        if arm is not None and hasattr(arm,'paired_lift_state'):arm.paired_lift_state=None
+        return
+    now=_present(p)
+    phase='probe'
+    pending=not ((p.get('restore_test') or {}).get('verified') or
+                 (p.get('memory') or {}).get('restore_checked'))
+    out=dict(at=p['step'],order='R0 left, R1 right',restore_pending=pending,load_credit=False)
+    if _loss(p) or not now:
+        if arm is not None:arm.paired_lift_state=None
+        phase,advice='protect',_PROTECT
+    else:
+        _paired_response(p,arm,now,out)
+        lower=min(range(2),key=now['height'].__getitem__)
+        cue=(' Give the lower '+TOOLS[lower]+' slightly more rise if clear.'
+             if abs(now['height'][0]-now['height'][1])>=VOXEL else ' Keep the rise balanced.')
+        tips=out.get('jaw_minus_tip_z_mm')
+        if out.get('inspect'):
+            phase,advice='resolve',_CATCH
+        elif out.get('feeding') or (out.get('co_rise_at') is not None and tips and min(tips)>=0):
+            phase,advice='left_feed',_FEED
+        elif out.get('moved_at') is not None:
+            phase,advice='lift',_CONTINUE+cue
+            if out.get('co_rise_at') is None:
+                advice='Check both backing folds in current images. Missing blue is unresolved. '+advice
+        else:
+            advice=_FIRST+cue
+        if pending:
+            advice+=(' First view: untried and untested. Then assess the prior stroke. '
+                     'Only actual coupled travel can verify restoration.')
+    out.update(phase=phase,next=advice)
+    p['paired_lift']=out
+    # Replace contradictory generic motion suggestions only. Preserve the
+    # evidence, stage identifiers, exchange logic and independent decisions.
+    for section,key in (('upper_test','next_check'),('overhead_strategy','priority'),
+            ('left_transfer','advice'),('elbow_transfer','advice'),('rear_route','order'),
+            ('bilateral_check','load_policy')):
+        # Only bilateral.prepare can add load-policy fields and their response schema.
+        if section=='bilateral_check' and key not in (p.get(section) or {}):continue
+        if p.get(section):p[section][key]=advice
+    center=(p.get('bilateral_check') or {}).get('center_exchange')
+    if center:center['advice']=advice
+    strategy=p.get('overhead_strategy')
+    if strategy:
+        strategy.update(instruction='The current paired_lift supersedes old single-jaw and lowering advice. '
+             'Use wrists, no held, arm or bilateral claim. Both grips remain closed. '
+             'Stop on slip, exposure, snag or unsafe clearance.',
+             objective='Lift the same backed lip together. Then preserve the right gain and advance the left arm.')
+    return out
+
+
+def _moving(d):
+    return bool(d.get('jaw_goal_W_mm') or d.get('lift_probe') or d.get('use_pickup_transport')
+       or any(d.get('r0_feed_W_mm_roll_deg') or [])
+       or any(any(row) for part in d.get('segments') or [] for row in part['robots']))
+
+
+def _closed_test(d):
+    if (d.get('stage')!='wrists' or d.get('effect')=='slipped'
+            or d.get('restore_grips')=='lost' or d.get('restore_action')=='failed'
+            or any(d.get(k) for k in ('arms_bearing','bilateral_now','settled_both','load_test',
+                                      'lift_probe','use_pickup_transport'))
+            or any(d.get('r0_feed_W_mm_roll_deg') or [])
+            or any(d.get(s+'_state') in ('held','lost') or d.get(s+'_wrap')=='outside' for s in SIDES)):
+        return False
+    return all(not row[8] for part in d.get('segments') or [] for row in part['robots'])
+
+
+def _stroke(d,vertical):
+    """Check both raw goals and translated commands. A grip switch is never exempt."""
+    parts=d.get('segments') or []
+    goal=d.get('jaw_goal_W_mm') or []
+    if goal:
+        if (len(goal)!=8 or not all(map(_number,goal)) or min(goal[6:])<=0
+                or not all(any(goal[j:j+3]) for j in (0,3))):return False
+        if vertical and (min(goal[2],goal[5])<=0 or any(goal[j] for j in (0,1,3,4))):return False
+        if not parts:return True
+    if len(parts)!=2 or any(any(r) for r in parts[1]['robots']) or min(s['steps'] for s in parts)<=0:
+        return False
+    for row in parts[0]['robots']:
+        if not any(row[:8]) or row[8]:return False
+        if vertical:
+            if row[3]<=0 or row[2] or any(row[4:]):return False
+            # A pure wearer-Z goal projects onto slightly pitched bases.
+            # Only guided_motion translates such goals (raw segments must
+            # be empty). Reject a physical horizontal stroke, even if guided.
+            if any(row[:2]) and (not goal or
+                    math.hypot(*row[:2])*30.8*parts[0]['steps']>=VOXEL):return False
+    return True
+
+
+def permits(d,p):
+    """Only for the pending-repinch motion veto. Never bypass a safety or grip check."""
+    cue=p.get('paired_lift') or {}
+    if (not _scope(p) or not cue or cue.get('at')!=p.get('step') or d.get('close_run')
+            or cue.get('phase')=='protect' or _loss(p) or not _present(p)
+            or not _closed_test(d)):return False
+    if cue.get('phase')=='probe' and (p.get('restore_test') or {}).get('first_view'):
+        if d.get('restore_action')!='untried':return False
+    test=d.get('wrap_test')
+    if test=='lift':
+        return _stroke(d,True)
+    # Differential feed is assessed by the existing transfer/retention guards.
+    # It has no vertical prescription. Do not accept it as a restoration probe.
+    if test=='feed' and cue.get('moved_at') is not None and cue.get('phase') in ('lift','left_feed'):
+        return (not cue.get('restore_pending') or d.get('restore_action')=='worked') and _stroke(d,False)
+    return False
+
+
+def check(d,p):
+    """Veto only the paired diagnostic. Original rules own handoffs and later work."""
+    cue=p.get('paired_lift') or {}
+    if (not _scope(p) or not cue or cue.get('at')!=p.get('step')
+            or d.get('close_run') or not _moving(d)):return
+    if cue.get('phase')=='probe':
+        if not permits(d,p):return _FIRST+' Use untried at first view. If unsafe, settle or branch.'
+    elif d.get('wrap_test')=='lift' and d.get('stage') in ('wrists','check'):
+        if not permits(d,p):return _PROTECT if cue.get('phase')=='protect' else _FIRST
+    elif cue.get('phase')=='protect' and d.get('wrap_test')=='feed':
+        return _PROTECT

@@ -49,7 +49,50 @@ _DIRECT_PINS = {
 }
 
 
+_A42=(42,'dev18207_679f4c260fae',261,
+      '535cf6c8036fe359b2713228ea36aed9f866ee4e4d244c36fc4e9c10e7231b84',
+      '635b0aaac5e5124c54322d8159d7b8d165cc171eec93301bdb17ba64c1d2e409')
+
+
+_B56=(56,'dev18207_f2a600a531d3',417,
+      'e1c51347cdd954dba6c0a7d6ed10d328b87973066226ab7287829fb8fb3a04c5',
+      '23de3a1ca3100bf6aa5a1eb811b56da7491fd6b589c306080e85d115824dc9cd')
+
+
+# The two reviews describe the original handoffs, never the current load.
+_A43=(43,'dev18207_b22f0bfec942',209,
+      '2ab1f2e9b3c70ff7e81e9af09c8e407608c899fc614a0abc8dae8664742de406',
+      '3bf80c3ca3f7c2cf0721e989f7c075079caecf4397f4cfdc93e0cf131e98290f')
+
+
+_B57=(57,'dev18207_e86e92d137ca',152,
+      '2c0ecdabd325a93b35118522a5ad03943ee391746cb5c106b2c945fffadc787b',
+      '431b0114870013e405189b4a8c459e8e5ddfd1ae7664ecc92fb66b1ea493caeb')
+
+
+def paired_assignment(job,lane,source,row,test):
+    """Bind a closed diagnostic to one local restore. Never transfer release authority."""
+    if lane not in _PAIR_SOURCES or not source:return False
+    n,at,digest=_PAIR_SOURCES[lane]
+    return (row.get('paired_lift') is True and Path(job).name==f'{n+1:06d}'
+            and source.get('id')==n and source.get('at')==at and source.get('stage')=='wrists'
+            and source.get('digest')==digest and source.get('run')==_pin(lane,n)[1]
+            and test.get('mode')=='adaptive' and test.get('slot')==f'{n}@{at}'
+            and test.get('target')=='forearms' and test.get('parent_run')==source.get('run')
+            and not any(k in row for k in ('working_support','direct_center','direct_release',
+                        'center_recheck','center_shift','seated_close','exchange_lineage'))
+            and left_priority(dict(lane=lane,lessons=[row],source=source,test=test)))
+
+
+_PAIR_SOURCES={'A':(43,155,'616feadafc275124ff05e1647e35e8809785da46c82bb03402e231880f20f06b'),
+               'B':(57,131,'d44b745ef4823f6f59285b177587b6be4c61081ad857d82299b096a05a5a24b6')}
+
+
 def _pin(lane,number):
+    if lane=='B' and number==_B57[0]:return _B57
+    if lane=='A' and number==_A43[0]:return _A43
+    if lane=='B' and number==_B56[0]:return _B56
+    if lane=='A' and number==_A42[0]:return _A42
     return _DIRECT_PINS[lane] if number==_DIRECT_PINS[lane][0] else _PINNED[lane]
 
 
@@ -69,6 +112,35 @@ def _stopped(folder,m):
             and c.sha(folder/'checkpoints.json')==slots
             and c.read(folder/'interrupted.json')==dict(type='user_stop',run=run,at=t)
             and c.read(folder/'verified.json')['steps']==t)
+
+
+def working_support(m):
+    """Coverage continuity for an adaptive local B branch, never load or a score."""
+    if m.get('lane')!='B' or not left_priority(m):return False
+    row=m['lessons'][0]
+    num=m.get('id',m.get('job'))
+    src=m.get('source') or m.get('restore_from') or {}
+    return (type(num) is int and num>=56 and row.get('working_support') is True
+            and row.get('direct_center') is True and src.get('stage') in _STAGES
+            and src.get('lane','B')=='B')
+
+
+def _continuous(folder):
+    """A real exposure invalidates continuity until a fresh observed pair."""
+    kept=set()
+    covered=True  # The parent was already verified for post-wrap launch.
+    for d in c.lines(folder/'decisions.jsonl'):
+        if observed(d):
+            covered=True
+        elif any(d.get(s+'_wrap')=='outside' or d.get(s+'_state')=='lost'
+                 or d.get(s+'_exposure_view')!='none' for s in ('left','right')):
+            covered=False
+        if (covered and d.get('stage') in _STAGES and all(
+            d.get(s+'_wrap') in ('covered','cuff','occluded','uncertain')
+            and d.get(s+'_state') in ('enveloped','held','unknown') and (d.get(s) or '').strip()
+            for s in ('left','right'))):
+            kept.add(d['at'])
+    return kept
 
 
 def review_rules(rules):
@@ -139,8 +211,9 @@ def _index(job, n):
             and not any(d['at']==start and d.get('restore_action')=='worked'
                         for d in c.lines(folder/'decisions.jsonl'))):
         return {}
+    preserved=_continuous(folder) if working_support(m) else set()
     return {at:s for at,(s,d) in index.items() if at>=start and s['stage'] in _STAGES
-            and s.get('digest') and observed(d)}
+            and s.get('digest') and (observed(d) or at in preserved)}
 
 
 def filter_slots(job,slots):

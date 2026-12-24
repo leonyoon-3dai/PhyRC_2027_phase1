@@ -397,6 +397,28 @@ def assess(job,run,launch,end,commands,decisions,slots):
                 instructions='Check each tool separately. Require actual withdrawal behind the mannequin, a later exterior lift, then a return over the arm. Distinguish reaching trim from below from a top-down pinch. No inherited clearance, grip or support. Preserve the last verified exit, avoid repeating a blocked passage.',
                 boundaries=[[r['at'],r['tool'],r['phase'],r['next_phase'],r['invalidated_at'],r['target']] for r in excerpts(route,18)],
                 transitions=[dict(at=r['at'],tool=r['tool'],phase=r['next_phase'],views=r['views'][:200]) for r in excerpts(transitions,8)])
+        from . import center_shift
+        center_shift.review_context(job,launch,decisions,readings)
+        if (launch.get('lessons') or [{}])[0].get('paired_lift'):
+            readings['paired_lift']=dict(
+                instructions='Compare both actual lift axes, jaw and nearby blue and yellow motion after settling. '
+                'Separate the closed paired probe from bearing or release. A jaw rise alone is insufficient. '
+                'If clear above fists, preserve retained lift and advance the lagging left panel toward the elbow. '
+                'If caught, identify and change the failed mechanism. Never inherit support or permission.',
+                observations=excerpts(lines(job/'paired-lift.jsonl'),12))
+        if post_wrap.working_support(launch):
+            local=readings.get('independent_restore_probe') or {}
+            if local.get('working_support'):
+                rules+=('\nFor a working_support routing-only arm probe the local test is R1 '
+                        'disengaged travel and settling with secure R0, persistent working coverage '
+                        'and no slip or exposure. Use the audited open-tool report and current views. '
+                        'That test can certify local routing only. Distinguish it from formal '
+                        'independent load, parent matching, a pinch and dressing progress.\n')
+            if launch['lessons'][0].get('seated_close'):
+                rules+=('\nEvaluate engagement only after contraction settles. Distinguish an '
+                        'empty close and incidental movement near a tool from actual capture. '
+                        'Compare the same attached blue panel against the rim through a physical '
+                        'probe, preserve both wrist gains and change the contact on failure.\n')
         strategy_director.describe(job,readings,launch)
         origin_choice.attach(readings,launch,slots)
         if readings.get('upper_origins'):rules+=origin_choice.upper_origins.RULES

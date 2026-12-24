@@ -67,6 +67,12 @@ def context(home,launch):
                 'feed suggestions. Identify the remaining constraint, not a mandatory sequence. '
                 'Preserve an already seated left arm, an actual center purchase or later progress. '
                 'Compare the best retained local advance and a different mechanical alternative.'))
+        if launch['lessons'][0].get('paired_lift') or lane=='A' and launch['lessons'][0].get('center_shift'):
+            info['left_priority']['instruction']=launch['lessons'][0]['operator_update']
+        if origin_choice.post_wrap.working_support(launch):
+            info['left_priority'].update(working_support=True,instruction=elbow_launch.WORKING_FOLLOW)
+            if launch['lessons'][0].get('seated_close'):
+                info['left_priority']['instruction']=launch['lessons'][0]['operator_update']
     # Only objectives can cross lanes while an episode is active. No state or branch ids.
     peer='B' if lane=='A' else 'A'
     root=instance(peer,home)

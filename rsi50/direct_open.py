@@ -25,6 +25,8 @@ NOTICE=('For this first CP3 simulation decision only, direct_open supersedes gen
 
 def matches(lane,job,head,source):
     spec=START.get(lane)
+    if lane=='B' and str(job)=='56' and isinstance(head,dict) and head.get('working_support') is True:
+        spec=(56,53,89)
     return bool(spec and isinstance(head,dict) and head.get('direct_center') is True
         and head.get('direct_release')==list(spec) and str(job)==str(spec[0])
         and source.get('parent_id')==spec[1] and source.get('parent_step')==spec[2]

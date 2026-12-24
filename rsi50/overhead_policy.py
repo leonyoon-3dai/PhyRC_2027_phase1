@@ -21,14 +21,21 @@ TOOLS=('R0','R1')
 def for_launch(job,lane,test,lessons,source):
     """A sealed user objective survives a missing optional lesson. Never repair provenance."""
     from . import ab_launch as ab
-    v31=ab.PACKAGE==c.HOME/'code-v31'
+    v34=ab.PACKAGE==c.HOME/'code-v34'
+    v35=ab.PACKAGE in (c.HOME/'code-v35',c.HOME/'code-v36')
+    v32=v35 or v34 or ab.PACKAGE==c.HOME/'code-v32'
+    v33=ab.PACKAGE==c.HOME/'code-v33'
+    v31=v33 or v32 or ab.PACKAGE==c.HOME/'code-v31'
     v30=v31 or ab.PACKAGE==c.HOME/'code-v30'
     if (test.get('mode')!='adaptive' or lane not in ('A','B') or not v30 and ab.PACKAGE not in (c.HOME/'code-v28',c.HOME/'code-v29')
             or Path(job).parent!=ab.dirs(lane)/'runs'):return lessons
     v29=v30 or ab.PACKAGE==c.HOME/'code-v29'
     if v29:
         from . import elbow_launch
-        elbow_launch.require(job,source)
+        if lessons and isinstance(lessons[0],dict) and lessons[0].get('paired_diagnostic'):
+            from . import diagnostic_origin
+            diagnostic_origin.require(job,source,lessons,test)
+        else:elbow_launch.require(job,source)
     source=source or {}
     if source.get('parent_lane',lane)!=lane:
         # Only a validated one-time transfer has the foreign label.
@@ -39,6 +46,18 @@ def for_launch(job,lane,test,lessons,source):
     head=result[0] if result and isinstance(result[0],dict) else {}
     if v31:
         for i,row in enumerate(result):
+            if isinstance(row,dict) and 'paired_lift' in row:
+                from . import post_wrap
+                if i or not v35 or not post_wrap.paired_assignment(job,lane,source,row,test):
+                    raise ValueError('Invalid paired-lift assignment')
+            if isinstance(row,dict) and (row.get('center_shift') or row.get('seated_close')):
+                from . import center_shift
+                if (i or not (v33 and center_shift.assignment(job,lane,source,row,test)
+                              or v34 and center_shift.seat_assignment(job,lane,source,row,test))):
+                    raise ValueError('Wrong origin for the shifted overhead approach')
+            if isinstance(row,dict) and row.get('working_support') is True and (
+                    not v32 or lane!='B' or int(job.name)<56 or i):
+                raise ValueError('Working support is local to B056 and its adaptive successors')
             if isinstance(row,dict) and 'direct_release' in row and (
                     i or not elbow_launch.direct_assignment(job,lane,test,row,source)):
                 raise ValueError('One-time release requires its exact initial assignment')

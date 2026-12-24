@@ -31,7 +31,7 @@ def begin(a,p):
             p.get('lane') not in ('A','B') or h.get('upper_mission')!='overhead-v28' or
             not h.get('operator_update') or not all(h.get(k) is True for k in
             ('left_priority','post_wrap_only','retain_wrap','rear_entry'))):return
-    p['left_transfer']=dict(at=p['step'],mode='center_exchange' if p['lane']=='B' or h.get('direct_center') is True else 'left_feed')
+    p['left_transfer']=dict(at=p['step'],mode='center_exchange' if (p['lane']=='B' and not h.get('paired_lift') or h.get('direct_center') is True) else 'left_feed')
 
 def response(side):
     """Matched camera in forearm_progress. Never infer a hold from axial travel."""
@@ -124,6 +124,12 @@ def prepare(a,p,event):
                 'right-of-center upper lip from ABOVE. Never regrip at the old right wrist. '
                 'Seek current independent proof for the saved close, verify the new pinch and feed left. '
                 'Follow the arm_probe restore rules, no inherited credit. '+str(exchange.get('advice','')))
+    if direct and route.get('free_tool')=='R1' and route.get('phase')=='approach' and p['lessons'][0].get('center_shift'):
+        advice=route['now']
+        if exchange:exchange['advice']=advice
+        if (p.get('restore_test') or {}).get('arm_probe'):
+            p['restore_test']['arm_instructions']=advice
+            if bc:bc['load_policy']=advice
     if p.get('restore_from') and not p.get('memory',{}).get('restore_checked') and not route.get('free_tool'):
         advice=FIRST+' '+advice
     q.update(advice=advice,exchange_stage=stage,front_phase=front.get('phase'))

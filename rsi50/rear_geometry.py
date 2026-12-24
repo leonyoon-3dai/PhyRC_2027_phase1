@@ -140,11 +140,20 @@ def center_target(p,g0,g1):
     """Current two-view blue-backed representative, never a saved pose or a closing grant."""
     out=dict(at=p['step'],target_W_mm=None,clear_candidate=False,old_inner=False,
              near_target=False,straddled=False,cameras=[])
+    from .upper_hem import (direct_center, center_shift, seat_mode, PATCH,
+                            SHIFT_X, SHIFT_MAX, SEAT_X, SEAT_MAX)
+    mode=seat_mode(p)
+    if mode:
+        out.update(seated_ready=False,max_offset_mm=None,max_depth_mm=None)
+        if mode=='unknown':return out
+    seated=mode=='open'
+    aim_x,max_x=(SEAT_X,SEAT_MAX) if seated else (SHIFT_X,SHIFT_MAX)
+    shift=center_shift(p)
+    if shift:out.update(shift_target=False,shift_aligned=False)
     gap=tool_separation(g0,g1)
     if gap is None or any(g.get('frame','reset')!='reset' for g in (g0,g1)):return out
     a,b=(np.asarray(g['point_W_mm'],float) for g in (g0,g1))
     u=p.get('upper_hem') or {}
-    from .upper_hem import direct_center, PATCH
     if u.get('at')!=p['step']:return out
     w=(p.get('actual') or {}).get('wearer') or {}
     wrist=np.asarray(w.get('wrists_right_left_W'),float)
@@ -152,10 +161,11 @@ def center_target(p,g0,g1):
     mid=wrist[:,0].mean()
     if a[0,0]>=mid:return out
     limit=(wrist[0,0]+mid)/2
-    direct=direct_center(p)
+    direct=shift or direct_center(p)
     choices=[]
     pair=u.get('linked_pair') or {}
-    patches=[(pair,False)]
+    # linked_pair alone lacks the peer XYZ for this specific right-side patch.
+    patches=[] if shift else [(pair,False)]
     if direct:
         patches.extend((row,True) for row in (u.get('right_candidates') or []))
     for row,local in patches:
@@ -172,6 +182,7 @@ def center_target(p,g0,g1):
             if (type(row.get('samples')) is not int or row['samples']<1
                     or not mid+PATCH<other[0]<limit or target[0]<=mid+PATCH
                     or np.linalg.norm(target-other)>PATCH):continue
+            if shift and max(target[0],other[0])>mid+max_x:continue
         elif other[0]>=mid:continue
         item=_evaluate(dict(out),g0,g1,a,b,gap,mid,limit,u,target,cam)
         if not direct:return item
@@ -188,6 +199,31 @@ def center_target(p,g0,g1):
         rank=(item['clear_candidate'],item['near_target'] and item['straddled'],
               item['near_target'],item['old_inner'],not local,
               item.get('samples',0),-item['offset_mm'])
+        if shift:
+            # The generic 63 mm neighborhood includes the old bite. Enforce
+            # a fresh lateral match to BOTH views in addition to all 3D gates.
+            x=b[0,0]
+            match=max(abs(x-target[0]),abs(x-other[0]))
+            aligned=bool(mid+PATCH<x<=mid+max_x and match<=PATCH)
+            item.update(shift_target=True,shift_aligned=aligned,
+                        near_target=item['near_target'] and aligned)
+            if seated:
+                # The 63 mm tracking envelope admitted a closure 61 mm above
+                # the trim. Check both fresh, blue-backed camera positions
+                # against the open jaw before any independent contact review.
+                # Once commanded closed, retain normal 3D tracking on lift.
+                error=b[0]-np.stack((target,other))
+                far=float(np.max(np.linalg.norm(error,axis=1)))
+                depth=float(np.max(abs(error[:,2])))
+                ready=bool(item['near_target'] and item['straddled'] and
+                           item['clear_candidate'] and far<=32. and depth<=30.
+                           and min(error[:,2])>=-PATCH)
+                item.update(max_offset_mm=round(far,1),max_depth_mm=round(depth,1),
+                            seated_ready=ready,near_target=ready)
+            aim=mid+aim_x
+            miss=max(abs(aim-target[0]),abs(aim-other[0]))
+            rank=(item['clear_candidate'],item['near_target'] and item['straddled'],
+                  -miss,item['samples'],-item['offset_mm'])
         choices.append((rank,item))
     return max(choices,key=lambda x:x[0])[1] if choices else out
 

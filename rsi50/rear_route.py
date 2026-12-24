@@ -1,5 +1,5 @@
 """Free-tool route around the back of the wearer. Never grants a grasp or arm load."""
-from . import common as c, rear_geometry
+from . import common as c, rear_geometry, center_shift
 from .arm_evidence import switches,center_mode,direct_mode
 
 GUIDE=('Trace the entire open tool, both pads, camera and housing in two views. Wearer +Y is forward. '
@@ -46,16 +46,18 @@ class Route:
 
     def reset(self,j):
         self.j=j
+        self.restored_route=None
         self.rear=self.high=None
         self.phase='withdraw' if j is not None else 'loaded'
         self.invalidated=None
         self.last=None
 
     def phase_at(self,t,g):
-        if self.high is not None:
+        if self.high is not None or self.restored_route:
             if not permitted(g,'above_corridor'):
                 self.invalidated=t
                 self.high=self.rear=None
+                self.restored_route=None
                 self.phase='withdraw'
         elif self.rear is not None and not permitted(g,'rear_candidate'):
             self.rear=None
@@ -84,7 +86,11 @@ class Route:
         if j is not None:
             g=pair[j] if central else rear_geometry.measure(o,a.limbs,j,self.pair)
             if central:g['other_axis_mm']=rear_geometry.tool_separation(*pair)
+            if j==1 and p['step']==0 and central and center_shift.active(p):
+                self.restored_route=center_shift.resume(a,p,g)
+                if self.restored_route:self.phase='approach'
             phase=self.phase_at(p['step'],g)
+            if self.restored_route:q['restored_route']=self.restored_route
             q.update(free_tool=f'R{j}',phase=phase,geometry=g,rear_at=self.rear,high_at=self.high,
                      invalidated_at=self.invalidated,review_ready=phase=='approach' and permitted(g,'above_corridor'),
                      guide=GUIDE,sequence=[EXIT,UP,OVER])
@@ -120,6 +126,9 @@ class Route:
                     task=EXIT+' Use actual R1 travel, finish the clear outward and rear exit in one safe stroke if possible. '+UP
             else:
                 task+=' Keep R0 still. Use meaningful clear travel with a neutral tail. A local two-view right-of-center backed lip can qualify. Check both returns before closing.'
+        if center_shift.active(p) and q['phase']=='approach' and q['free_tool']=='R1':
+            task=center_shift.instructions(p)
+            if q.get('restore_priority'):q['restore_priority']=task
         q['now']=task
         if 'upper_test' in p:p['upper_test'].update(focus=q['phase'],next_check=task)
         return c.fields(**schema['properties'],rear_seen=c.BOOL,high_seen=c.BOOL,top_target=c.BOOL,route_views=c.TEXT)
@@ -141,6 +150,9 @@ class Route:
         if q.get('direct_center') and not q.get('checked_release') and any(
                 any(s['robots'][j]) for s in d.get('segments',())):
             return 'Keep both stationary until separation and two retained wraps have been inspected.'
+        if center_shift.active(p):
+            issue=center_shift.check(d,p,acts)
+            if issue:return issue
         if acts:
             if 'center_target' in q:
                 goal=q['center_target']
@@ -180,6 +192,11 @@ class Route:
                     and permitted(q['geometry'],'above_corridor')):
                 self.phase='approach'
                 self.high=q['at']
+        if center_shift.active(p):
+            c.add(a.folder/'center-shift.jsonl',dict(at=q['at'],phase=before,
+                route=q.get('restored_route'),target=q.get('center_target'),
+                jaw=(q.get('geometry') or {}).get('jaw_W_mm'),close=d.get('top_target',False),
+                intent=d.get('intent')))
         c.add(a.folder/'rear-route.jsonl',dict(at=q['at'],tool=q['free_tool'],phase=before,
               next_phase=self.phase,geometry=q.get('geometry'),rear_at=self.rear,high_at=self.high,
               invalidated_at=self.invalidated,views=d.get('route_views',''),target=d.get('top_target',False)))

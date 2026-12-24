@@ -203,6 +203,7 @@ def prepare(a,packet,schema):
     v.arm.deep=getattr(a,'wrist_mode','adaptive')=='adaptive' and ae.mission(packet)
     central=v.arm.deep and v.arm.rear and ae.center_mode(packet)
     v.arm.direct=central and ae.direct_mode(packet)
+    v.arm.working=bool(v.arm.direct and ae.working_mode(packet))
     first_open=(v.arm.direct and v.arm.direct_at is not None and not v.arm.detached
                 and v.grip==[True,False] and v.arm.origin==v.arm.direct_at)
     v.arm.center=(route.get('center_target') or dict(at=packet['step'],clear_candidate=False)) if central else None
@@ -211,7 +212,9 @@ def prepare(a,packet,schema):
         restoring['arm_instructions']=ae.REAR_PROBE if v.arm.rear else ae.RESTORE
         if not first_open and restoring['pending'] and restoring['command_sent'] and restoring['jaw_motion']:
             why,report=v.arm.review(v,packet['step'],restoring['pending']['at'],restore=True)
-            restoring['fresh_forearms']=not why
+            work=bool(v.arm.working and getattr(v.arm,'working_clear',False))
+            restoring['fresh_forearms']=not why or work
+            if work:restoring['working_support']=True
             restoring['arm_review']=why or report['reason']
     both=prior in ('both','arms') and set(v.confirmed)==set(ss.SIDES)
     wrap_continuity.observe_origin(v,packet)
@@ -233,7 +236,8 @@ def prepare(a,packet,schema):
         # The old pair permits asking, never a current hold. A projected
         # occlusion is precisely when a new independent view may help.
         preview=v.arm.preview(v,packet)
-    reviewed=preview and preview['status'] in ('confirmed','unverified')
+    reviewed=preview and (preview['status'] in ('confirmed','unverified') or
+                         (v.arm.working and preview['status']=='working' and preview.get('working_support')))
     adaptive=getattr(a,'wrist_mode','adaptive')=='adaptive'
     readings={} if v.arm.transferred or reviewed or continued else inspect(v,packet,adaptive=adaptive)
     if (not upper and (both or _pair(v)) and v.arm.origin is not None and not v.arm.transferred
@@ -398,9 +402,16 @@ def check(d,packet):
     if d.get('close_run') or 'bilateral_check' not in packet:return
     ctx=packet['bilateral_check']
     screen=ctx.get('forearm_preview') or {}
+    working=(ae.working_mode(packet) and screen.get('working_support') is True
+             and screen.get('at')==packet.get('step') and screen.get('status') in ('confirmed','working')
+             and not (packet.get('wrap_context') or {}).get('exposed') and ae.unclaimed(d))
     if ae.direct_mode(packet) and ae.center_mode(packet):
         last=ctx.get('last_release')
         if (packet.get('rear_route') or {}).get('free_tool')=='R1':
+            if ae.working_mode(packet) and (d.get('effect')=='slipped' or
+                    any(d.get(s+'_wrap')=='outside' or d.get(s+'_state')=='lost' for s in ss.SIDES)) and any(
+                    any(x['robots'][1]) for x in d.get('segments',())):
+                return 'Direct exit or slip. Interrupt R1 routing and protect R0.'
             if (packet.get('wrap_context') or {}).get('exposed') and any(
                     any(x['robots'][1]) for x in d.get('segments',())):
                 return 'An exposed arm interrupts routing. Protect R0 and branch.'
@@ -449,10 +460,10 @@ def check(d,packet):
                     or route.get('free_tool')!=f'R{closed.index(False)}'):
                 return 'Complete the clear rear exit, lift and return before a new isolated pinch.'
         if actions or d.get('arms_bearing'):
-            if screen.get('at')!=packet['step'] or screen.get('status')!='confirmed':
+            if screen.get('at')!=packet['step'] or (screen.get('status')!='confirmed' and not working):
                 return 'Require a fresh independent retained pair through unloading or release. Keep grips unchanged.'
             if actions and len(gap)!=2:return 'No measured pad spacing. Preserve grips.'
-            why=ae.exchange_error(d,screen,closed)
+            why=ae.exchange_error(d,screen,closed,working=True) if working else ae.exchange_error(d,screen,closed)
             if why:return why
         last=ctx.get('last_release')
         if (last and not all(closed) and (not last['separation_observed'] or not last.get('detached'))
@@ -467,6 +478,8 @@ def check(d,packet):
                 return 'Verify the new upper pinch under actual motion before exchanging the opposite grip.'
             if (not row.get('tested') and (motion-{j} or helper)
                     and not repinch_diagnostic.closed_probe(d,packet,row,j)):
+                from . import paired_lift
+                if paired_lift.permits(d,packet):continue
                 if row.get('diagnostic'):
                     return ('Both closed. Hold the tested grip fixed. Use wrists without support claims, '
                             'one movement of the opposite jaw only and a neutral tail, or branch.')
@@ -474,6 +487,8 @@ def check(d,packet):
     if (screen and (screen.get('at')!=packet.get('step') or screen.get('status')!='confirmed')
             and opening(d,packet)):
         return 'Preserve both grips until a settled forearm test is independently confirmed at this observation.'
+    if screen.get('status')=='working' and any(d.get(k) for k in ('arms_bearing','bilateral_now','load_test','settled_both')):
+        return 'Working coverage is for routing only. No load or bilateral credit.'
     if d.get('arms_bearing') and screen.get('status') in ('unverified','unchanged'):
         return 'Forearm support is unverified. Keep both grips and resolve the independent observation first.'
     if d.get('bilateral_now') and any(x['status']=='unverified' for x in ctx.get('current',{}).values()):
@@ -492,7 +507,7 @@ def check(d,packet):
         # A close-then-open sequence must not bypass the single-jaw release guard.
         closing={j for seg in d.get('segments',[]) for j,row in enumerate(seg['robots'])
                  if row[8]>.5 and not packet['closed'][j][0]}
-        if closing and (len(closing)!=1 or not d.get('save') or not d.get('arms_bearing') or
+        if closing and not working and (len(closing)!=1 or not d.get('save') or not d.get('arms_bearing') or
                         not d.get('bilateral_now') or
                         any(any(row[:8]) or row[8]<-.5 for seg in d['segments'] for row in seg['robots'])):
             return 'Regrasp one jaw in isolation after a fresh arm test. Save and inspect before moving.'

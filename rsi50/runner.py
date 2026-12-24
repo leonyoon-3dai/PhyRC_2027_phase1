@@ -21,6 +21,17 @@ def source_job(slot):
     return job_id(slot['id']),slot
 
 def validated(slot):
+    return _validated(slot)
+
+
+def diagnostic_slot(job,plan):
+    if (not AB or plan.get('paired_diagnostic') is not True or not plan.get('operator_update')
+            or plan.get('mandate') or plan.get('path')!='early'):
+        raise ValueError('Expected a fresh diagnostic assignment')
+    return _validated(plan['source'],diagnostic=(job,plan['lessons'],plan['test']))
+
+
+def _validated(slot,diagnostic=None):
     from . import a_revision
     run=slot['run']
     src,original=source_job(slot)
@@ -37,8 +48,12 @@ def validated(slot):
             raise ValueError('Restricted restore source')
     if AB and launch.get('source'):
         prior=experience.case(src,launch['lane'])
-        if (prior['kind']!='candidate' or slot['at']<prior['eligible_after'] or
-                prior['scope']!=[wrist_slot.CP3,IMAGE,.5,18207]):
+        if diagnostic:
+            from . import diagnostic_origin
+            job,lessons,test=diagnostic
+            diagnostic_origin.require(job,slot,lessons,test)
+        if prior['scope']!=[wrist_slot.CP3,IMAGE,.5,18207] or (not diagnostic and
+                (prior['kind']!='candidate' or slot['at']<prior['eligible_after'])):
             raise ValueError('Unconfirmed recovery cannot authorize a restore')
     if scoop.adaptive():
         verdict=read(src/'verified.json')
@@ -136,9 +151,12 @@ def seal(job,m,out,pending,actor):
         add(job/'save-errors.jsonl',pending)
 
 def simulate(job,n,src,lessons,path=None,plan=None):
-    if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31'):
+    diagnostic=bool(AB and (plan or {}).get('paired_diagnostic'))
+    if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31',HOME/'code-v32',HOME/'code-v33',HOME/'code-v34',HOME/'code-v35',HOME/'code-v36'):
         from . import elbow_launch
-        elbow_launch.require(job,src)
+        if diagnostic:
+            if src!=plan['source'] or lessons!=plan['lessons']:raise ValueError('Mismatched diagnostic')
+        else:elbow_launch.require(job,src)
     if AB:
         if not (entry05.series08() and strategy.enabled()):raise RuntimeError('Missing A/B policy')
         route='compact' if LANE=='A' else 'reference'
@@ -157,7 +175,7 @@ def simulate(job,n,src,lessons,path=None,plan=None):
         elif path in ('early','late'):route='compact' if path=='late' else 'reference'
         os.environ['PHYRC_AB_ROUTE']=route
         path='early'  # both resets enter through the same S02 pickup driver
-    source=validated(src) if src else None
+    source=diagnostic_slot(job,plan) if diagnostic else validated(src) if src else None
     path=None if source and not scoop.adaptive() else path
     scope=[wrist_slot.CP3,IMAGE,.5,18207]
     test=None
@@ -303,7 +321,7 @@ def run():
         n=int(last.name)+1 if last else 1
         if STOP.exists():break
         job=job_id(n)
-        if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31'):
+        if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31',HOME/'code-v32',HOME/'code-v33',HOME/'code-v34',HOME/'code-v35',HOME/'code-v36'):
             from . import elbow_launch
             plan=elbow_launch.plan_for(job,plan,LANE,validated)
             if plan is None:

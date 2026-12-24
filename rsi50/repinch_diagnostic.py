@@ -86,7 +86,14 @@ def update(arm,p,screen,restore):
         linked=screen.get(tool+'_upper_linked')
         full=screen.get('status')=='confirmed'
         local=_contact(p,j,row)
-        if (full and linked and _isolated(arm,p,screen,j,row['at'])
+        # B can test local coupling under preserved cover even when a lower fold is hidden.
+        # No bilateral credit. bilateral.prepare also checks two views of this same center.
+        local_work=bool(j==1 and getattr(arm,'working',False) and local
+                and screen.get('status')=='unverified' and screen.get('remaining_secure')
+                and screen.get('settled') and screen.get('R0_anchor')
+                and (p.get('wrap_context') or {}).get('pair')
+                and not p['wrap_context'].get('exposed'))
+        if ((full or local_work) and linked and _isolated(arm,p,screen,j,row['at'])
                 and contracted(row,(p.get('actual') or {}).get('finger_origin_spacing') or [],j)
                 and (not row.get('restored') or local)):
             # Preserve the original full independent single-tool test.

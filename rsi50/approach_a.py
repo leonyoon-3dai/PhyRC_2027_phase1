@@ -124,6 +124,13 @@ def validate_support(job,trace,decisions):
                 from . import direct_open
                 require(direct_open.audit(job,launch,d,f))
                 origin=now
+            if (ae.working_mode(launch) and not d.get('close_run') and not d.get('arms_bearing')
+                    and not bool(f['gripper_close_command'][now][1][0])
+                    and any(s['robots'][1][8]>.5 for s in d.get('segments',()))):
+                # Selected frames can start after the earlier release/restore views.
+                # The verified physical origin bounds both parts of the audit.
+                require(origin is not None and origin<now and not coverage.get('exposed') and ae.unclaimed(d))
+                ae.validate(job,f,d,origin,working_close=True)
             if continuity and 'wrap_test' in d:
                 require(not wc.check(d,{'wrap_context':{'audit':True}}))
                 # Only a start of an observation window. Every grant below

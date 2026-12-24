@@ -34,11 +34,17 @@ def require(job,src):
         raise ValueError('Missing verified local post-entry origin. No reset or pre-entry recovery.')
 
 def plan_for(job,plan,lane,validator):
+    if plan.get('paired_diagnostic'):
+        from . import runner
+        if lane!='B':return
+        try:runner.diagnostic_slot(job,plan)
+        except n.BAD:return
+        return plan
     candidate=checked(job,plan,lane,validator)
     if candidate is plan:
         from . import ab_launch, post_wrap
         test=plan.get('test') or {}
-        if (ab_launch.PACKAGE in (c.HOME/'code-v30',c.HOME/'code-v31') and plan.get('technical_recovery')
+        if (ab_launch.PACKAGE in (c.HOME/'code-v30',c.HOME/'code-v31',c.HOME/'code-v32',c.HOME/'code-v33',c.HOME/'code-v34',c.HOME/'code-v35',c.HOME/'code-v36') and plan.get('technical_recovery')
                 and test.get('mode')=='adaptive' and test.get('target') not in post_wrap.TARGETS
                 and not plan.get('mandate')):
             # An alternate runtime source at 'wrists' can already carry two
@@ -104,12 +110,32 @@ def initial(job,lane,at=None):
 
 # The exceptions are tied to two individual child, parent and tick triples.
 DIRECT = {'A':(42,41,27),'B':(54,53,89)}
+WORKING = (56,53,89)
+WORKING_DIGEST = '4139cf804b7f44bd1df2dd0621df2577445a9c375a96329a2403dd543eda6929'
+WORKING_FRAME = '9c6a7b3c902fefd8fe9ea25ba61d37b1b0ecb610ad52f2d29427e05e4ee2952b'
+WORKING_RULE = ('After verified bilateral coverage, keep working support unless any of the five '
+                'current views directly shows a fist or wrist outside the displaced bottom opening. '
+                'Hidden underside, missing depth or stripe visibility alone must not trigger a wrist '
+                'retest, stall or branch. Distinguish a grip slip. No load, held or score credit.')
 DIRECT_TARGET = ('Protect R0 on the left. From above, seek a distinct blue-backed point of the '
                  'long yellow upper lip just right of center. Preserve a working grip. '
                  'Recheck actual purchase and both wraps after settling. Then lead the left feed.')
 DIRECT_FOLLOW = (DIRECT_TARGET+' The initial R1 release does not carry over. Follow normal fresh '
                  'independent relief, anchoring, saved single-grip and route checks. Never repeat '
                  'a release to reproduce an earlier step.')
+WORKING_FOLLOW = (WORKING_RULE+' Protect R0. Continue the current exchange phase. Verify R1 '
+                  'disengagement before withdrawal, approach the backed central right lip from above, '
+                  'save and close only on a verified live target. Test coupling, then advance the left '
+                  'panel and balance both sides. Keep later progress. No inherited opening authority.')
+
+
+def _spec(job,lane):
+    if lane=='B' and job.name==f'{WORKING[0]:06d}':return WORKING
+    return DIRECT[lane]
+
+
+def _same_bite(src):
+    return src.get('digest')==WORKING_DIGEST and src.get('frame')==WORKING_FRAME
 
 
 def _direct_source(lane,source):
@@ -125,7 +151,7 @@ def direct_initial(job,lane,at=None):
     """One initial assignment per lane. The physical bundle still passes runner.validated."""
     from . import post_wrap
     if lane not in DIRECT or post_wrap._lane(job)!=lane:return
-    child,parent,tick=DIRECT[lane]
+    child,parent,tick=_spec(job,lane)
     if at is None:at=tick
     if job.name!=f'{child:06d}' or type(at) is not int or at!=tick:return
     try:
@@ -145,6 +171,14 @@ def direct_initial(job,lane,at=None):
                 retain_wrap=True,rear_entry=True,exchange_goal='R1',left_priority=True,
                 direct_center=True,direct_release=[child,parent,at],continuation=AFTER,
                 prediction=prediction,falsifier=FALSIFIER)
+    if (child,parent,tick)==WORKING:
+        if not _same_bite(src):return
+        trigger=('On the first restored observation check all five views. If no direct exit, R0 is '
+                 'secure and release safe, SAVE AND OPEN R1 DIRECTLY with R0 fixed.')
+        lesson.update(working_support=True,operator_update=(
+            'HITL B056 from B053@89. '+trigger+' Repeat the isolated B054 opening once. '
+            'Do not wait for a target or load test before opening. Use one R1 opening tick only, '
+            'then neutral settling. Protect against real slip or danger. '+WORKING_FOLLOW))
     test=dict(mode='adaptive',target='forearms',slot=n.origin(src),parent_run=src['run'],
               trigger=trigger,prediction=prediction,disproof=FALSIFIER,value=DIRECT_TARGET)
     return dict(source=src,path='early',lessons=[lesson],test=test,operator_update=True)
@@ -154,10 +188,13 @@ def direct_assignment(job,lane,test,row,src):
     """Launch metadata only. Live restore checks must authorize the individual action."""
     from . import post_wrap
     ids=row.get('direct_release')
-    return bool(lane in DIRECT and job.name==f'{DIRECT[lane][0]:06d}' and post_wrap._lane(job)==lane
+    if lane not in DIRECT:return False
+    spec=_spec(job,lane)
+    return bool(job.name==f'{spec[0]:06d}' and post_wrap._lane(job)==lane
                 and _direct_source(lane,src)
                 and row.get('direct_center') is True and 'exchange_lineage' not in row
-                and ids==list(DIRECT[lane]) and all(type(x) is int for x in ids)
+                and ids==list(spec) and all(type(x) is int for x in ids)
+                and (spec!=WORKING or row.get('working_support') is True and _same_bite(src))
                 and test.get('slot')==n.origin(src) and test.get('parent_run')==src['run']
                 and test.get('mode')=='adaptive' and test.get('target')=='forearms'
                 and post_wrap.left_priority(dict(lane=lane,lessons=[row],test=test,source=src)))
@@ -193,7 +230,7 @@ def continue_mission(job,lane,test,lessons,source):
     anchor=post_wrap._PINNED[lane][0]+1
     if int(job.name)<anchor:return lessons
     lineage=row.get('exchange_lineage') or {}
-    center=False
+    center=working=False
     if lineage:
         # carry() already checked this origin against the pinned case book,
         # prior signed review and next test. Re-read only that immutable launch.
@@ -207,6 +244,8 @@ def continue_mission(job,lane,test,lessons,source):
             if (direct['id']!=origin or direct['lane']!=lane or direct['series']!=post_wrap.SERIES
                     or not post_wrap.left_priority(direct)):return lessons
             center=direct_assignment(path.parent,lane,direct['test'],direct['lessons'][0],direct.get('source'))
+            working=post_wrap.working_support(direct) and (center or
+                     (origin==57 and direct['lessons'][0].get('seated_close') is True))
         except n.BAD:return lessons
     elif row.get('mission_source')!='deployment' and row.get('left_priority') is not True:
         # A new explicit instruction takes precedence over the campaign default.
@@ -216,6 +255,13 @@ def continue_mission(job,lane,test,lessons,source):
     if lineage or row.get('mission_source')=='deployment':
         head.pop('direct_release',None)
         head.pop('direct_center',None)
+        head.pop('working_support',None)
+        if row.get('mission_source')=='deployment' and lane=='B' and int(job.name)>WORKING[0]:
+            from . import ab_launch
+            working=ab_launch.PACKAGE in (c.HOME/'code-v32',c.HOME/'code-v34')
+        if working:
+            center=True
+            head['working_support']=True
         if center:head['direct_center']=True
         head.update(operator_update=DIRECT_FOLLOW if center else objective(lane),continuation=AFTER)
         if row.get('mission_source')=='deployment':head.pop('next_experiment',None)
@@ -229,4 +275,8 @@ def continue_mission(job,lane,test,lessons,source):
         head['operator_update']=('Confirm the present sleeve and elbow gains. Do not re-create '
             'earlier contacts or exchange a working grip. Help the left side only where still needed.')
         head['continuation']=AFTER
+    if working:
+        head['operator_update']=(WORKING_RULE+' '+head['operator_update']
+                if head.get('center_recheck') or source.get('stage') in ('sleeves','head','finish')
+                else WORKING_FOLLOW)
     return [head,*lessons[1:]]

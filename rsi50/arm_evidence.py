@@ -81,12 +81,36 @@ closure distinguish actual fresh R1 capture and blue co-motion from contact alon
 """
 
 
-def _schema(upper,deep,center):
+RETURN=c.enum(['visible','occluded','exposed','unknown'])
+WORKING=dict(left_return=RETURN,right_return=RETURN,prior_wraps=c.BOOL,
+             anchor_secure=c.BOOL,no_slip=c.BOOL,working_evidence=c.TEXT)
+WORKING_RULES="""Separately assess routing continuity for this already seated pair with R1 open.
+Inspect the overview and both wrist and both head views across the test. For prior_wraps,
+check the earlier evidence including the first frame of this verified wrapped origin.
+An already seated pair can persist into the first view with its undersides hidden.
+Do not require a new sighting of the fists or two fresh underside views to track it.
+anchor_secure requires the same stationary R0 purchase throughout. no_slip requires
+no actual peeling, lost purchase, or receding arm loop in any of the five views.
+For each side report visible for the seated return, occluded when the existing wrap
+persists with hidden underside and no direct evidence of fist or wrist escape in ANY view,
+exposed for actual exit or a departing loop and unknown for missing prior seating,
+a different layer, conflicting evidence or unresolved slip. Mere absence of evidence
+without prior coverage never suffices.
+Describe the actual seating, any retreat, and occlusion in working_evidence. A hidden
+underside alone need not prevent open_clear, settled or a visually verified upper_ready
+on the new grip. For the latter still require a clear two-view backed target straddled
+from above. Never infer continuous_wrap, arm_retains or unloaded from occlusion.
+These routing observations confer no independent load or later transfer credit.
+"""
+
+
+def _schema(upper,deep,center,working=False):
     properties=dict((UPPER_REPORT if upper else REPORT)['properties'])
     if deep:properties.update(DEEP)
     if center:
         properties.update(CENTER)
         properties['exchange_site']=c.enum(['inner_upper','unknown'])
+    if working:properties.update(WORKING)
     return c.fields(**properties)
 
 
@@ -100,13 +124,13 @@ actual open straddling, space and secure left anchor. Geometry alone never autho
 """
 
 
-def _rules(upper,deep,center,direct=False):
+def _rules(upper,deep,center,direct=False,working=False):
     rules=UPPER_RULES if upper else RULES
     if center:
         # Do not send contradictory ordinary outside-only instructions.
         rules=rules[:rules.index('This field includes')]+rules[rules.index('A closed\ntool'): ]
         rules=CENTER_RULES+rules
-    return (DIRECT_RULES if direct else '')+(DEEP_RULES if deep else '')+rules
+    return (WORKING_RULES if working else '')+(DIRECT_RULES if direct else '')+(DEEP_RULES if deep else '')+rules
 
 
 def mission(p):
@@ -120,6 +144,11 @@ def mission(p):
 def direct_mode(p):
     return (mission(p) and p['lessons'][0].get('direct_center') is True
             and p.get('wrist_mode','adaptive')=='adaptive')
+
+
+def working_mode(p):
+    return (p.get('lane')=='B' and direct_mode(p)
+            and p['lessons'][0].get('working_support') is True)
 
 
 def center_mode(p):
@@ -191,10 +220,19 @@ def anchor_error(rows):
         return 'Need a separate R1-only unloading with R0 protected.'
 
 
-def exchange_error(d,r,closed):
+def unclaimed(d):
+    return (d.get('stage')=='wrists' and d.get('effect')!='slipped'
+            and not any(d.get(k) for k in ('arms_bearing','settled_both','bilateral_now','load_test'))
+            and all(d.get(k+'_state') not in ('held','lost') and d.get(k+'_wrap')!='outside' for k in SIDES))
+
+
+def exchange_error(d,r,closed,*,working=False):
     actions=set(switches(d,closed))
     if not actions:return
-    if (len(actions)!=1 or not d.get('save') or not claim(d) or d.get('use_pickup_transport')
+    if working and (actions!={(1,'close')} or list(closed)!=[True,False] or
+                    not unclaimed(d) or not (r or {}).get('working_support')):
+        return 'Working coverage permits only isolated R1 recapture without a support claim.'
+    if (len(actions)!=1 or not d.get('save') or not (working or claim(d)) or d.get('use_pickup_transport')
             or any(d.get('r0_feed_W_mm_roll_deg',[]))):
         return 'Require one isolated, saved and independently supported grip change.'
     j,kind=next(iter(actions))
@@ -296,6 +334,23 @@ def release_visible(rows,r):
     return True
 
 
+def working_visible(rows,r,*,restore=False):
+    # Public visual continuity only. No changes to the independent load check.
+    a,b=r['before'],r['moved']
+    if (r['tool']!='R1' or r['event'] not in ('release','withdraw') or a not in rows or b not in rows
+            or not a<b<max(rows) or rows[max(rows)]['closed']!=[True,False]
+            or _test(rows,a,b,1)!=r['event'] or rear_error(rows,r)
+            or not all(r.get(k) for k in ('open_clear','settled','remaining_secure','prior_wraps','anchor_secure','no_slip'))
+            or not r.get('working_evidence','').strip() or not r['reason'].strip()
+            or not restore and not r.get('R0_anchor')):return False
+    if restore and (r['event']!='withdraw' or a!=min(rows)):return False
+    if r['event']=='release':
+        if any(any(x['travel']) for t,x in rows.items() if t>min(rows)):return False
+    elif any(x['closed']!=[True,False] or (t>min(rows) and any(x['release'])) for t,x in rows.items()):
+        return False
+    return all(r.get(side+'_return') in ('visible','occluded') for side in SIDES)
+
+
 def _review_key(packet,j):
     """Only evidence changes can nominate another review. Never grant a claim."""
     route=packet['rear_route']
@@ -395,6 +450,8 @@ class Evidence:
         self.deep=False
         self.center=None
         self.center_once=False
+        self.working=False
+        self.working_clear=False
         self.direct=False
         self.direct_at=None
         self.release_review=None
@@ -420,6 +477,7 @@ class Evidence:
             self.prior_views[label]=(frame(t,pos,data),rgb)
 
     def observe(self,i,obs):
+        self.working_clear=False
         self.ring.append((i,sensors(obs)))
         if self.rear:
             data=self.ring[-1][1]
@@ -528,11 +586,14 @@ class Evidence:
         if self.deep:
             extra.update({k:report[k] for k in (*DEEP,*CENTER,'panel','panel_evidence','distinct_cuffs',
                 'cuff_evidence','neck_and_shoulders','neck_evidence') if k in report})
+        if 'prior_wraps' in report:
+            extra.update({k:report[k] for k in WORKING},working_support=self.working_clear)
         if release:extra['post_open_clear']=self.release_clear
         if self.upper:
             extra.update({k:report[k] for k in ('event','tool','open_clear')})
             extra['moved_tools']=[f'R{j}' for j in active]
-        return result('unverified' if reason else 'confirmed',reason or report['reason'],
+        status='confirmed' if not reason else 'working' if self.working_clear else 'unverified'
+        return result(status,reason or report['reason'],
                       before=start,motion_end=end,span_change_mm=round(float(span(after)-width),2),
                       observed=report['reason'],slack=report['slack'],settled=report['settled'],
                       unloaded=report['unloaded'],remaining_secure=report['remaining_secure'],**extra)
@@ -606,12 +667,14 @@ class Evidence:
         deep=self.deep and not restore
         center=deep and upper and self.center is not None and self.rear
         direct=center and self.direct
-        rules,schema=_rules(upper,deep,center,direct),_schema(upper,deep,center)
+        working=bool(self.working and self.direct and self.rear and rows[i]['closed']==[True,False])
+        rules,schema=_rules(upper,deep,center,direct,working),_schema(upper,deep,center,working)
         if deep:view['deep_review']=True
         if center:
             self.center['anchor_motion']=bool(anchor_error(rows))
             view['center_target']=self.center
             if direct:view['direct_center']=True
+        if working:view['working_review']=True
         if self.rear:
             view['prior_views']=[prior[t][0] for t in sorted(prior)]
             if closed_probe:
@@ -621,10 +684,17 @@ class Evidence:
         r=c.ask(folder,'ultra',rules+c.compact(view),schema,images,'consult')
         reason=error(selected,r,restore=restore) or error(rows,r,restore=restore)
         if self.rear and not reason:reason=rear_error(rows,r)
-        self.release_clear=bool(direct and release_visible(selected,r) and release_visible(rows,r))
+        self.working_clear=bool(working and working_visible(selected,r,restore=restore)
+                                and working_visible(rows,r,restore=restore))
+        if working and (not r['no_slip'] or not r['anchor_secure'] or any(
+                r[s+'_return']=='exposed' for s in SIDES)):
+            reason='Visible loss, unstable anchor or slip. Protect remaining coverage.'
+        self.release_clear=bool(direct and ((self.working_clear and r['event']=='release') if working
+                                else (release_visible(selected,r) and release_visible(rows,r))))
         if self.rear and restore and r['settled']:self.restore_screened=moved
         c.write(folder/'audit.json',dict(**view,accepted=c.read(folder/'accepted.json',{}),
-                images={p.name:c.sha(p) for p in images},restore=restore,confirmed=not reason,report=r))
+                images={p.name:c.sha(p) for p in images},restore=restore,confirmed=not reason,report=r,
+                **(dict(working_support=self.working_clear) if working else {})))
         if screen_start is not None:self.preview_folder=folder
         self.cache=(i,start,restore,reason,r)
         return reason,r
@@ -637,19 +707,22 @@ def require(ok):
 def validate_restore(job,p,d):
     at=d['at']
     audit=c.read(job/'single-support'/f'{at:07d}-forearms'/'audit.json')
-    require(audit['restore'] and audit['confirmed'] and audit['now']==p['observed_at']==at
+    rows={x['at']:x for x in audit['frames']}
+    working=(audit.get('working_support') is True and audit.get('working_review') is True
+             and working_mode(c.read(job/'launch.json',{})) and working_visible(rows,audit['report'],restore=True))
+    require(audit['restore'] and (audit['confirmed'] or working) and audit['now']==p['observed_at']==at
             and audit['frames'][0]['at']==p['at'] and d['effect']!='slipped'
             and d['opening_match'] in ('comparable','changed') and not d.get('bilateral_now')
             and not d.get('arms_bearing') and all(d.get(s+'_state')!='held' for s in SIDES)
-            and not error({x['at']:x for x in audit['frames']},audit['report'],restore=True))
+            and (working or not error(rows,audit['report'],restore=True)))
 
 
-def validate(job,f,d,start,*,restore=False):
+def validate(job,f,d,start,*,restore=False,working_close=False):
     """Bind the independent report to actual public fields and images in the trace."""
     from PIL import Image
     from . import actor
     i=d['at']
-    folder=job/'single-support'/f'{i:07d}-forearms'
+    folder=(job/'forearm-preview'/f'{i:07d}' if working_close else job/'single-support'/f'{i:07d}-forearms')
     audit=c.read(folder/'audit.json')
     accepted=c.read(folder/'accepted.json')
     dst=folder/accepted['attempt']
@@ -663,17 +736,24 @@ def validate(job,f,d,start,*,restore=False):
     direct=audit.get('direct_center') is True
     if direct:require(center and direct_mode(launch))
     if center:require(deep and upper and (launch['lane']=='B' or direct) and 'prior_views' in audit)
-    c.jsonschema.validate(report,_schema(upper,deep,center))
+    working=audit.get('working_review') is True
+    if working:
+        require(working_mode(launch) and (launch.get('test') or {}).get('mode')=='adaptive'
+                and 'prior_views' in audit and (direct or restore))
+    use_working=working and audit.get('working_support') is True and (working_close or restore)
+    if working_close:require(not restore and use_working and direct and unclaimed(d))
+    c.jsonschema.validate(report,_schema(upper,deep,center,working))
     require(rec['status']=='verified' and rec['model']==c.astra.MODEL and rec['agent_spawns']==0
             and rec['effort']==accepted['effort']=='ultra' and audit['accepted']==accepted
             and c.sha(dst/'prompt.txt')==rec['prompt_sha256'] and c.sha(dst/'response.json')==accepted['sha']
-            and audit['confirmed'] and audit['report']==report and audit['now']==i and audit['restore']==restore)
+            and (audit['confirmed'] or use_working) and audit['report']==report and audit['now']==i and audit['restore']==restore)
     view=dict(now=i,frames=audit['frames'])
     rear='prior_views' in audit
     revision=launch.get('revision')
     if deep:view['deep_review']=True
     if center:view['center_target']=audit['center_target']
     if direct:view['direct_center']=True
+    if working:view['working_review']=True
     if rear:
         require(revision=='rear-v24')
         view['prior_views']=audit['prior_views']
@@ -684,7 +764,7 @@ def validate(job,f,d,start,*,restore=False):
         view['closed_trial']=True
         prefix=closed_trial.RULES
     require((dst/'prompt.txt').read_text()==prefix+
-            _rules(upper,deep,center,direct)+c.compact(view))
+            _rules(upper,deep,center,direct,working)+c.compact(view))
     selected={r['at']:r for r in audit['frames']}
     require(3<=len(selected)==len(audit['frames'])<=16 and list(selected)==sorted(selected)
             and start is not None and min(selected)>=start and max(selected)==i
@@ -698,7 +778,11 @@ def validate(job,f,d,start,*,restore=False):
         path=folder/f'{t}.png'
         require(selected[t]==row and c.sha(path)==audit['images'][path.name])
         with Image.open(path) as png:require(np.array_equal(np.asarray(png),c.canvas(obs['rgb'])))
-    require(not error(selected,report,restore=restore) and not error(rows,report,restore=restore))
+    if use_working:
+        require(working_visible(selected,report,restore=restore) and working_visible(rows,report,restore=restore))
+        if working_close:require(set(switches(d,rows[i]['closed']))=={(1,'close')})
+    if not use_working or audit['confirmed']:
+        require(not error(selected,report,restore=restore) and not error(rows,report,restore=restore))
     if rear:
         require(not rear_error(rows,report))
         earlier=audit['prior_views']
@@ -716,8 +800,10 @@ def validate(job,f,d,start,*,restore=False):
             require(frame(t,actor.jaws(obs),sensors(obs))==item and c.sha(path)==audit['images'][path.name])
             with Image.open(path) as png:require(np.array_equal(np.asarray(png),c.canvas(obs['rgb'])))
             prev=t
-    if not restore:require(claim(d) and not phase(d,report))
-    if upper:require(not exchange_error(d,report,rows[i]['closed']))
+    if not restore and not working_close:require(claim(d) and not phase(d,report))
+    if upper:
+        inspect=dict(report,working_support=True) if working_close else report
+        require(not exchange_error(d,inspect,rows[i]['closed'],working=working_close))
     if center:
         goal=audit['center_target']
         require(goal.get('at')==i and goal.get('anchor_motion')==bool(anchor_error(rows)))

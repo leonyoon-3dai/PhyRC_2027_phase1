@@ -20,6 +20,12 @@ GUIDE=('mm. Side is the wrist on this lateral half. inward + from wrist toward c
 # 63 mm tool neighborhood follows operator_sensors._wrist. Never motion criteria.
 PATCH=12.
 LOCAL=63.
+# Optional A aim relative to wrist midline. It never supplies XYZ in a blind area.
+SHIFT_X=35.
+SHIFT_MAX=SHIFT_X+PATCH
+# Optional B landing on the narrower inboard part of the upper trim.
+SEAT_X=19.
+SEAT_MAX=30.
 SIDES=('right','left')
 
 
@@ -125,9 +131,30 @@ def direct_center(p):
             and isinstance(lesson,dict) and lesson.get('direct_center') is True)
 
 
-def _local(groups,graph,p,q,backed,mid,right,a,b):
-    """One observed medoid per common backed patch. Do not span unobserved gaps."""
+def seat_mode(p):
+    """Only the explicit B mission. A closed command is not proof of grasp."""
+    if p.get('lane')!='B' or not direct_center(p):return
+    lesson=p['lessons'][0]
+    if not all(lesson.get(k) is True for k in ('working_support','center_shift','seated_close')):return
+    flags=np.asarray(p.get('closed'),dtype=object)
+    if flags.shape!=(2,1) or flags[0,0]!=1:return 'unknown'
+    if flags[1,0]==0:return 'open'
+    if flags[1,0]==1:return 'closed'
+    return 'unknown'
+
+
+def center_shift(p):
+    lesson=(p.get('lessons') or [None])[0]
+    return seat_mode(p)=='open' or (p.get('lane')=='A' and p.get('wrist_mode')=='adaptive'
+            and isinstance(lesson,dict) and lesson.get('center_shift') is True)
+
+
+def _local(groups,graph,p,q,backed,mid,right,a,b,shift=False,seated=False):
+    """Choose real paired samples, restricting both views before clustering."""
     limit=(mid+right)/2
+    if shift:
+        aim,maximum=(SEAT_X,SEAT_MAX) if seated else (SHIFT_X,SHIFT_MAX)
+        backed=backed&(p[:,0]<=mid+maximum)&(q[:,0]<=mid+maximum)
     idx=np.flatnonzero(backed&(p[:,0]>mid+PATCH)&(q[:,0]>mid+PATCH)
                        &(p[:,0]<limit)&(q[:,0]<limit))
     if not len(idx):return
@@ -135,12 +162,19 @@ def _local(groups,graph,p,q,backed,mid,right,a,b):
     n,labels=connected_components(sub,directed=False)
     for j in range(n):
         group=idx[labels==j]
-        pos=group[np.argmin(np.linalg.norm(p[group]-np.median(p[group],axis=0),axis=1))]
+        distance=np.linalg.norm(p[group]-np.median(p[group],axis=0),axis=1)
+        if shift:
+            # Wide components can extend to the previous bite. Rank measured
+            # matches by the less favorable lateral residual, never interpolate.
+            miss=np.maximum(abs(p[group,0]-mid-aim),abs(q[group,0]-mid-aim))
+            pos=group[np.lexsort((distance,miss))[0]]
+        else:
+            pos=group[np.argmin(distance)]
         groups.append(dict(right_W_mm=p[pos].round(1).tolist(),peer_W_mm=q[pos].round(1).tolist(),
                            cameras=[a,b],samples=len(group)))
 
 
-def _linked(views,frame,right=None):
+def _linked(views,frame,right=None,shift=False,seated=False):
     """Seek a *single* shared observed yellow component. Require local blue
     adjacency in both views at each representative. Never bridge an unseen span."""
     mid=float(frame[0][:,0].mean())
@@ -173,7 +207,7 @@ def _linked(views,frame,right=None):
         backed=((blue.query(p,k=[6])[0][:,0]<=PATCH)&
                 (blue2.query(q,k=[6])[0][:,0]<=PATCH))
         if right is not None:
-            _local(right,graph,p,q,backed,mid,frame[0][0,0],a,b)
+            _local(right,graph,p,q,backed,mid,frame[0][0,0],a,b,shift,seated)
         for tag in np.unique(component):
             pts=p[component==tag]
             edge0,edge1=pts[np.argmin(pts[:,0])],pts[np.argmax(pts[:,0])]
@@ -250,12 +284,20 @@ class Observer:
             return row
         wrists,_,_,jaws=frame
         views=_views(obs,_projector(w,limbs,frame))
-        right=[] if direct_center(packet) else None
-        row['linked_pair'],row['upper_span']=_linked(views,frame,right)
+        shift=center_shift(packet)
+        right=[] if shift or direct_center(packet) else None
+        seated=seat_mode(packet)=='open'
+        row['linked_pair'],row['upper_span']=_linked(views,frame,right,shift,seated)
         if right is not None:
             row.update(right_candidates=right,guide=GUIDE+' right_candidates are local two-view '
                        'yellow patches with blue neighbors. No evidence of left continuity, '
                        'same layer, loading, clearance or permission. Recheck the actual panel.')
+        if seated:
+            row['guide']+=(' Open R1: aim at a live backed patch near wrist midline +19 mm. Follow '
+                           'the diagonal in XY. Confirm depth and both pads from above. No pressing, '
+                           'blind descent or closure based on projection alone.')
+        elif shift:
+            row['guide']+=' R1 seeks a visible backed patch near wrist midline +35 mm. No fallback to the broad linked_pair median.'
         progress=packet.get('forearm_progress') or {}
         blue={}
         for j,jaw in enumerate(jaws):

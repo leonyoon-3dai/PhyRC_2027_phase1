@@ -360,7 +360,7 @@ class Policy:
                 packet['forearm_progress']=progress
                 add(self.folder/'forearm-progress.jsonl',progress)
             if (packet.get('lessons') and isinstance(packet['lessons'][0],dict)
-                    and packet['lessons'][0].get('direct_center') is True):
+                    and any(packet['lessons'][0].get(k) is True for k in ('direct_center','paired_lift'))):
                 packet['wrist_mode']=getattr(self,'wrist_mode',None)
             upper=self.upper_observer.observe(packet,o,self.limbs)
             if upper:
@@ -380,10 +380,18 @@ class Policy:
             overhead_policy.apply_transfer(self,packet,o,upper_event)
             left_transfer.prepare(self,packet,upper_event)
             schema=direct_open.offer(packet,schema)
+            wrap_continuity.working_policy(packet)
+            from . import seated_capture, paired_lift
+            seated_capture.prepare(packet,self.approach.verifier.arm)
+            paired_lift.prepare(packet,self.approach.verifier.arm)
+            if packet.get('paired_lift'):
+                add(self.folder/'paired-lift.jsonl',packet['paired_lift'])
+            if packet.get('seated_capture'):
+                add(self.folder/'seated-capture.jsonl',packet['seated_capture'])
             if upper_event and packet.get("rear_route",{}).get("free_tool"):upper_event["focus"]=packet["rear_route"]["phase"]
             if upper_event:add(self.folder/"upper-test.jsonl",upper_event)
             if (packet.get('bilateral_check',{}).get('current') or
-                    packet.get('bilateral_check',{}).get('forearm_preview',{}).get('status') in ('confirmed','unverified')):
+                    packet.get('bilateral_check',{}).get('forearm_preview',{}).get('status') in ('confirmed','unverified','working')):
                 self.state(i,state='think',thinking=stamp)
             add(self.folder/'retention.jsonl',dict(at=i,**packet['retention']))
             adaptive_context.prepare(self.folder,packet,self.axis_audit,self.strategist.options)
@@ -399,7 +407,7 @@ class Policy:
         rejected_guards=set()
         while True:
             dst=self.folder/('operator' if AB else 'max')/f'{i:07d}-{uuid.uuid4().hex[:6]}'
-            prompt=self.rules+("\n"+direct_open.NOTICE+"\n" if packet.get("direct_open") else "")+(ab_operator.MARKER+adaptive_context.render(packet) if AB else compact(packet))
+            prompt=self.rules+("\n"+wrap_continuity.WORKING if packet.get("working_pair") else "")+("\n"+direct_open.NOTICE+"\n" if packet.get("direct_open") else "")+(ab_operator.MARKER+adaptive_context.render(packet) if AB else compact(packet))
             context=efficiency.offer(self,i,prompt,dst) if AB else {}
             raw=ask(dst,'ultra' if AB else 'max',prompt,schema,operator_shots if AB else shots,'think',**context)
             d,stroke=raw,None
@@ -411,6 +419,8 @@ class Policy:
                     error='Explain the independent review with actual physical evidence or choose an earlier origin.'
                 error=(error or wrap_continuity.check(d,packet) or overhead_policy.check(d,packet) or ab_operator.check(d,packet,self.strategist.offered)
                        or self.rear.check(d,packet)
+                       or seated_capture.check(d,packet)
+                       or paired_lift.check(d,packet)
                        or upper_strategy.exchange_order(d,packet)
                        or direct_open.check(d,packet,bilateral.check)
                        or left_transfer.check(d,packet)

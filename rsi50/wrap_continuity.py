@@ -75,7 +75,17 @@ def next_state(old,d,tick):
 
 def record(a,p,d):
     if not p.get('wrap_context'):return
-    a.wrap_state=next_state(getattr(a,'wrap_state',{}),d,p['step'])
+    previous=getattr(a,'wrap_state',{})
+    working=p.get('working_pair')
+    if working and working.get('retained') and not previous:
+        previous={'protected':list(SIDES)}
+    a.wrap_state=next_state(previous,d,p['step'])
+    if working:
+        c.add(a.folder/'working-support.jsonl',dict(at=p['step'],lane=p['lane'],
+          maintained=sorted(a.wrap_state['protected']),exited=a.wrap_state['exposed'],
+          seen=[d[k+'_wrap'] for k in SIDES],load_credit=False,
+          release_checked=(p.get('rear_route') or {}).get('checked_release'),
+          action=d.get('intent')))
     c.add(a.folder/'wrap-continuity.jsonl',dict(at=p['step'],**a.wrap_state,
           visible={s:d[s+'_wrap'] for s in SIDES},both_held=d['bilateral_now'],
           arm_load=d['arms_bearing'],closed=p['closed']))
@@ -107,3 +117,74 @@ def defer_depth(a,o,prev,prior,event,cue):
             f'new opening or depth cue at {s}; check actual layers',
             f'retention evidence changed at {s} wrist; recheck both') for s in SIDES):return True
     return not event and bool(a.status.get('sustained'))!=bool(prev.get('sustained'))
+
+WORKING="""B HITL working support takes priority over generic wrist, retention and load guidance.
+From this verified post-wrap start, check all FIVE views. Carry both operational wrist supports
+forward unless a fist or wrist actually exits the displaced bottom hem. A hidden underside,
+missing depth or a striped forearm is NOT loss. Do not re-test, wait or branch for that alone.
+Use stage wrists, enveloped and covered (occluded if obscured), exposure_view none on each
+retained arm. Use outside/lost and name the view on a direct exit. Working support authorizes
+useful manipulation, never a physical load, held, bilateral, settled_both or score claim.
+Protect R0, actual pad separation, settling, travel clearance and contact. Never release R0.
+"""
+
+def working_policy(p):
+    from . import arm_evidence as ae
+    if not ae.working_mode(p) or not p.get('wrap_context'):return
+    w=p['wrap_context']
+    b=p.get('bilateral_check') or {}
+    r=p.get('rear_route') or {}
+    v=b.get('forearm_preview') or {}
+    prior=bool(w.get('pair') or (p.get('restore_from') and not w.get('exposed')))
+    active=bool(prior and not w.get('exposed') and not any(
+        v.get(s+'_return')=='exposed' for s in SIDES))
+    p['working_pair']=dict(retained=active,prior_post_wrap=prior,formal_credit=False)
+    w['policy']=WORKING
+    w['authority']='Operational continuity only. No inferred load or score.'
+    if not active:
+        b['policy']='A direct exit suspends working support. Recover the exposed side before continuing.'
+        return
+    task=None
+    if p.get('direct_open',{}).get('allowed'):
+        task='Follow direct_open for the first action only.'
+    elif r.get('free_tool')=='R1' and r.get('direct_center'):
+        rest=p.get('restore_test') or {}
+        if not r.get('checked_release'):
+            task=('R1 pads must actually separate and finish settling. Keep R0 fixed until then. '
+                  'Do not seek a hidden lower edge. Respond to an actual slip or obstruction.')
+        elif r.get('phase')=='withdraw':
+            task=('The wraps count as working support. Make the clear R1-only outward and rear '
+                  'withdrawal NOW with a neutral tail. Keep R0 motionless. No lift before rear clearance. '
+                  'Do not wait for underside visibility or branch for occlusion.')
+        elif r.get('phase')=='raise':
+            task='Keep R0 fixed. Raise R1 outside the arm at the cleared rear position, then approach from above.'
+        else:
+            task=('Use the observed central yellow upper edge backed by blue. Approach from above. '
+                  'With fresh upper_ready, R0 secure, a clear straddled targeting check and status working, '
+                  'save and close R1 alone then neutral. Do not claim load. Test R1 coupling next.')
+        if rest.get('arm_probe'):
+            rest['arm_instructions']=('A safe, useful R1 withdrawal with neutral tail is the open probe. '
+              'Record worked and arms_retained only with fresh_forearms, actual motion, comparable '
+              'or changed opening and a valid basis. Hidden underside alone is not a hidden opening.')
+            if rest.get('fresh_forearms') and rest.get('working_support'):
+                task+=' Record the fresh successful withdrawal in restore_grips=arms_retained with worked if geometry permits.'
+        if (p['lessons'][0].get('seated_close') and r.get('phase')=='approach'
+                and r.get('checked_release')):
+            from . import center_shift
+            task=center_shift.instructions(p)
+            if rest.get('arm_probe'):rest['arm_instructions']=task
+        r['now']=task
+        r['guide']=GUIDE_WORK
+        if 'exchange' in b:b['exchange']['rear_test']=task
+        if 'center_exchange' in b:b['center_exchange']['advice']=task
+    if task:
+        for section,key in (('left_transfer','advice'),('overhead_strategy','priority'),
+                            ('upper_test','next_check'),('elbow_transfer','advice'),
+                            ('bilateral_check','policy'),('bilateral_check','load_policy')):
+            if section in p:p[section][key]=task
+        b['arm_transfer']=WORKING
+        if 'overhead_strategy' in p:p['overhead_strategy']['instruction']=WORKING
+
+GUIDE_WORK=('Check R1 pads, shaft and housing in two views. Keep R0 still. Use a clear rear exit '
+            'before lift, above-arm return only. Check head, arm, torso, chair, other tool and cloth. '
+            'Describe actual clearance in route_views and mark rear_seen and high_seen at distinct positions.')
