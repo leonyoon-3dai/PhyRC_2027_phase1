@@ -10,7 +10,7 @@
 
 - 2026.12.22부터 CP3 개발 시드 `18207`, 마찰계수 0.5에서 A/B 독립 실행
 - [v31 조작과 분기](rsi50/README.ko.md)　Ultra가 각 환경의 동작을 판단하고 Python이 카메라 5개의 RGB-D와 로봇 상태를 20Hz로 확인
-- [HF 1차 백업](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)　A041, B053까지 보존. A042, B054부터 추가 백업 범위
+- [클린 서버 복원](rsi50/RECOVERY.ko.md)　[HF 1차 백업](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)　A041, B053까지 보존. A042, B054부터 추가 백업 범위
 
 | 단계 | 진행 근거 | 진행이 막힐 때 |
 |---|---|---|

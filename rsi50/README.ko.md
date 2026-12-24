@@ -1,6 +1,6 @@
 # 착의 RSI v31
 
-[갤러리](https://leonayoon-phyrc-2027-rsi-50.static.hf.space/)　[HF 1차 백업](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)
+[클린 서버 복원](RECOVERY.ko.md)　[갤러리](https://leonayoon-phyrc-2027-rsi-50.static.hf.space/)　[HF 1차 백업](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)
 
 2026-12-24 기준. CP3 개발 시드 18207, 마찰계수 0.5, 두 독립 환경. Ultra가 시연별 동작을 선택하고 Python이 20Hz에서 관측과 명령을 기록한다.
 
