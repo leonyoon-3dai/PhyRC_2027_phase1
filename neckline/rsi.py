@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+from itertools import count
 import os
 from pathlib import Path
 import re
@@ -30,7 +31,7 @@ class Budget:
             return "interrupted"
         if (self.base / "STOP").exists():
             return "stop_requested"
-        if time.time() >= self.deadline:
+        if self.deadline is not None and time.time() >= self.deadline:
             return "time_limit"
         if shutil.disk_usage(self.base).free < 2 * 2**30:
             return "low_disk"
@@ -137,10 +138,11 @@ def restart(base, source):
 
 
 def run(base, limit, hours, *, interval=3, budget=None):
-    if not (1 <= limit <= 48 and .01 <= hours <= 24):
+    continuous = limit == hours == 0
+    if not continuous and not (1 <= limit <= 48 and .01 <= hours <= 24):
         raise ValueError("Use 1..48 pairs and 0.01..24 hours")
     started = time.time()
-    budget = budget or Budget(base, started + hours * 3600)
+    budget = budget or Budget(base, None if continuous else started + hours * 3600)
     root = base / "rsi"
     root.mkdir(mode=0o700, exist_ok=True)
     campaign = root / str(time.time_ns())
@@ -160,7 +162,11 @@ def run(base, limit, hours, *, interval=3, budget=None):
         print(stage, status["pair"], reason, flush=True)
 
     def save():
-        write(campaign / "memory.json", dict(history=history, hits=hits, next_plan=plan))
+        memory = dict(history=history, hits=hits, next_plan=plan)
+        write(campaign / "memory.json", memory)
+        if continuous:
+            write(root / "continuous.json", dict(memory, source=hardware.get("source"),
+                                                 blocked=blocked, completed=status["completed"]))
         if best:
             write(root / "leader.json", dict(parent=best["parent"], history=history[-48:],
                                               source=hardware.get("source"), next_plan=plan))
@@ -172,16 +178,37 @@ def run(base, limit, hours, *, interval=3, budget=None):
         publish("checking")
         budget.guard(new=True)
         hardware = pair.check(base, f"n{first:02d}")
-        best, plan, history = restart(base, hardware.get("source"))
+        saved = read(root / "continuous.json", {}) if continuous else {}
+        if saved:
+            if saved["source"] != hardware.get("source"):
+                raise ValueError("Continuous run has a different replay source")
+            hits = [lineage.candidate(base, h["parent"]) for h in saved["hits"]]
+            best = max(hits, key=rank, default=None)
+            history, blocked = saved["history"], saved["blocked"]
+            status["completed"] = saved["completed"]
+            plan = saved["next_plan"]
+            if plan:
+                advisor.validate_plan(plan)
+                if plan.get("parent"):
+                    parent_hit = lineage.candidate(base, plan["parent"])
+                    if plan["objective"] != route(parent_hit, history):
+                        raise ValueError("Wrong saved objective")
+            else:
+                _, plan, _ = restart(base, hardware.get("source"))
+        else:
+            best, plan, history = restart(base, hardware.get("source"))
+            if best:
+                hits.append(best)
+        if continuous and plan is None:
+            plan = advisor.first_plan()
         if best:
-            hits.append(best)
             status["best"] = {k: best[k] for k in ("pair", "lane", "points")}
             if plan is None:
                 raise Halt("all_awards")
         version = advisor.probe(campaign, budget)
         write(campaign / "setup.json", dict(hardware=hardware, cli=version, pid=os.getpid(),
                                             started=started, deadline=budget.deadline))
-        for i in range(limit):
+        for i in count() if continuous else range(limit):
             budget.guard(new=True, prefix=plan.get("parent", {}).get("step", 0))
             status["objective"] = plan.get("objective")
             name = f"n{first+i:02d}"
@@ -206,17 +233,20 @@ def run(base, limit, hours, *, interval=3, budget=None):
             # Keep the strongest trajectory when a continuation makes no progress.
             blocked = (blocked + 1 if not wins and all(not r["max_decisions"]
                                          for r in record["observed"].values()) else 0)
-            target_hit = best
+            # At full credit keep the record, then independently retest the
+            # last missing milestone from the strongest earlier prefix.
+            eligible = [h for h in hits if h["points"] < lineage.TOTAL] if continuous else hits
+            target_hit = max(eligible, key=rank, default=None)
             if best and blocked >= 2 and plan.get("parent"):
                 # Try a different verified seed if this one can no longer be replayed.
-                others = [h for h in hits if h["parent"] != plan["parent"]]
+                others = [h for h in eligible if h["parent"] != plan["parent"]]
                 # If there is no alternate prefix, generate a fresh first
                 # sleeve experiment without discarding the previous high score.
                 target_hit = max(others, key=rank, default=None)
                 blocked = 0
             target = route(target_hit, history)
             complete = best and best["points"] == lineage.TOTAL
-            terminal = ("all_awards" if complete else "prefix_blocked" if blocked >= 2
+            terminal = "" if continuous else ("all_awards" if complete else "prefix_blocked" if blocked >= 2
                         else "pair_limit" if i+1 == limit else "")
             plan = None
             save()
@@ -224,7 +254,8 @@ def run(base, limit, hours, *, interval=3, budget=None):
             publish("analyzing")
             failure = "model_error"
             review, plan = advisor.review(folder, history, target_hit["setting"] if target_hit else None,
-                                          budget, final=bool(complete or terminal == "prefix_blocked"),
+                                          budget, final=terminal in ("all_awards", "prefix_blocked"),
+                                          continuous=continuous,
                                           parent=target_hit["parent"] if target_hit else None,
                                           objective=target)
             record.update(lesson=review["lesson"])
@@ -268,8 +299,8 @@ def main(argv=None):
             server.root = init_gallery(base)
             Thread(target=server.serve_forever, daemon=True).start()
             stack.callback(server.shutdown)
-        deadline = time.time() + args.hours * 3600
-        if os.environ.get("NECKLINE_SUPERVISED") == "1":
+        deadline = time.time() + args.hours * 3600 if args.hours else None
+        if deadline is not None and os.environ.get("NECKLINE_SUPERVISED") == "1":
             deadline = min(deadline, float(os.environ["NECKLINE_DEADLINE"]))
         budget = Budget(base, deadline)
         def interrupt(*_):

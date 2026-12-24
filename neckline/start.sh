@@ -12,6 +12,7 @@ PY="$BASE/.venv/bin/python"
 mode="${1:-prepare}"
 case "$BASE" in /*) ;; *) echo 'Use an absolute BASE path' >&2; exit 2 ;; esac
 case "$mode" in
+  continuous) HOURS=0; PAIRS=0; mode=overnight ;;
   prepare|run|serial|rsi|overnight) ;;
   serve) exec "$PY" -m neckline.serve --base "$BASE" --port "$PORT" ;;
   status)
@@ -23,7 +24,7 @@ case "$mode" in
     flock -w 5 "$BASE/night.lock" true || { echo 'Busy. The viewer will close after this campaign.'; exit 1; }
     echo 'Viewer closed.'; exit 0 ;;
   stop) touch "$BASE/STOP"; echo 'Stop requested. Remove STOP before a future campaign.'; exit 0 ;;
-  *) echo 'Usage: bash neckline/start.sh [overnight|status|stop|close|rsi|prepare|run|serial|serve]' >&2; exit 2 ;;
+  *) echo 'Usage: bash neckline/start.sh [continuous|overnight|status|stop|close|rsi|prepare|run|serial|serve]' >&2; exit 2 ;;
 esac
 for cmd in git uv ffmpeg ffprobe nvidia-smi docker python3 curl flock; do
   command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }
@@ -38,7 +39,9 @@ if [[ "$mode" == overnight || "$mode" == rsi ]]; then
   python3 - "$PORT" "$HOURS" "$PAIRS" <<'PY'
 import sys
 port, hours, pairs = sys.argv[1:]
-if not (1 <= int(port) <= 65535 and .01 <= float(hours) <= 24 and 1 <= int(pairs) <= 48):
+if not (1 <= int(port) <= 65535 and (
+        (float(hours) == 0 and int(pairs) == 0) or
+        (.01 <= float(hours) <= 24 and 1 <= int(pairs) <= 48))):
     sys.exit("Use a valid PORT, HOURS 0.01..24, PAIRS 1..48")
 PY
 fi

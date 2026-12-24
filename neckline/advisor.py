@@ -219,7 +219,7 @@ and next hypothesis in Korean, one short line each under 80 characters. If only 
 report a future research direction. You may delegate separate A and B reviews. No other tools, requests for user input or code."""
 
 
-def review(folder, history, anchor, stop, final=False, *, parent=None, objective=None):
+def review(folder, history, anchor, stop, final=False, *, parent=None, objective=None, continuous=False):
     evidence_ab, images = evidence(folder)
     ref = {k: parent[k] for k in ("pair", "lane")} if parent else None
     # The same geometry tests a different physical hypothesis at the next stage.
@@ -227,13 +227,27 @@ def review(folder, history, anchor, stop, final=False, *, parent=None, objective
     options = {} if final else recommendations(local, anchor)
     if not options and not final and anchor:
         options = recommendations(local, None)
+    if continuous and not local and not anchor and not final:
+        options = recommendations([], first_plan()["lanes"]["A"])
+    repeat = continuous and not options and not final
+    if repeat:
+        # The finite grid has been covered. Offer the least repeated
+        # comparisons, keeping one setting fixed and the same safe ranges.
+        baseline = anchor or local[-1]["lanes"]["B"]
+        choices = recommendations([], baseline)
+        def uses(pair):
+            return sum(pair["B"] in h["lanes"].values() for h in local)
+        fewest = min(map(uses, choices.values()))
+        options = {k: v for k, v in choices.items() if uses(v) == fewest}
     spec = schema(choice=list(options) or ["end"], cue=list(CUES), lesson=None, hypothesis=None)
-    data = dict(angles=ANGLES, cues=CUES, history=history, evidence=evidence_ab, options=options,
+    data = dict(angles=ANGLES, cues=CUES, history=history[-48:] if continuous else history, evidence=evidence_ab, options=options,
                 next_target=objective or "first sleeve", source_trial=ref)
     path = folder / "ultra"
     path.mkdir(mode=0o700)
     write(path / "evidence.json", data)
     instructions = ANALYST
+    if repeat:
+        instructions += "\nAll settings covered. Test reproducibility with a least-repeated alternative."
     if objective:
         instructions += """
 Design the next comparison for next_target, using the accepted pose from source_trial.

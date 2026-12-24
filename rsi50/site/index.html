@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f7f6">
+<title>티셔츠 착의 RSI | PhyRC 2027</title>
+<link rel="stylesheet" href="main.css?v=series07">
+<script defer src="main.js?v=series07"></script>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 3 2 7l3 8 4-1v14h14V14l4 1 3-8-8-4-6 5z" fill="#166e60"/><path d="M10 3l6 5 6-5M9 25h14" stroke="#f4cb69" stroke-width="2" fill="none"/></svg>PhyRC 2027</div>
+  <span role="status" id="sync">불러오는 중</span>
+</header>
+<h1>티셔츠 착의 <b>RSI</b></h1>
+<section class="overview" aria-label="전체 실험 현황" hidden>
+  <div class="metrics">
+    <div><small id="focusName">다음 목표</small><strong id="focus"></strong></div>
+    <div><small>최고 점수</small><strong id="best"></strong></div>
+    <div><small>50점 완주</small><strong id="wins"></strong></div>
+  </div>
+  <div id="plan"></div>
+</section>
+<section id="parallel" aria-label="현재 실험" hidden>
+  <div class="row"><h2>현재 실험</h2><small id="stamp"></small></div>
+  <div id="live"></div>
+</section>
+<section aria-label="지난 실험">
+  <div class="row title"><h2>실험 기록 <span id="total"></span></h2>
+    <div id="filters" role="group" aria-label="환경 선택" hidden>
+      <button type="button" aria-pressed="true">전체</button>
+      <button type="button" aria-pressed="false">A</button>
+      <button type="button" aria-pressed="false">B</button>
+      <button type="button" aria-pressed="false">C</button>
+    </div>
+  </div>
+  <div id="history"></div>
+  <button id="more" type="button" hidden>더 보기</button>
+</section>
+<footer>CP3　마찰 0.5　한국 시간 기준</footer>
+</main>
+</body>
+</html>

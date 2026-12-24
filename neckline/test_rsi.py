@@ -255,3 +255,48 @@ def test_stop_reaps_workers(tmp_path, monkeypatch):
     with pytest.raises(rsi.Halt):
         rsi.pair.run(tmp_path, "n01", {}, interval=.02, guard=guard, plan=advisor.first_plan())
     assert read(tmp_path/"runs/n01/pair.json")["lanes"] == {"A":"interrupted","B":"interrupted"}
+
+
+@pytest.mark.parametrize("mode,stop_after", [("ok", 6), ("blocked", 13)])
+def test_continuous_until_stop_and_resume(tmp_path, offline, monkeypatch, mode, stop_after):
+    _, config = offline
+    config["reason"] = mode
+    review = advisor.review
+    marker = tmp_path / "STOP"
+
+    def stop_after_review(folder, *args, **kwargs):
+        outcome = review(folder, *args, **kwargs)
+        if int(folder.name[1:]) >= stop_after:
+            marker.touch()
+        return outcome
+
+    monkeypatch.setattr(advisor, "review", stop_after_review)
+    state = rsi.run(tmp_path, 0, 0, interval=.01)
+    assert state["deadline"] is None and state["limit"] == 0
+    assert state["completed"] == stop_after and state["reason"] == "stop_requested"
+    if mode == "ok":
+        assert state["best"]["points"] == 45
+        assert read(tmp_path / "runs/n06/plan.json")["parent"]["pair"] == "n04"
+    pending = read(tmp_path / "rsi/continuous.json")["next_plan"]
+    marker.unlink()
+    state = rsi.run(tmp_path, 0, 0, interval=.01)
+    assert state["completed"] == stop_after + 1 and state["reason"] == "stop_requested"
+    assert read(tmp_path / f"runs/n{stop_after+1:02d}/plan.json") == pending
+
+
+def test_continuous_repeat_after_grid(tmp_path, monkeypatch):
+    history = [advisor.first_plan()]
+    while choices := advisor.recommendations(history, None):
+        history.append(dict(lanes=next(iter(choices.values()))))
+    monkeypatch.setattr(advisor, "evidence", lambda _: ({}, []))
+
+    def decision(path, effort, instruction, spec, *args):
+        assert "reproducibility" in instruction
+        return dict(choice=spec["properties"]["choice"]["enum"][0],
+                    lesson="재현 확인", hypothesis="다음 비교", cue="edge")
+
+    monkeypatch.setattr(advisor, "request", decision)
+    _, plan = advisor.review(tmp_path, history * 3, None, None, continuous=True)
+    advisor.validate_plan(plan)
+    assert plan["lanes"]["A"] == history[-1]["lanes"]["B"]
+    assert len(read(tmp_path / "ultra/evidence.json")["history"]) == 48
