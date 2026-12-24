@@ -142,6 +142,9 @@ def center_target(p,g0,g1):
              near_target=False,straddled=False,cameras=[])
     from .upper_hem import (direct_center, center_shift, seat_mode, PATCH,
                             SHIFT_X, SHIFT_MAX, SEAT_X, SEAT_MAX)
+    from .upper_hem import left_regrip,left_limit
+    left=left_regrip(p)
+    if left:out.update(left_regrip=True,left_limit_mm=left_limit(p))
     mode=seat_mode(p)
     if mode:
         out.update(seated_ready=False,max_offset_mm=None,max_depth_mm=None)
@@ -162,10 +165,15 @@ def center_target(p,g0,g1):
     if a[0,0]>=mid:return out
     limit=(wrist[0,0]+mid)/2
     direct=shift or direct_center(p)
+    if left:
+        if mode not in ('closed','open'):return out
+        mid=a[0,0]
+        limit=left_limit(p) if seated else wrist[0,0]
+        if limit<=mid:return out
     choices=[]
     pair=u.get('linked_pair') or {}
     # linked_pair alone lacks the peer XYZ for this specific right-side patch.
-    patches=[] if shift else [(pair,False)]
+    patches=[] if shift or left else [(pair,False)]
     if direct:
         patches.extend((row,True) for row in (u.get('right_candidates') or []))
     for row,local in patches:
@@ -182,7 +190,7 @@ def center_target(p,g0,g1):
             if (type(row.get('samples')) is not int or row['samples']<1
                     or not mid+PATCH<other[0]<limit or target[0]<=mid+PATCH
                     or np.linalg.norm(target-other)>PATCH):continue
-            if shift and max(target[0],other[0])>mid+max_x:continue
+            if shift and not left and max(target[0],other[0])>mid+max_x:continue
         elif other[0]>=mid:continue
         item=_evaluate(dict(out),g0,g1,a,b,gap,mid,limit,u,target,cam)
         if not direct:return item
@@ -205,6 +213,7 @@ def center_target(p,g0,g1):
             x=b[0,0]
             match=max(abs(x-target[0]),abs(x-other[0]))
             aligned=bool(mid+PATCH<x<=mid+max_x and match<=PATCH)
+            if left:aligned=bool(mid+PATCH<x<limit and match<=PATCH)
             item.update(shift_target=True,shift_aligned=aligned,
                         near_target=item['near_target'] and aligned)
             if seated:
@@ -222,6 +231,9 @@ def center_target(p,g0,g1):
                             seated_ready=ready,near_target=ready)
             aim=mid+aim_x
             miss=max(abs(aim-target[0]),abs(aim-other[0]))
+            if left:
+                gap_xy=min(np.linalg.norm(a[0,:2]-pt[:2]) for pt in (target,other))
+                miss=max(target[0],other[0])+2*max(0,JAW_SEPARATION+PATCH-gap_xy)
             rank=(item['clear_candidate'],item['near_target'] and item['straddled'],
                   -miss,item['samples'],-item['offset_mm'])
         choices.append((rank,item))

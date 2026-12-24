@@ -203,13 +203,21 @@ def prepare(a,packet,schema):
     v.arm.deep=getattr(a,'wrist_mode','adaptive')=='adaptive' and ae.mission(packet)
     central=v.arm.deep and v.arm.rear and ae.center_mode(packet)
     v.arm.direct=central and ae.direct_mode(packet)
+    v.arm.left_lane=packet['lane'] if v.arm.direct and ae.left_regrip(packet) else None
     v.arm.working=bool(v.arm.direct and ae.working_mode(packet))
     first_open=(v.arm.direct and v.arm.direct_at is not None and not v.arm.detached
                 and v.grip==[True,False] and v.arm.origin==v.arm.direct_at)
     v.arm.center=(route.get('center_target') or dict(at=packet['step'],clear_candidate=False)) if central else None
+    if v.arm.left_lane and not ae.left_scope(v.arm.center,v.arm.left_lane):
+        # A missing or old right-side estimate is not an alternative left-side contact.
+        v.arm.center=dict(at=packet['step'],left_regrip=True,left_limit_mm=ae.LEFT_LIMIT[v.arm.left_lane],clear_candidate=False)
+        route['center_target']=v.arm.center
+    left_probe=bool(v.arm.left_lane and route.get('phase')=='approach' and
+                    route.get('free_tool')=='R1' and route.get('review_ready'))
     if not v.arm.rear:v.arm.clear_route()
     if open_probe:
         restoring['arm_instructions']=ae.REAR_PROBE if v.arm.rear else ae.RESTORE
+        if left_probe:restoring['arm_instructions']=ae.HIGH_LEFT_PROBE
         if not first_open and restoring['pending'] and restoring['command_sent'] and restoring['jaw_motion']:
             why,report=v.arm.review(v,packet['step'],restoring['pending']['at'],restore=True)
             work=bool(v.arm.working and getattr(v.arm,'working_clear',False))
@@ -277,6 +285,10 @@ def prepare(a,packet,schema):
         if item.get('motion'):item['motion'].pop('plan',None)
         item['center_exchange']=dict(v.arm.center,stage='blocked',
             advice='Protect R0. Establish a new settled pair before any grip change.')
+        if v.arm.left_lane and route.get('free_tool')=='R1':
+            item['policy']='Keep R0 closed and still. Move open R1 alone. Protect both arm returns and the full tool corridor.'
+            item['hypothesis']=ae.LEFT_SITE[v.arm.left_lane]
+            if left_probe and open_probe:item['center_exchange']['advice']=ae.HIGH_LEFT_PROBE
     if both or v.arm.origin is not None or open_probe or packet['stage'] in ae.STAGES:
         item['arm_transfer']=ae.GUIDE
         item['arm_retest']=v.arm.origin is not None
@@ -284,7 +296,7 @@ def prepare(a,packet,schema):
         item['load_policy']=ARMS
         if v.arm.rear:
             item['rear_exchange']=True
-            if open_probe:item['load_policy']=ae.REAR_PROBE
+            if open_probe:item['load_policy']=restoring['arm_instructions']
         if v.arm.advanced:item['upper_complete']=True
         if upper:
             old=(v.arm.repinch.get(1) or {}).get('tested')
@@ -294,6 +306,7 @@ def prepare(a,packet,schema):
                 # constitutes a verified center capture.
                 goal=v.arm.center
                 if not (goal.get('near_target') and goal.get('at')==packet['step']
+                        and (not v.arm.left_lane or ae.left_patch(goal,v.arm.left_lane))
                         and preview and preview.get('center_linked') and preview.get('R0_anchor')
                         and preview.get('center_a')!=preview.get('center_b')
                         and 'unknown' not in (preview.get('center_a'),preview.get('center_b'))
@@ -311,6 +324,13 @@ def prepare(a,packet,schema):
                         stage='test_capture'
                         advice=('Verify R1 contraction then test R1 alone and settle. Show actual blue coupling '
                                 'at the current two-view center and undisturbed R0. No new opening.')
+                elif v.arm.left_lane and route.get('free_tool')=='R1':
+                    stage=route.get('phase')
+                    advice=(ae.HIGH_LEFT_PROBE if left_probe and open_probe else
+                            'Keep R0 fixed. Approach with open R1 from the clear overhead corridor. '
+                            'Locate the backed upper lip toward the left hand. '+ae.LEFT_SITE[v.arm.left_lane]+' '
+                            'Verify actual separation, both returns and straddling at pad depth in two views. '
+                            'Require seated_ready and fresh independent upper_ready. Save and close R1 alone, then settle.')
                 elif route.get('free_tool'):
                     stage=route.get('phase')
                     advice=('R1 alone via rear exit then overhead. Require actual separation and disengagement '
@@ -436,11 +456,13 @@ def check(d,packet):
         if actions:
             if not (goal and ae.center_mode(packet) and ctx.get('rear_exchange') and 'exchange' in ctx):
                 return 'Only the explicit center exchange with rear clearance allows this switch.'
+            if ae.left_regrip(packet) and (actions!={(1,'close')} or not ae.left_patch(goal,packet['lane'],closing=True)):
+                return 'Require fresh two-view seating of open R1. '+ae.LEFT_SITE[packet['lane']]
             if (1,'open') in actions and (goal['stage']!='unload' or screen.get('moved_tools')!=['R1']):
                 return 'Protect the pair. Require one new isolated closed R1 unloading before release.'
             if (1,'close') in actions and goal['stage']!='approach':
                 return 'Require overhead arrival at the center from the verified rear route.'
-            why=ae.center_action(d,closed,screen,goal,packet['step'])
+            why=ae.center_action(d,closed,screen,goal,packet['step'],lane=packet.get('lane'))
             if why:return why
         if (goal and goal.get('stage')=='test_capture' and d.get('stage') in ('grasp','sleeves','head','finish')):
             return 'Verify the central R1 purchase before transferring.'

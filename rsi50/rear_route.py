@@ -1,6 +1,6 @@
 """Free-tool route around the back of the wearer. Never grants a grasp or arm load."""
 from . import common as c, rear_geometry, center_shift
-from .arm_evidence import switches,center_mode,direct_mode
+from .arm_evidence import switches,center_mode,direct_mode,left_regrip,left_patch,HIGH_LEFT_PROBE,LEFT_SITE
 
 GUIDE=('Trace the entire open tool, both pads, camera and housing in two views. Wearer +Y is forward. '
        'Exit toward the BACK of the mannequin via clear space on the same side. Check torso, head, chair, '
@@ -22,6 +22,13 @@ OVER=('After rear and high verification, enter from ABOVE on the same side, clea
 RESTORE=('First test the open restoration. Only the free jaw makes one effective, clear rearward withdrawal '
          'and a neutral settling tail. Leave the loaded jaw motionless. Use wrists and no held, load or release '
          'claim. Check fresh_forearms before worked with arms_retained. Never borrow old approvals.')
+LEFT_OVER=('Hold R0 fixed. Move open R1 in the verified overhead corridor, clear of head, hair, '
+           'arms and the entire R0 assembly. On the long yellow upper lip choose a live two-view '
+           'blue-backed point toward the left hand. {site} '
+           'Keep separation and check the full sweep. No reach under the arm or over the head. '
+           'Report top_target only when the open pads visibly straddle that edge at depth from above. '
+           'Require seated_ready and fresh independent upper_ready. Save and close R1 alone, '
+           'settle and test the new purchase. No support follows from an overhead pose.')
 
 
 def enabled(a,p):
@@ -97,7 +104,11 @@ class Route:
             if (p.get('restore_test') or {}).get('arm_probe'):q['restore_priority']=RESTORE
             if central and direct_mode(p) and j==1:
                 q['direct_center']=True
-            if central:q['sequence'][-1]=OVER.replace('just inside that wrist','right of midline at the live center_target')
+            if central:
+                q['sequence'][-1]=LEFT_OVER.format(site=LEFT_SITE[p['lane']]) if left_regrip(p) else OVER.replace(
+                    'just inside that wrist','right of midline at the live center_target')
+                if left_regrip(p) and j==1 and phase=='approach' and q.get('restore_priority'):
+                    q['restore_priority']=HIGH_LEFT_PROBE
             self.last=g
         p['rear_route']=q
         self.snapshot=q
@@ -111,7 +122,9 @@ class Route:
                 q['order']='Protect R0. Only one possible R1 rear exchange for the center mission. Keep effective grips for closed feed or front transfer.'
             return schema
         task={ 'withdraw':EXIT+' '+UP, 'raise':UP+' '+OVER, 'approach':OVER }[q['phase']]
-        if 'center_target' in q:task=task.replace('just inside that wrist','right of midline at the live center_target')
+        left='center_target' in q and left_regrip(p)
+        if left and q['phase']=='approach':task=LEFT_OVER.format(site=LEFT_SITE[p['lane']])
+        elif 'center_target' in q:task=task.replace('just inside that wrist','right of midline at the live center_target')
         if q.get('restore_priority'):task=RESTORE+' '+EXIT
         if q.get('direct_center'):
             last=(p.get('bilateral_check') or {}).get('last_release') or {}
@@ -124,9 +137,12 @@ class Route:
                     task=RESTORE+' Use a useful manual rearward and outward stroke with a neutral tail. '+EXIT
                 else:
                     task=EXIT+' Use actual R1 travel, finish the clear outward and rear exit in one safe stroke if possible. '+UP
+            elif left:
+                task=HIGH_LEFT_PROBE if q.get('restore_priority') else LEFT_OVER.format(site=LEFT_SITE[p['lane']])
             else:
                 task+=' Keep R0 still. Use meaningful clear travel with a neutral tail. A local two-view right-of-center backed lip can qualify. Check both returns before closing.'
-        if center_shift.active(p) and q['phase']=='approach' and q['free_tool']=='R1':
+        if (center_shift.active(p) and q['phase']=='approach' and q['free_tool']=='R1'
+                and (not left or q.get('checked_release'))):
             task=center_shift.instructions(p)
             if q.get('restore_priority'):q['restore_priority']=task
         q['now']=task
@@ -156,6 +172,8 @@ class Route:
         if acts:
             if 'center_target' in q:
                 goal=q['center_target']
+                if left_regrip(p) and not left_patch(goal,p['lane'],closing=True):
+                    return 'Require two current views of the backed lip at R1 pad depth. '+LEFT_SITE[p['lane']]
                 if j!=1 or not all(goal.get(k) for k in ('clear_candidate','near_target','straddled')):
                     return 'Need a live, clear, straddled central upper R1 target. Do not close on the old fold.'
             if (acts!={(j,'close')} or not q['review_ready'] or not d.get('top_target')

@@ -44,7 +44,7 @@ def plan_for(job,plan,lane,validator):
     if candidate is plan:
         from . import ab_launch, post_wrap
         test=plan.get('test') or {}
-        if (ab_launch.PACKAGE in (c.HOME/'code-v30',c.HOME/'code-v31',c.HOME/'code-v32',c.HOME/'code-v33',c.HOME/'code-v34',c.HOME/'code-v35',c.HOME/'code-v36') and plan.get('technical_recovery')
+        if (ab_launch.PACKAGE in (c.HOME/'code-v30',c.HOME/'code-v31',c.HOME/'code-v32',c.HOME/'code-v33',c.HOME/'code-v34',c.HOME/'code-v35',c.HOME/'code-v36',c.HOME/'code-v37') and plan.get('technical_recovery')
                 and test.get('mode')=='adaptive' and test.get('target') not in post_wrap.TARGETS
                 and not plan.get('mandate')):
             # An alternate runtime source at 'wrists' can already carry two

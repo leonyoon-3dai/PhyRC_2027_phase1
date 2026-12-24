@@ -21,7 +21,10 @@ def require(ok, why):
 def unpack(volume, dest):
     # Only regular files are present in the signed-off inventory.
     count = 0
-    with subprocess.Popen(["zstd", "-dc", "--", str(volume)], stdout=subprocess.PIPE) as proc:
+    # Hub snapshots normally link to a cache blob. zstd skips symlinks passed
+    # by name, so read the verified volume through a file descriptor instead.
+    with volume.open("rb") as source, subprocess.Popen(
+            ["zstd", "-dc"], stdin=source, stdout=subprocess.PIPE) as proc:
         with proc.stdout as raw, tarfile.open(fileobj=raw, mode="r|", bufsize=1024*1024) as archive:
             for info in archive:
                 name = Path(info.name)

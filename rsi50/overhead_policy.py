@@ -23,7 +23,8 @@ def for_launch(job,lane,test,lessons,source):
     from . import ab_launch as ab
     v34=ab.PACKAGE==c.HOME/'code-v34'
     v35=ab.PACKAGE in (c.HOME/'code-v35',c.HOME/'code-v36')
-    v32=v35 or v34 or ab.PACKAGE==c.HOME/'code-v32'
+    v37=ab.PACKAGE==c.HOME/'code-v37'
+    v32=v37 or v35 or v34 or ab.PACKAGE==c.HOME/'code-v32'
     v33=ab.PACKAGE==c.HOME/'code-v33'
     v31=v33 or v32 or ab.PACKAGE==c.HOME/'code-v31'
     v30=v31 or ab.PACKAGE==c.HOME/'code-v30'
@@ -50,9 +51,10 @@ def for_launch(job,lane,test,lessons,source):
                 from . import post_wrap
                 if i or not v35 or not post_wrap.paired_assignment(job,lane,source,row,test):
                     raise ValueError('Invalid paired-lift assignment')
-            if isinstance(row,dict) and (row.get('center_shift') or row.get('seated_close')):
+            if isinstance(row,dict) and (row.get('left_regrip') or row.get('center_shift') or row.get('seated_close')):
                 from . import center_shift
-                if (i or not (v33 and center_shift.assignment(job,lane,source,row,test)
+                if (i or not (v37 and center_shift.left_assignment(job,lane,source,row,test)
+                              or v33 and center_shift.assignment(job,lane,source,row,test)
                               or v34 and center_shift.seat_assignment(job,lane,source,row,test))):
                     raise ValueError('Wrong origin for the shifted overhead approach')
             if isinstance(row,dict) and row.get('working_support') is True and (

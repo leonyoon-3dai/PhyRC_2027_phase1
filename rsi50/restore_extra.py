@@ -14,11 +14,16 @@ THROUGH = {"A": 44, "B": 58}
 
 
 def verify_extra(root):
+    verify_records(root, {lane: range(checks.LANES[lane][0] + 1, end + 1)
+                          for lane, end in THROUGH.items()})
+
+
+def verify_records(root, spans):
     """Check recorded observations and physical slots, without granting restore credit."""
     base = Path(root) / "data/phyrc-ultra-ab"
-    for lane, end in THROUGH.items():
+    for lane, span in spans.items():
         where = base if lane == "A" else base / "parallel"
-        for i in range(checks.LANES[lane][0] + 1, end + 1):
+        for i in span:
             job = where / "runs" / f"{i:06d}"
             v = checks.read(job / "verified.json")
             for key, name in (("launch", "launch.json"), ("commands", "commands.jsonl"),

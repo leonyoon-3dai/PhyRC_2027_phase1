@@ -8,6 +8,9 @@ from .upper_hem import PATCH
 
 def _active(p):
     h=(p.get('lessons') or [{}])[0]
+    if isinstance(h,dict) and h.get('left_regrip') is True:
+        return ((p.get('lane'),p.get('job')) in (('A',45),('B',59)) and p.get('wrist_mode')=='adaptive'
+                and all(h.get(k) is True for k in ('direct_center','center_shift','seated_close')))
     return (p.get('lane')=='B' and p.get('job')==57 and p.get('wrist_mode')=='adaptive'
             and isinstance(h,dict) and all(h.get(k) is True for k in
                 ('seated_close','direct_center','working_support')))
@@ -136,6 +139,7 @@ def prepare(p,arm=None):
         for section,key in (('left_transfer','advice'),('elbow_transfer','advice'),
                 ('upper_test','next_check'),('overhead_strategy','priority'),
                 ('rear_route','order'),('bilateral_check','load_policy')):
+            if section=='bilateral_check' and key not in (p.get(section) or {}):continue
             if section in p:p[section][key]=advice
         if target:target['advice']=advice
     if state.get('blocked'):return put('branch',state['blocked'],BRANCH)

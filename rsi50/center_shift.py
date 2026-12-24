@@ -21,6 +21,28 @@ DESCEND=('Preserve the overhead approach. Align before descending and compensate
          'and lower edge travel against the same stripe, retaining the right gain.')
 
 
+LEFT=('Leave the left R0 anchored. R1 is open and already high. Follow the SAME long upper '
+      'yellow lip closer to the left wrist. Choose two live views with attached blue and a clear '
+      'pad sweep. The right tool can cross the wearer midline. Previous bite is excluded. '
+      'Keep XY jaw separation above 105 mm and both full assemblies clear. Never chase a hidden fold. ')
+def mission(lane):
+    return LEFT+('A: seek a clear negative wearer X. After linked lifting ease height and follow the arm slope.'
+        if lane=='A' else 'B: prefer negative X. Use the nearest clear leftward site below +10 mm if necessary. '
+        'After linked lifting ease span inward with R1 if clear before left-led feed.')
+
+
+def left_assignment(job,lane,s,row,test):
+    if lane not in ('A','B') or not s or not isinstance(row,dict):return False
+    return bool(post_wrap._lane(job)==lane and job.name==('000045' if lane=='A' else '000059')
+        and (source(s) if lane=='A' else seat_source(s))
+        and all(row.get(k) is True for k in ('left_regrip','direct_center','center_shift','seated_close'))
+        and (row.get('working_support') is True if lane=='B' else 'working_support' not in row)
+        and not any(k in row for k in ('direct_release','exchange_lineage','paired_lift','paired_diagnostic'))
+        and test.get('mode')=='adaptive' and test.get('target')=='forearms'
+        and test.get('parent_run')==s.get('run') and test.get('slot')==n.origin(s)
+        and post_wrap.left_priority(dict(lane=lane,source=s,lessons=[row],test=test)))
+
+
 def source(s):
     return (isinstance(s,dict) and s.get('id')==42 and s.get('at')==163
             and s.get('run')==post_wrap._A42[1] and s.get('digest')==DIGEST
@@ -44,9 +66,9 @@ def active(p):
 
 
 def resume(a,p,g):
-    if seated(p):return seat_resume(a,p,g)
+    if seated(p) and p.get('lane')=='B':return seat_resume(a,p,g)
     if (not active(p) or p.get('step')!=0 or not source(a.source)
-            or a.folder.name!='000043' or p.get('closed')!=[[1],[0]]
+            or a.folder.name!=('000045' if p['lessons'][0].get('left_regrip') else '000043') or p.get('closed')!=[[1],[0]]
             or not (p.get('restore_test') or {}).get('arm_probe')
             or not all(g.get(k) for k in ('valid','high_candidate','above_corridor'))
             or g.get('frame')!='reset' or g.get('side')!='right'
@@ -64,6 +86,8 @@ def resume(a,p,g):
 
 def instructions(p):
     restore=p.get('restore_test') or {}
+    if (p.get('lessons') or [{}])[0].get('left_regrip'):
+        return mission(p['lane'])+' '+(HIGH_PROBE if restore.get('arm_probe') else DOWN)
     if seated(p):return SEAT+' '+(HIGH_PROBE if restore.get('arm_probe') else DOWN)
     return TARGET+' '+(PROBE if restore.get('arm_probe') else DESCEND)
 
@@ -147,6 +171,8 @@ def seat_source(s):
 
 def seated(p):
     row=(p.get('lessons') or [None])[0]
+    if isinstance(row,dict) and row.get('left_regrip') and p.get('lane')=='A':
+        return p.get('wrist_mode')=='adaptive' and all(row.get(k) is True for k in ('direct_center','center_shift','seated_close'))
     return (p.get('lane')=='B' and isinstance(row,dict) and p.get('wrist_mode')=='adaptive'
             and all(row.get(k) is True for k in
                     ('direct_center','center_shift','seated_close','working_support')))
@@ -163,7 +189,7 @@ def seat_assignment(job,lane,s,row,test):
 
 def seat_resume(a,p,g):
     if (not seated(p) or p.get('step')!=0 or not seat_source(a.source)
-            or a.folder.name!='000057' or post_wrap._lane(a.folder)!='B'
+            or a.folder.name!=('000059' if p['lessons'][0].get('left_regrip') else '000057') or post_wrap._lane(a.folder)!='B'
             or p.get('closed')!=[[1],[0]] or not (p.get('restore_test') or {}).get('arm_probe')
             or not all(g.get(k) for k in ('valid','high_candidate','above_corridor'))
             or g.get('frame')!='reset' or g.get('side')!='right'

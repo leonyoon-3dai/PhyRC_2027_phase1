@@ -124,13 +124,41 @@ actual open straddling, space and secure left anchor. Geometry alone never autho
 """
 
 
-def _rules(upper,deep,center,direct=False,working=False):
+LEFT_RESTORE="""R0 must keep the original left purchase fixed. R1 starts open above the arm.
+An isolated high lateral R1 approach toward the wearer's left followed by settling
+can test non-carriage. Check actual clearance, both returns and any recoil. This
+restoration review grants no permission to pinch and no inherited load credit.
+"""
+LEFT_LIMIT={'A':0.0,'B':10.0}
+LEFT_SITE={'A':'Choose a point LEFT of midline between R0 and midline. Both estimates must have wearer X < 0 mm.',
+           'B':'Prefer a point LEFT of midline between R0 and midline. A distinct point near midline can also qualify if both estimates have wearer X < +10 mm.'}
+LEFT_CENTER="""R0 is the fixed left anchor. R1 is the moving tool. Shift the target toward the left hand.
+{site}
+Apply these X bounds at closing only. After closing trace the captured blue-backed
+edge through actual travel even if it leaves that range. R1 labels identify a tool.
+Identify the long yellow upper lip with connected blue immediately behind it. Exclude the old
+right bite, R0's own pinch, unsupported trim, neck, cuff and other folds. The two
+center_target coordinates are candidates in wearer axes. Use two different current
+views center_a,center_b to verify the same point. Explain the layer and clearance in
+center_evidence. center_linked requires that continuous blue-backed lip. center_clear
+requires space for the full pads and housing clear of R0, both arms and the head.
+R0_anchor requires the original left grip secure and undisturbed. Do not free R0.
+For open R1, upper_ready=R1 requires actual separation, an approach from above,
+settlement and the same backed edge visibly between both pads at closing depth in
+two views. An overhead projection alone is insufficient. After closure require pad
+contraction and actual co-motion of this same blue panel under the R1 test before
+reporting R1_upper_linked. Unknown or conflicting evidence grants no approval.
+"""
+
+
+def _rules(upper,deep,center,direct=False,working=False,left_lane=None):
     rules=UPPER_RULES if upper else RULES
     if center:
         # Do not send contradictory ordinary outside-only instructions.
         rules=rules[:rules.index('This field includes')]+rules[rules.index('A closed\ntool'): ]
-        rules=CENTER_RULES+rules
-    return (WORKING_RULES if working else '')+(DIRECT_RULES if direct else '')+(DEEP_RULES if deep else '')+rules
+        rules=(LEFT_CENTER.format(site=LEFT_SITE[left_lane]) if left_lane else CENTER_RULES)+rules
+    direct_rules=DIRECT_RULES.replace('right_local yellow patch','specified yellow patch') if left_lane else DIRECT_RULES
+    return (WORKING_RULES if working else '')+(direct_rules if direct else '')+(DEEP_RULES if deep else '')+rules
 
 
 def mission(p):
@@ -156,12 +184,39 @@ def center_mode(p):
             and (p.get('left_transfer') or {}).get('mode')=='center_exchange')
 
 
-def center_error(r,goal,kind):
+def left_regrip(p):
+    return direct_mode(p) and p['lessons'][0].get('left_regrip') is True
+
+
+def left_scope(goal,lane):
+    limit=(goal or {}).get('left_limit_mm')
+    return bool(goal and goal.get('left_regrip') is True and type(limit) in (float,int)
+                and lane in LEFT_LIMIT and limit==LEFT_LIMIT[lane])
+
+
+def left_patch(goal,lane,*,closing=False):
+    """Bind the pinch site at closing. After contraction follow the moving material."""
+    if not (left_scope(goal,lane) and goal.get('near_target') is True
+            and len({k for k in goal.get('cameras') or [] if type(k) is int and 1<=k<=4})>=2):
+        return False
+    for field in ('target_W_mm','peer_W_mm'):
+        xyz=goal.get(field)
+        if not (isinstance(xyz,(list,tuple)) and len(xyz)==3 and
+                all(type(x) in (int,float) and np.isfinite(x) for x in xyz)):return False
+        if closing and not xyz[0]<LEFT_LIMIT[lane]:return False
+    return not closing or all(goal.get(k) is True for k in (
+        'clear_candidate','shift_target','shift_aligned','straddled','seated_ready'))
+
+
+def center_error(r,goal,kind,*,lane=None):
     if (not r or not all(r.get(k) is True for k in ('center_linked','center_clear','R0_anchor'))
         or not (r.get('center_evidence') or '').strip()
         or r.get('center_a')==r.get('center_b')
         or any(r.get(k) not in VIEW['enum'] or r[k]=='unknown' for k in ('center_a','center_b'))):
         return 'Require independent two-view backed center, safe clearance and secure R0.'
+    if (goal or {}).get('left_regrip') is True:
+        if kind!='close' or not left_patch(goal,lane,closing=True):
+            return 'Keep R0 fixed. Require a shifted two-view backed edge within left_limit_mm at pad depth.'
     if (not goal or not goal.get('clear_candidate') or len(set(goal.get('cameras') or []) & {1,2,3,4})<2
             or not goal.get('target_W_mm')):
         return 'No current distinct two-view central right target with assembly clearance.'
@@ -200,7 +255,7 @@ def completed(d,r,closed):
                 or (r['panel']=='linked' and r['panel_evidence'].strip())
                 or (r['distinct_cuffs'] and r['cuff_evidence'].strip())))
 
-def center_action(d,closed,r,goal,i):
+def center_action(d,closed,r,goal,i,*,lane=None):
     actions=set(switches(d,closed))
     if not actions:return
     if len(actions)!=1 or not closed[0] or any(any(x['robots'][0]) for x in d['segments']):
@@ -211,7 +266,7 @@ def center_action(d,closed,r,goal,i):
         return 'Only isolated R1 at a current center target. Include a separate neutral settling tail.'
     if kind=='open' and r.get('exchange_site')!='inner_upper':
         return 'No independently relieved inner R1.'
-    return center_error(r,goal,kind)
+    return center_error(r,goal,kind,lane=lane)
 
 
 def anchor_error(rows):
@@ -299,6 +354,10 @@ clearance-safe withdrawal with the open tool, then neutral until settled. Do not
 close. Recheck visible independent retention of BOTH returns through actual travel.
 Only fresh_forearms permits restore_grips=arms_retained with worked. No held, opening
 or arm load claim on the restoration decision. Recheck before any later exchange."""
+HIGH_LEFT_PROBE="""Keep R0 securely closed and still. Confirm actual open R1 separation, both
+returns and the overhead corridor. While clear, align open R1 toward the left above the
+arm in one manual motion and settle in neutral. Do not descend or change grips on this
+test. Require fresh_forearms before worked with arms_retained. No load or hold claim."""
 
 
 def rear_error(rows,r):
@@ -449,6 +508,7 @@ class Evidence:
         self.rear=False
         self.deep=False
         self.center=None
+        self.left_lane=None
         self.center_once=False
         self.working=False
         self.working_clear=False
@@ -557,6 +617,8 @@ class Evidence:
                               'grip fixed. No support credit or closing from transit views.')
             if self.direct and j==1:
                 goal=route.get('center_target') or {}
+                if self.left_lane and not left_patch(goal,self.left_lane,closing=True):
+                    return result('pending',LEFT_SITE[self.left_lane]+' Need a backed upper lip at pad depth in two views.')
                 if not all(goal.get(k) for k in ('clear_candidate','near_target','straddled')):
                     return result('pending','Use the clear overhead R1 approach. Need a live two-view backed center between the pads before review.')
             key=_review_key(packet,j)
@@ -668,7 +730,9 @@ class Evidence:
         center=deep and upper and self.center is not None and self.rear
         direct=center and self.direct
         working=bool(self.working and self.direct and self.rear and rows[i]['closed']==[True,False])
-        rules,schema=_rules(upper,deep,center,direct,working),_schema(upper,deep,center,working)
+        left=self.left_lane if direct else None
+        rules,schema=_rules(upper,deep,center,direct,working,left),_schema(upper,deep,center,working)
+        if restore and self.left_lane:rules=LEFT_RESTORE+rules
         if deep:view['deep_review']=True
         if center:
             self.center['anchor_motion']=bool(anchor_error(rows))
@@ -736,6 +800,10 @@ def validate(job,f,d,start,*,restore=False,working_close=False):
     direct=audit.get('direct_center') is True
     if direct:require(center and direct_mode(launch))
     if center:require(deep and upper and (launch['lane']=='B' or direct) and 'prior_views' in audit)
+    left=left_regrip(launch)
+    if center:
+        require((audit['center_target'].get('left_regrip') is True)==left)
+        if left:require(direct and left_scope(audit['center_target'],launch['lane']))
     working=audit.get('working_review') is True
     if working:
         require(working_mode(launch) and (launch.get('test') or {}).get('mode')=='adaptive'
@@ -763,8 +831,9 @@ def validate(job,f,d,start,*,restore=False,working_close=False):
         require(rear and upper and not restore and all(all(r['closed']) for r in audit['frames']))
         view['closed_trial']=True
         prefix=closed_trial.RULES
+    if restore and left:prefix+=LEFT_RESTORE
     require((dst/'prompt.txt').read_text()==prefix+
-            _rules(upper,deep,center,direct,working)+c.compact(view))
+            _rules(upper,deep,center,direct,working,launch['lane'] if left and direct else None)+c.compact(view))
     selected={r['at']:r for r in audit['frames']}
     require(3<=len(selected)==len(audit['frames'])<=16 and list(selected)==sorted(selected)
             and start is not None and min(selected)>=start and max(selected)==i
@@ -803,11 +872,12 @@ def validate(job,f,d,start,*,restore=False,working_close=False):
     if not restore and not working_close:require(claim(d) and not phase(d,report))
     if upper:
         inspect=dict(report,working_support=True) if working_close else report
+        if left and switches(d,rows[i]['closed']):require(center and direct)
         require(not exchange_error(d,inspect,rows[i]['closed'],working=working_close))
     if center:
         goal=audit['center_target']
         require(goal.get('at')==i and goal.get('anchor_motion')==bool(anchor_error(rows)))
-        require(not center_action(d,rows[i]['closed'],report,goal,i))
+        require(not center_action(d,rows[i]['closed'],report,goal,i,lane=launch['lane']))
         if (1,'open') in switches(d,rows[i]['closed']):require(not anchor_error(rows))
     if revision in ('upper-v23','rear-v24'):
         closed=rows[i]['closed']

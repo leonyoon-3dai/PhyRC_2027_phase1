@@ -124,8 +124,10 @@ def prepare(a,p,event):
                 'right-of-center upper lip from ABOVE. Never regrip at the old right wrist. '
                 'Seek current independent proof for the saved close, verify the new pinch and feed left. '
                 'Follow the arm_probe restore rules, no inherited credit. '+str(exchange.get('advice','')))
+    if direct and route.get('free_tool')=='R1' and p['lessons'][0].get('left_regrip'):advice=route['now']
     if direct and route.get('free_tool')=='R1' and route.get('phase')=='approach' and p['lessons'][0].get('center_shift'):
         advice=route['now']
+        if p['lessons'][0].get('left_regrip') and 'load_policy' in bc:bc['load_policy']=advice
         if exchange:exchange['advice']=advice
         if (p.get('restore_test') or {}).get('arm_probe'):
             p['restore_test']['arm_instructions']=advice
@@ -145,6 +147,9 @@ def prepare(a,p,event):
         # Retain matched measurements and a trace of the older diagnosis, never its generic pull cue.
         p['elbow_transfer']=dict(e,baseline_phase=e.get('phase'),phase=focus,advice=advice)
     if bc:bc['hypothesis']=GOAL if focus!='front' else NEXT
+    if bc and (p.get('lessons') or [{}])[0].get('left_regrip') and focus!='front':
+        from .center_shift import mission
+        bc['hypothesis']=mission(p['lane'])
     if route.get('phase')=='loaded' and focus=='center_exchange':
         route['order']='Preserve R0. Test R1 slack. Apply center_exchange eligibility before any isolated change.'
     strategy=p.get('overhead_strategy')

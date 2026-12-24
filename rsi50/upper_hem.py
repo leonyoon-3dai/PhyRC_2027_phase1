@@ -131,11 +131,21 @@ def direct_center(p):
             and isinstance(lesson,dict) and lesson.get('direct_center') is True)
 
 
+def left_regrip(p):
+    row=(p.get('lessons') or [{}])[0]
+    return direct_center(p) and all(row.get(k) is True for k in ('left_regrip','center_shift','seated_close'))
+
+
+def left_limit(p):
+    return 0. if p['lane']=='A' else 10.
+
+
 def seat_mode(p):
     """Only the explicit B mission. A closed command is not proof of grasp."""
-    if p.get('lane')!='B' or not direct_center(p):return
-    lesson=p['lessons'][0]
-    if not all(lesson.get(k) is True for k in ('working_support','center_shift','seated_close')):return
+    if not left_regrip(p):
+        if p.get('lane')!='B' or not direct_center(p):return
+        lesson=p['lessons'][0]
+        if not all(lesson.get(k) is True for k in ('working_support','center_shift','seated_close')):return
     flags=np.asarray(p.get('closed'),dtype=object)
     if flags.shape!=(2,1) or flags[0,0]!=1:return 'unknown'
     if flags[1,0]==0:return 'open'
@@ -145,6 +155,7 @@ def seat_mode(p):
 
 def center_shift(p):
     lesson=(p.get('lessons') or [None])[0]
+    if left_regrip(p):return seat_mode(p)=='open'
     return seat_mode(p)=='open' or (p.get('lane')=='A' and p.get('wrist_mode')=='adaptive'
             and isinstance(lesson,dict) and lesson.get('center_shift') is True)
 
@@ -174,7 +185,32 @@ def _local(groups,graph,p,q,backed,mid,right,a,b,shift=False,seated=False):
                            cameras=[a,b],samples=len(group)))
 
 
-def _linked(views,frame,right=None,shift=False,seated=False):
+def _closer(groups,p,q,backed,jaws,limit,a,b,closed):
+    # Look left along a measured shared upper edge. Only an open tool has a
+    # landing window. After closure track the current pinch through movement.
+    from .rear_geometry import JAW_SEPARATION
+    anchor,tool=jaws
+    mask=backed.copy()
+    for pts in (p,q):
+        mask &= pts[:,0]>anchor[0]
+        if closed:
+            mask &= np.linalg.norm(pts-tool,axis=1)<=LOCAL
+        else:
+            mask &= (pts[:,0]<limit)&(np.linalg.norm(pts[:,:2]-anchor[:2],axis=1)>JAW_SEPARATION)
+    idx=np.flatnonzero(mask)
+    if not len(idx):return
+    dist=lambda pt:np.linalg.norm(pt[idx]-tool,axis=1)
+    if closed: cost=np.maximum(dist(p),dist(q))
+    else:
+        # Prefer leftward progress without using the last millimetres of clearance.
+        gap=np.minimum(*(np.linalg.norm(pt[idx,:2]-anchor[:2],axis=1) for pt in (p,q)))
+        cost=np.maximum(p[idx,0],q[idx,0])+2*np.maximum(0,JAW_SEPARATION+PATCH-gap)
+    pos=idx[np.argmin(cost)]
+    groups.append(dict(right_W_mm=p[pos].round(1).tolist(),peer_W_mm=q[pos].round(1).tolist(),
+                       cameras=[a,b],samples=len(idx)))
+
+
+def _linked(views,frame,right=None,shift=False,seated=False,left_limit_mm=None):
     """Seek a *single* shared observed yellow component. Require local blue
     adjacency in both views at each representative. Never bridge an unseen span."""
     mid=float(frame[0][:,0].mean())
@@ -207,7 +243,9 @@ def _linked(views,frame,right=None,shift=False,seated=False):
         backed=((blue.query(p,k=[6])[0][:,0]<=PATCH)&
                 (blue2.query(q,k=[6])[0][:,0]<=PATCH))
         if right is not None:
-            _local(right,graph,p,q,backed,mid,frame[0][0,0],a,b,shift,seated)
+            if left_limit_mm is not None:
+                _closer(right,p,q,backed,frame[-1],left_limit_mm,a,b,not seated)
+            else:_local(right,graph,p,q,backed,mid,frame[0][0,0],a,b,shift,seated)
         for tag in np.unique(component):
             pts=p[component==tag]
             edge0,edge1=pts[np.argmin(pts[:,0])],pts[np.argmax(pts[:,0])]
@@ -287,12 +325,14 @@ class Observer:
         shift=center_shift(packet)
         right=[] if shift or direct_center(packet) else None
         seated=seat_mode(packet)=='open'
-        row['linked_pair'],row['upper_span']=_linked(views,frame,right,shift,seated)
+        row['linked_pair'],row['upper_span']=_linked(views,frame,right,shift,seated,left_limit(packet) if left_regrip(packet) else None)
         if right is not None:
             row.update(right_candidates=right,guide=GUIDE+' right_candidates are local two-view '
                        'yellow patches with blue neighbors. No evidence of left continuity, '
                        'same layer, loading, clearance or permission. Recheck the actual panel.')
-        if seated:
+        if left_regrip(packet):
+            row['guide']+=' right_candidates labels the R1 tool, not a hand. Use the live backed site toward the left hand, respecting the other tool and arm sweep.'
+        elif seated:
             row['guide']+=(' Open R1: aim at a live backed patch near wrist midline +19 mm. Follow '
                            'the diagonal in XY. Confirm depth and both pads from above. No pressing, '
                            'blind descent or closure based on projection alone.')

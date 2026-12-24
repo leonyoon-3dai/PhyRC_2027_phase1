@@ -152,7 +152,7 @@ def seal(job,m,out,pending,actor):
 
 def simulate(job,n,src,lessons,path=None,plan=None):
     diagnostic=bool(AB and (plan or {}).get('paired_diagnostic'))
-    if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31',HOME/'code-v32',HOME/'code-v33',HOME/'code-v34',HOME/'code-v35',HOME/'code-v36'):
+    if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31',HOME/'code-v32',HOME/'code-v33',HOME/'code-v34',HOME/'code-v35',HOME/'code-v36',HOME/'code-v37'):
         from . import elbow_launch
         if diagnostic:
             if src!=plan['source'] or lessons!=plan['lessons']:raise ValueError('Mismatched diagnostic')
@@ -321,7 +321,7 @@ def run():
         n=int(last.name)+1 if last else 1
         if STOP.exists():break
         job=job_id(n)
-        if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31',HOME/'code-v32',HOME/'code-v33',HOME/'code-v34',HOME/'code-v35',HOME/'code-v36'):
+        if AB and HERE.parent in (HOME/'code-v29',HOME/'code-v30',HOME/'code-v31',HOME/'code-v32',HOME/'code-v33',HOME/'code-v34',HOME/'code-v35',HOME/'code-v36',HOME/'code-v37'):
             from . import elbow_launch
             plan=elbow_launch.plan_for(job,plan,LANE,validated)
             if plan is None:

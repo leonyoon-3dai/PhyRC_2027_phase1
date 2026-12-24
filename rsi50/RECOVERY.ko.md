@@ -2,21 +2,20 @@
 
 [HF 복원 데이터](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)　[실행 코드](README.ko.md)
 
-2026-12-24. 총 102건에 A024 오류 기록 1건이 포함된다. 공식 제출 S02와 분리한 개발 기록이다.
+2026-12-24. 총 104건 중 A024는 오류, A045와 B059는 사용자 요청으로 중단했다. 공식 제출 S02와 분리한 개발 기록이다.
 
 | 백업 | 시연 | 검증 |
 |---|---|---|
 | [1차](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224/blob/main/manifest.json) | A001~A041, B001~B053 | 묶음 25개와 v31 실행본 |
 | [추가 01](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224/blob/main/extra-01/manifest.json) | A042~A044, B054~B058 | RGB-D 8건, 물리 저장점 73개, v32~v36 |
+| [추가 02](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224/blob/main/extra-02/manifest.json) | A045, B059 | v37 실행본, RGB-D 2건, 영상 2건, 물리 저장점 3개 |
 
-아래 두 부모와 분기 계획은 1차 보관 당시 기준이다.
+| 시연 | 검증된 출발점 | 시연 내 저장점 | 다음 번호 |
+|---|---|---|---|
+| A045 | A042 163틱 | 28틱, 45틱에서 종료 | A046 |
+| B059 | B056 307틱 | 20틱에서 종료 | B060 |
 
-| 구분 | A | B |
-|---|---|---|
-| 복원 지점 | A041 27틱 | B053 89틱 |
-| 추가 01 시작 번호 | A042 | B054 |
-
-**복원 범위**　v31, 이전 실행본, 시연과 학습 기록, 제어 입력과 관측, 저장점, 다음 분기 계획. 인증 파일, Codex 개인 세션, 프로세스, 캐시, 진행 중 시연은 제외한다. 기존 서비스는 자동 시작하지 않는다.
+두 시연 모두 왼손목 쪽으로 오른쪽 집게를 옮기는 중에 중단했다. 물리 파일과 관측은 검증했으며 Ultra 심사는 남아 있다. 종료 지점의 지지와 재파지 성공은 미확정이다. 재개 시 검증된 양손 진입 이후 분기를 사용한다.
 
 ## 1. 준비
 
@@ -37,19 +36,16 @@ uv venv --python 3.12.16 /data/recovery24-env
 source /data/recovery24-env/bin/activate
 uv pip install huggingface-hub==2.5.0
 python -m rsi50.restore_first --dest "$D"
-```
-
-공개 자료는 로그인 없이 읽는다. 복원 도구는 빈 위치에서만 실행한다. 로컬 사본을 사용할 때는 `manifest.json`과 `baseline/`의 상위 경로를 `--local`로 지정한다.
-
-### 추가 01 적용
-
-전체 기록을 확인하려면 1차 복원 직후 아래 명령을 실행한다. 로컬 보관본은 `extra-01/`의 상위 폴더를 `--local`로 지정한다. 기존 파일과 충돌하면 설치 전에 중단한다.
-
-```bash
 python -m rsi50.restore_extra --dest "$D"
+python -m rsi50.restore_final --dest "$D"
+python -m rsi50.restore_final --dest "$D" --check-only
 ```
 
-**추가분은 기록 확인용이다.** 1차 실행 계획은 A042와 B054를 가리키므로 추가분을 적용한 폴더에서 그대로 실행하지 않는다. 다음 절차는 추가분을 설치하지 않은 별도의 1차 복원 경로를 사용한다. 추가분 이후의 실험은 별도 보관 대상이다.
+공개 HF 저장소에서 세 묶음을 순서대로 읽는다. 1차는 빈 경로에 설치한다. 각 명령에 `--local`로 해당 묶음의 상위 디렉터리를 지정해도 된다. 인증 파일과 개인 세션은 백업에 포함하지 않는다.
+
+- 마지막 복원은 1차 계획과 A045, B059에서 쓴 계획을 `handoff-20261224/`에 보관한다. 두 실행 경로에 `next.json`이 없어야 한다.
+- `--check-only`는 사후 심사 전의 정지 상태를 검사한다. `recovery_check` 단독 명령은 1차 전용이다.
+- 복원 경로는 보존하고 아래 실행용 사본에서만 심사와 재개를 진행한다.
 
 ## 2. 시뮬레이터
 
@@ -87,20 +83,49 @@ uv pip install -r /data/phyrc-neckline/versions.txt
 codex --version
 codex login
 codex login status
-python -m rsi50.recovery_check
+python -m rsi50.restore_final --dest / --check-only
+cd /data/phyrc-ultra-ab/code-v37
+export PHYRC_ULTRA_AB=1 PHYRC_WRIST_PLAN=08 PHYRC_STRATEGY=09 PYTHONPATH="$PWD"
+python -B -m rsi50.ab_launch status
+for lane in A B; do
+    PHYRC_LANE="$lane" python -B - <<'PY'
+from rsi50 import ab_launch, astra, common as c, entry05, runner
+ab_launch.check()
+astra.preflight()
+job = c.job_id(45 if c.LANE == "A" else 59)
+assert runner.needs_review(job, c.read(c.HOME / "web/archived.json"))
+assert c.read(job / "launch.json")["reference"] == entry05.identity()
+runner.validated(c.read(job / "start-plan.json")["source"])
+print(c.LANE, "parent verified, review pending")
+PY
+done
 ```
 
-## 4. 재개 조건
+## 4. 재개 승인 후
 
-- 위 단계는 복원과 검증만 수행한다. 기존 서버의 시연과 갤러리는 계속 실행된다.
-- 추가 01의 다음 보관 범위는 A045와 B059부터다. 재개 전 현재 갤러리의 시연 번호와 검증된 부모 저장점을 다시 확인한다.
-- 동일 갤러리에 두 서버가 동시에 게시하지 않도록 전환 시 기존 게시기와 실행 상태를 확인한다. 게시 시 새 서버에서 `hf auth login`으로 해당 버킷 쓰기 권한을 설정한다.
-- 아래 상태 조회는 서비스 시작 명령을 실행하지 않는다.
+위 단계까지는 시뮬레이터와 모델을 실행하지 않는다. 기존 서버의 A/B, 갤러리 게시기와 학습기는 정지했다. 새 서버에서 같은 갤러리를 사용하려면 `hf auth login`으로 버킷 쓰기 권한을 준비한다.
+
+### 사후 심사
+
+먼저 아래 명령으로 중단된 두 건만 심사한다. 이 단계부터 모델 사용량이 발생한다. 새 실행 경로에 이전 서버의 `STOP`, `pid`, `now.json`을 복사하지 않는다.
 
 ```bash
-cd /data/phyrc-ultra-ab/code-v31
-export PHYRC_ULTRA_AB=1 PHYRC_LANE=A PHYRC_WRIST_PLAN=08 PHYRC_STRATEGY=09
-python -B -m rsi50.ab_launch status
+test ! -e ../STOP && test ! -e ../parallel/STOP || exit 1
+PHYRC_LANE=A python -B -m rsi50.review 45
+PHYRC_LANE=B python -B -m rsi50.review 59
 ```
 
-실행을 재개하기로 결정한 뒤 1차 기준으로만 시작할 때는 같은 위치에서 `python -B -m rsi50.ab_launch start`를 사용한다. A042와 B054 번호가 기존 공개 갤러리에 남아 있으면 먼저 다음 번호와 업로드 경로를 분리한다.
+- A는 `../runs/000045`, B는 `../parallel/runs/000059`에서 `verified.json`의 `valid`와 `closed_valid`, `closed.json`의 `release`, `quarantine.json` 부재를 확인한다. 오류나 미승인 상태면 해당 분기를 보류한다.
+- 새 `../next.json`과 `../parallel/next.json`에서 부모 저장점, 왼손목 쪽 재파지 목표와 실제 천 이동 검증 계획을 확인한다. 이전 시연 전용 지시는 자동 승계되지 않는다. 중단 지점을 임의로 승인하지 않는다.
+- A046과 B060에서 복원 직후 관측을 부모와 대조한다. 양손 진입을 보존하고 왼쪽 걸림을 푼 뒤 양쪽 전완 이송을 검증한다.
+
+### 실행
+
+두 심사와 새 계획 확인을 마친 뒤 같은 셸에서 실행한다. 조작은 v37에서 한 환경씩 시작하고, 갤러리와 학습기는 기존 v31 실행본을 사용한다.
+
+```bash
+python -B -m rsi50.ab_launch start A
+python -B -m rsi50.ab_launch start B
+(cd ../code-v31 && PYTHONPATH="$PWD" python -B -m rsi50.ab_launch start web learning)
+python -B -m rsi50.ab_launch status
+```

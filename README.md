@@ -9,8 +9,8 @@
 **목표**　정상 초기화부터 한 회차에서 50/50점과 CP3 `success`를 얻고 종료 자세까지 검증한 시연 수집
 
 - 2026.12.22부터 CP3 개발 시드 `18207`, 마찰계수 0.5에서 A/B 독립 실행
-- [v36 조작과 분기](rsi50/README.ko.md)　Ultra가 각 환경의 동작을 판단하고 Python이 카메라 5개의 RGB-D와 로봇 상태를 20Hz로 확인
-- [클린 서버 복원](rsi50/RECOVERY.ko.md)　[HF 복원 데이터](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)　A044, B058까지 102건 보존. 후속 범위는 A045, B059부터
+- [v37 조작과 분기](rsi50/README.ko.md)　Ultra가 각 환경의 동작을 판단하고 Python이 카메라 5개의 RGB-D와 로봇 상태를 20Hz로 확인
+- [클린 서버 복원](rsi50/RECOVERY.ko.md)　[HF 복원 데이터](https://huggingface.co/datasets/leonayoon/phyrc-2027-rsi-recovery-20261224)　A045와 B059에서 실험 중단. 104건 보존, 마지막 2건은 사후 심사 대기
 
 | 단계 | 진행 근거 | 진행이 막힐 때 |
 |---|---|---|

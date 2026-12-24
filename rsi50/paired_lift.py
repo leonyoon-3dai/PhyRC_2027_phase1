@@ -311,13 +311,34 @@ _PROTECT=('Protect both purchases. Resolve visibility or slip before motion, or 
           'This observation does not authorize simultaneous motion.')
 
 
+def _regrip(p):
+    row=(p.get('lessons') or [None])[0]
+    return isinstance(row,dict) and row.get('left_regrip') is True
+
+
+def _capture(p,arm):
+    """A new two-tool test starts only after this episode's seated R1 proof."""
+    bc=p.get('bilateral_check') or {}
+    row=((bc.get('exchange') or {}).get('repinch') or {}).get('R1') or {}
+    t,verified=row.get('at'),row.get('tested')
+    if (row.get('restored') or type(t) is not int or type(verified) is not int or
+            not 0<=t<verified<=p['step'] or (bc.get('center_exchange') or {}).get('stage')!='linked'):
+        return
+    live=p.get('seated_capture') or {}
+    state=getattr(arm,'seated_capture',None) or {}
+    if live:
+        if live.get('phase')!='linked' or live.get('at')!=p['step'] or live.get('close_at')!=t:return
+    elif state.get('at')!=t or not state.get('done'):return
+    return verified
+
+
 def active(p):
     """Restrict the new cue to an explicitly assigned, verified post-wrap lineage."""
     head=(p.get('lessons') or [None])[0]
     source=p.get('restore_from') or {}
     return bool(p.get('lane') in ('A','B') and p.get('wrist_mode')=='adaptive'
-                and isinstance(head,dict) and all(head.get(k) is True
-                     for k in ('paired_lift','post_wrap_only','retain_wrap'))
+                and isinstance(head,dict) and (head.get('paired_lift') is True or _regrip(p))
+                and head.get('post_wrap_only') is True and head.get('retain_wrap') is True
                 and source.get('stage') in ('wrists','arms')
                 and type(source.get('parent_id')) is int and type(source.get('parent_step')) is int)
 
@@ -350,7 +371,11 @@ def _present(p):
         y=h.get('yellow') or {}
         # The opposing wrist camera often cannot see inside a closed R1.
         # Local material is sufficient to attempt a CLOSED diagnostic only.
-        if (h.get('side')!=side or not _number(h.get('normal_mm')) or h['normal_mm']<=0
+        # R1 may reach the left half of a continuous central lip. In this
+        # mission side describes the sample location, never the tool identity.
+        left_bite=(_regrip(p) and tool=='R1' and h.get('side')=='left')
+        if ((h.get('side')!=side and not left_bite)
+                or not _number(h.get('normal_mm')) or h['normal_mm']<=0
                 or not _number(h.get('inward_mm')) or h['inward_mm']<=0):return
         trims.append(y.get('distance_mm'))
     return dict(at=p['step'],height=[x[2] for x in jaws],gaps=gaps,trim=trims,
@@ -418,7 +443,11 @@ def _paired_response(p,arm,now,out):
     if state.get('supported_rise'):read['co_rise_at']=state['supported_rise']['at']
     read['inspect']=bool(read.get('check_recoil') or (sent and (not raised or False in follow))
                          or ledger.get('blocked'))
-    if prior.get('wrap_test')=='feed' and linked and _commands(p) and not read['inspect']:
+    if _regrip(p):
+        # Never latch continuation on a command. Observed response governs
+        # the next phase even when an actuator moved without carrying cloth.
+        _transfer_response(p,state,read,linked,prior)
+    elif prior.get('wrap_test')=='feed' and linked and _commands(p) and not read['inspect']:
         state['feeding']=True
     read['feeding']=state.get('feeding',False)
     state['result']=read
@@ -428,7 +457,8 @@ def _paired_response(p,arm,now,out):
 def prepare(p,arm=None):
     """Fresh closed-pair guidance, independent of permission to open or claim support."""
     p.pop('paired_lift',None)
-    if not _scope(p):
+    capture=_capture(p,arm) if _regrip(p) and _scope(p) else None
+    if not _scope(p) or (_regrip(p) and capture is None):
         if arm is not None and hasattr(arm,'paired_lift_state'):arm.paired_lift_state=None
         return
     now=_present(p)
@@ -436,6 +466,7 @@ def prepare(p,arm=None):
     pending=not ((p.get('restore_test') or {}).get('verified') or
                  (p.get('memory') or {}).get('restore_checked'))
     out=dict(at=p['step'],order='R0 left, R1 right',restore_pending=pending,load_credit=False)
+    if capture is not None:out['capture_tested_at']=capture
     if _loss(p) or not now:
         if arm is not None:arm.paired_lift_state=None
         phase,advice='protect',_PROTECT
@@ -445,7 +476,10 @@ def prepare(p,arm=None):
         cue=(' Give the lower '+TOOLS[lower]+' slightly more rise if clear.'
              if abs(now['height'][0]-now['height'][1])>=VOXEL else ' Keep the rise balanced.')
         tips=out.get('jaw_minus_tip_z_mm')
-        if out.get('inspect'):
+        if out.get('correction'):
+            phase=out['correction']
+            advice=_ADJUST[phase]
+        elif out.get('inspect'):
             phase,advice='resolve',_CATCH
         elif out.get('feeding') or (out.get('co_rise_at') is not None and tips and min(tips)>=0):
             phase,advice='left_feed',_FEED
@@ -455,6 +489,8 @@ def prepare(p,arm=None):
                 advice='Check both backing folds in current images. Missing blue is unresolved. '+advice
         else:
             advice=_FIRST+cue
+        if _regrip(p) and phase in ('lift','left_feed','correct_motion'):
+            advice+=' '+_LANE[p['lane']]
         if pending:
             advice+=(' First view: untried and untested. Then assess the prior stroke. '
                      'Only actual coupled travel can verify restoration.')
@@ -476,6 +512,15 @@ def prepare(p,arm=None):
              'Use wrists, no held, arm or bilateral claim. Both grips remain closed. '
              'Stop on slip, exposure, snag or unsafe clearance.',
              objective='Lift the same backed lip together. Then preserve the right gain and advance the left arm.')
+    if capture is not None:
+        # Publish the current priority without changing the baseline phase
+        # or the mode/permissions used by independent checks.
+        if strategy:
+            strategy.update(phase=phase,instruction=(
+                'Current paired_lift governs closed movement. Use wrists, no opening, load or hold claim. '
+                'Compare actual jaw, upper lip, lower band and blue response separately. '
+                'Change the physical premise or branch if this correction fails.'))
+        if p.get('upper_test'):p['upper_test']['focus']=phase
     return out
 
 
@@ -525,6 +570,12 @@ def permits(d,p):
     if (not _scope(p) or not cue or cue.get('at')!=p.get('step') or d.get('close_run')
             or cue.get('phase')=='protect' or _loss(p) or not _present(p)
             or not _closed_test(d)):return False
+    if _regrip(p):
+        # The seated path never waives an untested closure, including when
+        # an independent verifier has invalidated it since preparation.
+        bc=p.get('bilateral_check') or {}
+        row=((bc.get('exchange') or {}).get('repinch') or {}).get('R1') or {}
+        if not row.get('tested') or cue.get('capture_tested_at')!=row['tested']:return False
     if cue.get('phase')=='probe' and (p.get('restore_test') or {}).get('first_view'):
         if d.get('restore_action')!='untried':return False
     test=d.get('wrap_test')
@@ -548,3 +599,94 @@ def check(d,p):
         if not permits(d,p):return _PROTECT if cue.get('phase')=='protect' else _FIRST
     elif cue.get('phase')=='protect' and d.get('wrap_test')=='feed':
         return _PROTECT
+
+
+_LANE={
+    'A':'A: after clearance, ease excess height without pressing, then carry left-led down the observed '
+        'forearm slope. Preserve the right gain. Verify the lower edge follows, not just the elevated trim.',
+    'B':'B: after clearance, supply slack by bringing R1 inward without dragging its return. '
+        'Lead toward the left elbow with R0 and coordinate a shorter right follow.'}
+_ADJUST={
+    'correct_motion':'Stop the missed translation. Compare actual base and jaw travel. Check extension, '
+        'heading or drift cancellation before assigning a snag. Change the base path or joint contribution '
+        'with both closed. Verify the delivered forward motion. If that fails, change mechanism or origin.',
+    'ease_height':'Do not repeat the level pull. Preserve forward depth and both closed grips. '
+        'Ease excess height with clearance, then follow the forearm slope with R0 leading. '
+        'Check for slack and lower-band follow. If still caught, change path or branch.',
+    'ease_span':'Do not repeat the pull. Keep both closed and preserve the right return. '
+        'Supply slack by easing R1 inward. Compare actual span and the left backing, then feed left-led '
+        'only if clear. If still caught, change path or branch.',
+    'resolve':_CATCH}
+
+
+def _component(row,k,i):
+    a=row.get(k) or []
+    if len(a)>i and _number(a[i]):return a[i]
+
+
+def _transfer_response(p,state,read,linked,prior):
+    """Separate control failure and garment lag using matching public observations."""
+    e=p.get('elbow_transfer') or {}
+    mode=prior.get('wrap_test')
+    state['feeding']=False
+    if mode not in ('feed','settle','recover') or (
+            mode!='feed' and not state.get('transfer_started')):return
+    state['transfer_started']=True
+    if not linked or e.get('at')!=p['step'] or e.get('previous_at')!=prior.get('at'):
+        read['correction']='resolve'
+        return
+    phase=e.get('baseline_phase',e.get('phase'))
+    rows=[e.get(s) or {} for s in SIDES]
+    def values(key,index):return [_component(row,key,index) for row in rows]
+    def center(name):
+        row=(e.get('center') or {}).get(name) or {}
+        return _component(row,'delta',0) if not row.get('conflict') else None
+    request,jaw,base=(values(k,1) for k in ('requested','jaw','base'))
+    blue=values('arm_change',2)
+    upper,lower=center('upper'),center('lower')
+    rim=_component(rows[0],'arm_change',0)
+    # An obscured hand or a camera switch is not a zero. A positive upper
+    # sample alone cannot establish progress of the hanging panel.
+    advance=any(_number(x) and x>=VOXEL for x in (upper,rim))
+    lag=bool(advance and _number(lower) and lower<VOXEL)
+    backing_lag=bool(advance and _number(blue[0]) and blue[0]<=0)
+    delivered=any(_number(x) and x>=VOXEL for x in jaw)
+    missing=[s for s,want,got in zip(SIDES,request,jaw)
+             if _number(want) and want>=VOXEL and _number(got)
+             and (got<VOXEL or want-got>max(VOXEL,got))]
+    opposed=[s for s,b,g in zip(SIDES,base,jaw) if _number(b) and _number(g)
+             and b>=VOXEL and b-g>max(VOXEL,g)]
+    event=str(p.get('event','')).lower()
+    drift=bool('transverse or anchor drift' in event or 'jaw recoiled' in event)
+    read['feed_evidence']=dict(baseline_phase=phase,request_body_mm=request,jaw_body_mm=jaw,
+        base_body_mm=base,blue_front_mm=blue,upper_body_mm=upper,lower_body_mm=lower,
+        left_rim_axis_mm=rim,lower_lag=lag,backing_lag=backing_lag,
+        missed=missing,base_jaw_mismatch=opposed,drift_or_recoil=drift)
+    if (e.get('possible_peeling') or phase=='protect' or
+            (p.get('left_transfer') or {}).get('response',{}).get('right')=='retreat_candidate'):
+        read['correction']='resolve'
+    elif missing or opposed or drift or phase=='correct_motion' or e.get('motion_shortfall'):
+        read['correction']='correct_motion'
+    elif (lag or backing_lag or phase in ('relieve','ease_height') or
+          (_number(lower) and lower<=-VOXEL) or
+          delivered and _number(lower) and lower<VOXEL and _number(blue[0]) and blue[0]<=0):
+        read['correction']='ease_height' if p['lane']=='A' else 'ease_span'
+    elif read.get('inspect') or (mode=='feed' and not delivered):
+        read['correction']='resolve'
+    elif (_number(lower) and lower>=VOXEL or
+          _number(blue[0]) and blue[0]>=VOXEL and advance or e.get('advance_candidate')):
+        state['feeding']=True
+        state.pop('last_correction',None)
+    elif mode=='feed':
+        read['correction']='resolve'
+    elif mode=='settle' and state.get('last_correction'):
+        read['correction']=state['last_correction']
+    elif mode=='recover':
+        # A relief test can change span or height without elbowward travel.
+        # Observe its actual effect before proposing a changed feed.
+        span=e.get('span_change')
+        ease=(_number(span) and span<=-VOXEL or any(
+            _number(x) and x<=-VOXEL for x in values('gap_change',0)))
+        if not ease:read['correction']='resolve'
+        else:read['relief_observed']=True
+    if read.get('correction'):state['last_correction']=read['correction']
