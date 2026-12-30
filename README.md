@@ -12,7 +12,8 @@
 
 [![S02 개발 배치 18207. 14.90초 픽업, 40.30초 양손 앞 정렬, 66.50초 왼손목 시험 통과, 79.20초 오른손 진입 시도](docs/research/figures/s02.jpg)](https://cdn.jsdelivr.net/gh/leonyoon-3dai/PhyRC_2027_phase1@5cdb5fff387150025640c350d0e868175677eb2e/docs/initial-experiment/cp3-dec14/media/s02-18207.mp4)
 
-- **공식 결과**　최종 제출 S02 평균 **5.00 / 50점**, 착의 성공 **0 / 3**, 공식 **26위 / 35팀**
+- **S02 결과**　평균 점수와 득점 속도 기준 **공동 14위**. 제출 시각 반영 후 [공식 26위 / 35팀](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)
+- **비공개 배치 3개**　평균 **5.00 / 50점**, 착의 성공 **0 / 3**
 - **제출 정책**　RGB-D 기하 제어와 소형 MLP. 외부 모델 호출 없이 Python과 NumPy로 20 Hz 실행
 - **후속 연구**　[12월 22일 시작한 RSI 시연 수집](rsi50/README.ko.md). 양손목 지지 이후 재파지와 소매 통과 검증
 
@@ -109,9 +110,12 @@
 |---:|---|---:|---:|---:|
 | 1 | jiaming-wang / LoopRUA | 50.00 | 0.3933 | 3/3 |
 | 2 | eminmeydanoglu / ITU Aksoy Lab | 50.00 | 0.1634 | 3/3 |
+| 3 | xtli312 / Style3D | 35.00 | 0.1631 | 2/3 |
+| 14 | hiwe0305 | 5.00 | 0.0000 | 0/3 |
+| 15 | puxiao0927 / Five Sleeves | 5.00 | 0.0000 | 0/3 |
 | **26** | **leonyoon / S02** | **5.00** | **0.0000** | **0/3** |
 
-[공식 순위표](https://emprise.cs.cornell.edu/phyrc/challenge-2027/) 기준 14~28위 15팀의 평균 점수와 점수/초 동일. 최종 순서는 제출 시각으로 결정. 점수/초 계산에서 픽업 제외.
+**평균 점수와 득점 속도 기준 공동 14위**　14~28위 15팀 모두 5.00점, 0.0000점/초. 제출 시각을 반영한 [공식 순위](https://emprise.cs.cornell.edu/phyrc/challenge-2027/)는 35팀 중 26위. 득점 속도 계산에서 픽업 점수 제외.
 
 | 근거 | 양손 진입 이후의 조작 |
 |---|---|
